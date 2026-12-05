@@ -72,6 +72,17 @@ async def _member_role_ids(client: httpx.AsyncClient, discord_id: str) -> frozen
     return role_ids
 
 
+async def get_member_role_ids(discord_id: str) -> frozenset[str]:
+    """Ids of the member's roles on the VEAF Discord server (empty when not on it).
+
+    Raises DiscordUnavailableError when Discord cannot answer.
+    """
+    if not settings.DISCORD_BOT_TOKEN or not settings.DISCORD_GUILD_ID:
+        raise DiscordUnavailableError("DISCORD_BOT_TOKEN or DISCORD_GUILD_ID is not set")
+    async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
+        return await _member_role_ids(client, discord_id)
+
+
 async def get_member_role_names(discord_id: str) -> set[str]:
     """Names (stripped) of the member's roles on the VEAF Discord server.
 

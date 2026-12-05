@@ -5,7 +5,7 @@ from urllib.parse import urlparse
 import httpx
 
 from app.config import settings
-from app.utils.cache import cached, dcsbot_cache, dcsbot_stats_cache
+from app.utils.cache import cached, campaign_list_cache, campaign_sitac_cache, dcsbot_cache, dcsbot_stats_cache
 
 logger = logging.getLogger(__name__)
 
@@ -229,3 +229,79 @@ async def get_stats_pilot(ucid: str, period: str | None = None) -> dict | None:
 async def get_stats_carrier_pilot(ucid: str) -> dict | None:
     """One pilot's carrier record (totals, newest traps, achievements); None without the GreenieBoard plugin."""
     return await _get_site_stats("carrier/pilot", _stats_params(ucid=ucid))
+
+
+# --- Campaign map (/serverapi/campaign/*) ---
+#
+# The bot's `campaign` plugin serves the SITAC block of a dynamic campaign in two views: `public` (map
+# geometry only) and `full` (also players, tanker tracks, garrisons, credits, missions). The bot cannot
+# tell who the visitor is, so the caller of get_campaign_sitac() picks the view from the visitor's role.
+
+
+class CampaignBotError(Exception):
+    """The bot refused or could not answer; `reason` is its own (or `bot_unreachable`)."""
+
+    def __init__(self, status_code: int, reason: str):
+        super().__init__(f"{status_code} {reason}")
+        self.status_code = status_code
+        self.reason = reason
+
+
+def _bot_reason(resp: httpx.Response, default: str) -> str:
+    """The `reason` of a bot error body (top level, or under FastAPI's `detail`), else *default*."""
+    try:
+        body = resp.json()
+    except ValueError:
+        return default
+    if not isinstance(body, dict):
+        return default
+    reason = body.get("reason")
+    if not isinstance(reason, str) and isinstance(body.get("detail"), dict):
+        reason = body["detail"].get("reason")
+    return reason if isinstance(reason, str) else default
+
+
+async def _campaign_get(path: str, params: dict[str, str] | None = None) -> dict | list:
+    try:
+        async with _client() as client:
+            resp = await client.get(f"{settings.API_DCSSERVERBOT_URL}/serverapi/campaign/{path}", params=params)
+    except httpx.HTTPError as exc:
+        logger.warning("DCSServerBot /campaign/%s unreachable: %r", path, exc)
+        raise CampaignBotError(503, "bot_unreachable") from exc
+    if resp.status_code == 404:
+        raise CampaignBotError(404, _bot_reason(resp, "unknown_campaign"))
+    if resp.status_code == 503:
+        raise CampaignBotError(503, _bot_reason(resp, "bot_error"))
+    if resp.status_code != 200:
+        logger.warning("DCSServerBot /campaign/%s answered HTTP %s", path, resp.status_code)
+        raise CampaignBotError(503, "bot_error")
+    try:
+        return resp.json()
+    except ValueError as exc:
+        raise CampaignBotError(503, "bot_error") from exc
+
+
+async def get_campaign_list() -> list[dict]:
+    """The campaigns the bot found on its node. Raises CampaignBotError."""
+    if "list" in campaign_list_cache:
+        return campaign_list_cache["list"]
+    data = await _campaign_get("list")
+    if not isinstance(data, list):
+        raise CampaignBotError(503, "bot_error")
+    campaigns = [c for c in data if isinstance(c, dict)]
+    campaign_list_cache["list"] = campaigns
+    return campaigns
+
+
+async def get_campaign_sitac(key: str, view: str) -> dict:
+    """One campaign's SITAC envelope in the given view (`public` or `full`). Raises CampaignBotError."""
+    if view not in ("public", "full"):
+        raise ValueError(view)
+    cache_key = (key, view)
+    if cache_key in campaign_sitac_cache:
+        return campaign_sitac_cache[cache_key]
+    data = await _campaign_get("sitac", {"key": key, "view": view})
+    if not isinstance(data, dict) or not isinstance(data.get("sitac"), dict):
+        raise CampaignBotError(503, "bot_error")
+    campaign_sitac_cache[cache_key] = data
+    return data

@@ -4,6 +4,7 @@ from app.models.calendar import CalendarEvent, Flight, Slot, Choice, Vote, Notif
 from app.models.content import Page, PageBlock, MenuItem, Url, File
 from app.models.dcs import Server, Player, DcsBotSyncState
 from app.models.recruitment import RecruitmentEvent
+from app.models.discord_role_mapping import DiscordRoleMapping
 
 __all__ = [
     "User",
@@ -29,4 +30,5 @@ __all__ = [
     "Player",
     "DcsBotSyncState",
     "RecruitmentEvent",
+    "DiscordRoleMapping",
 ]

@@ -8,6 +8,9 @@ dcsbot_cache = TTLCache(maxsize=100, ttl=120)  # 2 min
 # Bot site statistics: the bot refreshes its views hourly; kept apart so leaderboard pages and profiles
 # never evict the live server data of dcsbot_cache
 dcsbot_stats_cache = TTLCache(maxsize=500, ttl=300)  # 5 min
+# Campaign map: the bot's plugin refreshes its read once a minute; failures are never cached
+campaign_sitac_cache = TTLCache(maxsize=50, ttl=30)  # 30 s, one entry per (campaign, view)
+campaign_list_cache = TTLCache(maxsize=1, ttl=60)  # 1 min
 discord_oauth_states = TTLCache(maxsize=1000, ttl=300)  # 5 min
 discord_voice_cache: dict = {}  # Real-time updates from Gateway bot, no TTL needed
 
