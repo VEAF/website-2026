@@ -1,4 +1,4 @@
-## next release
+## 2.4.0
 
 - ADDED pages - restrict a page to Discord roles (`discord_roles`): the user also needs one of them on the VEAF Discord server, read by the site's bot; pages a user cannot open are hidden from the menu
 - ADDED system - API key for the pages admin endpoints (`API_PAGES_KEY`, sent as `X-API-Key`), used by VEAF-Servers to publish doc pages
