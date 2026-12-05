@@ -126,6 +126,7 @@ class MenuItem(Base):
     TYPE_MISSION_MAKER = 10
     TYPE_TEAMSPEAK = 11  # retired: VEAF no longer uses TeamSpeak; value kept so it is never reused
     TYPE_DISCORD_VOICE = 12
+    TYPE_LEADERBOARD = 13
 
     # Types whose feature was removed: existing rows stay in the database but are no longer shown
     RETIRED_TYPES = frozenset({TYPE_TEAMSPEAK})
@@ -142,6 +143,7 @@ class MenuItem(Base):
         TYPE_CALENDAR: "Calendrier",
         TYPE_MISSION_MAKER: "Mission Maker",
         TYPE_DISCORD_VOICE: "Discord (vocal)",
+        TYPE_LEADERBOARD: "Classements",
     }
 
     # Restriction levels

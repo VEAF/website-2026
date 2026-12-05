@@ -1,3 +1,4 @@
+import asyncio
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -5,12 +6,21 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.api.dcsbot import parse_bot_block
 from app.api.dependencies import resolve_user, resolve_user_by_nickname
 from app.auth.dependencies import get_current_user, get_optional_user
 from app.database import get_db
 from app.models.module import Module
 from app.models.user import User, UserModule
 from app.schemas.dcs import DcsPlayerModuleKillsOut, DcsPlayerStatsOut, UserDcsStatsOut
+from app.schemas.dcs_stats import (
+    PilotAircraftOut,
+    PilotCarrierOut,
+    PilotSessionOut,
+    PilotStandingOut,
+    PilotTotalsOut,
+    UserSiteStatsOut,
+)
 from app.schemas.user import (
     UserMe,
     UserModuleActiveUpdate,
@@ -232,3 +242,46 @@ async def get_user_dcs_stats(user_id: int, db: AsyncSession = Depends(get_db)):
         if m.get("module")
     ]
     return UserDcsStatsOut(has_player=True, stats=DcsPlayerStatsOut(**fields, kills_by_module=kills_by_module))
+
+
+CARRIER_TRAPS_SHOWN = 10
+
+
+def _blocks(model, items) -> list:
+    """Every entry of *items* that parses as *model*; anything else is skipped."""
+    parsed = (parse_bot_block(model, item) for item in items or [] if isinstance(item, dict))
+    return [item for item in parsed if item is not None]
+
+
+@router.get("/{user_id}/dcs-site-stats", response_model=UserSiteStatsOut)
+async def get_user_dcs_site_stats(user_id: int, db: AsyncSession = Depends(get_db)):
+    """The pilot's record from the bot's site statistics: per aircraft, recent sessions, standing, carrier."""
+    result = await db.execute(select(User).where(User.id == user_id).options(selectinload(User.player)))
+    user = result.scalar_one_or_none()
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    if user.player is None:
+        return UserSiteStatsOut(has_player=False)
+
+    pilot, carrier = await asyncio.gather(
+        dcsbot_service.get_stats_pilot(user.player.ucid),
+        dcsbot_service.get_stats_carrier(user.player.ucid),
+    )
+    out = UserSiteStatsOut(has_player=True)
+
+    # The bot groups the profile with the standing; accept the bare profile too.
+    pilot = pilot or {}
+    profile = pilot.get("profile") if isinstance(pilot.get("profile"), dict) else pilot
+    if profile.get("found"):
+        out.totals = parse_bot_block(PilotTotalsOut, profile.get("totals"))
+        out.per_aircraft = _blocks(PilotAircraftOut, profile.get("per_aircraft"))
+        out.recent = _blocks(PilotSessionOut, profile.get("recent"))
+        standing = parse_bot_block(PilotStandingOut, pilot.get("standing"))
+        out.standing = standing if standing and standing.place else None
+
+    if carrier and isinstance(carrier.get("totals"), dict):
+        record = parse_bot_block(PilotCarrierOut, carrier)
+        if record is not None and record.totals.traps > 0:
+            record.traps = record.traps[:CARRIER_TRAPS_SHOWN]
+            out.carrier = record
+    return out
