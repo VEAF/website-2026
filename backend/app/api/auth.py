@@ -229,8 +229,7 @@ async def discord_callback(
     current_user: User | None = Depends(get_optional_user),
 ):
     # Validate state (CSRF protection) — check first to reject forged requests early.
-    # The state is single-use: it is consumed whatever the outcome.
-    state_payload = discord_oauth_states.pop(data.state, None)
+    state_payload = discord_oauth_states.get(data.state)
     if state_payload is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired state parameter")
     intent = state_payload["intent"]
@@ -238,11 +237,16 @@ async def discord_callback(
     if intent == "link":
         # The link must be completed by the very user who started it: otherwise someone could send
         # their own link URL to another member and get that member's Discord attached to their account.
+        # Checked before the state is consumed: an access token that expired during the Discord round trip
+        # gives a 401, the frontend refreshes it and replays this call with the same state.
         if current_user is None or current_user.id != state_payload.get("user_id"):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Connectez-vous au site avec votre compte avant de lier votre Discord.",
             )
+
+    # From here the state is single-use: consumed whatever the outcome.
+    discord_oauth_states.pop(data.state, None)
 
     # Validate Discord OAuth configuration before attempting token exchange
     if (

@@ -546,10 +546,33 @@ async def test_discord_link_refused_when_not_logged_in(
     # WHEN
     response = await _post_callback(client, state)
 
-    # THEN
+    # THEN - refused, state kept so the frontend can replay the call once logged in again
     assert response.status_code == 401
     await db_session.refresh(user)
     assert user.discord_id is None
+    assert state in discord_oauth_states
+
+
+@pytest.mark.asyncio
+async def test_discord_link_replayed_after_token_refresh(
+    client: AsyncClient, db_session: AsyncSession, discord_configured
+):
+    # GIVEN - the access token expired during the Discord round trip: first call is anonymous
+    user = UserFactory(email="site@veaf.org", nickname="SitePilot", discord_id=None)
+    db_session.add(user)
+    await db_session.flush()
+    state = "test-state-link-replay"
+    discord_oauth_states[state] = {"intent": "link", "user_id": user.id}
+    first = await _post_callback(client, state)
+
+    # WHEN - the frontend refreshes its token and replays the same call
+    response = await _post_callback(client, state, headers=_bearer(user))
+
+    # THEN
+    assert first.status_code == 401
+    assert response.status_code == 200
+    await db_session.refresh(user)
+    assert user.discord_id == "123456789012345678"
     assert state not in discord_oauth_states
 
 

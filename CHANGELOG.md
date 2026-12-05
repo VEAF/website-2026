@@ -4,6 +4,8 @@
 - ADDED profile - pilot log book from DCSServerBot: time per aircraft, K/D standing, carrier record, and the last sessions (members only)
 - ADDED leaderboard - new `/leaderboard` page (criterion, period, pages) over all VEAF servers, and a "Classements" menu item type
 - ADDED players - every hour (and at startup), a site account logged in with Discord is linked to its DCS player when the pilot ran `/linkme` in DCSServerBot (latest DCS account seen when several); an existing link is never replaced, a player already linked to another account is left to the admin
+- ADDED profile - "Lier mon Discord" button: a logged-in member links their Discord account to their site account, whatever its email; refused when this Discord is already on another account (an admin merges them)
+- CHANGED login - after a login with Discord that creates a new account, the site tells the user to log in with their password and link Discord from their profile if they already had an account
 - CHANGED leaderboard - a pilot with a site account shows their site nickname, the DCS name in a tooltip
 - FIXED pages - markdown was shown without styles (flat headings, lists without bullets, no spacing): the `prose` class had no Tailwind typography plugin behind it; also fixes event descriptions and the editor preview
 
