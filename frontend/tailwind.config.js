@@ -1,3 +1,5 @@
+import typography from '@tailwindcss/typography'
+
 /** @type {import('tailwindcss').Config} */
 export default {
   content: [
@@ -6,6 +8,16 @@ export default {
   ],
   theme: {
     extend: {
+      // Markdown rendered with the "prose" class (pages, event descriptions, editor preview)
+      typography: ({ theme }) => ({
+        DEFAULT: {
+          css: {
+            '--tw-prose-links': theme('colors.veaf.600'),
+            'code::before': { content: 'none' },
+            'code::after': { content: 'none' },
+          },
+        },
+      }),
       colors: {
         veaf: {
           50:  '#f0f8fd',
@@ -54,5 +66,5 @@ export default {
       },
     },
   },
-  plugins: [],
+  plugins: [typography],
 }
