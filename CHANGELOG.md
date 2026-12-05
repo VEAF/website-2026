@@ -1,5 +1,8 @@
 ## next release
 
+- ADDED campaign - `/campaign` page: the dynamic campaign map (SITAC) drawn by the site from DCSServerBot's campaign plugin (`/serverapi/campaign/*`): zones, front line, territory, connections, convoys, support tracks, players, bullseye. Visible to everyone in a public view; players, tankers, garrisons, credits and missions only for users holding the new `ROLE_CAMPAIGN_MAP` (the backend picks the view, a visitor cannot ask for more); fr/en strings from the browser language
+- ADDED roles - admin page "Rôles Discord": maps a Discord role id to a website role (only `ROLE_CAMPAIGN_MAP` can be mapped, never admin); a mapped role is granted or removed at login and every hour from the member's roles on the VEAF Discord server (needs a linked Discord account; a Discord outage never removes a role)
+- CHANGED servers - the SITAC link of a server opens the site's campaign page; the admin field "SITAC URL" is optional and no longer followed
 - ADDED servers - weekly flight hours, flight hours by hour of day and most flown aircraft of a server, from DCSServerBot's site statistics
 - ADDED profile - pilot log book from DCSServerBot: time per aircraft, K/D standing, carrier record, and the last sessions (members only)
 - ADDED leaderboard - new `/leaderboard` page (criterion, period, pages) over all VEAF servers, and a "Classements" menu item type
