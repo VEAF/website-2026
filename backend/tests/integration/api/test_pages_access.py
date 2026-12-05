@@ -34,7 +34,7 @@ def discord(monkeypatch):
         state["calls"] += 1
         if state["down"]:
             raise DiscordUnavailableError("simulated outage")
-        return {name.casefold() for name in members.get(discord_id, set())}
+        return set(members.get(discord_id, set()))
 
     monkeypatch.setattr(discord_roles, "get_member_role_names", fake_get_member_role_names)
     return members, state
@@ -172,7 +172,7 @@ async def test_role_page_open_to_member_with_the_role(client: AsyncClient, db_se
     # GIVEN
     members, _ = discord
     user = await _add(db_session, UserFactory.build(discord_id="111"))
-    members["111"] = {"Pilote", "admin serveurs"}
+    members["111"] = {"Pilote", "Admin serveurs"}
     await _role_page(db_session, ["Admin serveurs", "Bureau"])
 
     # WHEN

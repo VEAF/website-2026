@@ -118,6 +118,7 @@ The key opens these endpoints only: every other admin endpoint still needs an ad
 To turn the key off, empty `API_PAGES_KEY` and restart. A wrong key gets a `401`.
 
 A page can also be restricted to Discord roles (field "Rôles Discord" in the pages admin, `discord_roles` in the API): a user must then have a linked Discord account and one of these roles on the VEAF Discord server, on top of the access level. Site admins see every page.
+Role names must match exactly (case included). A name carried by more than one role of the Discord server never grants access, since it cannot tell which role was meant: keep the names used for pages unique.
 The roles are read by the Discord bot above (`DISCORD_BOT_TOKEN`, `DISCORD_GUILD_ID`), through the Discord REST API, with a cache of 3 minutes for a member's roles and 5 minutes for the role names.
 The bot only needs to be on the VEAF server: reading one member and the role list needs no intent and no permission (the Server Members Intent only gates member lists).
 If the bot is not configured or Discord does not answer, the pages restricted to Discord roles are refused (and hidden from the menu), and the backend logs `Discord role lookup failed`.

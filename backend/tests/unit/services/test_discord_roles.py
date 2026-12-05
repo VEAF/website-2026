@@ -40,7 +40,7 @@ async def test_member_role_names_are_resolved_and_cached(bot):
     second = await get_member_role_names("42")
 
     # THEN
-    assert first == {"admin serveurs", "pilote"}
+    assert first == {"Admin serveurs", "Pilote"}
     assert second == first
     assert calls == ["/guilds/999/members/42", "/guilds/999/roles"]
 
@@ -75,3 +75,17 @@ async def test_unconfigured_bot_raises(monkeypatch):
     # WHEN / THEN
     with pytest.raises(DiscordUnavailableError):
         await get_member_role_names("42")
+
+
+async def test_role_name_carried_by_several_roles_is_ignored(bot):
+    # GIVEN: someone created a second role named "Admin serveurs"
+    responses, _ = bot
+    roles = ROLES + [{"id": "30", "name": "Admin serveurs"}]
+    responses["/guilds/999/members/42"] = httpx.Response(200, json={"roles": ["30", "20"]})
+    responses["/guilds/999/roles"] = httpx.Response(200, json=roles)
+
+    # WHEN
+    names = await get_member_role_names("42")
+
+    # THEN
+    assert names == {"Pilote"}

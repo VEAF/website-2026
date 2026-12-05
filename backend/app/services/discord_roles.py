@@ -35,7 +35,8 @@ def clear_caches() -> None:
 
 
 def _normalize(name: str) -> str:
-    return name.strip().casefold()
+    # Exact match on purpose: Discord role names are not unique, a looser match widens access
+    return name.strip()
 
 
 async def _get(client: httpx.AsyncClient, path: str) -> httpx.Response:
@@ -72,9 +73,11 @@ async def _member_role_ids(client: httpx.AsyncClient, discord_id: str) -> frozen
 
 
 async def get_member_role_names(discord_id: str) -> set[str]:
-    """Normalized (stripped, casefolded) names of the member's roles on the VEAF Discord server.
+    """Names (stripped) of the member's roles on the VEAF Discord server.
 
-    Raises DiscordUnavailableError when Discord cannot answer.
+    A name carried by more than one role of the server is left out: it cannot tell which
+    role a page meant, so it never grants access. Raises DiscordUnavailableError when
+    Discord cannot answer.
     """
     if not settings.DISCORD_BOT_TOKEN or not settings.DISCORD_GUILD_ID:
         raise DiscordUnavailableError("DISCORD_BOT_TOKEN or DISCORD_GUILD_ID is not set")
@@ -83,7 +86,12 @@ async def get_member_role_names(discord_id: str) -> set[str]:
         if not role_ids:
             return set()
         roles = await _guild_roles(client)
-    return {_normalize(roles[r]) for r in role_ids if r in roles}
+    names = [_normalize(name) for name in roles.values()]
+    ambiguous = {name for name in names if names.count(name) > 1}
+    member_names = {_normalize(roles[r]) for r in role_ids if r in roles}
+    if member_names & ambiguous:
+        logger.warning("Discord role names carried by several roles, ignored: %s", sorted(member_names & ambiguous))
+    return member_names - ambiguous
 
 
 class PageAccessChecker:

@@ -281,7 +281,7 @@ onMounted(loadPage)
             <label class="label">Rôles Discord</label>
             <input v-model="discordRolesInput" type="text" class="input" placeholder="ex : Admin serveurs, Bureau" />
             <p class="text-xs text-gray-500 mt-1">
-              Noms des rôles du Discord VEAF, séparés par des virgules. Vide : pas d'exigence. Sinon, il faut en plus
+              Noms exacts des rôles du Discord VEAF, séparés par des virgules. Vide : pas d'exigence. Sinon, il faut en plus
               l'un de ces rôles (un admin du site voit tout).
             </p>
           </div>
