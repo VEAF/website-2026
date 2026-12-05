@@ -65,9 +65,11 @@ const visible = computed(
         <table class="w-full text-sm">
           <tbody>
             <tr v-for="a in aircraft" :key="a.aircraft" class="border-b last:border-b-0">
-              <td class="py-1.5 w-2/5">{{ aircraftLabel(a.aircraft) }}</td>
-              <td class="py-1.5">
-                <div class="h-2 bg-veaf-500 rounded" :style="{ width: `${maxAircraft ? (a.playtime / maxAircraft) * 100 : 0}%` }"></div>
+              <td class="py-1.5 pr-3 whitespace-nowrap">{{ aircraftLabel(a.aircraft) }}</td>
+              <td class="py-1.5 w-full">
+                <div class="h-2 bg-gray-100 rounded">
+                  <div class="h-2 bg-veaf-500 rounded" :style="{ width: `${maxAircraft ? (a.playtime / maxAircraft) * 100 : 0}%` }"></div>
+                </div>
               </td>
               <td class="py-1.5 pl-3 text-right text-gray-600 whitespace-nowrap" :title="`${a.sessions} sessions`">
                 {{ formatFlightHours(a.playtime) }}
