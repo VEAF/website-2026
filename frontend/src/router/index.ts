@@ -122,6 +122,19 @@ const router = createRouter({
       meta: { requiresAuth: true },
     },
     {
+      path: '/campaign',
+      name: 'campaigns',
+      component: () => import('@/views/CampaignListView.vue'),
+      meta: { breadcrumb: [{ label: 'Campagnes', icon: 'fa-solid fa-map-location-dot' }] },
+    },
+    {
+      // the key is `{instance}@{folder}`: it can hold spaces and an at sign
+      path: '/campaign/:campaignKey',
+      name: 'campaign',
+      component: () => import('@/views/CampaignMapView.vue'),
+      props: true,
+    },
+    {
       path: '/map/:server',
       name: 'map',
       component: () => import('@/views/MapView.vue'),
@@ -272,6 +285,19 @@ const router = createRouter({
         breadcrumb: [
           { label: 'Administration', to: 'admin', icon: 'fa-solid fa-screwdriver-wrench' },
           { label: 'Serveurs' },
+        ],
+      },
+    },
+    {
+      path: '/admin/discord-roles',
+      name: 'admin-discord-roles',
+      component: () => import('@/views/admin/DiscordRolesView.vue'),
+      meta: {
+        requiresAuth: true,
+        requiresAdmin: true,
+        breadcrumb: [
+          { label: 'Administration', to: 'admin', icon: 'fa-solid fa-screwdriver-wrench' },
+          { label: 'Rôles Discord' },
         ],
       },
     },

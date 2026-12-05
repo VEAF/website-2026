@@ -1,0 +1,128 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import axios from 'axios'
+import { getCampaign } from '@/api/campaign'
+import CampaignMap from '@/components/campaign/CampaignMap.vue'
+import { useCampaignMessages } from '@/composables/useCampaignMessages'
+import { buildMapModel, freshnessState, sideColor } from '@/utils/campaign'
+import type { CampaignData } from '@/types/campaign'
+
+const props = defineProps<{ campaignKey: string }>()
+
+const REFRESH_MS = 30_000 // the bot saves every minute and the backend caches for 30 s
+
+const { t, locale } = useCampaignMessages()
+
+const data = ref<CampaignData | null>(null)
+const loading = ref(true)
+const error = ref<string | null>(null)
+let timer: ReturnType<typeof setInterval> | null = null
+
+function errorMessage(e: unknown): string {
+  const reason = axios.isAxiosError(e) ? e.response?.data?.detail?.reason : null
+  return t(typeof reason === 'string' ? reason : 'bot_error', {}, t('bot_error'))
+}
+
+async function load() {
+  try {
+    data.value = await getCampaign(props.campaignKey)
+    error.value = null
+  } catch (e) {
+    // keep the last map on screen when a refresh fails
+    error.value = errorMessage(e)
+  } finally {
+    loading.value = false
+  }
+}
+
+function formatDate(iso: string | null): string {
+  return iso ? new Date(iso).toLocaleString(locale) : ''
+}
+
+function formatAge(seconds: number | null): string {
+  const minutes = Math.round((seconds ?? 0) / 60)
+  if (minutes < 60) return `${minutes} min`
+  const hours = Math.floor(minutes / 60)
+  return hours < 48 ? `${hours} h` : `${Math.floor(hours / 24)} j`
+}
+
+const state = computed(() => (data.value ? freshnessState(data.value) : null))
+const model = computed(() => buildMapModel(data.value?.sitac))
+const sides = computed(() => Object.entries(data.value?.sitac.sides ?? {}))
+const missions = computed(() => (Array.isArray(data.value?.sitac.missions) ? data.value!.sitac.missions : []))
+
+onMounted(() => {
+  load()
+  timer = setInterval(load, REFRESH_MS)
+})
+onBeforeUnmount(() => timer && clearInterval(timer))
+watch(
+  () => props.campaignKey,
+  () => {
+    data.value = null
+    loading.value = true
+    load()
+  },
+)
+</script>
+
+<template>
+  <div>
+    <RouterLink :to="{ name: 'campaigns' }" class="text-sm text-veaf-600 hover:underline">
+      <i class="fa-solid fa-arrow-left mr-1"></i>{{ t('back') }}
+    </RouterLink>
+    <h1 class="text-2xl font-bold mt-1 mb-4">{{ data?.campaign || t('title') }}</h1>
+
+    <div v-if="loading" class="text-gray-500">{{ t('loading') }}</div>
+    <div v-else-if="!data" class="card text-red-700 bg-red-50">{{ error }}</div>
+    <template v-else>
+      <div v-if="error" class="card text-amber-800 bg-amber-50 mb-3 py-2 text-sm">{{ error }}</div>
+      <div v-if="state === 'stopped'" class="card text-amber-800 bg-amber-50 mb-3 py-2 text-sm">
+        <i class="fa-solid fa-power-off mr-1"></i>{{ t('stopped', { date: formatDate(data.updated_at) }) }}
+      </div>
+      <div v-else-if="state === 'stale'" class="card text-amber-800 bg-amber-50 mb-3 py-2 text-sm">
+        <i class="fa-solid fa-clock mr-1"></i>{{ t('stale', { age: formatAge(data.age_seconds) }) }}
+      </div>
+
+      <div class="flex flex-wrap items-center gap-3 text-sm text-gray-600 mb-3">
+        <span v-if="data.updated_at"><i class="fa-solid fa-floppy-disk mr-1"></i>{{ t('updatedAt', { date: formatDate(data.updated_at) }) }}</span>
+        <span v-if="data.server_status"><i class="fa-solid fa-server mr-1"></i>{{ t('status') }} {{ data.server_status }}</span>
+        <template v-if="data.view === 'full'">
+          <span v-for="[side, values] in sides" :key="side" class="inline-flex items-center gap-2">
+            <span class="inline-block w-3 h-3 rounded-full" :style="{ background: sideColor(side) }"></span>
+            <template v-if="values.credits != null">{{ t('credits') }} {{ values.credits }}</template>
+            <template v-if="values.resources != null">{{ t('stock') }} {{ values.resources }}</template>
+          </span>
+        </template>
+      </div>
+
+      <CampaignMap :sitac="data.sitac" />
+
+      <p v-if="data.view === 'public'" class="text-xs text-gray-500 mt-2">
+        <i class="fa-solid fa-lock mr-1"></i>{{ t('publicView') }}
+      </p>
+
+      <div v-if="data.view === 'full'" class="grid gap-4 md:grid-cols-2 mt-4">
+        <div class="card">
+          <h2 class="font-semibold mb-2">{{ t('missions') }}</h2>
+          <ul class="text-sm space-y-1">
+            <li v-for="(m, i) in missions" :key="i">
+              {{ m.title }}
+              <span v-if="m.reward" class="text-gray-500">({{ t('reward', { n: m.reward }) }})</span>
+            </li>
+          </ul>
+        </div>
+        <div class="card">
+          <h2 class="font-semibold mb-2">{{ t('players') }}</h2>
+          <p v-if="model.players.length === 0" class="text-sm text-gray-500">{{ t('noPlayer') }}</p>
+          <ul v-else class="text-sm space-y-1">
+            <li v-for="(p, i) in model.players" :key="i">
+              <span class="inline-block w-2 h-2 rounded-full mr-1" :style="{ background: p.color }"></span>
+              {{ p.name }} <span class="text-gray-500">{{ p.unit }}</span>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </template>
+  </div>
+</template>

@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest'
+import { buildMapModel, freshnessState } from '@/utils/campaign'
+import type { CampaignSitac } from '@/types/campaign'
+
+// What the bot sends in the `public` view: no players, support, convoys, sides or missions at all
+const PUBLIC_SITAC: CampaignSitac = {
+  theatre: 'Syria',
+  campaign: 'Bouclier de l\'Oronte',
+  zones: [
+    { name: 'Minakh', kind: 'airfield', lat: 36.5, lon: 36.9, owner: 'blue', waypoint: 2, awake: false },
+    { name: 'Kafr Naya', kind: 'factory', lat: 36.3, lon: 36.8, owner: 'red' },
+  ],
+  connections: [['Minakh', 'Kafr Naya']],
+  front: [[[36.4, 36.7], [36.4, 37.1]]],
+  territory: [{ zone: 'Minakh', owner: 'blue', polygon: [[36.6, 36.7], [36.6, 37.1], [36.4, 37.1]] }],
+  bullseye: { blue: { lat: 36.0, lon: 36.0 } },
+}
+
+describe('buildMapModel', () => {
+  it('draws a public payload without any member-only key', () => {
+    const model = buildMapModel(PUBLIC_SITAC)
+
+    expect(model.zones).toHaveLength(2)
+    expect(model.connections).toHaveLength(1)
+    expect(model.front).toHaveLength(1)
+    expect(model.territory[0].color).toBe('#3b82f6')
+    expect(model.bullseyes).toEqual([{ side: 'blue', pos: [36.0, 36.0] }])
+    expect(model.players).toEqual([])
+    expect(model.support).toEqual([])
+    expect(model.convoys).toEqual([])
+    expect(model.ejected).toEqual([])
+    expect(model.center).not.toBeNull()
+  })
+
+  it('survives an empty block, a missing block and Lua empty tables sent as objects', () => {
+    expect(buildMapModel({}).zones).toEqual([])
+    expect(buildMapModel(undefined).center).toBeNull()
+    const odd = { zones: {}, front: {}, players: {}, support: {}, bullseye: [] } as unknown as CampaignSitac
+    expect(buildMapModel(odd).zones).toEqual([])
+  })
+
+  it('skips malformed entries and unknown zone names', () => {
+    const model = buildMapModel({
+      zones: [{ name: 'A', lat: 1, lon: 2 }, { name: 'B', lat: 'x' as unknown as number, lon: 2 }],
+      connections: [['A', 'B'], ['A', 'Nowhere']],
+      front: [[[1, 2]]] as unknown as CampaignSitac['front'],
+      territory: [{ owner: 'blue', polygon: [[1, 2], [3, 4]] }],
+    })
+
+    expect(model.zones.map((z) => z.name)).toEqual(['A'])
+    expect(model.connections).toEqual([])
+    expect(model.front).toEqual([])
+    expect(model.territory).toEqual([])
+  })
+
+  it('reads the full view: players, convoys, support tracks; a destroyed tanker is not drawn', () => {
+    const model = buildMapModel({
+      ...PUBLIC_SITAC,
+      players: [{ playerName: 'Zip', coalition: 'blue', unitType: 'A-10C_2', latitude: 36.5, longitude: 36.9 }],
+      convoys: [{ side: 'red', from: 'Kafr Naya', to: 'Minakh', units: 3 }],
+      support: [
+        { name: 'Arco', kind: 'tanker_boom', side: 'blue', latitude: 36.2, longitude: 36.6, alive: true,
+          route: [[36.2, 36.0], [36.2, 36.6]], orbit: [[36.2, 36.6], [36.3, 36.7]] },
+        { name: 'Texaco', alive: false },
+      ],
+    })
+
+    expect(model.players[0]).toMatchObject({ name: 'Zip', color: '#3b82f6' })
+    expect(model.convoys[0]).toMatchObject({ units: 3, side: 'red' })
+    expect(model.support.map((s) => s.name)).toEqual(['Arco'])
+    expect(model.support[0].route).toHaveLength(2)
+    expect(model.support[0].orbit).toHaveLength(2)
+  })
+})
+
+describe('freshnessState', () => {
+  it('is quiet for a fresh save on a running server', () => {
+    expect(freshnessState({ stale: false, server_status: 'Running' })).toBeNull()
+  })
+  it('says the server is stopped, whatever the staleness', () => {
+    expect(freshnessState({ stale: true, server_status: 'Shutdown' })).toBe('stopped')
+  })
+  it('flags stale data on a running or paused server', () => {
+    expect(freshnessState({ stale: true, server_status: 'Running' })).toBe('stale')
+    expect(freshnessState({ stale: true, server_status: 'Paused' })).toBe('stale')
+  })
+})

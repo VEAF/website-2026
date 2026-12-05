@@ -1,0 +1,126 @@
+// The campaign map (SITAC): the bot's `sitac` block as the backend forwards it.
+// Every key but the public ones is absent from the `public` view, so everything is optional.
+
+export type CampaignView = 'public' | 'full'
+export type CampaignSide = 'blue' | 'red' | 'neutral'
+export type LatLon = [number, number]
+
+export interface CampaignListItem {
+  key: string
+  server_name: string
+  campaign: string
+  theatre: string | null
+  kind: string | null
+  updated_at: string | null
+  server_status: string | null
+  server_label: string | null
+}
+
+export interface CampaignZone {
+  name: string
+  kind?: string
+  lat: number
+  lon: number
+  owner?: string
+  waypoint?: number
+  awake?: boolean
+  capture?: { side?: string; seconds?: number }
+  garrison?: { alive?: number; total?: number }
+  structures?: { standing?: number; total?: number }
+}
+
+export interface CampaignConvoy {
+  side?: string
+  from: string
+  to: string
+  units?: number
+}
+
+export interface CampaignTerritoryCell {
+  zone?: string
+  owner?: string
+  polygon: LatLon[]
+}
+
+export interface CampaignPlayer {
+  coalition?: string
+  unitType?: string
+  playerName?: string
+  latitude: number
+  longitude: number
+  altitude?: number
+}
+
+export interface CampaignEjectedPilot {
+  playerName?: string
+  latitude: number
+  longitude: number
+  altitude?: number
+  lostCredits?: number
+}
+
+export interface CampaignMission {
+  title?: string
+  isRunning?: boolean
+  kind?: string
+  zone?: string
+  reward?: number
+}
+
+export interface CampaignSupport {
+  name: string
+  kind?: string
+  side?: string
+  latitude?: number
+  longitude?: number
+  altitude?: number
+  frequency?: number
+  tacan?: string
+  alive?: boolean
+  route?: LatLon[]
+  orbit?: LatLon[]
+}
+
+export interface CampaignBullseye {
+  lat: number
+  lon: number
+}
+
+export interface CampaignSitac {
+  theatre?: string
+  campaign?: string
+  updated?: number
+  zones?: CampaignZone[]
+  connections?: [string, string][]
+  convoys?: CampaignConvoy[]
+  front?: [LatLon, LatLon][]
+  territory?: CampaignTerritoryCell[]
+  sides?: Record<string, { credits?: number; resources?: number }>
+  players?: CampaignPlayer[]
+  playerStats?: Record<string, Record<string, number>>
+  ejectedPilots?: CampaignEjectedPilot[]
+  missions?: CampaignMission[]
+  support?: CampaignSupport[]
+  bullseye?: Record<string, CampaignBullseye>
+}
+
+export interface CampaignData {
+  key: string
+  server_name: string | null
+  campaign: string | null
+  theatre: string | null
+  kind: string | null
+  view: CampaignView
+  updated_at: string | null
+  age_seconds: number | null
+  stale: boolean
+  server_status: string | null
+  sitac: CampaignSitac
+}
+
+export interface DiscordRoleMapping {
+  id: number
+  discord_role_id: string
+  label: string
+  role: string
+}
