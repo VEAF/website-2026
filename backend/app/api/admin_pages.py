@@ -6,7 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.auth.dependencies import require_admin
+from app.auth.dependencies import require_admin_or_pages_key
 from app.database import get_db
 from app.models.content import Page, PageBlock
 from app.models.user import User
@@ -61,7 +61,7 @@ async def list_pages(
     restriction: int | None = Query(None),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
-    user: User = Depends(require_admin),
+    _auth: User | None = Depends(require_admin_or_pages_key),
     db: AsyncSession = Depends(get_db),
 ):
     query = select(Page)
@@ -94,7 +94,7 @@ async def list_pages(
 @router.post("", response_model=AdminPageOut, status_code=status.HTTP_201_CREATED)
 async def create_page(
     data: PageCreate,
-    user: User = Depends(require_admin),
+    _auth: User | None = Depends(require_admin_or_pages_key),
     db: AsyncSession = Depends(get_db),
 ):
     now = datetime.now(UTC)
@@ -128,7 +128,7 @@ async def create_page(
 @router.get("/{page_id}", response_model=AdminPageOut)
 async def get_page(
     page_id: int,
-    user: User = Depends(require_admin),
+    _auth: User | None = Depends(require_admin_or_pages_key),
     db: AsyncSession = Depends(get_db),
 ):
     result = await db.execute(select(Page).where(Page.id == page_id).options(selectinload(Page.blocks)))
@@ -142,7 +142,7 @@ async def get_page(
 async def update_page(
     page_id: int,
     data: PageUpdate,
-    user: User = Depends(require_admin),
+    _auth: User | None = Depends(require_admin_or_pages_key),
     db: AsyncSession = Depends(get_db),
 ):
     result = await db.execute(select(Page).where(Page.id == page_id).options(selectinload(Page.blocks)))
@@ -175,7 +175,7 @@ async def update_page(
 @router.delete("/{page_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_page(
     page_id: int,
-    user: User = Depends(require_admin),
+    _auth: User | None = Depends(require_admin_or_pages_key),
     db: AsyncSession = Depends(get_db),
 ):
     result = await db.execute(select(Page).where(Page.id == page_id).options(selectinload(Page.blocks)))
@@ -204,7 +204,7 @@ async def _get_page_with_blocks(page_id: int, db: AsyncSession) -> Page:
 async def create_block(
     page_id: int,
     data: PageBlockCreate,
-    user: User = Depends(require_admin),
+    _auth: User | None = Depends(require_admin_or_pages_key),
     db: AsyncSession = Depends(get_db),
 ):
     page = await _get_page_with_blocks(page_id, db)
@@ -232,7 +232,7 @@ async def update_block(
     page_id: int,
     block_id: int,
     data: PageBlockUpdate,
-    user: User = Depends(require_admin),
+    _auth: User | None = Depends(require_admin_or_pages_key),
     db: AsyncSession = Depends(get_db),
 ):
     page = await _get_page_with_blocks(page_id, db)
@@ -257,7 +257,7 @@ async def update_block(
 async def delete_block(
     page_id: int,
     block_id: int,
-    user: User = Depends(require_admin),
+    _auth: User | None = Depends(require_admin_or_pages_key),
     db: AsyncSession = Depends(get_db),
 ):
     page = await _get_page_with_blocks(page_id, db)

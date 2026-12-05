@@ -1,8 +1,11 @@
-from fastapi import Depends, HTTPException, status
+import hmac
+
+from fastapi import Depends, Header, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.jwt import decode_token
+from app.config import settings
 from app.database import get_db
 from app.models.user import User
 
@@ -62,3 +65,23 @@ def require_admin(user: User = Depends(get_current_user)) -> User:
     if not user.is_admin:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required")
     return user
+
+
+async def require_admin_or_pages_key(
+    x_api_key: str | None = Header(None, alias="X-API-Key"),
+    credentials: HTTPAuthorizationCredentials | None = Depends(security),
+    db: AsyncSession = Depends(get_db),
+) -> User | None:
+    """Pages admin access: either the API_PAGES_KEY in the X-API-Key header, or a site admin JWT.
+
+    Returns the admin user for a JWT, None for the API key. A wrong key is refused outright,
+    even when a valid JWT is also sent, so a misconfigured client fails loudly.
+    """
+    if x_api_key is not None:
+        expected = settings.API_PAGES_KEY.get_secret_value()
+        if not expected or not hmac.compare_digest(x_api_key.encode(), expected.encode()):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid API key")
+        return None
+
+    user = await get_current_user(credentials, db)
+    return require_admin(user)
