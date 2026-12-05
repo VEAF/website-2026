@@ -1,5 +1,8 @@
 ## next release
 
+- ADDED pages - restrict a page to Discord roles (`discord_roles`): the user also needs one of them on the VEAF Discord server, read by the site's bot; pages a user cannot open are hidden from the menu
+- ADDED system - API key for the pages admin endpoints (`API_PAGES_KEY`, sent as `X-API-Key`), used by VEAF-Servers to publish doc pages
+- CHANGED opengraph - link previews no longer quote the content of a restricted page
 - REMOVED teamspeak - TeamSpeak page, menu item type and server scan: VEAF no longer uses TeamSpeak (voice goes through Discord, and SRS in flight); `/teamspeak` now redirects to `/discord`
 
 

@@ -3,6 +3,7 @@ import { ref, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { getAdminPages, createAdminPage, updateAdminPage, deleteAdminPage } from '@/api/pages'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
+import { parseRoleList } from '@/utils/format'
 import type { Page } from '@/types/api'
 import { useConfirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
@@ -37,6 +38,7 @@ const pageForm = ref({
   enabled: false,
   restriction: 0,
 })
+const discordRolesInput = ref('')
 
 function slugify(value: string): string {
   return value
@@ -141,6 +143,7 @@ function openNew() {
   routeManuallyEdited.value = false
   editingPageId.value = null
   pageForm.value = { title: '', route: '', path: '', enabled: false, restriction: 0 }
+  discordRolesInput.value = ''
   showForm.value = true
 }
 
@@ -153,17 +156,19 @@ function openEdit(p: Page) {
     enabled: p.enabled,
     restriction: p.restriction,
   }
+  discordRolesInput.value = (p.discord_roles ?? []).join(', ')
   showForm.value = true
 }
 
 async function handleSubmit() {
   loading.value = true
+  const payload = { ...pageForm.value, discord_roles: parseRoleList(discordRolesInput.value) }
   try {
     if (editingPageId.value) {
-      await updateAdminPage(editingPageId.value, pageForm.value)
+      await updateAdminPage(editingPageId.value, payload)
       toast.success('Page modifiée avec succès')
     } else {
-      await createAdminPage(pageForm.value)
+      await createAdminPage(payload)
       toast.success('Page créée avec succès')
     }
     showForm.value = false
@@ -288,6 +293,15 @@ onMounted(loadPages)
           </div>
         </div>
 
+        <div>
+          <label class="label">Rôles Discord</label>
+          <input v-model="discordRolesInput" type="text" class="input" placeholder="ex : Admin serveurs, Bureau" />
+          <p class="text-xs text-gray-500 mt-1">
+            Noms exacts des rôles du Discord VEAF, séparés par des virgules. Vide : pas d'exigence. Sinon, il faut en plus
+            l'un de ces rôles (un admin du site voit tout).
+          </p>
+        </div>
+
         <div class="flex justify-end space-x-3">
           <button type="button" class="btn-secondary" @click="showForm = false">
             <i class="fa-solid fa-xmark mr-1"></i>Annuler
@@ -333,7 +347,12 @@ onMounted(loadPages)
                 {{ p.enabled ? 'Oui' : 'Non' }}
               </span>
             </td>
-            <td class="p-2 text-xs">{{ restrictionLabels[p.restriction] ?? '-' }}</td>
+            <td class="p-2 text-xs">
+              {{ restrictionLabels[p.restriction] ?? '-' }}
+              <span v-if="p.discord_roles?.length" class="block text-gray-500" :title="p.discord_roles.join(', ')">
+                <i class="fa-brands fa-discord mr-1"></i>{{ p.discord_roles.join(', ') }}
+              </span>
+            </td>
             <td class="p-2 text-xs">{{ formatDate(p.updated_at) }}</td>
             <td class="p-2 space-x-3">
               <a :href="'/' + p.path" target="_blank" class="text-veaf-600 hover:text-veaf-800 text-sm" title="Ouvrir la page">

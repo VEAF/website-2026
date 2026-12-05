@@ -78,6 +78,7 @@ All backend configuration is in `backend.env`. See `backend.env.dist` for the fu
 | `DISCORD_CLIENT_SECRET` | No | Discord OAuth2 client secret |
 | `DISCORD_BOT_TOKEN` | No | Discord bot token — enables voice channel display (see below) |
 | `DISCORD_GUILD_ID` | No | Discord server (guild) ID — required with `DISCORD_BOT_TOKEN` |
+| `API_PAGES_KEY` | No | API key for the pages admin endpoints, sent as `X-API-Key` (see below); empty = disabled |
 
 ### Compose Variables
 
@@ -103,6 +104,24 @@ DISCORD_GUILD_ID=123456789012345678
 ```
 
 The backend runs a Discord Gateway bot that receives voice state updates in real-time. If these variables are not set, the feature is simply disabled.
+
+### Pages API key and Discord roles
+
+VEAF-Servers publishes its doc pages through the pages admin endpoints (`/api/admin/pages`) with an API key, instead of an admin login.
+The key opens these endpoints only: every other admin endpoint still needs an admin login.
+
+1. Generate the key, from a checkout of the VEAF-Servers repository: `python -m veafservers site-key`.
+2. Set it in `backend.env`: `API_PAGES_KEY=<the key>`.
+3. Restart the backend: `./update.sh` (or `docker compose up -d backend`).
+4. Give the same key to VEAF-Servers, as its instructions say. The client sends it in the `X-API-Key` header.
+
+To turn the key off, empty `API_PAGES_KEY` and restart. A wrong key gets a `401`.
+
+A page can also be restricted to Discord roles (field "Rôles Discord" in the pages admin, `discord_roles` in the API): a user must then have a linked Discord account and one of these roles on the VEAF Discord server, on top of the access level. Site admins see every page.
+Role names must match exactly (case included). A name carried by more than one role of the Discord server never grants access, since it cannot tell which role was meant: keep the names used for pages unique.
+The roles are read by the Discord bot above (`DISCORD_BOT_TOKEN`, `DISCORD_GUILD_ID`), through the Discord REST API, with a cache of 3 minutes for a member's roles and 5 minutes for the role names.
+The bot only needs to be on the VEAF server: reading one member and the role list needs no intent and no permission (the Server Members Intent only gates member lists).
+If the bot is not configured or Discord does not answer, the pages restricted to Discord roles are refused (and hidden from the menu), and the backend logs `Discord role lookup failed`.
 
 ### Rate limiting
 

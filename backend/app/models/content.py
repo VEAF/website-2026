@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -71,6 +71,8 @@ class Page(Base):
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC))
     enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     restriction: Mapped[int] = mapped_column(Integer, default=LEVEL_ALL)
+    # Discord role names: when not empty, the user also needs one of them on the VEAF Discord server
+    discord_roles: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]", nullable=False)
 
     blocks: Mapped[list["PageBlock"]] = relationship("PageBlock", back_populates="page", cascade="all, delete-orphan", order_by="PageBlock.number")
 

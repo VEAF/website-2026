@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     API_DCSSERVERBOT_URL: str = "http://dcs.veaf.org:9876"
     API_DCSSERVERBOT_KEY: SecretStr = ""
 
+    # API key accepted (X-API-Key header) on the pages admin endpoints only. Empty = disabled.
+    API_PAGES_KEY: SecretStr = ""
+
     # Discord OAuth2
     DISCORD_CLIENT_ID: str = ""
     DISCORD_CLIENT_SECRET: SecretStr = ""

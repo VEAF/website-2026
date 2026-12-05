@@ -111,7 +111,8 @@ async def opengraph(path: str = Query("/"), db: AsyncSession = Depends(get_db)):
         if page:
             title = f"{page.title} - {SITE_NAME}"
             desc = DEFAULT_DESCRIPTION
-            if page.blocks:
+            # Link previews are public: only quote the content of a page anyone may read
+            if page.blocks and page.restriction == Page.LEVEL_ALL and not page.discord_roles:
                 first_block = next((b for b in page.blocks if b.enabled), None)
                 if first_block and first_block.content:
                     desc = _strip_markdown(first_block.content)
