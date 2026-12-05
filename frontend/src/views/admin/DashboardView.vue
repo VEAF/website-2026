@@ -74,7 +74,7 @@ onMounted(async () => {
       </RouterLink>
       <RouterLink to="/admin/discord-roles" class="card text-center hover:shadow-md transition-shadow">
         <div class="text-veaf-400 mb-2"><i class="fa-brands fa-discord text-2xl"></i></div>
-        <div class="text-sm text-gray-900 mt-4">Rôles Discord</div>
+        <div class="text-sm text-gray-900 mt-4">RÃ´les Discord</div>
       </RouterLink>
       <RouterLink to="/admin/players" class="card text-center hover:shadow-md transition-shadow">
         <div class="text-veaf-400 mb-2"><i class="fa-solid fa-id-card text-2xl"></i></div>

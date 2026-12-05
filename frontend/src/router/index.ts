@@ -297,7 +297,7 @@ const router = createRouter({
         requiresAdmin: true,
         breadcrumb: [
           { label: 'Administration', to: 'admin', icon: 'fa-solid fa-screwdriver-wrench' },
-          { label: 'Rôles Discord' },
+          { label: 'RÃ´les Discord' },
         ],
       },
     },

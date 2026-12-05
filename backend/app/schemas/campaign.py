@@ -47,3 +47,8 @@ class DiscordRoleMappingOut(BaseModel):
     role: str
 
     model_config = {"from_attributes": True}
+
+
+class DiscordRoleMappingListOut(BaseModel):
+    items: list[DiscordRoleMappingOut]
+    total: int

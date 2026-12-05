@@ -159,7 +159,7 @@ The `/campaign` page draws the dynamic campaign map from the DCSServerBot `campa
 
 - The bot serves two views of the same data: `public` (zones, front, territory, connections, bullseye) and `full` (also players, tanker tracks, garrisons, credits, missions).
 - The **backend** picks the view: `full` only for a user holding the website role `ROLE_CAMPAIGN_MAP`, `public` for everyone else, logged in or not. The page never sends a `view` and the backend would ignore it.
-- Give the role by hand (Administration > Utilisateurs) or from Discord: in Administration > Rôles Discord, map a Discord role id to `ROLE_CAMPAIGN_MAP`. The role is then granted or removed at login and every hour from the member's roles on the VEAF Discord server (`DISCORD_BOT_TOKEN`, `DISCORD_GUILD_ID`; the member needs a linked Discord account). A role listed in that table is managed by Discord, so a hand-given one disappears at the next sync when the member lacks the Discord role.
+- Give the role by hand (Administration > Utilisateurs) or from Discord: in Administration > RÃ´les Discord, map a Discord role id to `ROLE_CAMPAIGN_MAP`. The role is then granted or removed at login and every hour from the member's roles on the VEAF Discord server (`DISCORD_BOT_TOKEN`, `DISCORD_GUILD_ID`; the member needs a linked Discord account). A role listed in that table is managed by Discord, so a hand-given one disappears at the next sync when the member lacks the Discord role.
 - The sitac block is cached 30 s per view, the campaign list 1 min. Bot errors keep their `reason` (`unknown_campaign`, `no_sitac_block`, `state_missing`, ...) and the page shows a message.
 
 ---

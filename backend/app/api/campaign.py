@@ -3,8 +3,8 @@
 import logging
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_optional_user, require_admin
@@ -17,6 +17,7 @@ from app.schemas.campaign import (
     CampaignOut,
     CampaignSitacOut,
     DiscordRoleMappingIn,
+    DiscordRoleMappingListOut,
     DiscordRoleMappingOut,
 )
 from app.services import dcsbot as dcsbot_service
@@ -86,10 +87,19 @@ async def get_campaign(key: str, user: User | None = Depends(get_optional_user))
 admin_router = APIRouter(prefix="/admin/discord-roles", tags=["admin-discord-roles"])
 
 
-@admin_router.get("", response_model=list[DiscordRoleMappingOut])
-async def list_mappings(user: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
-    rows = await db.execute(select(DiscordRoleMapping).order_by(DiscordRoleMapping.id))
-    return list(rows.scalars())
+@admin_router.get("", response_model=DiscordRoleMappingListOut)
+async def list_mappings(
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=100),
+    user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    query = select(DiscordRoleMapping)
+    total = (await db.execute(select(func.count()).select_from(query.subquery()))).scalar_one()
+    rows = await db.execute(query.order_by(DiscordRoleMapping.id).offset(skip).limit(limit))
+    return DiscordRoleMappingListOut(
+        items=[DiscordRoleMappingOut.model_validate(m) for m in rows.scalars()], total=total
+    )
 
 
 @admin_router.post("", response_model=DiscordRoleMappingOut, status_code=status.HTTP_201_CREATED)

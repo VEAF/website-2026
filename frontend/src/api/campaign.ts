@@ -15,8 +15,10 @@ export async function getCampaign(key: string): Promise<CampaignData> {
 // --- Admin: Discord role -> website role ---
 
 export async function getDiscordRoleMappings(): Promise<DiscordRoleMapping[]> {
-  const { data } = await apiClient.get<DiscordRoleMapping[]>('/admin/discord-roles')
-  return data
+  const { data } = await apiClient.get<{ items: DiscordRoleMapping[]; total: number }>('/admin/discord-roles', {
+    params: { limit: 100 },
+  })
+  return data.items
 }
 
 export async function createDiscordRoleMapping(payload: {

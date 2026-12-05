@@ -411,7 +411,8 @@ async def test_admin_manages_the_mapping(client: AsyncClient, db_session: AsyncS
     # THEN
     assert created.status_code == 201
     assert duplicate.status_code == 409
-    assert [m["discord_role_id"] for m in listed.json()] == [ROLE_ID]
+    assert listed.json()["total"] == 1
+    assert [m["discord_role_id"] for m in listed.json()["items"]] == [ROLE_ID]
     assert deleted.status_code == 204
 
 
