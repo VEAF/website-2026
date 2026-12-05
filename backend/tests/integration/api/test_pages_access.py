@@ -11,7 +11,7 @@ from app.models.content import MenuItem, Page
 from app.models.user import User
 from app.services import discord_roles
 from app.services.discord_roles import DiscordUnavailableError
-from tests.factories import AdminFactory, UserFactory, MenuItemFactory, PageBlockFactory, PageFactory
+from tests.factories import AdminFactory, MenuItemFactory, PageBlockFactory, PageFactory, UserFactory
 
 KEY = "s3cret-pages-key"
 
@@ -86,7 +86,9 @@ async def test_pages_admin_key_covers_block_endpoints(client: AsyncClient, db_se
     headers = {"X-API-Key": pages_key}
 
     # WHEN
-    created = await client.post(f"/api/admin/pages/{page.id}/blocks", json={"content": "x", "number": 1}, headers=headers)
+    created = await client.post(
+        f"/api/admin/pages/{page.id}/blocks", json={"content": "x", "number": 1}, headers=headers
+    )
     block_id = created.json()["blocks"][0]["id"]
     updated = await client.put(
         f"/api/admin/pages/{page.id}/blocks/{block_id}", json={"content": "y", "number": 1, "enabled": True},
