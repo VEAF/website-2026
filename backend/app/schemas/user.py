@@ -42,6 +42,7 @@ class UserProfileOut(UserPublic):
 
 class UserMe(UserPublic):
     email: EmailStr
+    discord_linked: bool = False
     roles: list[str] = Field(default_factory=list)
     need_presentation: bool
     cadet_flights: int

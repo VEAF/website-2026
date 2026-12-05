@@ -1,12 +1,15 @@
 """Integration tests for auth endpoints."""
 
 from unittest.mock import AsyncMock, MagicMock, patch
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 from httpx import AsyncClient
 from pydantic import SecretStr
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.jwt import create_access_token
 from app.config import settings
 from app.models.user import User
 from app.utils.cache import discord_oauth_states
@@ -178,7 +181,7 @@ async def test_discord_callback_invalid_state(client: AsyncClient):
 async def test_discord_callback_creates_new_user(client: AsyncClient, db_session: AsyncSession):
     # GIVEN
     state = "test-state-new-user"
-    discord_oauth_states[state] = True
+    discord_oauth_states[state] = {"intent": "login"}
 
     original_id = settings.DISCORD_CLIENT_ID
     original_secret = settings.DISCORD_CLIENT_SECRET
@@ -219,7 +222,7 @@ async def test_discord_callback_links_existing_user_by_email(client: AsyncClient
     await db_session.flush()
 
     state = "test-state-link"
-    discord_oauth_states[state] = True
+    discord_oauth_states[state] = {"intent": "login"}
 
     original_id = settings.DISCORD_CLIENT_ID
     original_secret = settings.DISCORD_CLIENT_SECRET
@@ -257,7 +260,7 @@ async def test_discord_callback_logs_in_existing_linked_user(client: AsyncClient
     await db_session.flush()
 
     state = "test-state-existing"
-    discord_oauth_states[state] = True
+    discord_oauth_states[state] = {"intent": "login"}
 
     original_id = settings.DISCORD_CLIENT_ID
     original_secret = settings.DISCORD_CLIENT_SECRET
@@ -289,7 +292,7 @@ async def test_discord_callback_logs_in_existing_linked_user(client: AsyncClient
 async def test_discord_callback_rejects_unverified_email(client: AsyncClient):
     # GIVEN
     state = "test-state-unverified"
-    discord_oauth_states[state] = True
+    discord_oauth_states[state] = {"intent": "login"}
 
     original_id = settings.DISCORD_CLIENT_ID
     original_secret = settings.DISCORD_CLIENT_SECRET
@@ -334,3 +337,263 @@ async def test_login_rejects_user_without_password(client: AsyncClient, db_sessi
 
     # THEN
     assert response.status_code == 401
+
+
+# --- Discord account linking (profile button) ---
+
+
+@pytest.fixture
+def discord_configured():
+    original_id = settings.DISCORD_CLIENT_ID
+    original_secret = settings.DISCORD_CLIENT_SECRET
+    settings.DISCORD_CLIENT_ID = "test-client-id"
+    settings.DISCORD_CLIENT_SECRET = SecretStr("test-secret")
+    yield
+    settings.DISCORD_CLIENT_ID = original_id
+    settings.DISCORD_CLIENT_SECRET = original_secret
+
+
+def _discord_http_mock(user_data=None):
+    mock_client = AsyncMock()
+    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+    mock_client.__aexit__ = AsyncMock(return_value=False)
+    mock_client.post = AsyncMock(return_value=_mock_httpx_post())
+    mock_client.get = AsyncMock(return_value=_mock_httpx_get(user_data=user_data))
+    return mock_client
+
+
+def _bearer(user: User) -> dict:
+    return {"Authorization": f"Bearer {create_access_token(user.id, user.get_roles_list())}"}
+
+
+async def _post_callback(client: AsyncClient, state: str, headers: dict | None = None, user_data=None):
+    with patch("app.api.auth.httpx.AsyncClient", return_value=_discord_http_mock(user_data)):
+        return await client.post(
+            "/api/auth/discord/callback", json={"code": "auth_code_123", "state": state}, headers=headers or {}
+        )
+
+
+@pytest.mark.asyncio
+async def test_discord_callback_flags_new_account(client: AsyncClient, db_session: AsyncSession, discord_configured):
+    # GIVEN
+    state = "test-state-created-flag"
+    discord_oauth_states[state] = {"intent": "login"}
+
+    # WHEN
+    response = await _post_callback(client, state)
+
+    # THEN
+    assert response.status_code == 200
+    data = response.json()
+    assert data["intent"] == "login"
+    assert data["created"] is True
+
+
+@pytest.mark.asyncio
+async def test_discord_callback_existing_account_not_flagged_new(
+    client: AsyncClient, db_session: AsyncSession, discord_configured
+):
+    # GIVEN
+    user = UserFactory(email="other@veaf.org", nickname="Known", discord_id="123456789012345678")
+    db_session.add(user)
+    await db_session.flush()
+    state = "test-state-not-created"
+    discord_oauth_states[state] = {"intent": "login"}
+
+    # WHEN
+    response = await _post_callback(client, state)
+
+    # THEN
+    assert response.status_code == 200
+    assert response.json()["created"] is False
+
+
+@pytest.mark.asyncio
+async def test_discord_link_authorize_requires_login(client: AsyncClient, discord_configured):
+    # WHEN
+    response = await client.get("/api/auth/discord/link/authorize")
+
+    # THEN
+    assert response.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_discord_link_authorize_keeps_user_server_side(
+    client: AsyncClient, db_session: AsyncSession, discord_configured
+):
+    # GIVEN
+    user = UserFactory(email="pilot@veaf.org", nickname="Pilot", discord_id=None)
+    db_session.add(user)
+    await db_session.flush()
+
+    # WHEN
+    response = await client.get("/api/auth/discord/link/authorize", headers=_bearer(user))
+
+    # THEN - the browser only sees an opaque state; intent and user stay in the server cache
+    assert response.status_code == 200
+    query = parse_qs(urlparse(response.json()["authorization_url"]).query)
+    assert query["scope"] == ["identify"]
+    state = query["state"][0]
+    assert discord_oauth_states[state] == {"intent": "link", "user_id": user.id}
+
+
+@pytest.mark.asyncio
+async def test_discord_link_authorize_refused_when_already_linked(
+    client: AsyncClient, db_session: AsyncSession, discord_configured
+):
+    # GIVEN
+    user = UserFactory(email="pilot@veaf.org", nickname="Pilot", discord_id="555")
+    db_session.add(user)
+    await db_session.flush()
+
+    # WHEN
+    response = await client.get("/api/auth/discord/link/authorize", headers=_bearer(user))
+
+    # THEN
+    assert response.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_discord_link_sets_discord_on_current_user(
+    client: AsyncClient, db_session: AsyncSession, discord_configured
+):
+    # GIVEN - site email differs from the Discord email: the login flow would have made a duplicate
+    user = UserFactory(email="site@veaf.org", nickname="SitePilot", discord_id=None, discord=None)
+    db_session.add(user)
+    await db_session.flush()
+    state = "test-state-link-ok"
+    discord_oauth_states[state] = {"intent": "link", "user_id": user.id}
+    users_before = await db_session.scalar(select(func.count()).select_from(User))
+
+    # WHEN
+    response = await _post_callback(client, state, headers=_bearer(user))
+
+    # THEN
+    assert response.status_code == 200
+    data = response.json()
+    assert data["intent"] == "link"
+    assert data["access_token"] is None
+    assert data["discord"] == "Test Pilot"
+    await db_session.refresh(user)
+    assert user.discord_id == "123456789012345678"
+    assert user.discord == "Test Pilot"
+    assert user.email == "site@veaf.org"
+    assert await db_session.scalar(select(func.count()).select_from(User)) == users_before
+    assert state not in discord_oauth_states
+
+    me = await client.get("/api/users/me", headers=_bearer(user))
+    assert me.json()["discord_linked"] is True
+
+
+@pytest.mark.asyncio
+async def test_discord_link_does_not_need_discord_email(
+    client: AsyncClient, db_session: AsyncSession, discord_configured
+):
+    # GIVEN - the link flow only asks for the "identify" scope: no email comes back
+    user = UserFactory(email="site@veaf.org", nickname="SitePilot", discord_id=None)
+    db_session.add(user)
+    await db_session.flush()
+    state = "test-state-link-noemail"
+    discord_oauth_states[state] = {"intent": "link", "user_id": user.id}
+    no_email = {"id": "123456789012345678", "username": "testpilot", "global_name": None}
+
+    # WHEN
+    response = await _post_callback(client, state, headers=_bearer(user), user_data=no_email)
+
+    # THEN
+    assert response.status_code == 200
+    await db_session.refresh(user)
+    assert user.discord_id == "123456789012345678"
+    assert user.discord == "testpilot"
+
+
+@pytest.mark.asyncio
+async def test_discord_link_refused_when_discord_on_another_account(
+    client: AsyncClient, db_session: AsyncSession, discord_configured
+):
+    # GIVEN
+    owner = UserFactory(email="owner@veaf.org", nickname="Owner", discord_id="123456789012345678", discord="Old")
+    user = UserFactory(email="site@veaf.org", nickname="SitePilot", discord_id=None, discord=None)
+    db_session.add_all([owner, user])
+    await db_session.flush()
+    state = "test-state-link-taken"
+    discord_oauth_states[state] = {"intent": "link", "user_id": user.id}
+
+    # WHEN
+    response = await _post_callback(client, state, headers=_bearer(user))
+
+    # THEN - refused, nothing moved
+    assert response.status_code == 409
+    assert "admin" in response.json()["detail"]
+    await db_session.refresh(owner)
+    await db_session.refresh(user)
+    assert owner.discord_id == "123456789012345678"
+    assert owner.discord == "Old"
+    assert user.discord_id is None
+
+
+@pytest.mark.asyncio
+async def test_discord_link_refused_when_not_logged_in(
+    client: AsyncClient, db_session: AsyncSession, discord_configured
+):
+    # GIVEN
+    user = UserFactory(email="site@veaf.org", nickname="SitePilot", discord_id=None)
+    db_session.add(user)
+    await db_session.flush()
+    state = "test-state-link-anon"
+    discord_oauth_states[state] = {"intent": "link", "user_id": user.id}
+
+    # WHEN
+    response = await _post_callback(client, state)
+
+    # THEN - refused, state kept so the frontend can replay the call once logged in again
+    assert response.status_code == 401
+    await db_session.refresh(user)
+    assert user.discord_id is None
+    assert state in discord_oauth_states
+
+
+@pytest.mark.asyncio
+async def test_discord_link_replayed_after_token_refresh(
+    client: AsyncClient, db_session: AsyncSession, discord_configured
+):
+    # GIVEN - the access token expired during the Discord round trip: first call is anonymous
+    user = UserFactory(email="site@veaf.org", nickname="SitePilot", discord_id=None)
+    db_session.add(user)
+    await db_session.flush()
+    state = "test-state-link-replay"
+    discord_oauth_states[state] = {"intent": "link", "user_id": user.id}
+    first = await _post_callback(client, state)
+
+    # WHEN - the frontend refreshes its token and replays the same call
+    response = await _post_callback(client, state, headers=_bearer(user))
+
+    # THEN
+    assert first.status_code == 401
+    assert response.status_code == 200
+    await db_session.refresh(user)
+    assert user.discord_id == "123456789012345678"
+    assert state not in discord_oauth_states
+
+
+@pytest.mark.asyncio
+async def test_discord_link_refused_for_another_logged_in_user(
+    client: AsyncClient, db_session: AsyncSession, discord_configured
+):
+    # GIVEN - a link started by "starter", completed in the browser of "victim"
+    starter = UserFactory(email="starter@veaf.org", nickname="Starter", discord_id=None)
+    victim = UserFactory(email="victim@veaf.org", nickname="Victim", discord_id=None)
+    db_session.add_all([starter, victim])
+    await db_session.flush()
+    state = "test-state-link-other"
+    discord_oauth_states[state] = {"intent": "link", "user_id": starter.id}
+
+    # WHEN
+    response = await _post_callback(client, state, headers=_bearer(victim))
+
+    # THEN
+    assert response.status_code == 401
+    await db_session.refresh(starter)
+    await db_session.refresh(victim)
+    assert starter.discord_id is None
+    assert victim.discord_id is None

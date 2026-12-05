@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel, EmailStr
 
 
@@ -37,3 +39,17 @@ class DiscordAuthUrlResponse(BaseModel):
 class DiscordCallbackRequest(BaseModel):
     code: str
     state: str
+
+
+class DiscordCallbackResponse(BaseModel):
+    """Outcome of the Discord OAuth callback.
+
+    intent "login": access_token is set; created tells the frontend a new account was just made.
+    intent "link": the Discord account was linked to the logged-in user; no new token is issued.
+    """
+
+    intent: Literal["login", "link"]
+    access_token: str | None = None
+    token_type: str = "bearer"
+    created: bool = False
+    discord: str | None = None

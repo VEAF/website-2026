@@ -3,6 +3,15 @@ export interface TokenResponse {
   token_type: string
 }
 
+/** Discord OAuth callback: "login" carries a token, "link" attaches Discord to the logged-in account. */
+export interface DiscordCallbackResponse {
+  intent: 'login' | 'link'
+  access_token: string | null
+  token_type: string
+  created: boolean
+  discord: string | null
+}
+
 export interface MenuItem {
   id: number
   label: string | null

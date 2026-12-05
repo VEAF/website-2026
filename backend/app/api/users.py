@@ -71,6 +71,7 @@ async def get_me(user: User = Depends(get_current_user), db: AsyncSession = Depe
         sim_dcs=user.sim_dcs,
         sim_bms=user.sim_bms,
         discord=user.discord,
+        discord_linked=user.discord_id is not None,
         forum=user.forum,
         created_at=user.created_at,
         roles=user.get_roles_list(),

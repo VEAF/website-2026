@@ -30,11 +30,15 @@ export const useAuthStore = defineStore('auth', () => {
     await fetchUser()
   }
 
-  async function loginWithDiscord(code: string, state: string) {
+  /** Complete a Discord OAuth round trip: a login (new token) or a link to the current account. */
+  async function completeDiscord(code: string, state: string) {
     const data = await authApi.discordCallback(code, state)
-    token.value = data.access_token
-    localStorage.setItem('access_token', data.access_token)
+    if (data.access_token) {
+      token.value = data.access_token
+      localStorage.setItem('access_token', data.access_token)
+    }
     await fetchUser()
+    return data
   }
 
   async function logout() {
@@ -55,5 +59,5 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  return { token, user, isAuthenticated, isAdmin, isMember, login, register, loginWithDiscord, logout, fetchUser }
+  return { token, user, isAuthenticated, isAdmin, isMember, login, register, completeDiscord, logout, fetchUser }
 })
