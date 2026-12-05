@@ -141,6 +141,28 @@ async def get_player_stats(ucid: str, discord_id: str | None, nicknames: tuple[s
         return None
 
 
+async def get_users_by_discord_id(discord_id: str) -> list[dict] | None:
+    """DCS accounts the bot knows for one Discord id (filled by /linkme), from /getuser.
+
+    Not cached: the caller is the hourly account-link task. None when the bot is unreachable or answers
+    something else than a list, so the caller can tell "no account" from "try again later".
+    """
+    try:
+        async with _client() as client:
+            resp = await client.post(
+                f"{settings.API_DCSSERVERBOT_URL}/serverapi/getuser", data={"discord_id": discord_id}
+            )
+            resp.raise_for_status()
+            data = resp.json()
+    except Exception:
+        logger.exception("Failed to fetch DCSServerBot users of Discord id %s", discord_id)
+        return None
+    if not isinstance(data, list):
+        logger.warning("DCSServerBot /getuser answered a %s, not a list", type(data).__name__)
+        return None
+    return [entry for entry in data if isinstance(entry, dict)]
+
+
 # --- Site statistics (/serverapi/stats/*) ---
 #
 # Since 3.0.5.4 the bot computes richer statistics every hour (mv_site_* views) for its own public
