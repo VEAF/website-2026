@@ -79,8 +79,8 @@ async def _link_one(db: AsyncSession, user: User, account: dict, report: LinkRep
         report.created += 1
     else:
         owner = (
-            await db.execute(select(User).where(User.player_id == player.id, User.id != user.id))
-        ).scalar_one_or_none()
+            (await db.execute(select(User).where(User.player_id == player.id, User.id != user.id))).scalars().first()
+        )  # first(): nothing stops two accounts from sharing a player
         if owner is not None:
             logger.warning(
                 "Player %s (UCID %s) of Discord account of user %s (%s) is already linked to user %s (%s): left as is",
@@ -110,7 +110,7 @@ async def link_players_by_discord(db: AsyncSession) -> LinkReport:
     pending = (
         await db.execute(
             select(User.id, User.discord_id)
-            .where(User.discord_id.is_not(None), User.player_id.is_(None))
+            .where(User.discord_id.is_not(None), User.discord_id != "", User.player_id.is_(None))
             .order_by(User.id)
         )
     ).all()

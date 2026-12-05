@@ -120,9 +120,10 @@ const hasNext = computed(() => data.value?.has_next ?? false)
                 <router-link
                   v-if="row.nickname"
                   :to="{ name: 'user-profile', params: { nickname: row.nickname } }"
+                  :title="`Nom DCS : ${row.name}`"
                   class="text-veaf-600 hover:text-veaf-800 hover:underline"
                 >
-                  {{ row.name }}
+                  {{ row.nickname }}
                 </router-link>
                 <span v-else>{{ row.name }}</span>
               </td>
