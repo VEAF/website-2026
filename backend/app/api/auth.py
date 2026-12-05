@@ -6,8 +6,10 @@ from urllib.parse import urlencode
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, Cookie, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.dependencies import get_current_user, get_optional_user
 from app.auth.jwt import create_access_token, create_refresh_token, decode_token
 from app.auth.password import hash_password, verify_password
 from app.config import settings
@@ -16,6 +18,7 @@ from app.models.user import User
 from app.schemas.auth import (
     DiscordAuthUrlResponse,
     DiscordCallbackRequest,
+    DiscordCallbackResponse,
     LoginRequest,
     RegisterRequest,
     ResetPasswordConfirm,
@@ -169,31 +172,77 @@ DISCORD_TOKEN_URL = "https://discord.com/api/oauth2/token"
 DISCORD_USER_URL = "https://discord.com/api/users/@me"
 
 
-@router.get("/discord/authorize", response_model=DiscordAuthUrlResponse)
-async def discord_authorize():
-    if not settings.DISCORD_CLIENT_ID:
-        raise HTTPException(status_code=status.HTTP_501_NOT_IMPLEMENTED, detail="Discord SSO is not configured")
+DISCORD_LINK_TAKEN_DETAIL = (
+    "Ce compte Discord est déjà lié à un autre compte du site. "
+    "Contacte un admin VEAF pour regrouper tes comptes."
+)
+DISCORD_ALREADY_LINKED_DETAIL = (
+    "Ton compte est déjà lié à un autre compte Discord. Contacte un admin VEAF pour le changer."
+)
 
+
+def _discord_authorization_url(state_payload: dict, scope: str) -> str:
+    """Store an opaque state server-side and build the Discord authorize URL.
+
+    The browser only ever sees the random state: the intent and the user id it carries stay in the
+    server cache, so they cannot be altered on the way back.
+    """
     state = secrets.token_urlsafe(32)
-    discord_oauth_states[state] = True
+    discord_oauth_states[state] = state_payload
 
     params = urlencode({
         "client_id": settings.DISCORD_CLIENT_ID,
         "redirect_uri": settings.DISCORD_REDIRECT_URI,
         "response_type": "code",
-        "scope": "identify email",
+        "scope": scope,
         "state": state,
     })
+    return f"{DISCORD_AUTHORIZE_URL}?{params}"
 
-    return DiscordAuthUrlResponse(authorization_url=f"{DISCORD_AUTHORIZE_URL}?{params}")
+
+@router.get("/discord/authorize", response_model=DiscordAuthUrlResponse)
+async def discord_authorize():
+    if not settings.DISCORD_CLIENT_ID:
+        raise HTTPException(status_code=status.HTTP_501_NOT_IMPLEMENTED, detail="Discord SSO is not configured")
+
+    url = _discord_authorization_url({"intent": "login"}, "identify email")
+    return DiscordAuthUrlResponse(authorization_url=url)
 
 
-@router.post("/discord/callback", response_model=TokenResponse)
-async def discord_callback(data: DiscordCallbackRequest, response: Response, db: AsyncSession = Depends(get_db)):
-    # Validate state (CSRF protection) — check first to reject forged requests early
-    if data.state not in discord_oauth_states:
+@router.get("/discord/link/authorize", response_model=DiscordAuthUrlResponse)
+async def discord_link_authorize(user: User = Depends(get_current_user)):
+    """Start linking a Discord account to the logged-in user (profile button)."""
+    if not settings.DISCORD_CLIENT_ID:
+        raise HTTPException(status_code=status.HTTP_501_NOT_IMPLEMENTED, detail="Discord SSO is not configured")
+    if user.discord_id is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=DISCORD_ALREADY_LINKED_DETAIL)
+
+    url = _discord_authorization_url({"intent": "link", "user_id": user.id}, "identify")
+    return DiscordAuthUrlResponse(authorization_url=url)
+
+
+@router.post("/discord/callback", response_model=DiscordCallbackResponse)
+async def discord_callback(
+    data: DiscordCallbackRequest,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    current_user: User | None = Depends(get_optional_user),
+):
+    # Validate state (CSRF protection) — check first to reject forged requests early.
+    # The state is single-use: it is consumed whatever the outcome.
+    state_payload = discord_oauth_states.pop(data.state, None)
+    if state_payload is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired state parameter")
-    del discord_oauth_states[data.state]
+    intent = state_payload["intent"]
+
+    if intent == "link":
+        # The link must be completed by the very user who started it: otherwise someone could send
+        # their own link URL to another member and get that member's Discord attached to their account.
+        if current_user is None or current_user.id != state_payload.get("user_id"):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Connecte-toi au site avec ton compte avant de lier ton Discord.",
+            )
 
     # Validate Discord OAuth configuration before attempting token exchange
     if (
@@ -238,6 +287,10 @@ async def discord_callback(data: DiscordCallbackRequest, response: Response, db:
     discord_user = user_resp.json()
     discord_id = discord_user["id"]
     discord_username = discord_user.get("global_name") or discord_user["username"]
+
+    if intent == "link":
+        return await _link_discord(db, current_user, discord_id, discord_username)
+
     discord_email = discord_user.get("email")
     email_verified = discord_user.get("verified", False)
 
@@ -248,6 +301,7 @@ async def discord_callback(data: DiscordCallbackRequest, response: Response, db:
         )
 
     # Find or create user
+    created = False
     # 1. Try by discord_id
     result = await db.execute(select(User).where(User.discord_id == discord_id))
     user = result.scalar_one_or_none()
@@ -284,6 +338,7 @@ async def discord_callback(data: DiscordCallbackRequest, response: Response, db:
                 updated_at=datetime.now(UTC),
             )
             db.add(user)
+            created = True
     else:
         # Update discord username if changed
         if user.discord != discord_username:
@@ -306,4 +361,25 @@ async def discord_callback(data: DiscordCallbackRequest, response: Response, db:
         max_age=7 * 24 * 60 * 60,
     )
 
-    return TokenResponse(access_token=access_token)
+    return DiscordCallbackResponse(intent="login", access_token=access_token, created=created, discord=user.discord)
+
+
+async def _link_discord(db: AsyncSession, user: User, discord_id: str, discord_username: str) -> DiscordCallbackResponse:
+    """Attach a Discord account to the logged-in user, never moving it from another account."""
+    owner = (await db.execute(select(User).where(User.discord_id == discord_id))).scalar_one_or_none()
+    if owner is not None and owner.id != user.id:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=DISCORD_LINK_TAKEN_DETAIL)
+    if user.discord_id is not None and user.discord_id != discord_id:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=DISCORD_ALREADY_LINKED_DETAIL)
+
+    user.discord_id = discord_id
+    user.discord = discord_username
+    user.updated_at = datetime.now(UTC)
+    try:
+        await db.commit()
+    except IntegrityError:
+        # Another account took this Discord between the check and the commit (unique discord_id)
+        await db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=DISCORD_LINK_TAKEN_DETAIL) from None
+
+    return DiscordCallbackResponse(intent="link", discord=discord_username)
