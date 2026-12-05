@@ -1,5 +1,5 @@
 import apiClient from './client'
-import type { TokenResponse } from '@/types/api'
+import type { DiscordCallbackResponse, TokenResponse } from '@/types/api'
 
 export async function login(email: string, password: string): Promise<TokenResponse> {
   const { data } = await apiClient.post<TokenResponse>('/auth/login', { email, password })
@@ -28,7 +28,12 @@ export async function getDiscordAuthUrl(): Promise<{ authorization_url: string }
   return data
 }
 
-export async function discordCallback(code: string, state: string): Promise<TokenResponse> {
-  const { data } = await apiClient.post<TokenResponse>('/auth/discord/callback', { code, state })
+export async function getDiscordLinkUrl(): Promise<{ authorization_url: string }> {
+  const { data } = await apiClient.get<{ authorization_url: string }>('/auth/discord/link/authorize')
+  return data
+}
+
+export async function discordCallback(code: string, state: string): Promise<DiscordCallbackResponse> {
+  const { data } = await apiClient.post<DiscordCallbackResponse>('/auth/discord/callback', { code, state })
   return data
 }

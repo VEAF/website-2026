@@ -20,8 +20,8 @@ export function useToast() {
     toast(message, { type: TYPE.ERROR })
   }
 
-  function info(message: string) {
-    toast(message, { type: TYPE.INFO })
+  function info(message: string, timeout?: number) {
+    toast(message, { type: TYPE.INFO, ...(timeout !== undefined && { timeout }) })
   }
 
   function warning(message: string) {

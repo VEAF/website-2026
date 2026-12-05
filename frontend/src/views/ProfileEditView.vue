@@ -4,6 +4,7 @@ import { RouterLink } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { updateMe, updateMyModuleLevel, updateMyModuleActive } from '@/api/users'
 import { getModules } from '@/api/modules'
+import { getDiscordLinkUrl } from '@/api/auth'
 import { useToast } from '@/composables/useToast'
 import ProfileEditModal from '@/components/ui/ProfileEditModal.vue'
 import type { Module } from '@/types/module'
@@ -15,6 +16,19 @@ const toast = useToast()
 
 const showEditModal = ref(false)
 const saving = ref(false)
+const discordLinking = ref(false)
+
+async function linkDiscord() {
+  discordLinking.value = true
+  try {
+    const { authorization_url } = await getDiscordLinkUrl()
+    sessionStorage.setItem('discord_intent', 'link')
+    window.location.href = authorization_url
+  } catch (e: unknown) {
+    toast.error(e)
+    discordLinking.value = false
+  }
+}
 
 const allModules = ref<Module[]>([])
 const loadingModules = ref(true)
@@ -227,7 +241,27 @@ function isLevelDisabled(moduleType: number, level: number): boolean {
             <span class="capitalize ml-1">{{ auth.user.status_as_string }}</span>
           </div>
           <div><span class="font-medium text-gray-500">Inscrit le :</span> {{ formatDate(auth.user.created_at) }}</div>
-          <div><span class="font-medium text-gray-500">Discord :</span> {{ auth.user.discord || '-' }}</div>
+          <div>
+            <span class="font-medium text-gray-500">Discord :</span>
+            <template v-if="auth.user.discord_linked">
+              {{ auth.user.discord }}
+              <span class="ml-1 text-xs text-green-700" title="Compte Discord lié : connexion par Discord possible">
+                <i class="fa-solid fa-link mr-1"></i>lié
+              </span>
+            </template>
+            <template v-else>
+              {{ auth.user.discord || '-' }}
+              <button
+                class="btn text-white hover:opacity-90 text-xs ml-2 px-2 py-1"
+                style="background-color: #5865F2;"
+                :disabled="discordLinking"
+                title="Associer votre compte Discord à ce compte du site"
+                @click="linkDiscord"
+              >
+                <i class="fa-brands fa-discord mr-1"></i>{{ discordLinking ? 'Redirection...' : 'Lier mon Discord' }}
+              </button>
+            </template>
+          </div>
           <div><span class="font-medium text-gray-500">Forum :</span> {{ auth.user.forum || '-' }}</div>
         </div>
 

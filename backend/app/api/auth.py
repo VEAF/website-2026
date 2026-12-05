@@ -174,10 +174,10 @@ DISCORD_USER_URL = "https://discord.com/api/users/@me"
 
 DISCORD_LINK_TAKEN_DETAIL = (
     "Ce compte Discord est déjà lié à un autre compte du site. "
-    "Contacte un admin VEAF pour regrouper tes comptes."
+    "Contactez un admin VEAF pour regrouper vos comptes."
 )
 DISCORD_ALREADY_LINKED_DETAIL = (
-    "Ton compte est déjà lié à un autre compte Discord. Contacte un admin VEAF pour le changer."
+    "Votre compte est déjà lié à un autre compte Discord. Contactez un admin VEAF pour le changer."
 )
 
 
@@ -241,7 +241,7 @@ async def discord_callback(
         if current_user is None or current_user.id != state_payload.get("user_id"):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Connecte-toi au site avec ton compte avant de lier ton Discord.",
+                detail="Connectez-vous au site avec votre compte avant de lier votre Discord.",
             )
 
     # Validate Discord OAuth configuration before attempting token exchange

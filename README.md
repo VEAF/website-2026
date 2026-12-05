@@ -108,9 +108,16 @@ The required scopes (`identify` and `email`) are requested automatically by the 
 
 ### How it works
 
-- If a Discord user has the same email as an existing account, the accounts are automatically linked.
-- If no matching account exists, a new account is created using the Discord username.
+- **Login with Discord** (login page): the account is found by its linked Discord id, then by email.
+  If a Discord user has the same email as an existing account, the accounts are automatically linked.
+  If no matching account exists, a new account is created using the Discord username, and the site tells the user to log in with their password and link Discord from their profile if they already had an account.
 - Users created via Discord have no local password; they must log in through Discord.
+- **Link my Discord** (profile page, logged-in user without a linked Discord): attaches the Discord account to the current account, whatever its email.
+  Use it when the Discord email differs from the site email: the login flow would otherwise create a second, empty account.
+  The link is refused if this Discord is already on another account; an admin then merges the accounts by hand.
+  A Discord account is never moved from one account to another automatically.
+- The OAuth `state` is random and single-use; the intent (login or link) and the user who started a link stay in the server cache, and a link is only completed by that same logged-in user.
+- A linked Discord id also lets the hourly player-link task find the user's DCS player (UCID) through DCSServerBot.
 
 ---
 

@@ -37,6 +37,7 @@ export interface UserMe extends UserPublic {
   need_presentation: boolean
   cadet_flights: number
   modules: UserModule[]
+  discord_linked: boolean
 }
 
 export interface UserModuleUpdateResponse {
