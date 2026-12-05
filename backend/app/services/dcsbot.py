@@ -204,6 +204,6 @@ async def get_stats_pilot(ucid: str, period: str | None = None) -> dict | None:
     return await _get_site_stats("pilot", _stats_params(ucid=ucid, period=period))
 
 
-async def get_stats_carrier(ucid: str | None = None, server_name: str | None = None) -> dict | None:
-    """One pilot's carrier record when a ucid is given, the carrier board otherwise."""
-    return await _get_site_stats("carrier", _stats_params(ucid=ucid, server_name=server_name))
+async def get_stats_carrier_pilot(ucid: str) -> dict | None:
+    """One pilot's carrier record (totals, newest traps, achievements); None without the GreenieBoard plugin."""
+    return await _get_site_stats("carrier/pilot", _stats_params(ucid=ucid))

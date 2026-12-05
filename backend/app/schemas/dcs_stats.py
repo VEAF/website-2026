@@ -76,13 +76,13 @@ class LeaderboardRowOut(BaseModel):
     nickname: str | None = None  # site account of the pilot, for the profile link
     value: float = 0
     aircraft: str = ""
-    playtime: int = 0
-    sorties: int = 0
-    landings: int = 0
-    kills: int = 0
-    pvp: int = 0
-    crashes: int = 0
-    ejections: int = 0
+    playtime: float = 0
+    sorties: float = 0
+    landings: float = 0
+    kills: float = 0
+    pvp: float = 0
+    crashes: float = 0
+    ejections: float = 0
 
 
 class LeaderboardOut(BaseModel):
@@ -118,7 +118,7 @@ class PilotSessionOut(BaseModel):
     slot: str | None = None
     server_name: str | None = None
     mission_name: str | None = None
-    playtime: int = 0
+    playtime: int | None = None
 
 
 class StandingCutsOut(BaseModel):

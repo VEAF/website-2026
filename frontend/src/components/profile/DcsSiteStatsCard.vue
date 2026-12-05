@@ -121,7 +121,7 @@ const visible = computed(
               <td class="py-2 px-3">{{ s.slot ? aircraftLabel(s.slot) : '-' }}</td>
               <td class="py-2 px-3">{{ s.server_name ?? '-' }}</td>
               <td class="py-2 px-3">{{ s.mission_name ? shortMissionName(s.mission_name) : '-' }}</td>
-              <td class="py-2 px-3 text-right whitespace-nowrap">{{ formatDuration(s.playtime) }}</td>
+              <td class="py-2 px-3 text-right whitespace-nowrap">{{ s.playtime != null ? formatDuration(s.playtime) : '-' }}</td>
             </tr>
           </tbody>
         </table>

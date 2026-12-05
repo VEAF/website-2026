@@ -104,7 +104,7 @@ export interface PilotSession {
   slot: string | null
   server_name: string | null
   mission_name: string | null
-  playtime: number
+  playtime: number | null
 }
 
 export interface PilotStanding {

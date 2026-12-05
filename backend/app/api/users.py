@@ -265,13 +265,13 @@ async def get_user_dcs_site_stats(user_id: int, db: AsyncSession = Depends(get_d
 
     pilot, carrier = await asyncio.gather(
         dcsbot_service.get_stats_pilot(user.player.ucid),
-        dcsbot_service.get_stats_carrier(user.player.ucid),
+        dcsbot_service.get_stats_carrier_pilot(user.player.ucid),
     )
     out = UserSiteStatsOut(has_player=True)
 
-    # The bot groups the profile with the standing; accept the bare profile too.
+    # The bot answers {"profile", "standing", "progress"}, and 404 for a pilot who never flew there.
     pilot = pilot or {}
-    profile = pilot.get("profile") if isinstance(pilot.get("profile"), dict) else pilot
+    profile = pilot.get("profile") or {}
     if profile.get("found"):
         out.totals = parse_bot_block(PilotTotalsOut, profile.get("totals"))
         out.per_aircraft = _blocks(PilotAircraftOut, profile.get("per_aircraft"))

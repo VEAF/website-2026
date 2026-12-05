@@ -17,7 +17,7 @@ def bot_site_stats(monkeypatch: pytest.MonkeyPatch) -> list[httpx.Request]:
             return httpx.Response(200, json={"hours": [], "weekdays": []})
         if request.url.path.endswith("/stats/activity"):
             return httpx.Response(404)
-        if request.url.path.endswith("/stats/carrier"):
+        if request.url.path.endswith("/stats/carrier/pilot"):
             return httpx.Response(200, json=None)
         return httpx.Response(500)
 
@@ -50,12 +50,14 @@ async def test_site_stats_missing_route_error_or_null_answer_none(bot_site_stats
     # WHEN
     activity = await dcsbot.get_stats_activity("srv", "90d")
     aircraft = await dcsbot.get_stats_aircraft("srv")
-    carrier = await dcsbot.get_stats_carrier("u-1")
+    carrier = await dcsbot.get_stats_carrier_pilot("u-1")
 
     # THEN
     assert activity is None
     assert aircraft is None
     assert carrier is None
+    assert bot_site_stats[2].url.path == "/serverapi/stats/carrier/pilot"
+    assert dict(bot_site_stats[2].url.params) == {"ucid": "u-1"}
 
 
 @pytest.mark.asyncio

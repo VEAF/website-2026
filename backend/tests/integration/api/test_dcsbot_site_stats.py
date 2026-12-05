@@ -44,10 +44,10 @@ BOT_LEADERBOARD = {
         },
         {
             "ucid": "u-2",
-            "name": "Ghost",
+            "name": None,
             "value": 2,
             "aircraft": "",
-            "playtime": 3600,
+            "playtime": 3600.5,
             "sorties": 3,
             "landings": 3,
             "kills": 4,
@@ -84,7 +84,15 @@ BOT_PROFILE = {
             "server_name": "VEAF - Public 1",
             "mission_name": "Foothold",
             "playtime": 5400,
-        }
+        },
+        {
+            "hop_on": "2026-12-01T18:00:00",
+            "hop_off": None,
+            "slot": "F-16C_50",
+            "server_name": "VEAF - Public 1",
+            "mission_name": "Foothold",
+            "playtime": None,
+        },
     ],
 }
 BOT_STANDING = {
@@ -206,7 +214,7 @@ async def test_leaderboard_ranks_rows_and_links_site_accounts(client: AsyncClien
     assert data["metric"] == "kd_ratio"
     assert [(r["rank"], r["name"], r["nickname"]) for r in data["rows"]] == [
         (51, "Viper", "ViperVEAF"),
-        (52, "Ghost", None),
+        (52, "", None),
     ]
     assert data["rows"][0]["value"] == 4.5
     assert "ucid" not in response.text
@@ -245,25 +253,15 @@ async def test_leaderboard_rejects_unknown_parameters(client: AsyncClient, param
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "pilot_answer",
-    [
-        {"profile": BOT_PROFILE, "standing": BOT_STANDING, "progress": None},
-        BOT_PROFILE,
-    ],
-    ids=["grouped", "bare-profile"],
-)
-async def test_user_site_stats_maps_profile_and_carrier(
-    client: AsyncClient, db_session: AsyncSession, pilot_answer: dict
-):
+async def test_user_site_stats_maps_profile_and_carrier(client: AsyncClient, db_session: AsyncSession):
     # GIVEN
     user = await _create_pilot(db_session)
-    pilot = AsyncMock(return_value=pilot_answer)
+    pilot = AsyncMock(return_value={"profile": BOT_PROFILE, "standing": BOT_STANDING, "progress": None})
 
     # WHEN
     with (
         patch("app.services.dcsbot.get_stats_pilot", new=pilot),
-        patch("app.services.dcsbot.get_stats_carrier", new=AsyncMock(return_value=BOT_CARRIER)),
+        patch("app.services.dcsbot.get_stats_carrier_pilot", new=AsyncMock(return_value=BOT_CARRIER)),
     ):
         response = await client.get(f"/api/users/{user.id}/dcs-site-stats")
 
@@ -273,16 +271,13 @@ async def test_user_site_stats_maps_profile_and_carrier(
     assert data["has_player"] is True
     assert data["totals"]["sorties"] == 9
     assert data["per_aircraft"] == [{"aircraft": "F-16C_50", "playtime": 5400, "sessions": 4}]
-    assert data["recent"][0]["mission_name"] == "Foothold"
+    assert [r["playtime"] for r in data["recent"]] == [5400, None]
     assert data["carrier"]["totals"]["traps"] == 12
     assert len(data["carrier"]["traps"]) == 10
     assert "u-1" not in response.text
     assert "discord_id" not in response.text
-    if "standing" in pilot_answer:
-        assert data["standing"]["place"] == 7
-        assert data["standing"]["cuts"]["quarter"] == 3.4
-    else:
-        assert data["standing"] is None
+    assert data["standing"]["place"] == 7
+    assert data["standing"]["cuts"]["quarter"] == 3.4
     pilot.assert_awaited_once_with("u-1")
 
 
@@ -295,7 +290,7 @@ async def test_user_site_stats_hides_blocks_bot_does_not_answer(client: AsyncCli
     # WHEN
     with (
         patch("app.services.dcsbot.get_stats_pilot", new=AsyncMock(return_value=unknown)),
-        patch("app.services.dcsbot.get_stats_carrier", new=AsyncMock(return_value=None)),
+        patch("app.services.dcsbot.get_stats_carrier_pilot", new=AsyncMock(return_value=None)),
     ):
         response = await client.get(f"/api/users/{user.id}/dcs-site-stats")
 
