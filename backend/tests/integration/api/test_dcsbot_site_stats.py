@@ -6,6 +6,8 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.jwt import create_access_token
+from app.models.user import User
 from tests.factories import PlayerFactory, UserFactory
 
 BOT_ACTIVITY = {
@@ -139,6 +141,14 @@ async def _create_pilot(db: AsyncSession, ucid: str = "u-1", nickname: str = "Vi
     return user
 
 
+async def _member_headers(db: AsyncSession, status: int = User.STATUS_MEMBER) -> dict:
+    """Authorization header of a signed-in viewer with *status*."""
+    viewer = UserFactory.build(nickname=f"Viewer{status}", status=status)
+    db.add(viewer)
+    await db.commit()
+    return {"Authorization": f"Bearer {create_access_token(viewer.id, viewer.get_roles_list())}"}
+
+
 # --- Server page ---
 
 
@@ -264,7 +274,7 @@ async def test_user_site_stats_maps_profile_and_carrier(client: AsyncClient, db_
         patch("app.services.dcsbot.get_stats_pilot", new=pilot),
         patch("app.services.dcsbot.get_stats_carrier_pilot", new=AsyncMock(return_value=BOT_CARRIER)),
     ):
-        response = await client.get(f"/api/users/{user.id}/dcs-site-stats")
+        response = await client.get(f"/api/users/{user.id}/dcs-site-stats", headers=await _member_headers(db_session))
 
     # THEN
     assert response.status_code == 200
@@ -357,3 +367,33 @@ async def test_user_site_stats_profile_of_another_shape_hides_the_blocks(client:
     # THEN
     assert response.status_code == 200
     assert response.json()["totals"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "viewer_status",
+    [None, User.STATUS_CADET, User.STATUS_GUEST],
+    ids=["anonymous", "cadet", "guest"],
+)
+async def test_user_site_stats_recent_sessions_are_for_members_only(
+    client: AsyncClient, db_session: AsyncSession, viewer_status: int | None
+):
+    # GIVEN
+    user = await _create_pilot(db_session)
+    headers = await _member_headers(db_session, viewer_status) if viewer_status is not None else {}
+    pilot = {"profile": BOT_PROFILE, "standing": BOT_STANDING, "progress": None}
+
+    # WHEN
+    with (
+        patch("app.services.dcsbot.get_stats_pilot", new=AsyncMock(return_value=pilot)),
+        patch("app.services.dcsbot.get_stats_carrier_pilot", new=AsyncMock(return_value=None)),
+    ):
+        response = await client.get(f"/api/users/{user.id}/dcs-site-stats", headers=headers)
+
+    # THEN the rest of the record stays public
+    assert response.status_code == 200
+    data = response.json()
+    assert data["recent"] == []
+    assert data["per_aircraft"] != []
+    assert data["standing"]["place"] == 7
+    assert "Foothold" not in response.text

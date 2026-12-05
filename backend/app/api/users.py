@@ -254,8 +254,15 @@ def _blocks(model, items) -> list:
 
 
 @router.get("/{user_id}/dcs-site-stats", response_model=UserSiteStatsOut)
-async def get_user_dcs_site_stats(user_id: int, db: AsyncSession = Depends(get_db)):
-    """The pilot's record from the bot's site statistics: per aircraft, recent sessions, standing, carrier."""
+async def get_user_dcs_site_stats(
+    user_id: int,
+    viewer: User | None = Depends(get_optional_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """The pilot's record from the bot's site statistics: per aircraft, recent sessions, standing, carrier.
+
+    The recent sessions (when and where the pilot flew) are a presence record: members only.
+    """
     result = await db.execute(select(User).where(User.id == user_id).options(selectinload(User.player)))
     user = result.scalar_one_or_none()
     if user is None:
@@ -275,7 +282,8 @@ async def get_user_dcs_site_stats(user_id: int, db: AsyncSession = Depends(get_d
     if profile.get("found"):
         out.totals = parse_bot_block(PilotTotalsOut, profile.get("totals"))
         out.per_aircraft = _blocks(PilotAircraftOut, profile.get("per_aircraft"))
-        out.recent = _blocks(PilotSessionOut, profile.get("recent"))
+        if viewer is not None and viewer.is_member:
+            out.recent = _blocks(PilotSessionOut, profile.get("recent"))
         standing = parse_bot_block(PilotStandingOut, pilot.get("standing"))
         out.standing = standing if standing and standing.place else None
 

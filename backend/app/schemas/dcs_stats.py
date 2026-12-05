@@ -175,6 +175,6 @@ class UserSiteStatsOut(BaseModel):
     has_player: bool
     totals: PilotTotalsOut | None = None
     per_aircraft: list[PilotAircraftOut] = Field(default_factory=list)
-    recent: list[PilotSessionOut] = Field(default_factory=list)
+    recent: list[PilotSessionOut] = Field(default_factory=list)  # members only
     standing: PilotStandingOut | None = None
     carrier: PilotCarrierOut | None = None
