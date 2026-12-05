@@ -1,5 +1,7 @@
 ## next release
 
+- ADDED campaign - role ladder for the campaign map: `ROLE_CAMPAIGN_MAP` (visitor), new `ROLE_CAMPAIGN_ADVANCED` (advanced pilot, units layer and supply panel, blue only) and `ROLE_CAMPAIGN_GAMEMASTER` (both sides, asks the bot for `full`); the backend picks the view from the highest role and trims units and red resources below the right level. `ROLE_CAMPAIGN_MAP` now gives the `public` view (it used to give `full`)
+- ADDED campaign - click a unit or a zone: panel with its coordinates in degrees-minutes-seconds and in MGRS (as DCS wrote it), copied in one click
 - ADDED campaign - `/campaign` page: the dynamic campaign map (SITAC) drawn by the site from DCSServerBot's campaign plugin (`/serverapi/campaign/*`): zones, front line, territory, connections, convoys, support tracks, players, bullseye. Visible to everyone in a public view; players, tankers, garrisons, credits and missions only for users holding the new `ROLE_CAMPAIGN_MAP` (the backend picks the view, a visitor cannot ask for more)
 - ADDED roles - admin page "Rôles Discord": maps a Discord role id to a website role (only `ROLE_CAMPAIGN_MAP` can be mapped, never admin); a mapped role is granted or removed at login and every hour from the member's roles on the VEAF Discord server (needs a linked Discord account; a Discord outage never removes a role)
 - CHANGED servers - the SITAC link of a server opens the site's campaign page; the admin field "SITAC URL" is optional and no longer followed

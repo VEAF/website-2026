@@ -4,7 +4,7 @@ import axios from 'axios'
 import { getCampaign } from '@/api/campaign'
 import CampaignMap from '@/components/campaign/CampaignMap.vue'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
-import { buildMapModel, freshnessState, sideColor } from '@/utils/campaign'
+import { buildMapModel, formatDuration, freshnessState, sideColor } from '@/utils/campaign'
 import type { CampaignData } from '@/types/campaign'
 
 const props = defineProps<{ campaignKey: string }>()
@@ -87,22 +87,52 @@ watch(
       <div class="flex flex-wrap items-center gap-3 text-sm text-gray-600 mb-3">
         <span v-if="data.updated_at"><i class="fa-solid fa-floppy-disk mr-1"></i>{{ t('updatedAt', { date: formatDate(data.updated_at) }) }}</span>
         <span v-if="data.server_status"><i class="fa-solid fa-server mr-1"></i>{{ t('status') }} {{ data.server_status }}</span>
-        <template v-if="data.view === 'full'">
-          <span v-for="[side, values] in sides" :key="side" class="inline-flex items-center gap-2">
-            <span class="inline-block w-3 h-3 rounded-full" :style="{ background: sideColor(side) }"></span>
-            <span v-if="values.credits != null">{{ t('credits') }} {{ Math.round(values.credits) }}</span>
-            <span v-if="values.resources != null">{{ t('stock') }} {{ Math.round(values.resources) }}</span>
-          </span>
-        </template>
+        <span v-for="[side, values] in sides" :key="side" class="inline-flex items-center gap-2">
+          <span class="inline-block w-3 h-3 rounded-full" :style="{ background: sideColor(side) }"></span>
+          <span v-if="values.credits != null">{{ t('credits') }} {{ Math.round(values.credits) }}</span>
+          <span v-if="values.resources != null">{{ t('stock') }} {{ Math.round(values.resources) }}</span>
+        </span>
       </div>
 
       <CampaignMap :sitac="data.sitac" />
 
-      <p v-if="data.view === 'public'" class="text-xs text-gray-500 mt-2">
-        <i class="fa-solid fa-lock mr-1"></i>{{ t('publicView') }}
+      <p class="text-xs text-gray-500 mt-2">
+        <i class="fa-solid fa-lock mr-1"></i>{{ t(data.view === 'public' ? 'publicView' : data.view === 'advanced' ? 'advancedView' : 'fullView') }}
       </p>
 
-      <div v-if="data.view === 'full'" class="grid gap-4 md:grid-cols-2 mt-4">
+      <div v-if="data.view !== 'public' && model.supply.length" class="grid gap-4 md:grid-cols-2 mt-4" data-testid="supply-panel">
+        <div v-for="s in model.supply" :key="s.side" class="card">
+          <h2 class="font-semibold mb-1 flex items-center gap-2">
+            <span class="inline-block w-3 h-3 rounded-full" :style="{ background: sideColor(s.side) }"></span>
+            {{ t('supplyTitle', { side: t(`side.${s.side}`, {}, s.side) }) }}
+          </h2>
+          <p class="text-xs text-gray-500 mb-2">
+            <span v-if="s.stock != null">{{ t('supplyStock', { n: Math.round(s.stock) }) }}</span>
+            <span v-if="s.perHour != null"> · {{ t('supplyPerHour', { n: Math.round(s.perHour * 10) / 10 }) }}</span>
+          </p>
+          <h3 class="text-sm font-semibold">{{ t('supplyRoutes') }}</h3>
+          <p v-if="s.routes.length === 0" class="text-sm text-gray-500 mb-2">{{ t('noRoute') }}</p>
+          <ul v-else class="text-sm space-y-1 mb-2">
+            <li v-for="(r, i) in s.routes" :key="i">
+              {{ [r.source, r.zone].filter(Boolean).join(' → ') }}
+              <span v-if="r.kind" class="text-gray-500">({{ r.kind }})</span>
+              <span v-if="r.delay != null" class="text-gray-500"> · {{ t('delay', { t: formatDuration(r.delay) }) }}</span>
+            </li>
+          </ul>
+          <h3 class="text-sm font-semibold">{{ t('supplyDeliveries') }}</h3>
+          <p v-if="s.deliveries.length === 0" class="text-sm text-gray-500">{{ t('noDelivery') }}</p>
+          <ul v-else class="text-sm space-y-1">
+            <li v-for="(d, i) in s.deliveries" :key="i">
+              {{ [d.source, d.zone].filter(Boolean).join(' → ') }}
+              <span v-if="d.how" class="text-gray-500">({{ d.how }})</span>
+              <span v-if="d.phase" class="text-gray-500"> · {{ t('phase', { p: d.phase }) }}</span>
+              <span v-if="d.eta != null" class="text-gray-500"> · {{ t('eta', { t: formatDuration(d.eta) }) }}</span>
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      <div v-if="missions.length || model.players.length" class="grid gap-4 md:grid-cols-2 mt-4">
         <div class="card">
           <h2 class="font-semibold mb-2">{{ t('missions') }}</h2>
           <ul class="text-sm space-y-1">

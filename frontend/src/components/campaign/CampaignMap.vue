@@ -6,7 +6,8 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import type { CampaignSitac } from '@/types/campaign'
-import { KIND_ICONS, buildMapModel, sideColor, zoneRadius } from '@/utils/campaign'
+import { KIND_ICONS, UNIT_ICONS, buildMapModel, sideColor, zoneRadius } from '@/utils/campaign'
+import { formatDms, mgrsAsWritten } from '@/utils/coordinates'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 
 const props = defineProps<{ sitac: CampaignSitac }>()
@@ -19,7 +20,54 @@ let control: L.Control.Layers | null = null
 let groups: Record<string, L.LayerGroup> = {}
 let fitted = false
 
-const LAYERS = ['territory', 'front', 'connections', 'zones', 'convoys', 'support', 'players', 'ejected', 'bullseye']
+const LAYERS = [
+  'territory',
+  'front',
+  'connections',
+  'zones',
+  'convoys',
+  'supply',
+  'units',
+  'support',
+  'players',
+  'ejected',
+  'bullseye',
+]
+
+// The unit or zone whose coordinates the panel shows (click on its marker); DCS's own lat, lon and mgrs
+interface Selection {
+  title: string
+  subtitle: string
+  dms: string
+  mgrs: string | null
+}
+const selected = ref<Selection | null>(null)
+const copiedField = ref<'dms' | 'mgrs' | null>(null)
+let copiedTimer: ReturnType<typeof setTimeout> | null = null
+
+function select(title: string, subtitle: string, lat: number, lon: number, mgrs?: unknown) {
+  selected.value = { title, subtitle, dms: formatDms(lat, lon), mgrs: mgrsAsWritten(mgrs) }
+  copiedField.value = null
+}
+
+async function copy(field: 'dms' | 'mgrs') {
+  const text = selected.value?.[field]
+  if (!text) return
+  try {
+    await navigator.clipboard.writeText(text)
+  } catch {
+    // clipboard API refused (insecure context): select the text through a temporary field
+    const area = document.createElement('textarea')
+    area.value = text
+    document.body.appendChild(area)
+    area.select()
+    document.execCommand('copy')
+    area.remove()
+  }
+  copiedField.value = field
+  if (copiedTimer) clearTimeout(copiedTimer)
+  copiedTimer = setTimeout(() => (copiedField.value = null), 1500)
+}
 
 function escapeHtml(value: unknown): string {
   return String(value ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
@@ -68,13 +116,17 @@ function draw() {
   model.zones.forEach((zone) => {
     const color = sideColor(zone.owner)
     const asleep = zone.awake === false
+    const pick = () =>
+      select(zone.name, t(`kind.${zone.kind}`, {}, zone.kind ?? ''), zone.lat, zone.lon, zone.mgrs)
     L.circle([zone.lat, zone.lon], {
       radius: zoneRadius(zone),
       color,
       weight: 2,
       fillColor: color,
       fillOpacity: asleep ? 0.12 : 0.3,
-    }).addTo(groups.zones)
+    })
+      .on('click', pick)
+      .addTo(groups.zones)
     if (zone.capture?.side) {
       L.circle([zone.lat, zone.lon], {
         radius: zoneRadius(zone) * 1.3,
@@ -109,6 +161,7 @@ function draw() {
       icon: icon(KIND_ICONS[zone.kind ?? ''] ?? 'fa-circle', color, zone.name),
     })
       .bindPopup(rows.join('<br>'))
+      .on('click', pick)
       .addTo(groups.zones)
   })
 
@@ -131,6 +184,39 @@ function draw() {
         ),
       )
       .addTo(groups.convoys)
+  })
+
+  // Deliveries on their way: the points the bot gives, drawn when it gives any
+  model.supply.forEach((side) =>
+    side.deliveries.forEach((d) => {
+      if (d.path.length >= 2)
+        L.polyline(d.path, { color: sideColor(side.side), weight: 3, opacity: 0.8, dashArray: '10, 6' })
+          .bindTooltip(escapeHtml([d.source, d.zone].filter(Boolean).join(' → ')))
+          .addTo(groups.supply)
+    }),
+  )
+
+  model.units.forEach((u) => {
+    const color = sideColor(u.side)
+    if (u.route.length >= 2)
+      L.polyline(u.route, { color, weight: 3, opacity: 0.7, dashArray: '4, 8', interactive: false }).addTo(
+        groups.units,
+      )
+    const label = [u.type, u.group].filter(Boolean).join(' · ')
+    L.marker(u.pos, { icon: icon(UNIT_ICONS[u.kind] ?? 'fa-crosshairs', color) })
+      .bindTooltip(escapeHtml(label || u.kind))
+      .on('click', () =>
+        select(
+          label || u.kind,
+          [t(`side.${u.side}`, {}, u.side), u.zone ? t('unitIn', { zone: u.zone }) : '', u.detected === false ? t('unitDetected') : '']
+            .filter(Boolean)
+            .join(' · '),
+          u.pos[0],
+          u.pos[1],
+          u.mgrs,
+        ),
+      )
+      .addTo(groups.units)
   })
 
   model.support.forEach((s) => {
@@ -228,13 +314,35 @@ onMounted(() => {
 watch(() => props.sitac, draw)
 
 onBeforeUnmount(() => {
+  if (copiedTimer) clearTimeout(copiedTimer)
   map?.remove()
   map = null
 })
 </script>
 
 <template>
-  <div ref="container" class="campaign-map"></div>
+  <div class="relative">
+    <div ref="container" class="campaign-map"></div>
+    <div
+      v-if="selected"
+      class="absolute left-3 bottom-3 z-[1000] w-72 rounded-lg bg-white shadow-lg p-3 text-sm"
+      data-testid="coordinate-panel"
+    >
+      <button class="absolute right-2 top-1 text-gray-400 hover:text-gray-700" :title="t('closePanel')" @click="selected = null">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+      <div class="font-semibold pr-5">{{ selected.title }}</div>
+      <div v-if="selected.subtitle" class="text-xs text-gray-500 mb-2">{{ selected.subtitle }}</div>
+      <button class="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left hover:bg-gray-100" :title="t('copy')" @click="copy('dms')">
+        <span><span class="text-xs text-gray-500 mr-1">{{ t('coordDms') }}</span><span class="font-mono text-xs">{{ selected.dms }}</span></span>
+        <i :class="['fa-solid text-xs', copiedField === 'dms' ? 'fa-check text-green-600' : 'fa-copy text-gray-400']"></i>
+      </button>
+      <button v-if="selected.mgrs" class="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left hover:bg-gray-100" :title="t('copy')" @click="copy('mgrs')">
+        <span><span class="text-xs text-gray-500 mr-1">{{ t('coordMgrs') }}</span><span class="font-mono text-xs">{{ selected.mgrs }}</span></span>
+        <i :class="['fa-solid text-xs', copiedField === 'mgrs' ? 'fa-check text-green-600' : 'fa-copy text-gray-400']"></i>
+      </button>
+    </div>
+  </div>
 </template>
 
 <style>

@@ -359,9 +359,7 @@ async def test_highest_role_wins(client: AsyncClient, db_session: AsyncSession, 
     assert rich_bot == [view]
 
 
-async def test_advanced_and_game_master_do_not_share_the_cache(
-    client: AsyncClient, db_session: AsyncSession, rich_bot
-):
+async def test_advanced_and_game_master_do_not_share_the_cache(client: AsyncClient, db_session: AsyncSession, rich_bot):
     # WHEN: the game master asks first, then the advanced pilot
     await _get_as(client, db_session, "ROLE_CAMPAIGN_GAMEMASTER")
     advanced = await _get_as(client, db_session, "ROLE_CAMPAIGN_ADVANCED")

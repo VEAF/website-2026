@@ -14,7 +14,11 @@ const { confirm } = useConfirm()
 const toast = useToast()
 
 // Only roles a Discord role may grant: the backend refuses any other (never ROLE_ADMIN)
-const roleOptions = [{ value: 'ROLE_CAMPAIGN_MAP', label: 'Carte de campagne complète' }]
+const roleOptions = [
+  { value: 'ROLE_CAMPAIGN_MAP', label: 'Carte de campagne : visiteur' },
+  { value: 'ROLE_CAMPAIGN_ADVANCED', label: 'Carte de campagne : pilote avancé' },
+  { value: 'ROLE_CAMPAIGN_GAMEMASTER', label: 'Carte de campagne : maître de jeu' },
+]
 
 const mappings = ref<DiscordRoleMapping[]>([])
 const loading = ref(false)

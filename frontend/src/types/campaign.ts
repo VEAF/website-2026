@@ -1,7 +1,7 @@
 // The campaign map (SITAC): the bot's `sitac` block as the backend forwards it.
 // Every key but the public ones is absent from the `public` view, so everything is optional.
 
-export type CampaignView = 'public' | 'full'
+export type CampaignView = 'public' | 'advanced' | 'full'
 export type CampaignSide = 'blue' | 'red' | 'neutral'
 export type LatLon = [number, number]
 
@@ -18,6 +18,7 @@ export interface CampaignListItem {
 
 export interface CampaignZone {
   name: string
+  mgrs?: string
   kind?: string
   lat: number
   lon: number
@@ -91,6 +92,44 @@ export interface CampaignPosition {
 
 export type CampaignBullseye = CampaignPosition
 
+// `units` (advanced pilot and above) as VMCT writes them; every key may be absent
+export interface CampaignUnit {
+  side?: string
+  kind?: string
+  type?: string
+  group?: string
+  lat: number
+  lon: number
+  mgrs?: string
+  zone?: string
+  detected?: boolean
+  route?: LatLon[] // convoys
+}
+
+export interface CampaignSupplyRoute {
+  zone?: string
+  source?: string
+  kind?: string
+  delay?: number
+}
+
+export interface CampaignSupplyDelivery {
+  zone?: string
+  source?: string
+  how?: string
+  phase?: string
+  eta?: number
+  points?: unknown
+}
+
+export interface CampaignSideSupply {
+  stock?: number
+  per_hour?: number
+  factories?: { zone?: string; standing?: number; total?: number }[]
+  routes?: CampaignSupplyRoute[]
+  deliveries?: CampaignSupplyDelivery[]
+}
+
 export interface CampaignSitac {
   theatre?: string
   campaign?: string
@@ -101,6 +140,8 @@ export interface CampaignSitac {
   front?: [LatLon, LatLon][]
   territory?: CampaignTerritoryCell[]
   sides?: Record<string, { credits?: number; resources?: number }>
+  units?: CampaignUnit[]
+  supply?: Record<string, CampaignSideSupply>
   players?: CampaignPlayer[]
   playerStats?: Record<string, Record<string, number>>
   ejectedPilots?: CampaignEjectedPilot[]

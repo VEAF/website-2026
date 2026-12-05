@@ -3,10 +3,13 @@
 
 import type {
   CampaignData,
+  CampaignSideSupply,
+  CampaignSupplyDelivery,
   CampaignSitac,
   CampaignZone,
   LatLon,
 } from '@/types/campaign'
+import { mgrsAsWritten } from '@/utils/coordinates'
 
 export const SIDE_COLORS: Record<string, string> = {
   blue: '#3b82f6',
@@ -19,6 +22,19 @@ export const KIND_ICONS: Record<string, string> = {
   outpost: 'fa-flag',
   factory: 'fa-industry',
   depot: 'fa-warehouse',
+}
+
+// Icons for the unit kinds we expect; any other kind (the list of kinds is VMCT's) falls back to a generic one
+export const UNIT_ICONS: Record<string, string> = {
+  convoy: 'fa-truck-moving',
+  ground: 'fa-truck-moving',
+  armor: 'fa-truck-moving',
+  air_defense: 'fa-shield',
+  sam: 'fa-shield',
+  ship: 'fa-ship',
+  naval: 'fa-ship',
+  helicopter: 'fa-helicopter',
+  plane: 'fa-plane',
 }
 
 const KIND_RADIUS: Record<string, number> = { airfield: 5000, outpost: 3000, factory: 3000, depot: 3000 }
@@ -86,7 +102,30 @@ export interface MapModel {
     orbitPattern?: string
   }[]
   bullseyes: { side: string; pos: LatLon }[]
+  units: MapUnit[]
+  supply: MapSupply[]
   center: LatLon | null
+}
+
+export interface MapSupply {
+  side: string
+  stock?: number
+  perHour?: number
+  factories: NonNullable<CampaignSideSupply['factories']>
+  routes: NonNullable<CampaignSideSupply['routes']>
+  deliveries: (CampaignSupplyDelivery & { path: LatLon[] })[]
+}
+
+export interface MapUnit {
+  side: string
+  kind: string
+  type: string
+  group: string
+  pos: LatLon
+  mgrs: string | null
+  zone?: string
+  detected?: boolean
+  route: LatLon[]
 }
 
 /** Everything the map draws, with malformed entries skipped and absent keys as empty lists. */
@@ -164,11 +203,43 @@ export function buildMapModel(sitac: CampaignSitac | null | undefined): MapModel
     if (pos) bullseyes.push({ side, pos })
   }
 
+  // Units (advanced pilot and above): an entry without a numeric lat and lon cannot be placed and is skipped
+  const units = list<NonNullable<CampaignSitac['units']>[number]>(block.units)
+    .filter((u) => isNumber(u?.lat) && isNumber(u?.lon))
+    .map((u) => ({
+      side: u.side ?? 'neutral',
+      kind: u.kind ?? '',
+      type: u.type ?? '',
+      group: u.group ?? '',
+      pos: [u.lat, u.lon] as LatLon,
+      mgrs: mgrsAsWritten(u.mgrs),
+      zone: u.zone,
+      detected: u.detected,
+      route: toPoints(u.route),
+    }))
+
+  // Supply per side, blue first; an empty Lua table comes as `[]`, so only an object is read
+  const rawSupply = block.supply && !Array.isArray(block.supply) ? block.supply : {}
+  const supply = Object.entries(rawSupply)
+    .filter(([, v]) => v && typeof v === 'object')
+    .sort(([a], [b]) => (a === 'blue' ? -1 : b === 'blue' ? 1 : a.localeCompare(b)))
+    .map(([side, v]) => ({
+      side,
+      stock: isNumber(v.stock) ? v.stock : undefined,
+      perHour: isNumber(v.per_hour) ? v.per_hour : undefined,
+      factories: list<NonNullable<CampaignSideSupply['factories']>[number]>(v.factories),
+      routes: list<NonNullable<CampaignSideSupply['routes']>[number]>(v.routes),
+      deliveries: list<NonNullable<CampaignSideSupply['deliveries']>[number]>(v.deliveries).map((d) => ({
+        ...d,
+        path: toPoints(d?.points),
+      })),
+    }))
+
   const center: LatLon | null = zones.length
     ? [zones.reduce((s, z) => s + z.lat, 0) / zones.length, zones.reduce((s, z) => s + z.lon, 0) / zones.length]
     : null
 
-  return { zones, connections, convoys, front, territory, players, ejected, support, bullseyes, center }
+  return { zones, connections, convoys, front, territory, players, ejected, support, bullseyes, units, supply, center }
 }
 
 /** The line to show above the map, or null when the data is fresh and the server runs. */
@@ -176,4 +247,14 @@ export function freshnessState(data: Pick<CampaignData, 'stale' | 'server_status
   const running = data.server_status === 'Running' || data.server_status === 'Paused'
   if (data.server_status && !running) return 'stopped'
   return data.stale ? 'stale' : null
+}
+
+/** A duration the bot gives in seconds, as `45 s`, `12 min` or `1 h 05`; anything else is shown as written. */
+export function formatDuration(value: unknown): string {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return value == null ? '' : String(value)
+  const seconds = Math.max(0, Math.round(value))
+  if (seconds < 60) return `${seconds} s`
+  const minutes = Math.round(seconds / 60)
+  if (minutes < 60) return `${minutes} min`
+  return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')}`
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildMapModel, freshnessState } from '@/utils/campaign'
+import { buildMapModel, formatDuration, freshnessState } from '@/utils/campaign'
 import type { CampaignSitac } from '@/types/campaign'
 import realPublic from './fixtures/northern-syria-public.json'
 import realFull from './fixtures/northern-syria-full.json'
@@ -117,5 +117,80 @@ describe('real bot answers', () => {
     expect(model.support.map((s) => s.name)).toEqual(['AWACS Magic', 'Tanker Texaco', 'Tanker Arco'])
     expect(model.support.every((s) => s.pos !== null)).toBe(true)
     expect(model.support.every((s) => s.route.length === 0 && s.orbit.length === 0)).toBe(true)
+  })
+})
+
+describe('units and supply (advanced pilot and above)', () => {
+  const sitac: CampaignSitac = {
+    zones: [{ name: 'Minakh', kind: 'airfield', lat: 36.5, lon: 36.9, mgrs: '37S BA 1234 5678' }],
+    units: [
+      {
+        side: 'blue',
+        kind: 'convoy',
+        type: 'M-939',
+        group: 'Convoi 1',
+        lat: 36.1,
+        lon: 36.2,
+        mgrs: '37S BA 0001 0002',
+        zone: 'Minakh',
+        detected: true,
+        route: [[36.1, 36.2], [36.2, 36.3], ['x', 1] as unknown as [number, number]],
+      },
+      { side: 'red', kind: 'sam', type: 'SA-6', group: 'G2', lat: 36.3, lon: 36.4, mgrs: '', detected: false },
+      { side: 'red', kind: 'sam', type: 'no position' } as never,
+    ],
+    supply: {
+      red: { stock: 5, routes: [], deliveries: [] },
+      blue: {
+        stock: 120.4,
+        per_hour: 3,
+        factories: [{ zone: 'Kafr Naya', standing: 2, total: 3 }],
+        routes: [{ zone: 'Minakh', source: 'Incirlik', kind: 'road', delay: 900 }],
+        deliveries: [{ zone: 'Minakh', source: 'Incirlik', how: 'convoy', phase: 'road', eta: 600, points: [[36.1, 36.2], [36.5, 36.9]] }],
+      },
+    },
+  }
+
+  it('places units, skips those without a position, keeps routes and the written mgrs', () => {
+    const model = buildMapModel(sitac)
+
+    expect(model.units).toHaveLength(2)
+    expect(model.units[0]).toMatchObject({ side: 'blue', type: 'M-939', mgrs: '37S BA 0001 0002', route: [[36.1, 36.2], [36.2, 36.3]] })
+    expect(model.units[1].mgrs).toBeNull()
+    expect(model.units[1].detected).toBe(false)
+    expect(model.zones[0].mgrs).toBe('37S BA 1234 5678')
+  })
+
+  it('reads supply per side, blue first, with the delivery path', () => {
+    const model = buildMapModel(sitac)
+
+    expect(model.supply.map((s) => s.side)).toEqual(['blue', 'red'])
+    expect(model.supply[0].routes[0].delay).toBe(900)
+    expect(model.supply[0].deliveries[0]).toMatchObject({ phase: 'road', eta: 600, path: [[36.1, 36.2], [36.5, 36.9]] })
+  })
+
+  it('has no units and no supply when the view does not carry them', () => {
+    expect(buildMapModel(PUBLIC_SITAC).units).toEqual([])
+    expect(buildMapModel(PUBLIC_SITAC).supply).toEqual([])
+    const odd = { units: {}, supply: [] } as unknown as CampaignSitac
+    expect(buildMapModel(odd).units).toEqual([])
+    expect(buildMapModel(odd).supply).toEqual([])
+  })
+
+  it('survives side supplies missing their lists', () => {
+    const model = buildMapModel({ supply: { blue: { stock: 1 }, red: null } } as unknown as CampaignSitac)
+    expect(model.supply).toHaveLength(1)
+    expect(model.supply[0].routes).toEqual([])
+    expect(model.supply[0].deliveries).toEqual([])
+  })
+})
+
+describe('formatDuration', () => {
+  it('formats seconds', () => {
+    expect(formatDuration(45)).toBe('45 s')
+    expect(formatDuration(900)).toBe('15 min')
+    expect(formatDuration(3900)).toBe('1 h 05')
+    expect(formatDuration('soon')).toBe('soon')
+    expect(formatDuration(undefined)).toBe('')
   })
 })
