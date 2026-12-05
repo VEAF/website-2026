@@ -20,6 +20,7 @@ class PageOut(BaseModel):
     title: str
     enabled: bool
     restriction: int
+    discord_roles: list[str] = Field(default_factory=list)
     created_at: datetime | None = None
     updated_at: datetime | None = None
     blocks: list[PageBlockOut] = Field(default_factory=list)
@@ -36,6 +37,7 @@ class PageCreate(BaseModel):
     path: str
     enabled: bool = False
     restriction: int = 0
+    discord_roles: list[str] = Field(default_factory=list)
 
 
 class PageUpdate(BaseModel):
@@ -44,6 +46,7 @@ class PageUpdate(BaseModel):
     path: str
     enabled: bool
     restriction: int
+    discord_roles: list[str] = Field(default_factory=list)
 
 
 class AdminPageOut(BaseModel):
@@ -53,6 +56,7 @@ class AdminPageOut(BaseModel):
     title: str
     enabled: bool
     restriction: int
+    discord_roles: list[str] = Field(default_factory=list)
     created_at: datetime | None = None
     updated_at: datetime | None = None
     blocks: list[PageBlockOut] = Field(default_factory=list)

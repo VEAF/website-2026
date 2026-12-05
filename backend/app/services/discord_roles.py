@@ -1,0 +1,118 @@
+"""Discord role lookup for page access, through the site's Discord bot (REST API).
+
+Reads one guild member (GET /guilds/{guild}/members/{user}) and the guild roles
+(GET /guilds/{guild}/roles). Neither call needs the privileged GUILD_MEMBERS intent,
+which only gates member lists and member events on the Gateway.
+"""
+
+import logging
+
+import httpx
+from cachetools import TTLCache
+
+from app.auth.permissions import is_granted_to_level
+from app.config import settings
+from app.models.content import Page
+from app.models.user import User
+
+logger = logging.getLogger(__name__)
+
+DISCORD_API = "https://discord.com/api/v10"
+_TIMEOUT = 5.0
+
+# Short caches: a role change on Discord shows on the site within a few minutes
+_member_roles_cache: TTLCache = TTLCache(maxsize=2000, ttl=180)  # discord_id -> frozenset of role ids
+_guild_roles_cache: TTLCache = TTLCache(maxsize=1, ttl=300)  # "roles" -> {role id: role name}
+
+
+class DiscordUnavailableError(Exception):
+    """Discord could not be asked (not configured, network error, error status)."""
+
+
+def clear_caches() -> None:
+    _member_roles_cache.clear()
+    _guild_roles_cache.clear()
+
+
+def _normalize(name: str) -> str:
+    return name.strip().casefold()
+
+
+async def _get(client: httpx.AsyncClient, path: str) -> httpx.Response:
+    try:
+        return await client.get(f"{DISCORD_API}{path}", headers={"Authorization": f"Bot {settings.DISCORD_BOT_TOKEN}"})
+    except httpx.HTTPError as exc:
+        raise DiscordUnavailableError(f"GET {path}: {exc!r}") from exc
+
+
+async def _guild_roles(client: httpx.AsyncClient) -> dict[str, str]:
+    if "roles" in _guild_roles_cache:
+        return _guild_roles_cache["roles"]
+    resp = await _get(client, f"/guilds/{settings.DISCORD_GUILD_ID}/roles")
+    if resp.status_code != 200:
+        raise DiscordUnavailableError(f"GET guild roles: HTTP {resp.status_code}")
+    roles = {str(r["id"]): r["name"] for r in resp.json()}
+    _guild_roles_cache["roles"] = roles
+    return roles
+
+
+async def _member_role_ids(client: httpx.AsyncClient, discord_id: str) -> frozenset[str]:
+    if discord_id in _member_roles_cache:
+        return _member_roles_cache[discord_id]
+    resp = await _get(client, f"/guilds/{settings.DISCORD_GUILD_ID}/members/{discord_id}")
+    if resp.status_code == 404:
+        # Not (or no longer) on the VEAF Discord server: no role
+        role_ids: frozenset[str] = frozenset()
+    elif resp.status_code == 200:
+        role_ids = frozenset(str(r) for r in resp.json().get("roles", []))
+    else:
+        raise DiscordUnavailableError(f"GET guild member: HTTP {resp.status_code}")
+    _member_roles_cache[discord_id] = role_ids
+    return role_ids
+
+
+async def get_member_role_names(discord_id: str) -> set[str]:
+    """Normalized (stripped, casefolded) names of the member's roles on the VEAF Discord server.
+
+    Raises DiscordUnavailableError when Discord cannot answer.
+    """
+    if not settings.DISCORD_BOT_TOKEN or not settings.DISCORD_GUILD_ID:
+        raise DiscordUnavailableError("DISCORD_BOT_TOKEN or DISCORD_GUILD_ID is not set")
+    async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
+        role_ids = await _member_role_ids(client, discord_id)
+        if not role_ids:
+            return set()
+        roles = await _guild_roles(client)
+    return {_normalize(roles[r]) for r in role_ids if r in roles}
+
+
+class PageAccessChecker:
+    """Decides whether one user may open pages; asks Discord at most once per checker."""
+
+    def __init__(self, user: User | None):
+        self._user = user
+        self._role_names: set[str] | None = None
+        self._discord_failed = False
+
+    async def _user_role_names(self) -> set[str]:
+        if self._role_names is None and not self._discord_failed:
+            try:
+                self._role_names = await get_member_role_names(self._user.discord_id)
+            except DiscordUnavailableError as exc:
+                logger.warning("Discord role lookup failed for user %s, access refused: %s", self._user.id, exc)
+                self._discord_failed = True
+        return self._role_names or set()
+
+    async def can_open(self, page: Page) -> bool:
+        if not is_granted_to_level(self._user, page.restriction):
+            return False
+        required = {_normalize(r) for r in (page.discord_roles or []) if r.strip()}
+        if not required:
+            return True
+        if self._user is None:
+            return False
+        if self._user.is_admin:
+            return True
+        if not self._user.discord_id:
+            return False
+        return bool(required & await self._user_role_names())

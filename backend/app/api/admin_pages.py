@@ -38,10 +38,21 @@ def _build_admin_page_out(page: Page, include_blocks: bool = True) -> AdminPageO
         title=page.title,
         enabled=page.enabled,
         restriction=page.restriction,
+        discord_roles=page.discord_roles or [],
         created_at=page.created_at,
         updated_at=page.updated_at,
         blocks=blocks,
     )
+
+
+def _clean_role_names(names: list[str]) -> list[str]:
+    """Strip names, drop empty ones and duplicates, keep the given order."""
+    cleaned: list[str] = []
+    for name in names:
+        name = name.strip()
+        if name and name not in cleaned:
+            cleaned.append(name)
+    return cleaned
 
 
 def _normalize_block_numbers(page: Page) -> None:
@@ -104,6 +115,7 @@ async def create_page(
         path=data.path,
         enabled=data.enabled,
         restriction=data.restriction,
+        discord_roles=_clean_role_names(data.discord_roles),
         created_at=now,
         updated_at=now,
     )
@@ -155,6 +167,7 @@ async def update_page(
     page.path = data.path
     page.enabled = data.enabled
     page.restriction = data.restriction
+    page.discord_roles = _clean_role_names(data.discord_roles)
     page.updated_at = datetime.now(UTC)
 
     try:

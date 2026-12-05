@@ -4,11 +4,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.auth.dependencies import get_optional_user
-from app.auth.permissions import is_granted_to_level
 from app.database import get_db
-from app.models.content import Page, PageBlock
+from app.models.content import Page
 from app.models.user import User
 from app.schemas.content import PageBlockOut, PageOut
+from app.services.discord_roles import PageAccessChecker
 
 router = APIRouter(prefix="/pages", tags=["pages"])
 
@@ -23,7 +23,7 @@ async def get_page(slug: str, user: User | None = Depends(get_optional_user), db
     if page is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
 
-    if not is_granted_to_level(user, page.restriction):
+    if not await PageAccessChecker(user).can_open(page):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN)
 
     return PageOut(
@@ -33,6 +33,7 @@ async def get_page(slug: str, user: User | None = Depends(get_optional_user), db
         title=page.title,
         enabled=page.enabled,
         restriction=page.restriction,
+        discord_roles=page.discord_roles or [],
         created_at=page.created_at,
         updated_at=page.updated_at,
         blocks=[

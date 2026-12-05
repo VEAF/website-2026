@@ -13,6 +13,7 @@ import { useConfirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
 import MarkdownEditor from '@/components/ui/MarkdownEditor.vue'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
+import { parseRoleList } from '@/utils/format'
 
 const route = useRoute()
 const router = useRouter()
@@ -31,6 +32,7 @@ const pageForm = ref({
   enabled: false,
   restriction: 0,
 })
+const discordRolesInput = ref('')
 
 // Block edit
 const showBlockForm = ref(false)
@@ -97,6 +99,7 @@ function openPageEdit() {
     enabled: page.value.enabled,
     restriction: page.value.restriction,
   }
+  discordRolesInput.value = (page.value.discord_roles ?? []).join(', ')
   showPageForm.value = true
   showBlockForm.value = false
 }
@@ -104,7 +107,10 @@ function openPageEdit() {
 async function handlePageSubmit() {
   loading.value = true
   try {
-    page.value = await updateAdminPage(pageId.value, pageForm.value)
+    page.value = await updateAdminPage(pageId.value, {
+      ...pageForm.value,
+      discord_roles: parseRoleList(discordRolesInput.value),
+    })
     showPageForm.value = false
     toast.success('Page modifiée avec succès')
   } catch (e) {
@@ -224,6 +230,10 @@ onMounted(loadPage)
             <p>{{ restrictionLabels[page.restriction] ?? '-' }}</p>
           </div>
           <div>
+            <span class="text-gray-500">Rôles Discord</span>
+            <p>{{ page.discord_roles?.length ? page.discord_roles.join(', ') : '-' }}</p>
+          </div>
+          <div>
             <span class="text-gray-500">Dernière modification</span>
             <p>{{ formatDate(page.updated_at) }}</p>
           </div>
@@ -265,6 +275,15 @@ onMounted(loadPage)
                 <span class="text-sm">Page activée</span>
               </label>
             </div>
+          </div>
+
+          <div>
+            <label class="label">Rôles Discord</label>
+            <input v-model="discordRolesInput" type="text" class="input" placeholder="ex : Admin serveurs, Bureau" />
+            <p class="text-xs text-gray-500 mt-1">
+              Noms des rôles du Discord VEAF, séparés par des virgules. Vide : pas d'exigence. Sinon, il faut en plus
+              l'un de ces rôles (un admin du site voit tout).
+            </p>
           </div>
 
           <div class="flex justify-end space-x-3">

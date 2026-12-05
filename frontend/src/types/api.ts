@@ -105,6 +105,7 @@ export interface Page {
   title: string
   enabled: boolean
   restriction: number
+  discord_roles: string[]
   created_at: string | null
   updated_at: string | null
   blocks: PageBlock[]
@@ -126,6 +127,7 @@ export interface PageCreate {
   path: string
   enabled: boolean
   restriction: number
+  discord_roles: string[]
 }
 
 export interface PageUpdate {
@@ -134,6 +136,7 @@ export interface PageUpdate {
   path: string
   enabled: boolean
   restriction: number
+  discord_roles: string[]
 }
 
 export interface AdminPageListResponse {
