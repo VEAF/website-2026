@@ -102,6 +102,14 @@ const router = createRouter({
       },
     },
     {
+      path: '/leaderboard',
+      name: 'leaderboard',
+      component: () => import('@/views/LeaderboardView.vue'),
+      meta: {
+        breadcrumb: [{ label: 'Classements', icon: 'fa-solid fa-trophy' }],
+      },
+    },
+    {
       path: '/user/:nickname',
       name: 'user-profile',
       component: () => import('@/views/UserProfileView.vue'),

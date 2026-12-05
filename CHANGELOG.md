@@ -1,5 +1,8 @@
 ## next release
 
+- ADDED servers - weekly flight hours, flight hours by hour of day and most flown aircraft of a server, from DCSServerBot's site statistics
+- ADDED profile - pilot log book from DCSServerBot: time per aircraft, K/D standing, carrier record, and the last sessions (members only)
+- ADDED leaderboard - new `/leaderboard` page (criterion, period, pages) over all VEAF servers, and a "Classements" menu item type
 - FIXED pages - markdown was shown without styles (flat headings, lists without bullets, no spacing): the `prose` class had no Tailwind typography plugin behind it; also fixes event descriptions and the editor preview
 
 

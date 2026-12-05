@@ -1,10 +1,15 @@
-from fastapi import APIRouter, Depends, HTTPException
+import asyncio
+import logging
+from typing import TypeVar
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_optional_user
 from app.database import get_db
-from app.models.dcs import Server
+from app.models.dcs import Player, Server
 from app.models.user import User
 from app.schemas.dcs import (
     DcsBotAttendanceOut,
@@ -21,10 +26,36 @@ from app.schemas.dcs import (
     TopTheatreOut,
     WeatherInfoOut,
 )
+from app.schemas.dcs_stats import (
+    ActivityOut,
+    ActivityWindow,
+    AircraftOut,
+    HoursOut,
+    LeaderboardMetric,
+    LeaderboardOut,
+    LeaderboardRowOut,
+    ServerSiteStatsOut,
+    StatsPeriod,
+)
 from app.services import dcsbot as dcsbot_service
 from app.services.sun_position import _DEFAULT_SUN_STATE, get_sun_state, parse_mission_datetime
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/dcsbot", tags=["dcsbot"])
+
+ModelT = TypeVar("ModelT", bound=BaseModel)
+
+
+def parse_bot_block(model: type[ModelT], data: dict | None) -> ModelT | None:
+    """One block of a bot answer as *model*, or None: an answer of another shape hides the block."""
+    if data is None:
+        return None
+    try:
+        return model.model_validate(data)
+    except ValidationError:
+        logger.warning("Unexpected DCSServerBot answer for %s", model.__name__, exc_info=True)
+        return None
 
 
 def _enrich_mission(mission_raw: dict | None) -> MissionInfoOut | None:
@@ -46,7 +77,9 @@ def _enrich_mission(mission_raw: dict | None) -> MissionInfoOut | None:
 async def _sitac_urls(db: AsyncSession) -> dict[str, str]:
     """SITAC URL configured in admin, keyed by the DCSServerBot server name."""
     result = await db.execute(
-        select(Server.dcsbot_name, Server.sitac_url).where(Server.dcsbot_name.is_not(None), Server.sitac_url.is_not(None))
+        select(Server.dcsbot_name, Server.sitac_url).where(
+            Server.dcsbot_name.is_not(None), Server.sitac_url.is_not(None)
+        )
     )
     return {name: url for name, url in result.all()}
 
@@ -170,3 +203,66 @@ async def get_dcsbot_server(
         )
 
     return DcsBotServerDetailPageOut(server=server_out, stats=stats_out, attendance=attendance_out)
+
+
+@router.get("/servers/{server_name}/site-stats", response_model=ServerSiteStatsOut)
+async def get_dcsbot_server_site_stats(server_name: str, window: ActivityWindow = "90d"):
+    """Weekly activity, hours of play and most flown aircraft of one server, from the bot's site views."""
+    activity, hours, aircraft = await asyncio.gather(
+        dcsbot_service.get_stats_activity(server_name, window),
+        dcsbot_service.get_stats_hours(server_name),
+        dcsbot_service.get_stats_aircraft(server_name),
+    )
+    return ServerSiteStatsOut(
+        activity=parse_bot_block(ActivityOut, activity),
+        hours=parse_bot_block(HoursOut, hours),
+        aircraft=parse_bot_block(AircraftOut, aircraft),
+    )
+
+
+async def _site_nicknames(db: AsyncSession, ucids: list[str]) -> dict[str, str]:
+    """Site nickname of each pilot of *ucids* who has a site account, keyed by UCID."""
+    if not ucids:
+        return {}
+    result = await db.execute(
+        select(Player.ucid, User.nickname).join(User, User.player_id == Player.id).where(Player.ucid.in_(ucids))
+    )
+    return {ucid: nickname for ucid, nickname in result.all()}
+
+
+@router.get("/leaderboard", response_model=LeaderboardOut)
+async def get_dcsbot_leaderboard(
+    metric: LeaderboardMetric = "playtime",
+    period: StatsPeriod = "all",
+    offset: int = Query(0, ge=0, le=10_000),
+    db: AsyncSession = Depends(get_db),
+):
+    """One page of the all-servers leaderboard. UCIDs stay here: a row links to the site profile instead."""
+    data = await dcsbot_service.get_stats_leaderboard(metric, period, offset)
+    rows_raw = (data or {}).get("rows")
+    if data is None or not isinstance(rows_raw, list):
+        return LeaderboardOut(available=False, metric=metric, period=period, offset=offset)
+
+    rows_raw = [r for r in rows_raw if isinstance(r, dict)]
+    limit = data.get("limit") if isinstance(data.get("limit"), int) and data.get("limit") > 0 else 50
+    nicknames = await _site_nicknames(db, [str(r.get("ucid")) for r in rows_raw if r.get("ucid")])
+    rows = []
+    for index, raw in enumerate(rows_raw):
+        fields = {k: v for k, v in raw.items() if k in LeaderboardRowOut.model_fields and v is not None}
+        fields.pop("nickname", None)
+        row = parse_bot_block(
+            LeaderboardRowOut,
+            {**fields, "rank": offset + index + 1, "nickname": nicknames.get(str(raw.get("ucid")))},
+        )
+        if row is not None:
+            rows.append(row)
+    return LeaderboardOut(
+        available=True,
+        metric=str(data.get("metric") or metric),
+        period=str(data.get("period") or period),
+        offset=offset,
+        limit=limit,
+        # from the bot's own row count: a row dropped here must not hide the next page
+        has_next=len(rows_raw) >= limit,
+        rows=rows,
+    )

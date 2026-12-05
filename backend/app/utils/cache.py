@@ -5,6 +5,9 @@ from cachetools import TTLCache
 
 # Shared in-memory caches (single worker uvicorn)
 dcsbot_cache = TTLCache(maxsize=100, ttl=120)  # 2 min
+# Bot site statistics: the bot refreshes its views hourly; kept apart so leaderboard pages and profiles
+# never evict the live server data of dcsbot_cache
+dcsbot_stats_cache = TTLCache(maxsize=500, ttl=300)  # 5 min
 discord_oauth_states = TTLCache(maxsize=1000, ttl=300)  # 5 min
 discord_voice_cache: dict = {}  # Real-time updates from Gateway bot, no TTL needed
 

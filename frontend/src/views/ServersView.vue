@@ -81,10 +81,13 @@ function formatAvgPlaytime(seconds: number): string {
   <div>
     <AppBreadcrumb :show-title="false">
       <template v-if="pageData && !loading" #after>
+        <router-link :to="{ name: 'leaderboard' }" class="btn-secondary text-sm ml-auto mr-2">
+          <i class="fa-solid fa-trophy mr-1"></i>Classements
+        </router-link>
         <button
           @click="refreshData"
           :disabled="refreshing"
-          class="btn-secondary text-sm ml-auto"
+          class="btn-secondary text-sm"
         >
           <i class="fa-solid fa-sync mr-1" :class="{ 'fa-spin': refreshing }"></i>
           Rafraîchir

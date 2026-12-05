@@ -72,6 +72,8 @@ function getItemLink(item: MenuItem): string | null {
       return '/mission-maker'
     case 12: // TYPE_DISCORD_VOICE
       return '/discord'
+    case 13: // TYPE_LEADERBOARD
+      return '/leaderboard'
     default:
       return null
   }

@@ -5,7 +5,7 @@ from urllib.parse import urlparse
 import httpx
 
 from app.config import settings
-from app.utils.cache import cached, dcsbot_cache
+from app.utils.cache import cached, dcsbot_cache, dcsbot_stats_cache
 
 logger = logging.getLogger(__name__)
 
@@ -139,3 +139,71 @@ async def get_player_stats(ucid: str, discord_id: str | None, nicknames: tuple[s
     except Exception:
         logger.exception("Failed to fetch DCSServerBot stats for player %s", ucid)
         return None
+
+
+# --- Site statistics (/serverapi/stats/*) ---
+#
+# Since 3.0.5.4 the bot computes richer statistics every hour (mv_site_* views) for its own public
+# site; the routes below expose them. Each answer is the dict the bot's site_reads.py function
+# returns, unchanged. A route the bot does not serve yet (404), or any error, answers None: the
+# caller hides the block, it never breaks the page.
+
+
+@cached(dcsbot_stats_cache)
+async def _get_site_stats(path: str, params: tuple[tuple[str, str], ...]) -> dict | None:
+    """GET /serverapi/stats/<path>; params is a sorted tuple so the call is a stable cache key."""
+    url = f"{settings.API_DCSSERVERBOT_URL}/serverapi/stats/{path}"
+    try:
+        async with _client() as client:
+            resp = await client.get(url, params=dict(params))
+            if resp.status_code == 404:
+                logger.warning("DCSServerBot does not serve /stats/%s (404)", path)
+                return None
+            resp.raise_for_status()
+            data = resp.json()
+            return data if isinstance(data, dict) else None
+    except Exception:
+        logger.exception("Failed to fetch DCSServerBot /stats/%s", path)
+        return None
+
+
+def _stats_params(**params: str | int | None) -> tuple[tuple[str, str], ...]:
+    """Drop the unset parameters and freeze the rest into a sorted tuple."""
+    return tuple(sorted((key, str(value)) for key, value in params.items() if value is not None and value != ""))
+
+
+async def get_stats_activity(server_name: str | None = None, window: str | None = None) -> dict | None:
+    """Playtime, pilots and sorties per ISO week."""
+    return await _get_site_stats("activity", _stats_params(server_name=server_name, window=window))
+
+
+async def get_stats_hours(server_name: str | None = None) -> dict | None:
+    """Flight time per UTC hour of day and per ISO weekday."""
+    return await _get_site_stats("hours", _stats_params(server_name=server_name))
+
+
+async def get_stats_aircraft(server_name: str | None = None, limit: int | None = None) -> dict | None:
+    """The most flown airframes, by playtime."""
+    return await _get_site_stats("aircraft", _stats_params(server_name=server_name, limit=limit))
+
+
+async def get_stats_leaderboard(
+    metric: str | None = None,
+    period: str | None = None,
+    offset: int = 0,
+    server_name: str | None = None,
+) -> dict | None:
+    """One leaderboard page (the bot caps a page at 50 rows)."""
+    return await _get_site_stats(
+        "leaderboard", _stats_params(metric=metric, period=period, offset=offset, server_name=server_name)
+    )
+
+
+async def get_stats_pilot(ucid: str, period: str | None = None) -> dict | None:
+    """One pilot's site record: profile (per aircraft, recent sessions), standing, progress."""
+    return await _get_site_stats("pilot", _stats_params(ucid=ucid, period=period))
+
+
+async def get_stats_carrier_pilot(ucid: str) -> dict | None:
+    """One pilot's carrier record (totals, newest traps, achievements); None without the GreenieBoard plugin."""
+    return await _get_site_stats("carrier/pilot", _stats_params(ucid=ucid))
