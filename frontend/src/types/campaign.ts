@@ -77,14 +77,19 @@ export interface CampaignSupport {
   frequency?: number
   tacan?: string
   alive?: boolean
-  route?: LatLon[]
-  orbit?: LatLon[]
+  // planned route: Mission Editor waypoints; orbit: its Orbit task (VMCT FEAT-CAMPAIGN-SITAC-ROUTES)
+  route?: CampaignPosition[]
+  orbit?: { pattern?: string; altitude?: number; speed?: number; points?: CampaignPosition[] }
 }
 
-export interface CampaignBullseye {
-  lat: number
-  lon: number
+export interface CampaignPosition {
+  latitude: number
+  longitude: number
+  altitude?: number
+  speed?: number
 }
+
+export type CampaignBullseye = CampaignPosition
 
 export interface CampaignSitac {
   theatre?: string

@@ -39,6 +39,26 @@ function isPoint(value: unknown): value is LatLon {
   return Array.isArray(value) && value.length >= 2 && isNumber(value[0]) && isNumber(value[1])
 }
 
+// A position as the block writes it: `[lat, lon]` (front, territory), `{ lat, lon }` (zones) or
+// `{ latitude, longitude }` (bullseye, support route and orbit)
+function toPoint(value: unknown): LatLon | null {
+  if (isPoint(value)) return [value[0], value[1]]
+  if (value && typeof value === 'object') {
+    const v = value as Record<string, unknown>
+    const lat = v.latitude ?? v.lat
+    const lon = v.longitude ?? v.lon
+    if (isNumber(lat) && isNumber(lon)) return [lat, lon]
+  }
+  return null
+}
+
+function toPoints(value: unknown): LatLon[] {
+  return list<unknown>(value).flatMap((v) => {
+    const point = toPoint(v)
+    return point ? [point] : []
+  })
+}
+
 // A Lua table that is empty or a list may come as `[]` or `{}`: only an array is a list
 function list<T>(value: unknown): T[] {
   return Array.isArray(value) ? (value as T[]) : []
@@ -61,7 +81,9 @@ export interface MapModel {
     frequency?: number
     tacan?: string
     route: LatLon[]
+    // Race-Track: two points (the leg DCS flies between them); Circle: one point
     orbit: LatLon[]
+    orbitPattern?: string
   }[]
   bullseyes: { side: string; pos: LatLon }[]
   center: LatLon | null
@@ -130,14 +152,16 @@ export function buildMapModel(sitac: CampaignSitac | null | undefined): MapModel
       altitude: s.altitude,
       frequency: s.frequency,
       tacan: s.tacan,
-      route: list<unknown>(s.route).filter(isPoint),
-      orbit: list<unknown>(s.orbit).filter(isPoint),
+      route: toPoints(s.route),
+      orbit: toPoints(Array.isArray(s.orbit) ? s.orbit : s.orbit?.points),
+      orbitPattern: Array.isArray(s.orbit) ? undefined : s.orbit?.pattern,
     }))
 
   const bullseyes: MapModel['bullseyes'] = []
   const rawBullseye = block.bullseye && !Array.isArray(block.bullseye) ? block.bullseye : {}
   for (const [side, b] of Object.entries(rawBullseye)) {
-    if (isNumber(b?.lat) && isNumber(b?.lon)) bullseyes.push({ side, pos: [b.lat, b.lon] })
+    const pos = toPoint(b)
+    if (pos) bullseyes.push({ side, pos })
   }
 
   const center: LatLon | null = zones.length

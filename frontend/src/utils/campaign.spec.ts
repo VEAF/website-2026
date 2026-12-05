@@ -13,7 +13,7 @@ const PUBLIC_SITAC: CampaignSitac = {
   connections: [['Minakh', 'Kafr Naya']],
   front: [[[36.4, 36.7], [36.4, 37.1]]],
   territory: [{ zone: 'Minakh', owner: 'blue', polygon: [[36.6, 36.7], [36.6, 37.1], [36.4, 37.1]] }],
-  bullseye: { blue: { lat: 36.0, lon: 36.0 } },
+  bullseye: { blue: { latitude: 36.0, longitude: 36.0 } },
 }
 
 describe('buildMapModel', () => {
@@ -60,7 +60,8 @@ describe('buildMapModel', () => {
       convoys: [{ side: 'red', from: 'Kafr Naya', to: 'Minakh', units: 3 }],
       support: [
         { name: 'Arco', kind: 'tanker_boom', side: 'blue', latitude: 36.2, longitude: 36.6, alive: true,
-          route: [[36.2, 36.0], [36.2, 36.6]], orbit: [[36.2, 36.6], [36.3, 36.7]] },
+          route: [{ latitude: 36.2, longitude: 36.0, altitude: 7000, speed: 150 }, { latitude: 36.2, longitude: 36.6 }],
+          orbit: { pattern: 'Race-Track', points: [{ latitude: 36.2, longitude: 36.6 }, { latitude: 36.3, longitude: 36.7 }] } },
         { name: 'Texaco', alive: false },
       ],
     })
@@ -69,7 +70,8 @@ describe('buildMapModel', () => {
     expect(model.convoys[0]).toMatchObject({ units: 3, side: 'red' })
     expect(model.support.map((s) => s.name)).toEqual(['Arco'])
     expect(model.support[0].route).toHaveLength(2)
-    expect(model.support[0].orbit).toHaveLength(2)
+    expect(model.support[0].orbit).toEqual([[36.2, 36.6], [36.3, 36.7]])
+    expect(model.support[0].orbitPattern).toBe('Race-Track')
   })
 })
 

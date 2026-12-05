@@ -139,7 +139,12 @@ function draw() {
         groups.support,
       )
     if (s.orbit.length >= 2)
-      L.polyline(s.orbit, { color: s.color, weight: 3, opacity: 0.8, interactive: false }).addTo(groups.support)
+      L.polyline(s.orbit, { color: s.color, weight: 4, opacity: 0.85, interactive: false }).addTo(groups.support)
+    else if (s.orbit.length === 1)
+      // a Circle orbit: its radius is not in the block, so a fixed 5 nm ring marks the pattern
+      L.circle(s.orbit[0], { radius: 9260, color: s.color, weight: 3, opacity: 0.85, fill: false, interactive: false }).addTo(
+        groups.support,
+      )
     if (!s.pos) return
     const radio = [s.frequency != null ? `${s.frequency.toFixed(2)} MHz` : '', s.tacan ? `TACAN ${s.tacan}` : '']
       .filter(Boolean)
