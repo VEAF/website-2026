@@ -91,6 +91,7 @@ class LeaderboardOut(BaseModel):
     period: str
     offset: int = 0
     limit: int = 50
+    has_next: bool = False
     rows: list[LeaderboardRowOut] = Field(default_factory=list)
 
 

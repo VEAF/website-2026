@@ -5,7 +5,7 @@ from urllib.parse import urlparse
 import httpx
 
 from app.config import settings
-from app.utils.cache import cached, dcsbot_cache
+from app.utils.cache import cached, dcsbot_cache, dcsbot_stats_cache
 
 logger = logging.getLogger(__name__)
 
@@ -149,7 +149,7 @@ async def get_player_stats(ucid: str, discord_id: str | None, nicknames: tuple[s
 # caller hides the block, it never breaks the page.
 
 
-@cached(dcsbot_cache)
+@cached(dcsbot_stats_cache)
 async def _get_site_stats(path: str, params: tuple[tuple[str, str], ...]) -> dict | None:
     """GET /serverapi/stats/<path>; params is a sorted tuple so the call is a stable cache key."""
     url = f"{settings.API_DCSSERVERBOT_URL}/serverapi/stats/{path}"

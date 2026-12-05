@@ -78,6 +78,7 @@ export interface Leaderboard {
   period: StatsPeriod
   offset: number
   limit: number
+  has_next: boolean
   rows: LeaderboardRow[]
 }
 

@@ -16,11 +16,16 @@ const WINDOWS: { value: ActivityWindow; label: string }[] = [
 const data = ref<ServerSiteStats | null>(null)
 const activityWindow = ref<ActivityWindow>('90d')
 
+let lastRequest = 0
+
 async function load() {
+  // a slow answer to an earlier window must not replace the latest; a failed one keeps what is shown
+  const request = ++lastRequest
   try {
-    data.value = await getServerSiteStats(props.serverName, activityWindow.value)
+    const answer = await getServerSiteStats(props.serverName, activityWindow.value)
+    if (request === lastRequest) data.value = answer
   } catch {
-    data.value = null
+    // keep the previous figures (and the window buttons) on screen
   }
 }
 

@@ -3,7 +3,7 @@ import pytest
 
 from app.config import settings
 from app.services import dcsbot
-from app.utils.cache import dcsbot_cache
+from app.utils.cache import dcsbot_stats_cache
 
 
 @pytest.fixture
@@ -26,9 +26,9 @@ def bot_site_stats(monkeypatch: pytest.MonkeyPatch) -> list[httpx.Request]:
         dcsbot.httpx, "AsyncClient", lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw)
     )
     monkeypatch.setattr(settings, "API_DCSSERVERBOT_URL", "https://dcs.example.org")
-    dcsbot_cache.clear()
+    dcsbot_stats_cache.clear()
     yield requests
-    dcsbot_cache.clear()
+    dcsbot_stats_cache.clear()
 
 
 @pytest.mark.asyncio

@@ -26,20 +26,24 @@ const page = computed(() => Math.max(Number.parseInt(String(route.query.page ?? 
 const data = ref<Leaderboard | null>(null)
 const loading = ref(true)
 const error = ref(false)
+let lastRequest = 0
 
 async function load() {
+  // a slow answer to an earlier choice must not replace the answer to the latest one
+  const request = ++lastRequest
   loading.value = true
   error.value = false
   try {
-    data.value = await getLeaderboard({
+    const answer = await getLeaderboard({
       metric: metric.value,
       period: period.value,
       offset: (page.value - 1) * PAGE_SIZE,
     })
+    if (request === lastRequest) data.value = answer
   } catch {
-    error.value = true
+    if (request === lastRequest) error.value = true
   } finally {
-    loading.value = false
+    if (request === lastRequest) loading.value = false
   }
 }
 
@@ -49,7 +53,7 @@ function setQuery(change: Record<string, string | number>) {
   router.push({ query: { ...route.query, ...change } })
 }
 
-const hasNext = computed(() => (data.value?.rows.length ?? 0) >= PAGE_SIZE)
+const hasNext = computed(() => data.value?.has_next ?? false)
 </script>
 
 <template>

@@ -37,9 +37,10 @@ const carrier = computed(() => data.value?.carrier ?? null)
 const standingBand = computed(() => {
   const s = standing.value
   if (!s?.place || !s.size) return null
-  if (s.place <= 10 && s.size >= 30) return 'Top 10'
-  if (s.place <= Math.ceil(s.size * 0.25)) return 'Premier quart'
-  if (s.place <= Math.ceil(s.size * 0.5)) return 'Première moitié'
+  // the bot's STANDING_BANDS: a band is named only when the cohort is big enough to have it
+  if (s.size >= 30 && s.place <= 10) return 'Top 10'
+  if (s.size >= 8 && s.place <= Math.ceil(s.size * 0.25)) return 'Premier quart'
+  if (s.size >= 4 && s.place <= Math.ceil(s.size * 0.5)) return 'Première moitié'
   return null
 })
 
@@ -93,8 +94,9 @@ const visible = computed(
           Ratio V/M {{ standing.value?.toFixed(2) }} · {{ standing.sorties }} sorties
         </p>
         <p class="text-xs text-gray-400 mt-2">
-          {{ periodLabel(standing.period) }}, pilotes d'au moins {{ standing.floor }} sorties.
-          <router-link :to="{ name: 'leaderboard', query: { metric: 'kd_ratio' } }" class="text-veaf-600 hover:underline">
+          {{ periodLabel(standing.period) }}, parmi les pilotes d'au moins {{ standing.floor }} sorties
+          (le classement complet compte tous les pilotes).
+          <router-link :to="{ name: 'leaderboard', query: { metric: 'kd_ratio', period: standing.period } }" class="text-veaf-600 hover:underline">
             Voir les classements
           </router-link>
         </p>
@@ -103,7 +105,7 @@ const visible = computed(
 
     <!-- Recent sessions -->
     <div v-if="data.recent.length" class="mb-6">
-      <h3 class="font-bold mb-2 border-b pb-1"><i class="fa-solid fa-clock-rotate-left mr-1"></i> Dernières sorties</h3>
+      <h3 class="font-bold mb-2 border-b pb-1"><i class="fa-solid fa-clock-rotate-left mr-1"></i> Dernières sessions</h3>
       <div class="overflow-x-auto">
         <table class="w-full text-sm">
           <thead>

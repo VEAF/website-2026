@@ -243,7 +243,8 @@ async def get_dcsbot_leaderboard(
     if data is None or not isinstance(rows_raw, list):
         return LeaderboardOut(available=False, metric=metric, period=period, offset=offset)
 
-    start = int(data.get("offset", offset) or 0)
+    rows_raw = [r for r in rows_raw if isinstance(r, dict)]
+    limit = data.get("limit") if isinstance(data.get("limit"), int) and data.get("limit") > 0 else 50
     nicknames = await _site_nicknames(db, [str(r.get("ucid")) for r in rows_raw if r.get("ucid")])
     rows = []
     for index, raw in enumerate(rows_raw):
@@ -251,7 +252,7 @@ async def get_dcsbot_leaderboard(
         fields.pop("nickname", None)
         row = parse_bot_block(
             LeaderboardRowOut,
-            {**fields, "rank": start + index + 1, "nickname": nicknames.get(str(raw.get("ucid")))},
+            {**fields, "rank": offset + index + 1, "nickname": nicknames.get(str(raw.get("ucid")))},
         )
         if row is not None:
             rows.append(row)
@@ -259,7 +260,9 @@ async def get_dcsbot_leaderboard(
         available=True,
         metric=str(data.get("metric") or metric),
         period=str(data.get("period") or period),
-        offset=start,
-        limit=int(data.get("limit") or 50),
+        offset=offset,
+        limit=limit,
+        # from the bot's own row count: a row dropped here must not hide the next page
+        has_next=len(rows_raw) >= limit,
         rows=rows,
     )

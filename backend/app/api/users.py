@@ -270,8 +270,8 @@ async def get_user_dcs_site_stats(user_id: int, db: AsyncSession = Depends(get_d
     out = UserSiteStatsOut(has_player=True)
 
     # The bot answers {"profile", "standing", "progress"}, and 404 for a pilot who never flew there.
-    pilot = pilot or {}
-    profile = pilot.get("profile") or {}
+    pilot = pilot if isinstance(pilot, dict) else {}
+    profile = pilot.get("profile") if isinstance(pilot.get("profile"), dict) else {}
     if profile.get("found"):
         out.totals = parse_bot_block(PilotTotalsOut, profile.get("totals"))
         out.per_aircraft = _blocks(PilotAircraftOut, profile.get("per_aircraft"))

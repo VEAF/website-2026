@@ -235,6 +235,7 @@ async def test_leaderboard_unavailable_when_bot_does_not_answer(client: AsyncCli
         "period": "all",
         "offset": 0,
         "limit": 50,
+        "has_next": False,
         "rows": [],
     }
 
@@ -319,3 +320,40 @@ async def test_user_site_stats_without_player(client: AsyncClient, db_session: A
     # THEN
     assert response.status_code == 200
     assert response.json()["has_player"] is False
+
+
+@pytest.mark.asyncio
+async def test_leaderboard_skips_malformed_rows_and_keeps_next_page(client: AsyncClient):
+    # GIVEN a page of two rows where one is not a row and one has a figure of another type
+    answer = {
+        **BOT_LEADERBOARD,
+        "limit": 2,
+        "rows": [None, {**BOT_LEADERBOARD["rows"][0], "kills": "many"}, BOT_LEADERBOARD["rows"][1]],
+    }
+
+    # WHEN
+    with patch("app.services.dcsbot.get_stats_leaderboard", new=AsyncMock(return_value=answer)):
+        response = await client.get("/api/dcsbot/leaderboard", params={"offset": 50})
+
+    # THEN
+    assert response.status_code == 200
+    data = response.json()
+    assert [(r["rank"], r["playtime"]) for r in data["rows"]] == [(52, 3600.5)]
+    assert data["has_next"] is True
+
+
+@pytest.mark.asyncio
+async def test_user_site_stats_profile_of_another_shape_hides_the_blocks(client: AsyncClient, db_session: AsyncSession):
+    # GIVEN
+    user = await _create_pilot(db_session)
+
+    # WHEN
+    with (
+        patch("app.services.dcsbot.get_stats_pilot", new=AsyncMock(return_value={"profile": []})),
+        patch("app.services.dcsbot.get_stats_carrier_pilot", new=AsyncMock(return_value=None)),
+    ):
+        response = await client.get(f"/api/users/{user.id}/dcs-site-stats")
+
+    # THEN
+    assert response.status_code == 200
+    assert response.json()["totals"] is None
