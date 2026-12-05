@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { buildMapModel, freshnessState } from '@/utils/campaign'
 import type { CampaignSitac } from '@/types/campaign'
+import realPublic from './fixtures/northern-syria-public.json'
+import realFull from './fixtures/northern-syria-full.json'
 
 // What the bot sends in the `public` view: no players, support, convoys, sides or missions at all
 const PUBLIC_SITAC: CampaignSitac = {
@@ -85,5 +87,35 @@ describe('freshnessState', () => {
   it('flags stale data on a running or paused server', () => {
     expect(freshnessState({ stale: true, server_status: 'Running' })).toBe('stale')
     expect(freshnessState({ stale: true, server_status: 'Paused' })).toBe('stale')
+  })
+})
+
+// The bot's real answers (production, 2026-12-05, "Northern Syria", before VMCT #1404: no bullseye, no route/orbit)
+describe('real bot answers', () => {
+  it('draws the public answer: every zone, link, border and cell, nothing member-only', () => {
+    const sitac = realPublic.sitac as unknown as CampaignSitac
+    const model = buildMapModel(sitac)
+
+    expect(model.zones).toHaveLength(sitac.zones!.length)
+    expect(model.connections).toHaveLength(sitac.connections!.length)
+    expect(model.front).toHaveLength(sitac.front!.length)
+    expect(model.territory).toHaveLength(sitac.territory!.length)
+    expect(model.players).toEqual([])
+    expect(model.support).toEqual([])
+    expect(model.convoys).toEqual([])
+    expect(model.bullseyes).toEqual([])
+    expect(freshnessState(realPublic as { stale: boolean; server_status: string })).toBeNull()
+  })
+
+  it('draws the full answer: convoy, the three support aircraft, none dropped', () => {
+    const sitac = realFull.sitac as unknown as CampaignSitac
+    const model = buildMapModel(sitac)
+
+    expect(model.zones).toHaveLength(sitac.zones!.length)
+    expect(model.connections).toHaveLength(sitac.connections!.length)
+    expect(model.convoys).toHaveLength(1)
+    expect(model.support.map((s) => s.name)).toEqual(['AWACS Magic', 'Tanker Texaco', 'Tanker Arco'])
+    expect(model.support.every((s) => s.pos !== null)).toBe(true)
+    expect(model.support.every((s) => s.route.length === 0 && s.orbit.length === 0)).toBe(true)
   })
 })

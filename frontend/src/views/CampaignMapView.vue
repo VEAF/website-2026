@@ -90,8 +90,8 @@ watch(
         <template v-if="data.view === 'full'">
           <span v-for="[side, values] in sides" :key="side" class="inline-flex items-center gap-2">
             <span class="inline-block w-3 h-3 rounded-full" :style="{ background: sideColor(side) }"></span>
-            <span v-if="values.credits != null">{{ t('credits') }} {{ values.credits }}</span>
-            <span v-if="values.resources != null">{{ t('stock') }} {{ values.resources }}</span>
+            <span v-if="values.credits != null">{{ t('credits') }} {{ Math.round(values.credits) }}</span>
+            <span v-if="values.resources != null">{{ t('stock') }} {{ Math.round(values.resources) }}</span>
           </span>
         </template>
       </div>

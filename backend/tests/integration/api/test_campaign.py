@@ -2,6 +2,9 @@
 
 from unittest.mock import patch
 
+import json
+from pathlib import Path
+
 import httpx
 import pytest
 from httpx import AsyncClient
@@ -436,3 +439,69 @@ async def test_mapping_admin_is_closed_to_members(client: AsyncClient, db_sessio
     # WHEN / THEN
     assert (await client.get("/api/admin/discord-roles", headers=_auth(user))).status_code == 403
     assert (await client.get("/api/admin/discord-roles")).status_code == 401
+
+
+# --- Real answers of the bot (production, 2026-12-05, campaign "Northern Syria", before VMCT #1404) ---
+
+FIXTURES = Path(__file__).parents[2] / "fixtures" / "campaign"
+
+
+def _real(view: str) -> dict:
+    return json.loads((FIXTURES / f"northern-syria-{view}.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("view", ["public", "full"])
+async def test_real_bot_answer_is_accepted_and_forwarded_unchanged(
+    client: AsyncClient, db_session: AsyncSession, view: str
+):
+    # GIVEN: the bot's real envelope for that view
+    envelope = _real(view)
+    asked: list[str] = []
+
+    async def fake(path, params=None):
+        asked.append(params["view"])
+        return envelope
+
+    user = UserFactory.build(roles="ROLE_USER,ROLE_CAMPAIGN_MAP" if view == "full" else "ROLE_USER")
+    await _save(db_session, user)
+
+    # WHEN: the key has an at sign and spaces, as in production
+    with patch.object(dcsbot_service, "_campaign_get", new=fake):
+        resp = await client.get(f"/api/dcsbot/campaigns/{envelope['key']}", headers=_auth(user))
+
+    # THEN
+    assert resp.status_code == 200
+    body = resp.json()
+    assert asked == [view]
+    assert body["view"] == view
+    assert body["key"] == envelope["key"]
+    assert body["stale"] is False
+    assert body["server_status"] == "Running"
+    assert body["updated_at"] == envelope["updated_at"]
+    assert body["sitac"] == envelope["sitac"]
+
+
+async def test_real_public_answer_has_no_member_only_key():
+    # the bot's own split, kept honest here: what the site forwards to a visitor
+    assert set(_real("public")["sitac"]) == {
+        "theatre",
+        "campaign",
+        "updated",
+        "zones",
+        "connections",
+        "front",
+        "territory",
+    }
+
+
+async def test_real_campaign_list_shape_is_not_known_yet(client: AsyncClient):
+    # GIVEN: the list is not among the saved answers; a list entry without optional fields must not break the page
+    async def fake(path, params=None):
+        return [{"key": "a@b", "server_name": "S"}, {"nokey": 1}]
+
+    # WHEN
+    with patch.object(dcsbot_service, "_campaign_get", new=fake):
+        resp = await client.get("/api/dcsbot/campaigns")
+
+    # THEN
+    assert [c["key"] for c in resp.json()["campaigns"]] == ["a@b"]
