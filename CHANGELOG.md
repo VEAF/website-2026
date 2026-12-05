@@ -1,3 +1,8 @@
+## next release
+
+- FIXED pages - markdown was shown without styles (flat headings, lists without bullets, no spacing): the `prose` class had no Tailwind typography plugin behind it; also fixes event descriptions and the editor preview
+
+
 ## 2.4.0
 
 - ADDED pages - restrict a page to Discord roles (`discord_roles`): the user also needs one of them on the VEAF Discord server, read by the site's bot; pages a user cannot open are hidden from the menu
