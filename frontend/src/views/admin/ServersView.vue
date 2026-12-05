@@ -192,7 +192,7 @@ onMounted(loadServers)
             <p class="text-xs text-gray-500 mt-1">Nom exact affiché par le bot (page Serveurs DCS), pour relier ce serveur au serveur en ligne</p>
           </div>
           <div>
-            <label class="label">URL de la SITAC Foothold</label>
+            <label class="label">Ancienne SITAC Foothold (facultatif)</label>
             <input v-model="serverForm.sitac_url" type="url" class="input" maxlength="255" placeholder="http://dcs.veaf.org:8080" />
             <p class="text-xs text-gray-500 mt-1">Laisser vide si le serveur n'héberge pas de campagne Foothold</p>
           </div>

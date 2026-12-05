@@ -66,6 +66,7 @@ const statusOptions = [
 const availableRoles = [
   { value: 'ROLE_USER', label: 'Utilisateur' },
   { value: 'ROLE_RECRUITER', label: 'Recruteur' },
+  { value: 'ROLE_CAMPAIGN_MAP', label: 'Carte de campagne complète' },
   { value: 'ROLE_ADMIN', label: 'Administrateur' },
 ]
 

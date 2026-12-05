@@ -25,6 +25,7 @@ from app.schemas.auth import (
     ResetPasswordRequest,
     TokenResponse,
 )
+from app.services.discord_role_sync import sync_user_roles
 from app.services.email import send_password_reset_email, send_welcome_email
 from app.utils.cache import discord_oauth_states
 
@@ -39,6 +40,8 @@ async def login(data: LoginRequest, response: Response, db: AsyncSession = Depen
     if user is None or user.password is None or not verify_password(data.password, user.password):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
 
+    if await sync_user_roles(db, user):
+        await db.commit()
     access_token = create_access_token(user.id, user.get_roles_list())
     refresh_token = create_refresh_token(user.id)
 
@@ -349,6 +352,7 @@ async def discord_callback(
             user.discord = discord_username
             user.updated_at = datetime.now(UTC)
 
+    await sync_user_roles(db, user)
     await db.commit()
     await db.refresh(user)
 
