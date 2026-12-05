@@ -1,5 +1,4 @@
-// Strings of the campaign map, in French and English. The site has no i18n library: the language is the
-// browser's (French unless it says English), and the rest of the site stays French.
+// Strings of the campaign map, in French like the rest of the site (no i18n library).
 
 const messages = {
   fr: {
@@ -59,76 +58,15 @@ const messages = {
     bullseyeOf: 'Bullseye {side}',
     openCampaign: 'Carte de campagne',
   },
-  en: {
-    title: 'Tactical situation',
-    listTitle: 'Dynamic campaigns',
-    listIntro: 'Pick a campaign to see its situation map.',
-    noCampaign: 'No campaign running.',
-    back: 'All campaigns',
-    loading: 'Loading…',
-    updatedAt: 'Saved {date}',
-    stale: 'Frozen data: last save {age} ago.',
-    stopped: 'The server is stopped: map as of the last save ({date}).',
-    publicView: 'Public view. Player positions, tankers, garrisons and missions are for authorised members.',
-    unknown_campaign: 'This campaign does not exist.',
-    no_sitac_block: 'This campaign does not support the map yet.',
-    state_missing: 'The campaign state is briefly unavailable. Try again in a few seconds.',
-    state_unreadable: 'The campaign state is unreadable right now. Try again in a few seconds.',
-    bot_unreachable: 'The DCS bot does not answer.',
-    bot_error: 'The DCS bot returned an error.',
-    status: 'Server',
-    credits: 'Credits',
-    stock: 'Stock',
-    missions: 'Missions',
-    players: 'Players in flight',
-    noPlayer: 'Nobody in flight.',
-    reward: '{n} cr.',
-    'layer.imagery': 'Satellite',
-    'layer.streets': 'Streets',
-    'layer.territory': 'Territory',
-    'layer.front': 'Front line',
-    'layer.connections': 'Connections',
-    'layer.zones': 'Zones',
-    'layer.convoys': 'Convoys',
-    'layer.support': 'Support',
-    'layer.players': 'Players',
-    'layer.ejected': 'Ejected pilots',
-    'layer.bullseye': 'Bullseye',
-    'kind.airfield': 'Airfield',
-    'kind.outpost': 'Outpost',
-    'kind.factory': 'Factory',
-    'kind.depot': 'Depot',
-    'side.blue': 'Blue',
-    'side.red': 'Red',
-    'side.neutral': 'Neutral',
-    'support.awacs': 'AWACS',
-    'support.tanker_boom': 'Tanker (boom)',
-    'support.tanker_basket': 'Tanker (basket)',
-    'support.tanker_both': 'Tanker (boom and basket)',
-    'support.tanker': 'Tanker',
-    waypoint: 'WP {n}',
-    garrison: 'Garrison {alive} / {total}',
-    buildings: 'Buildings standing {standing} / {total}',
-    capturing: 'Captured by {side}: {time}',
-    asleep: 'Sleeping zone',
-    convoy: 'Convoy {side}: {from} → {to} ({n} vehicles)',
-    ejected: 'Ejected pilot, {alt} m',
-    bullseyeOf: 'Bullseye {side}',
-    openCampaign: 'Campaign map',
-  },
 } as const
 
 export type CampaignMessageKey = keyof (typeof messages)['fr']
 
-export function campaignLocale(): 'fr' | 'en' {
-  const lang = typeof navigator !== 'undefined' ? (navigator.language ?? 'fr') : 'fr'
-  return lang.toLowerCase().startsWith('en') ? 'en' : 'fr'
-}
-
 /** `t('garrison', { alive: 5, total: 6 })`; an unknown key (a bot reason we have no text for) gives `fallback`. */
-export function useCampaignMessages(locale: 'fr' | 'en' = campaignLocale()) {
+export function useCampaignMessages() {
+  const locale = 'fr'
   function t(key: string, params: Record<string, string | number> = {}, fallback?: string): string {
-    const table = messages[locale] as Record<string, string>
+    const table = messages.fr as Record<string, string>
     const text = table[key] ?? fallback ?? key
     return text.replace(/\{(\w+)\}/g, (_, name) => String(params[name] ?? ''))
   }
