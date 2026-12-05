@@ -14,18 +14,18 @@ const WINDOWS: { value: ActivityWindow; label: string }[] = [
 ]
 
 const data = ref<ServerSiteStats | null>(null)
-const window = ref<ActivityWindow>('90d')
+const activityWindow = ref<ActivityWindow>('90d')
 
 async function load() {
   try {
-    data.value = await getServerSiteStats(props.serverName, window.value)
+    data.value = await getServerSiteStats(props.serverName, activityWindow.value)
   } catch {
     data.value = null
   }
 }
 
 onMounted(load)
-watch(window, load)
+watch(activityWindow, load)
 
 const weeks = computed(() => data.value?.activity?.weeks ?? [])
 const hours = computed(() => data.value?.hours?.hours ?? [])
@@ -55,9 +55,9 @@ const visible = computed(() => weeks.value.length > 0 || hasHours.value || aircr
           <button
             v-for="w in WINDOWS"
             :key="w.value"
-            :class="window === w.value ? 'btn-primary' : 'btn-secondary'"
+            :class="activityWindow === w.value ? 'btn-primary' : 'btn-secondary'"
             class="text-xs px-2 py-1"
-            @click="window = w.value"
+            @click="activityWindow = w.value"
           >
             {{ w.label }}
           </button>

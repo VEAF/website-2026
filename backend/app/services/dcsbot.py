@@ -172,11 +172,6 @@ def _stats_params(**params: str | int | None) -> tuple[tuple[str, str], ...]:
     return tuple(sorted((key, str(value)) for key, value in params.items() if value is not None and value != ""))
 
 
-async def get_stats_community(server_name: str | None = None) -> dict | None:
-    """Community totals (pilots, sorties, missions, active this week), all servers when no name."""
-    return await _get_site_stats("community", _stats_params(server_name=server_name))
-
-
 async def get_stats_activity(server_name: str | None = None, window: str | None = None) -> dict | None:
     """Playtime, pilots and sorties per ISO week."""
     return await _get_site_stats("activity", _stats_params(server_name=server_name, window=window))
