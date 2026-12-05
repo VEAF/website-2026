@@ -1,7 +1,6 @@
 """Campaign map (SITAC): the bot's campaign plugin data, in the view the visitor's role allows."""
 
 import logging
-from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, select
@@ -22,19 +21,12 @@ from app.schemas.campaign import (
 )
 from app.services import dcsbot as dcsbot_service
 from app.services.dcsbot import CampaignBotError
-from app.services.discord_role_sync import MAPPABLE_ROLES, ROLE_CAMPAIGN_MAP
+from app.services.campaign_view import restrict_sitac, view_for
+from app.services.discord_role_sync import MAPPABLE_ROLES
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["campaign"])
-
-
-def view_for(user: User | None) -> Literal["public", "full"]:
-    """The only place that picks the view: `full` for a user holding the gating role, `public` otherwise.
-
-    Nothing the visitor sends (query string, header) takes part in this decision.
-    """
-    return "full" if user is not None and user.has_role(ROLE_CAMPAIGN_MAP) else "public"
 
 
 def _bot_error(exc: CampaignBotError) -> HTTPException:
@@ -79,7 +71,8 @@ async def get_campaign(key: str, user: User | None = Depends(get_optional_user))
     except CampaignBotError as exc:
         raise _bot_error(exc) from exc
     # The site's own choice is what the page is told, whatever the bot echoes
-    return CampaignSitacOut(**{**data, "key": key, "view": view})
+    # and the block is trimmed to what that view allows, whatever the bot answered
+    return CampaignSitacOut(**{**data, "key": key, "view": view, "sitac": restrict_sitac(data["sitac"], view)})
 
 
 # --- Admin: Discord role -> website role ---

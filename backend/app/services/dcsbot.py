@@ -233,9 +233,12 @@ async def get_stats_carrier_pilot(ucid: str) -> dict | None:
 
 # --- Campaign map (/serverapi/campaign/*) ---
 #
-# The bot's `campaign` plugin serves the SITAC block of a dynamic campaign in two views: `public` (map
-# geometry only) and `full` (also players, tanker tracks, garrisons, credits, missions). The bot cannot
-# tell who the visitor is, so the caller of get_campaign_sitac() picks the view from the visitor's role.
+# The bot's `campaign` plugin serves the SITAC block of a dynamic campaign in three views: `public` (the
+# map, blue resources only), `advanced` (also the units and the supply, blue only) and `full` (both sides).
+# The bot cannot tell who the visitor is, so the caller of get_campaign_sitac() picks the view from the
+# visitor's role.
+
+CAMPAIGN_VIEWS = ("public", "advanced", "full")
 
 
 class CampaignBotError(Exception):
@@ -294,8 +297,8 @@ async def get_campaign_list() -> list[dict]:
 
 
 async def get_campaign_sitac(key: str, view: str) -> dict:
-    """One campaign's SITAC envelope in the given view (`public` or `full`). Raises CampaignBotError."""
-    if view not in ("public", "full"):
+    """One campaign's SITAC envelope in the given view (see CAMPAIGN_VIEWS). Raises CampaignBotError."""
+    if view not in CAMPAIGN_VIEWS:
         raise ValueError(view)
     cache_key = (key, view)
     if cache_key in campaign_sitac_cache:

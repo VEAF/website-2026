@@ -1,4 +1,4 @@
-"""Campaign map: the view follows the role, the bot's errors keep their reason, Discord roles map to ROLE_CAMPAIGN_MAP."""
+"""Campaign map: the view follows the highest campaign role, the bot's errors keep their reason, Discord roles map to the role ladder."""
 
 from unittest.mock import patch
 
@@ -111,9 +111,9 @@ async def test_admin_without_the_role_gets_the_public_view(client: AsyncClient, 
     assert resp.json()["view"] == "public"
 
 
-async def test_role_holder_gets_the_full_view(client: AsyncClient, db_session: AsyncSession, bot):
+async def test_game_master_gets_the_full_view(client: AsyncClient, db_session: AsyncSession, bot):
     # GIVEN
-    user = UserFactory.build(roles="ROLE_USER,ROLE_CAMPAIGN_MAP")
+    user = UserFactory.build(roles="ROLE_USER,ROLE_CAMPAIGN_GAMEMASTER")
     await _save(db_session, user)
 
     # WHEN
@@ -139,7 +139,7 @@ async def test_role_only_in_the_token_does_not_grant_the_full_view(client: Async
     # GIVEN: a token that claims the role while the account does not hold it
     user = UserFactory.build()
     await _save(db_session, user)
-    headers = {"Authorization": f"Bearer {create_access_token(user.id, ['ROLE_USER', 'ROLE_CAMPAIGN_MAP'])}"}
+    headers = {"Authorization": f"Bearer {create_access_token(user.id, ['ROLE_USER', 'ROLE_CAMPAIGN_GAMEMASTER'])}"}
 
     # WHEN
     resp = await client.get(f"/api/dcsbot/campaigns/{KEY}", headers=headers)
@@ -150,7 +150,7 @@ async def test_role_only_in_the_token_does_not_grant_the_full_view(client: Async
 
 async def test_views_are_cached_apart(client: AsyncClient, db_session: AsyncSession, bot):
     # GIVEN
-    member = UserFactory.build(roles="ROLE_CAMPAIGN_MAP")
+    member = UserFactory.build(roles="ROLE_CAMPAIGN_GAMEMASTER")
     await _save(db_session, member)
 
     # WHEN: the member then a visitor ask, then the visitor again
@@ -249,6 +249,212 @@ async def test_list_adds_the_website_server_label(client: AsyncClient, db_sessio
     [campaign] = resp.json()["campaigns"]
     assert campaign["key"] == KEY
     assert campaign["server_label"] == "Foothold 2"
+
+
+# --- Role ladder: visitor < advanced pilot < game master ---
+
+UNIT = {
+    "side": "red",
+    "kind": "convoy",
+    "type": "BTR-80",
+    "group": "Convoi 1",
+    "lat": 36.19,
+    "lon": 37.16,
+    "mgrs": "37S BA 12345 67890",
+    "zone": "Minakh",
+    "detected": True,
+    "route": [[36.19, 37.16], [36.2, 37.2]],
+}
+SIDE_SUPPLY = {"stock": 10, "per_hour": 2, "factories": [], "routes": [], "deliveries": []}
+RICH = {
+    **PUBLIC,
+    "units": [UNIT, {**UNIT, "side": "blue", "group": "Convoi 2"}],
+    "sides": {"blue": {"resources": 6177, "credits": 3263}, "red": {"resources": 205, "credits": 10}},
+    "supply": {"blue": SIDE_SUPPLY, "red": SIDE_SUPPLY},
+}
+
+
+@pytest.fixture
+def rich_bot():
+    """A bot that answers the richest block whatever the view: the site must not rely on the bot alone."""
+    asked: list[str] = []
+
+    async def fake(path: str, params: dict | None = None):
+        asked.append(params["view"])
+        return {**_envelope(params["view"]), "sitac": RICH}
+
+    with patch.object(dcsbot_service, "_campaign_get", new=fake):
+        yield asked
+
+
+async def _get_as(client: AsyncClient, db: AsyncSession, roles: str | None) -> dict:
+    headers = {}
+    if roles is not None:
+        user = UserFactory.build(roles=roles)
+        await _save(db, user)
+        headers = _auth(user)
+    resp = await client.get(f"/api/dcsbot/campaigns/{KEY}", headers=headers)
+    assert resp.status_code == 200
+    return resp.json()
+
+
+@pytest.mark.parametrize("roles", [None, "ROLE_USER", "ROLE_USER,ROLE_CAMPAIGN_MAP"])
+async def test_visitor_never_receives_units_or_red_resources(
+    client: AsyncClient, db_session: AsyncSession, rich_bot, roles
+):
+    # WHEN: an anonymous visitor, a plain user, and a holder of the visitor role
+    body = await _get_as(client, db_session, roles)
+
+    # THEN: the bot is asked for `public`, and units and red are gone even though the bot sent them
+    assert rich_bot == ["public"]
+    assert body["view"] == "public"
+    assert "units" not in body["sitac"]
+    assert list(body["sitac"]["sides"]) == ["blue"]
+    assert list(body["sitac"]["supply"]) == ["blue"]
+    assert "units" not in body["sitac"]
+
+
+async def test_advanced_pilot_receives_units_and_not_red_resources(
+    client: AsyncClient, db_session: AsyncSession, rich_bot
+):
+    # WHEN
+    body = await _get_as(client, db_session, "ROLE_USER,ROLE_CAMPAIGN_ADVANCED")
+
+    # THEN
+    assert rich_bot == ["advanced"]
+    assert body["view"] == "advanced"
+    assert body["sitac"]["units"] == RICH["units"]
+    assert list(body["sitac"]["sides"]) == ["blue"]
+    assert body["sitac"]["sides"]["blue"] == {"resources": 6177, "credits": 3263}
+    assert list(body["sitac"]["supply"]) == ["blue"]
+
+
+async def test_game_master_receives_everything(client: AsyncClient, db_session: AsyncSession, rich_bot):
+    # WHEN
+    body = await _get_as(client, db_session, "ROLE_USER,ROLE_CAMPAIGN_GAMEMASTER")
+
+    # THEN
+    assert rich_bot == ["full"]
+    assert body["view"] == "full"
+    assert body["sitac"] == RICH
+
+
+@pytest.mark.parametrize(
+    ("roles", "view"),
+    [
+        ("ROLE_CAMPAIGN_MAP,ROLE_CAMPAIGN_ADVANCED", "advanced"),
+        ("ROLE_CAMPAIGN_ADVANCED,ROLE_CAMPAIGN_MAP", "advanced"),
+        ("ROLE_CAMPAIGN_MAP,ROLE_CAMPAIGN_GAMEMASTER", "full"),
+        ("ROLE_CAMPAIGN_GAMEMASTER,ROLE_CAMPAIGN_ADVANCED", "full"),
+        ("ROLE_CAMPAIGN_ADVANCED,ROLE_CAMPAIGN_GAMEMASTER,ROLE_CAMPAIGN_MAP", "full"),
+        ("ROLE_ADMIN,ROLE_CAMPAIGN_MAP", "public"),
+    ],
+)
+async def test_highest_role_wins(client: AsyncClient, db_session: AsyncSession, rich_bot, roles, view):
+    # WHEN
+    body = await _get_as(client, db_session, roles)
+
+    # THEN: whatever the order the roles are stored in
+    assert body["view"] == view
+    assert rich_bot == [view]
+
+
+async def test_advanced_and_game_master_do_not_share_the_cache(
+    client: AsyncClient, db_session: AsyncSession, rich_bot
+):
+    # WHEN: the game master asks first, then the advanced pilot
+    await _get_as(client, db_session, "ROLE_CAMPAIGN_GAMEMASTER")
+    advanced = await _get_as(client, db_session, "ROLE_CAMPAIGN_ADVANCED")
+
+    # THEN: one bot call per view, and the cached full block still holds red
+    assert rich_bot == ["full", "advanced"]
+    assert "red" not in advanced["sitac"]["sides"]
+    assert "red" in campaign_sitac_cache[(KEY, "full")]["sitac"]["sides"]
+
+
+@pytest.mark.parametrize("roles", ["ROLE_CAMPAIGN_ADVANCED", "ROLE_CAMPAIGN_GAMEMASTER"])
+async def test_absent_keys_do_not_break_the_answer(client: AsyncClient, db_session: AsyncSession, bot, roles):
+    # GIVEN: the bot's block has no units, no supply and no sides yet (before VMCT writes them)
+    # WHEN
+    body = await _get_as(client, db_session, roles)
+
+    # THEN
+    assert body["sitac"]["zones"] == PUBLIC["zones"]
+    assert "units" not in body["sitac"]
+
+
+async def test_odd_lua_tables_are_kept_as_they_come(client: AsyncClient, db_session: AsyncSession):
+    # GIVEN: an empty Lua table is sent as `[]`
+    async def fake(path, params=None):
+        return {**_envelope("advanced"), "sitac": {**PUBLIC, "units": [], "sides": [], "supply": []}}
+
+    # WHEN
+    with patch.object(dcsbot_service, "_campaign_get", new=fake):
+        body = await _get_as(client, db_session, "ROLE_CAMPAIGN_ADVANCED")
+
+    # THEN
+    assert body["sitac"]["units"] == []
+    assert body["sitac"]["sides"] == []
+
+
+async def test_restricting_a_block_does_not_change_the_cached_one():
+    # GIVEN
+    from app.services.campaign_view import restrict_sitac
+
+    # WHEN
+    restrict_sitac(RICH, "public")
+
+    # THEN
+    assert "units" in RICH
+    assert "red" in RICH["sides"]
+
+
+async def test_three_campaign_roles_are_mappable_one_row_per_discord_role(
+    client: AsyncClient, db_session: AsyncSession
+):
+    # GIVEN
+    admin = AdminFactory.build()
+    await _save(db_session, admin)
+    wanted = [
+        ("111111111111111111", "ROLE_CAMPAIGN_MAP"),
+        ("222222222222222222", "ROLE_CAMPAIGN_ADVANCED"),
+        ("333333333333333333", "ROLE_CAMPAIGN_GAMEMASTER"),
+        ("444444444444444444", "ROLE_CAMPAIGN_ADVANCED"),  # a second Discord role, same site role
+    ]
+
+    # WHEN
+    codes = [
+        (
+            await client.post(
+                "/api/admin/discord-roles",
+                json={"discord_role_id": role_id, "role": role},
+                headers=_auth(admin),
+            )
+        ).status_code
+        for role_id, role in wanted
+    ]
+
+    # THEN: no schema change was needed
+    assert codes == [201, 201, 201, 201]
+
+
+async def test_sync_grants_each_role_of_the_ladder_and_a_user_may_hold_several(db_session: AsyncSession, discord):
+    # GIVEN: two Discord roles held, mapped to two rungs
+    members, _ = discord
+    user = UserFactory.build(discord_id="42")
+    await _save(db_session, user)
+    await _map(db_session, "111111111111111111", "ROLE_CAMPAIGN_MAP")
+    await _map(db_session, "222222222222222222", "ROLE_CAMPAIGN_ADVANCED")
+    await _map(db_session, "333333333333333333", "ROLE_CAMPAIGN_GAMEMASTER")
+    members["42"] = {"111111111111111111", "222222222222222222"}
+
+    # WHEN
+    await discord_role_sync.sync_user_roles(db_session, user)
+
+    # THEN: both rungs held; the third is managed and not held
+    assert user.has_role("ROLE_CAMPAIGN_MAP")
+    assert user.has_role("ROLE_CAMPAIGN_ADVANCED")
+    assert not user.has_role("ROLE_CAMPAIGN_GAMEMASTER")
 
 
 # --- Discord roles -> ROLE_CAMPAIGN_MAP ---
@@ -463,7 +669,7 @@ async def test_real_bot_answer_is_accepted_and_forwarded_unchanged(
         asked.append(params["view"])
         return envelope
 
-    user = UserFactory.build(roles="ROLE_USER,ROLE_CAMPAIGN_MAP" if view == "full" else "ROLE_USER")
+    user = UserFactory.build(roles="ROLE_USER,ROLE_CAMPAIGN_GAMEMASTER" if view == "full" else "ROLE_USER")
     await _save(db_session, user)
 
     # WHEN: the key has an at sign and spaces, as in production
