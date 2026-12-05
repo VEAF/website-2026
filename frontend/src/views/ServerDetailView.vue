@@ -4,6 +4,7 @@ import { getDcsBotServer } from '@/api/servers'
 import { formatMissionName, shortMissionName } from '@/utils/format'
 import type { DcsBotServerDetailPage } from '@/types/api'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
+import ServerSiteStats from '@/components/stats/ServerSiteStats.vue'
 
 const POLL_INTERVAL = 60_000
 
@@ -475,6 +476,9 @@ function visNm(m: number): string {
           </div>
         </div>
       </div>
+
+      <!-- Weekly activity, hours of play, most flown aircraft (bot site statistics) -->
+      <ServerSiteStats :key="props.serverName" :server-name="props.serverName" />
 
       <!-- Attendance -->
       <div v-if="pageData.attendance" class="card mb-6">
