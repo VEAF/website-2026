@@ -55,6 +55,7 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 │   │   │   └── header.py, module.py, roster.py
 │   │   ├── services/                  # Business logic
 │   │   │   ├── dcsbot.py             # DCS bot integration
+│   │   │   ├── player_link.py        # Link site accounts to DCS players through Discord
 │   │   │   ├── discord_voice.py      # Discord voice channels (Gateway bot)
 │   │   │   └── sun_position.py       # Sun position calculations
 │   │   ├── commands/                  # CLI commands (Typer)
@@ -63,7 +64,8 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 │   │   │   └── maintenance.py        # Maintenance tasks
 │   │   ├── tasks/                     # Background tasks
 │   │   │   ├── scheduler.py          # Task scheduler
-│   │   │   └── calendar_auto.py      # Recurring calendar events
+│   │   │   ├── calendar_auto.py      # Recurring calendar events
+│   │   │   └── player_link.py        # Hourly account linking (DCSServerBot /getuser)
 │   │   └── utils/
 │   │       └── cache.py              # In-memory TTLCache
 │   ├── fixtures/                      # YAML seed data
