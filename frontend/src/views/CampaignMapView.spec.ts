@@ -9,6 +9,15 @@ import type { CampaignData } from '@/types/campaign'
 vi.mock('@/api/campaign', () => ({ getCampaign: vi.fn() }))
 import { getCampaign } from '@/api/campaign'
 
+// Node's own (empty) `localStorage` global shadows the DOM one here: a plain in-memory one instead
+const store = new Map<string, string>()
+vi.stubGlobal('localStorage', {
+  getItem: (k: string) => store.get(k) ?? null,
+  setItem: (k: string, v: string) => void store.set(k, v),
+  removeItem: (k: string) => void store.delete(k),
+  clear: () => store.clear(),
+})
+
 const KEY = 'foothold2_server@Bouclier de l_Oronte'
 
 const DATA: CampaignData = {
@@ -41,8 +50,7 @@ async function mountAt(path: string) {
         // same props as the real component (a bare `fullscreen` attribute is a boolean true)
         CampaignMap: {
           name: 'CampaignMap',
-          props: { sitac: Object, fullscreen: Boolean, fullscreenHref: String, view: String, extras: Array },
-          emits: ['update:extras'],
+          props: { sitac: Object, fullscreen: Boolean, fullscreenHref: String },
           template: '<div class="map-stub" />',
         },
       },
@@ -54,6 +62,7 @@ async function mountAt(path: string) {
 
 describe('CampaignMapView', () => {
   beforeEach(() => {
+    store.clear()
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     vi.mocked(getCampaign).mockResolvedValue(DATA)
   })
@@ -145,9 +154,8 @@ describe('CampaignMapView', () => {
       },
     })
     const wrapper = await mountAt(`/campaign/${encodeURIComponent(KEY)}`)
-    // the enemy's side only shows once the game master switches its extras on
-    await wrapper.findComponent({ name: 'CampaignMap' }).vm.$emit('update:extras', ['enemySupply', 'enemyResources'])
-    await flushPromises()
+    // the enemy's side only shows once the game master previews with the game master profile
+    await wrapper.find('[data-testid="profile-select"]').setValue('full')
 
     const titles = wrapper.findAll('[data-testid="supply-panel"] h2').map((h) => h.text())
     expect(titles).toEqual(['Ravitaillement de votre camp (Rouge)', 'Ravitaillement ennemi (Bleu)'])
@@ -166,84 +174,135 @@ describe('CampaignMapView', () => {
   })
 })
 
-describe('CampaignMapView game master extras', () => {
-  const FULL_DATA = {
-    ...DATA,
-    view: 'full',
-    sitac: {
-      player_side: 'blue',
-      zones: [{ name: 'Minakh', lat: 36.5, lon: 36.9 }],
-      sides: { blue: { credits: 100, resources: 50 }, red: { credits: 200, resources: 80 } },
-      units: [
-        { side: 'red', kind: 'sam', type: 'SA-6', group: 'seen', lat: 36.3, lon: 36.4, detected: true },
-        { side: 'red', kind: 'sam', type: 'SA-6', group: 'hidden', lat: 36.3, lon: 36.4, detected: false },
-      ],
-      supply: {
-        blue: { stock: 10, routes: [], deliveries: [] },
-        red: { stock: 20, per_hour: 3, routes: [{ zone: 'Tabqa', source: 'B' }], deliveries: [] },
-      },
+describe('CampaignMapView profile preview', () => {
+  const FULL_SITAC = {
+    player_side: 'blue',
+    zones: [{ name: 'Minakh', lat: 36.5, lon: 36.9 }],
+    sides: { blue: { credits: 100, resources: 50 }, red: { credits: 200, resources: 80 } },
+    units: [
+      { side: 'blue', kind: 'convoy', type: 'M-939', group: 'mine', lat: 36.1, lon: 36.2, detected: true },
+      { side: 'red', kind: 'sam', type: 'SA-6', group: 'seen', lat: 36.3, lon: 36.4, detected: true },
+      { side: 'red', kind: 'sam', type: 'SA-6', group: 'hidden', lat: 36.3, lon: 36.4, detected: false },
+    ],
+    supply: {
+      blue: { stock: 10, routes: [], deliveries: [] },
+      red: { stock: 20, per_hour: 3, routes: [{ zone: 'Tabqa', source: 'B' }], deliveries: [] },
     },
-  } as unknown as CampaignData
+  }
+  const gm = { ...DATA, view: 'full', sitac: FULL_SITAC } as unknown as CampaignData
+  const PATH = `/campaign/${encodeURIComponent(KEY)}`
+  type Wrapper = Awaited<ReturnType<typeof mountAt>>
+  const groups = (w: Wrapper) =>
+    ((w.findComponent({ name: 'CampaignMap' }).props('sitac') as NonNullable<CampaignData['sitac']>).units ?? []).map(
+      (u) => u.group,
+    )
+  const options = (w: Wrapper) => w.findAll('[data-testid="profile-select"] option').map((o) => o.attributes('value'))
+  const boxes = (w: Wrapper) =>
+    w.findAll('[data-testid="customize"] input[type="checkbox"]').map((b) => b.attributes('data-capability'))
 
   beforeEach(() => {
+    store.clear()
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
-    vi.mocked(getCampaign).mockResolvedValue(FULL_DATA)
+    vi.mocked(getCampaign).mockResolvedValue(gm)
   })
   afterEach(() => {
     vi.useRealTimers()
     vi.mocked(getCampaign).mockReset()
   })
 
-  const PATH = `/campaign/${encodeURIComponent(KEY)}`
-
-  it('hands the map the pilot view: no undetected enemy unit, no enemy supply or resources', async () => {
+  it('previews a game master as a standard advanced pilot, and says so while the level line keeps the real level', async () => {
     const wrapper = await mountAt(PATH)
 
-    const map = wrapper.findComponent({ name: 'CampaignMap' })
-    expect(map.props('view')).toBe('full')
-    expect(map.props('extras')).toEqual([])
-    const sitac = map.props('sitac') as NonNullable<CampaignData['sitac']>
-    expect(sitac.units!.map((u) => u.group)).toEqual(['seen'])
-    expect(Object.keys(sitac.supply!)).toEqual(['blue'])
-    expect(Object.keys(sitac.sides!)).toEqual(['blue'])
+    expect(groups(wrapper)).toEqual(['mine', 'seen'])
     expect(wrapper.findAll('[data-testid="side-stock"]')).toHaveLength(1)
     expect(wrapper.findAll('[data-testid="supply-panel"] .card')).toHaveLength(1)
     expect(wrapper.find('[data-testid="view-level"]').text()).toContain('Vue maître de jeu')
+    expect(wrapper.find('[data-testid="profile-preview"]').text()).toBe('Aperçu : profil Pilote avancé')
+    expect(options(wrapper)).toEqual(['public', 'advanced', 'full'])
+    expect(boxes(wrapper)).toEqual(['ownUnits', 'enemyDetectedUnits', 'ownSupply'])
   })
 
-  it("shows the enemy's resources in the header and the panel once that extra is on, and keeps it after a refresh", async () => {
+  it('shows everything with the game master profile, whose six capabilities start ticked', async () => {
     const wrapper = await mountAt(PATH)
-    const map = wrapper.findComponent({ name: 'CampaignMap' })
 
-    await map.vm.$emit('update:extras', ['enemyResources'])
-    await flushPromises()
+    await wrapper.find('[data-testid="profile-select"]').setValue('full')
+    expect(groups(wrapper)).toEqual(['mine', 'seen', 'hidden'])
     expect(wrapper.findAll('[data-testid="side-stock"]')).toHaveLength(2)
-    expect(wrapper.find('[data-testid="supply-panel"]').text()).toContain('20')
-    expect(wrapper.find('[data-testid="supply-panel"]').text()).not.toContain('Tabqa')
+    expect(wrapper.findAll('[data-testid="supply-panel"] .card')).toHaveLength(2)
+    expect(boxes(wrapper)).toHaveLength(6)
+    const checked = wrapper
+      .findAll('[data-testid="customize"] input[type="checkbox"]')
+      .filter((b) => (b.element as HTMLInputElement).checked)
+    expect(checked).toHaveLength(6)
+    // the profile is the real level: nothing to say it is a preview
+    expect(wrapper.find('[data-testid="profile-preview"]').exists()).toBe(false)
+  })
+
+  it('shows what a visitor would see with the Public profile', async () => {
+    const wrapper = await mountAt(PATH)
+
+    await wrapper.find('[data-testid="profile-select"]').setValue('public')
+    expect(groups(wrapper)).toEqual([])
+    expect(wrapper.findAll('[data-testid="side-stock"]')).toHaveLength(1)
+    expect(wrapper.find('[data-testid="supply-panel"]').exists()).toBe(false)
+    expect(boxes(wrapper)).toEqual([])
+  })
+
+  it('removes exactly the capability that is unticked', async () => {
+    const wrapper = await mountAt(PATH)
+    await wrapper.find('[data-testid="profile-select"]').setValue('full')
+
+    await wrapper.find('[data-capability="enemyResources"]').setValue(false)
+    expect(wrapper.findAll('[data-testid="side-stock"]')).toHaveLength(1)
+    expect(groups(wrapper)).toEqual(['mine', 'seen', 'hidden'])
+    expect(wrapper.findAll('[data-testid="supply-panel"] .card')).toHaveLength(2)
+
+    await wrapper.find('[data-capability="enemyHiddenUnits"]').setValue(false)
+    expect(groups(wrapper)).toEqual(['mine', 'seen'])
+  })
+
+  it('keeps the profile and the unticked capabilities across the 30 s refresh and a new page load', async () => {
+    const wrapper = await mountAt(PATH)
+    await wrapper.find('[data-testid="profile-select"]').setValue('full')
+    await wrapper.find('[data-capability="enemyHiddenUnits"]').setValue(false)
 
     await vi.advanceTimersByTimeAsync(30_000)
     await flushPromises()
     expect(vi.mocked(getCampaign).mock.calls.length).toBeGreaterThan(1)
-    expect(wrapper.findComponent({ name: 'CampaignMap' }).props('extras')).toEqual(['enemyResources'])
-    expect(wrapper.findAll('[data-testid="side-stock"]')).toHaveLength(2)
+    expect(groups(wrapper)).toEqual(['mine', 'seen'])
+    expect((wrapper.find('[data-testid="profile-select"]').element as HTMLSelectElement).value).toBe('full')
+
+    wrapper.unmount()
+    const reloaded = await mountAt(PATH)
+    expect((reloaded.find('[data-testid="profile-select"]').element as HTMLSelectElement).value).toBe('full')
+    expect(groups(reloaded)).toEqual(['mine', 'seen'])
   })
 
-  it('has no extras for an advanced pilot: the block reaches the map as received', async () => {
-    vi.mocked(getCampaign).mockResolvedValue(DATA)
+  it('lets an advanced pilot choose Public or Advanced pilot, never Game master', async () => {
+    vi.mocked(getCampaign).mockResolvedValue({ ...gm, view: 'advanced' } as CampaignData)
     const wrapper = await mountAt(PATH)
 
-    const map = wrapper.findComponent({ name: 'CampaignMap' })
-    expect(map.props('view')).toBe('advanced')
-    expect(map.props('sitac')).toEqual(DATA.sitac)
+    expect(options(wrapper)).toEqual(['public', 'advanced'])
+    expect(wrapper.find('[data-testid="profile-preview"]').exists()).toBe(false)
+    await wrapper.find('[data-testid="profile-select"]').setValue('public')
+    expect(groups(wrapper)).toEqual([])
+    expect(wrapper.find('[data-testid="profile-preview"]').text()).toBe('Aperçu : profil Public')
   })
 
-  it('keeps the extras on the full-screen tab too', async () => {
-    const wrapper = await mountAt(`${PATH}/fullscreen`)
-    const map = wrapper.findComponent({ name: 'CampaignMap' })
+  it('gives a visitor no selector and no menu', async () => {
+    vi.mocked(getCampaign).mockResolvedValue({ ...DATA, view: 'public' } as CampaignData)
+    const wrapper = await mountAt(PATH)
 
-    await map.vm.$emit('update:extras', ['enemyUnits'])
-    await flushPromises()
-    const sitac = wrapper.findComponent({ name: 'CampaignMap' }).props('sitac') as NonNullable<CampaignData['sitac']>
-    expect(sitac.units!.map((u) => u.group)).toEqual(['seen', 'hidden'])
+    expect(wrapper.find('[data-testid="profile-select"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="customize"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="profile-preview"]').exists()).toBe(false)
+  })
+
+  it('has the same selector and menu on the full-screen tab', async () => {
+    const wrapper = await mountAt(`${PATH}/fullscreen`)
+
+    expect(options(wrapper)).toEqual(['public', 'advanced', 'full'])
+    await wrapper.find('[data-testid="profile-select"]').setValue('full')
+    expect(groups(wrapper)).toEqual(['mine', 'seen', 'hidden'])
   })
 })
