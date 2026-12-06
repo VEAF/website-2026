@@ -1,11 +1,10 @@
 import { ref } from 'vue'
-import type { RouteLocationRaw } from 'vue-router'
 import { getCampaigns } from '@/api/campaign'
 import type { CampaignListItem } from '@/types/campaign'
-import { campaignKeyForServer } from '@/utils/campaign'
+import { serverMapLink, type ServerMapLink } from '@/utils/campaign'
 
-// Where the "campaign map" icon of a DCS server leads: straight to its map when the server has exactly one
-// campaign, to the list of campaigns otherwise (none found, several, or the bot unreachable).
+// Where the map icon of a DCS server leads (see `serverMapLink`): its campaign map, else its old Foothold SITAC,
+// else the list of campaigns.
 export function useServerCampaigns() {
   const campaigns = ref<CampaignListItem[]>([])
   let loaded = false
@@ -20,10 +19,9 @@ export function useServerCampaigns() {
     }
   }
 
-  function campaignLocation(serverName: string): RouteLocationRaw {
-    const key = campaignKeyForServer(serverName, campaigns.value)
-    return key ? { name: 'campaign', params: { campaignKey: key } } : { name: 'campaigns' }
+  function mapLink(serverName: string, sitacUrl: string | null | undefined): ServerMapLink {
+    return serverMapLink(serverName, sitacUrl, campaigns.value)
   }
 
-  return { loadCampaigns, campaignLocation }
+  return { loadCampaigns, mapLink }
 }

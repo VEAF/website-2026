@@ -8,6 +8,7 @@ import {
   freshnessState,
   isCutOff,
   campaignKeyForServer,
+  serverMapLink,
   olympusBasemap,
   playerSide,
   PROFILES,
@@ -423,5 +424,44 @@ describe('profiles: what a profile shows of the block the server sent', () => {
   it('never invents what the block lacks (an advanced block shown as game master stays an advanced block)', () => {
     const advancedBlock = backend(FULL, 'advanced')
     expect(applyProfile(advancedBlock, 'full', none)).toEqual(advancedBlock)
+  })
+})
+
+describe('serverMapLink', () => {
+  const c = (key: string, server_name: string) =>
+    ({ key, server_name, campaign: key, theatre: null, kind: null, updated_at: null, server_status: null, server_label: null })
+  const FOOTHOLD = 'https://foothold.example/sitac'
+
+  it('opens the campaign map of a server with exactly one campaign, even with an old SITAC url', () => {
+    expect(serverMapLink('Syria', FOOTHOLD, [c('a@Syria', 'Syria')])).toEqual({
+      kind: 'campaign',
+      to: { name: 'campaign', params: { campaignKey: 'a@Syria' } },
+      title: 'Carte de campagne',
+    })
+  })
+
+  it('opens the old Foothold SITAC when the server has a url and no campaign', () => {
+    expect(serverMapLink('Public Foothold 1', FOOTHOLD, [c('a', 'Autre')])).toEqual({
+      kind: 'external',
+      href: FOOTHOLD,
+      title: 'SITAC Foothold',
+    })
+    // bot unreachable: no campaign known
+    expect(serverMapLink('Public Foothold 1', FOOTHOLD, [])).toMatchObject({ kind: 'external', href: FOOTHOLD })
+  })
+
+  it('opens the list of campaigns when the server has a url and several campaigns', () => {
+    const list = [c('a', 'Syria'), c('b', 'Syria')]
+    expect(serverMapLink('Syria', FOOTHOLD, list)).toEqual({
+      kind: 'campaign',
+      to: { name: 'campaigns' },
+      title: 'Carte de campagne',
+    })
+  })
+
+  it('opens the list of campaigns when the server has neither a campaign nor a url', () => {
+    for (const url of [null, undefined, '']) {
+      expect(serverMapLink('Syria', url, [])).toMatchObject({ kind: 'campaign', to: { name: 'campaigns' } })
+    }
   })
 })
