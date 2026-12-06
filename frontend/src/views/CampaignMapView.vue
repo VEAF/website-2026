@@ -4,6 +4,8 @@ import axios from 'axios'
 import { useRouter } from 'vue-router'
 import { getCampaign } from '@/api/campaign'
 import CampaignMap from '@/components/campaign/CampaignMap.vue'
+import CampaignProfileMenu from '@/components/campaign/CampaignProfileMenu.vue'
+import { useCampaignProfile } from '@/composables/useCampaignProfile'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import {
   DELIVERY_ICONS,
@@ -11,6 +13,7 @@ import {
   etaIsEstimate,
   formatDuration,
   freshnessState,
+  applyProfile,
   isCutOff,
   sideColor,
 } from '@/utils/campaign'
@@ -62,10 +65,21 @@ function formatAge(seconds: number | null): string {
 }
 
 const state = computed(() => (data.value ? freshnessState(data.value) : null))
-const model = computed(() => buildMapModel(data.value?.sitac))
+// The profile previewed (state of the page, kept in the browser, never on the account) only FILTERS the block the
+// server sent for the user's real level: it can show less than that level, never more
+const profiles = useCampaignProfile(computed(() => data.value?.view))
+const { profile, allowed, capabilities, disabled } = profiles
+const sitac = computed(() =>
+  data.value
+    ? allowed.value.length
+      ? applyProfile(data.value.sitac, profile.value, disabled.value)
+      : data.value.sitac
+    : null,
+)
+const model = computed(() => buildMapModel(sitac.value))
 // The players' side first (`player_side`, blue when absent), then the enemy's when the view carries it
 const sides = computed(() =>
-  Object.entries(data.value?.sitac.sides ?? {}).sort(([a], [b]) =>
+  Object.entries(sitac.value?.sides ?? {}).sort(([a], [b]) =>
     a === model.value.playerSide ? -1 : b === model.value.playerSide ? 1 : a.localeCompare(b),
   ),
 )
@@ -88,13 +102,24 @@ watch(
 
 <template>
   <div v-if="fullscreen" class="relative h-screen w-screen" data-testid="campaign-fullscreen">
-    <CampaignMap v-if="data" :sitac="data.sitac" fullscreen />
+    <CampaignMap v-if="data && sitac" :sitac="sitac" fullscreen />
     <div v-if="loading" class="absolute inset-0 flex items-center justify-center text-gray-500">{{ t('loading') }}</div>
     <!-- the level the server granted, and the same freshness lines as the page, over the map -->
     <div v-else class="absolute left-1/2 top-3 z-[1000] -translate-x-1/2 flex flex-col items-center gap-1 text-sm">
       <span v-if="data" class="rounded bg-white/90 px-2 py-0.5 text-xs text-gray-700 shadow" data-testid="view-level">
         <i class="fa-solid fa-lock mr-1"></i>{{ t(`level.${data.view}`, {}, data.view) }}
       </span>
+      <div v-if="data" class="rounded bg-white/90 px-2 py-0.5 shadow">
+        <CampaignProfileMenu
+          :profile="profile"
+          :allowed="allowed"
+          :capabilities="capabilities"
+          :disabled="disabled"
+          @select="profiles.setProfile"
+          @toggle="profiles.toggle"
+        />
+        <span v-if="data && allowed.length && profile !== data.view" class="text-xs text-amber-700" data-testid="profile-preview">{{ t('profilePreview', { profile: t(`profile.${profile}`) }) }}</span>
+      </div>
       <div v-if="error" class="rounded bg-amber-50 px-3 py-1 text-amber-800 shadow" data-testid="refresh-error">
         {{ error }}<template v-if="data?.updated_at"> · {{ t('updatedAt', { date: formatDate(data.updated_at) }) }}</template>
       </div>
@@ -134,7 +159,19 @@ watch(
         </span>
       </div>
 
-      <CampaignMap :sitac="data.sitac" :fullscreen-href="fullscreenHref" />
+      <div v-if="allowed.length" class="flex flex-wrap items-center gap-3 mb-2">
+        <CampaignProfileMenu
+          :profile="profile"
+          :allowed="allowed"
+          :capabilities="capabilities"
+          :disabled="disabled"
+          @select="profiles.setProfile"
+          @toggle="profiles.toggle"
+        />
+        <span v-if="data && allowed.length && profile !== data.view" class="text-xs text-amber-700" data-testid="profile-preview">{{ t('profilePreview', { profile: t(`profile.${profile}`) }) }}</span>
+      </div>
+
+      <CampaignMap v-if="sitac" :sitac="sitac" :fullscreen-href="fullscreenHref" />
 
       <p class="text-xs text-gray-500 mt-2" data-testid="view-level">
         <i class="fa-solid fa-lock mr-1"></i>{{ t(data.view === 'public' ? 'publicView' : data.view === 'advanced' ? 'advancedView' : 'fullView') }}

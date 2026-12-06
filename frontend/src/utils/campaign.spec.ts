@@ -11,6 +11,11 @@ import {
   serverMapLink,
   olympusBasemap,
   playerSide,
+  PROFILES,
+  allowedProfiles,
+  applyProfile,
+  defaultProfile,
+  profileCapabilities,
 } from '@/utils/campaign'
 import type { CampaignSitac } from '@/types/campaign'
 import realPublic from './fixtures/northern-syria-public.json'
@@ -310,6 +315,115 @@ describe('campaignKeyForServer', () => {
     expect(campaignKeyForServer('Campagne', [])).toBeNull()
     expect(campaignKeyForServer('Campagne', [c('a', 'Autre')])).toBeNull()
     expect(campaignKeyForServer('Campagne', [c('a', 'Campagne'), c('b', 'Campagne')])).toBeNull()
+  })
+})
+
+describe('profiles: what a profile shows of the block the server sent', () => {
+  const unit = (side: string, group: string, detected?: boolean) => ({
+    side, kind: 'sam', type: 'SA-6', group, lat: 36.3, lon: 36.4, ...(detected === undefined ? {} : { detected }),
+  })
+  // what the `full` view carries: everything of both sides
+  const FULL = {
+    player_side: 'blue',
+    zones: [{ name: 'Minakh', lat: 36.5, lon: 36.9 }],
+    sides: { blue: { credits: 100, resources: 50 }, red: { credits: 200, resources: 80 } },
+    units: [unit('blue', 'B1', true), unit('blue', 'B2'), unit('red', 'seen', true), unit('red', 'hidden', false), unit('red', 'unknown')],
+    supply: {
+      blue: { stock: 10, per_hour: 2, factories: [{ zone: 'A', standing: 1, total: 1 }], routes: [{ zone: 'Minakh', source: 'A' }], deliveries: [{ zone: 'Minakh', route: [[1, 1], [2, 2]] }] },
+      red: { stock: 20, per_hour: 3, factories: [{ zone: 'B', standing: 1, total: 2 }], routes: [{ zone: 'Tabqa', source: 'B' }], deliveries: [{ zone: 'Tabqa', route: [[3, 3], [4, 4]] }] },
+    },
+  } as unknown as CampaignSitac
+  const none = new Set<never>()
+
+  // the backend's restrict_sitac (backend/app/services/campaign_view.py), written again here on purpose, plus the
+  // bot's rule for the advanced view: the players' units and the enemy's detected ones
+  function backend(s: CampaignSitac, view: 'public' | 'advanced'): CampaignSitac {
+    const own = (s.player_side as string) ?? 'blue'
+    const out: Record<string, unknown> = { ...s }
+    if (view === 'public') {
+      delete out.units
+      delete out.supply
+    } else {
+      out.units = s.units!.filter((u) => u.side === own || u.detected === true)
+    }
+    for (const key of ['sides', 'supply']) {
+      const value = out[key] as Record<string, unknown> | undefined
+      if (value) out[key] = Object.fromEntries(Object.entries(value).filter(([side]) => side === own))
+    }
+    return out as CampaignSitac
+  }
+
+  it('has three profiles; a user chooses up to their real level, and everybody starts on Public', () => {
+    expect([...PROFILES]).toEqual(['public', 'advanced', 'full'])
+    expect(allowedProfiles('public')).toEqual([])
+    expect(allowedProfiles('advanced')).toEqual(['public', 'advanced'])
+    expect(allowedProfiles('full')).toEqual(['public', 'advanced', 'full'])
+    expect(allowedProfiles(undefined)).toEqual([])
+    expect(allowedProfiles('whatever')).toEqual([])
+    expect(defaultProfile('public')).toBe('public')
+    expect(defaultProfile('advanced')).toBe('public')
+    expect(defaultProfile('full')).toBe('public')
+  })
+
+  it('lists the capabilities of a profile, the game master adding to the advanced pilot', () => {
+    expect(profileCapabilities('public')).toEqual([])
+    expect(profileCapabilities('advanced')).toEqual(['ownUnits', 'enemyDetectedUnits', 'ownSupply'])
+    expect(profileCapabilities('full')).toEqual([
+      'ownUnits', 'enemyDetectedUnits', 'ownSupply', 'enemyHiddenUnits', 'enemySupply', 'enemyResources',
+    ])
+  })
+
+  it('Public shows exactly what the backend sends a visitor', () => {
+    expect(applyProfile(FULL, 'public', none)).toEqual(backend(FULL, 'public'))
+  })
+
+  it('Advanced pilot shows exactly what the backend sends an advanced pilot', () => {
+    expect(applyProfile(FULL, 'advanced', none)).toEqual(backend(FULL, 'advanced'))
+  })
+
+  it('Game master shows the whole block', () => {
+    expect(applyProfile(FULL, 'full', none)).toEqual(FULL)
+  })
+
+  it('follows player_side: red players make blue the enemy', () => {
+    const red = { ...FULL, player_side: 'red' } as CampaignSitac
+    expect(applyProfile(red, 'advanced', none)).toEqual(backend(red, 'advanced'))
+    expect(applyProfile(red, 'public', none)).toEqual(backend(red, 'public'))
+  })
+
+  it('unticking a capability removes exactly that capability', () => {
+    const groups = (s: CampaignSitac) => s.units!.map((u) => u.group)
+    const advanced = backend(FULL, 'advanced')
+
+    expect(groups(applyProfile(FULL, 'advanced', new Set(['ownUnits'])))).toEqual(['seen'])
+    expect(groups(applyProfile(FULL, 'advanced', new Set(['enemyDetectedUnits'])))).toEqual(['B1', 'B2'])
+    const noSupply = applyProfile(FULL, 'advanced', new Set(['ownSupply']))
+    expect(noSupply.supply).toEqual({})
+    expect(noSupply.units).toEqual(advanced.units)
+    expect(noSupply.sides).toEqual(advanced.sides)
+
+    expect(groups(applyProfile(FULL, 'full', new Set(['enemyHiddenUnits'])))).toEqual(['B1', 'B2', 'seen'])
+    const noNetwork = applyProfile(FULL, 'full', new Set(['enemySupply']))
+    expect(noNetwork.supply!.red).toEqual({ stock: 20, per_hour: 3 })
+    expect(noNetwork.supply!.blue).toEqual(FULL.supply!.blue)
+    expect(noNetwork.units).toEqual(FULL.units)
+    expect(noNetwork.sides).toEqual(FULL.sides)
+    const noResources = applyProfile(FULL, 'full', new Set(['enemyResources']))
+    expect(noResources.sides).toEqual({ blue: FULL.sides!.blue })
+    expect(noResources.supply!.red).toEqual({
+      factories: FULL.supply!.red.factories, routes: FULL.supply!.red.routes, deliveries: FULL.supply!.red.deliveries,
+    })
+    expect(noResources.units).toEqual(FULL.units)
+  })
+
+  it('ignores a capability the profile does not have', () => {
+    expect(applyProfile(FULL, 'advanced', new Set(['enemyResources']))).toEqual(backend(FULL, 'advanced'))
+    expect(applyProfile(FULL, 'public', new Set(['ownUnits']))).toEqual(backend(FULL, 'public'))
+  })
+
+  it('never invents what the block lacks (an advanced block shown as game master stays an advanced block)', () => {
+    const advancedBlock = backend(FULL, 'advanced')
+    expect(applyProfile(advancedBlock, 'full', none)).toEqual(advancedBlock)
   })
 })
 

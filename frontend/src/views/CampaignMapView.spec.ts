@@ -9,6 +9,15 @@ import type { CampaignData } from '@/types/campaign'
 vi.mock('@/api/campaign', () => ({ getCampaign: vi.fn() }))
 import { getCampaign } from '@/api/campaign'
 
+// Node's own (empty) `localStorage` global shadows the DOM one here: a plain in-memory one instead
+const store = new Map<string, string>()
+vi.stubGlobal('localStorage', {
+  getItem: (k: string) => store.get(k) ?? null,
+  setItem: (k: string, v: string) => void store.set(k, v),
+  removeItem: (k: string) => void store.delete(k),
+  clear: () => store.clear(),
+})
+
 const KEY = 'foothold2_server@Bouclier de l_Oronte'
 
 const DATA: CampaignData = {
@@ -53,6 +62,7 @@ async function mountAt(path: string) {
 
 describe('CampaignMapView', () => {
   beforeEach(() => {
+    store.clear()
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     vi.mocked(getCampaign).mockResolvedValue(DATA)
   })
@@ -63,6 +73,7 @@ describe('CampaignMapView', () => {
 
   it('offers the full-screen map of the same campaign in a new tab', async () => {
     const wrapper = await mountAt(`/campaign/${encodeURIComponent(KEY)}`)
+    await wrapper.find('[data-testid="profile-select"]').setValue('advanced') // every load opens on Public
 
     const map = wrapper.findComponent({ name: 'CampaignMap' })
     expect(map.props('fullscreenHref')).toBe('/campaign/foothold2_server@Bouclier%20de%20l_Oronte/fullscreen')
@@ -72,6 +83,7 @@ describe('CampaignMapView', () => {
 
   it('renders the map alone in full screen: no title, no panels, no full-screen button', async () => {
     const wrapper = await mountAt(`/campaign/${encodeURIComponent(KEY)}/fullscreen`)
+    await wrapper.find('[data-testid="profile-select"]').setValue('advanced') // every load opens on Public
 
     const map = wrapper.findComponent({ name: 'CampaignMap' })
     expect(map.exists()).toBe(true)
@@ -144,6 +156,8 @@ describe('CampaignMapView', () => {
       },
     })
     const wrapper = await mountAt(`/campaign/${encodeURIComponent(KEY)}`)
+    // the enemy's side only shows once the game master previews with the game master profile
+    await wrapper.find('[data-testid="profile-select"]').setValue('full')
 
     const titles = wrapper.findAll('[data-testid="supply-panel"] h2').map((h) => h.text())
     expect(titles).toEqual(['Ravitaillement de votre camp (Rouge)', 'Ravitaillement ennemi (Bleu)'])
@@ -156,8 +170,170 @@ describe('CampaignMapView', () => {
   it('reads a block with no player_side as blue', async () => {
     vi.mocked(getCampaign).mockResolvedValue({ ...DATA, sitac: { ...DATA.sitac, sides: { blue: { resources: 10 } } } })
     const wrapper = await mountAt(`/campaign/${encodeURIComponent(KEY)}`)
+    await wrapper.find('[data-testid="profile-select"]').setValue('advanced') // every load opens on Public
 
     expect(wrapper.find('[data-testid="supply-panel"] h2').text()).toBe('Ravitaillement de votre camp (Bleu)')
     expect(wrapper.find('[data-testid="side-stock"]').text()).toContain('Votre camp')
+  })
+})
+
+describe('CampaignMapView profile preview', () => {
+  const FULL_SITAC = {
+    player_side: 'blue',
+    zones: [{ name: 'Minakh', lat: 36.5, lon: 36.9 }],
+    sides: { blue: { credits: 100, resources: 50 }, red: { credits: 200, resources: 80 } },
+    units: [
+      { side: 'blue', kind: 'convoy', type: 'M-939', group: 'mine', lat: 36.1, lon: 36.2, detected: true },
+      { side: 'red', kind: 'sam', type: 'SA-6', group: 'seen', lat: 36.3, lon: 36.4, detected: true },
+      { side: 'red', kind: 'sam', type: 'SA-6', group: 'hidden', lat: 36.3, lon: 36.4, detected: false },
+    ],
+    supply: {
+      blue: { stock: 10, routes: [], deliveries: [] },
+      red: { stock: 20, per_hour: 3, routes: [{ zone: 'Tabqa', source: 'B' }], deliveries: [] },
+    },
+  }
+  const gm = { ...DATA, view: 'full', sitac: FULL_SITAC } as unknown as CampaignData
+  const PATH = `/campaign/${encodeURIComponent(KEY)}`
+  type Wrapper = Awaited<ReturnType<typeof mountAt>>
+  const groups = (w: Wrapper) =>
+    ((w.findComponent({ name: 'CampaignMap' }).props('sitac') as NonNullable<CampaignData['sitac']>).units ?? []).map(
+      (u) => u.group,
+    )
+  const options = (w: Wrapper) => w.findAll('[data-testid="profile-select"] option').map((o) => o.attributes('value'))
+  const boxes = (w: Wrapper) =>
+    w.findAll('[data-testid="customize"] input[type="checkbox"]').map((b) => b.attributes('data-capability'))
+
+  beforeEach(() => {
+    store.clear()
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    vi.mocked(getCampaign).mockResolvedValue(gm)
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.mocked(getCampaign).mockReset()
+  })
+
+  it('opens on Public for a game master: what a visitor sees, the level line keeping the real level', async () => {
+    const wrapper = await mountAt(PATH)
+
+    expect(groups(wrapper)).toEqual([])
+    expect(wrapper.findAll('[data-testid="side-stock"]')).toHaveLength(1)
+    expect(wrapper.find('[data-testid="supply-panel"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="view-level"]').text()).toContain('Vue maître de jeu')
+    expect(wrapper.find('[data-testid="profile-preview"]').text()).toBe('Aperçu : profil Public')
+    expect(options(wrapper)).toEqual(['public', 'advanced', 'full'])
+    expect(boxes(wrapper)).toEqual([])
+  })
+
+  it('shows what a standard advanced pilot sees with the Pilote avancé profile', async () => {
+    const wrapper = await mountAt(PATH)
+
+    await wrapper.find('[data-testid="profile-select"]').setValue('advanced')
+    expect(groups(wrapper)).toEqual(['mine', 'seen'])
+    expect(wrapper.findAll('[data-testid="side-stock"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-testid="supply-panel"] .card')).toHaveLength(1)
+    expect(wrapper.find('[data-testid="profile-preview"]').text()).toBe('Aperçu : profil Pilote avancé')
+    expect(boxes(wrapper)).toEqual(['ownUnits', 'enemyDetectedUnits', 'ownSupply'])
+  })
+
+  it('shows everything with the game master profile, whose six capabilities start ticked', async () => {
+    const wrapper = await mountAt(PATH)
+
+    await wrapper.find('[data-testid="profile-select"]').setValue('full')
+    expect(groups(wrapper)).toEqual(['mine', 'seen', 'hidden'])
+    expect(wrapper.findAll('[data-testid="side-stock"]')).toHaveLength(2)
+    expect(wrapper.findAll('[data-testid="supply-panel"] .card')).toHaveLength(2)
+    expect(boxes(wrapper)).toHaveLength(6)
+    const checked = wrapper
+      .findAll('[data-testid="customize"] input[type="checkbox"]')
+      .filter((b) => (b.element as HTMLInputElement).checked)
+    expect(checked).toHaveLength(6)
+    // the profile is the real level: nothing to say it is a preview
+    expect(wrapper.find('[data-testid="profile-preview"]').exists()).toBe(false)
+  })
+
+  it('shows what a visitor would see with the Public profile', async () => {
+    const wrapper = await mountAt(PATH)
+
+    await wrapper.find('[data-testid="profile-select"]').setValue('public')
+    expect(groups(wrapper)).toEqual([])
+    expect(wrapper.findAll('[data-testid="side-stock"]')).toHaveLength(1)
+    expect(wrapper.find('[data-testid="supply-panel"]').exists()).toBe(false)
+    expect(boxes(wrapper)).toEqual([])
+  })
+
+  it('removes exactly the capability that is unticked', async () => {
+    const wrapper = await mountAt(PATH)
+    await wrapper.find('[data-testid="profile-select"]').setValue('full')
+
+    await wrapper.find('[data-capability="enemyResources"]').setValue(false)
+    expect(wrapper.findAll('[data-testid="side-stock"]')).toHaveLength(1)
+    expect(groups(wrapper)).toEqual(['mine', 'seen', 'hidden'])
+    expect(wrapper.findAll('[data-testid="supply-panel"] .card')).toHaveLength(2)
+
+    await wrapper.find('[data-capability="enemyHiddenUnits"]').setValue(false)
+    expect(groups(wrapper)).toEqual(['mine', 'seen'])
+  })
+
+  it('keeps the profile and the unticked capabilities across the 30 s refresh', async () => {
+    const wrapper = await mountAt(PATH)
+    await wrapper.find('[data-testid="profile-select"]').setValue('full')
+    await wrapper.find('[data-capability="enemyHiddenUnits"]').setValue(false)
+
+    await vi.advanceTimersByTimeAsync(30_000)
+    await flushPromises()
+    expect(vi.mocked(getCampaign).mock.calls.length).toBeGreaterThan(1)
+    expect(groups(wrapper)).toEqual(['mine', 'seen'])
+    expect((wrapper.find('[data-testid="profile-select"]').element as HTMLSelectElement).value).toBe('full')
+    expect((wrapper.find('[data-capability="enemyHiddenUnits"]').element as HTMLInputElement).checked).toBe(false)
+  })
+
+  it('opens on Public again at every page load, for the three roles, whatever was chosen before', async () => {
+    for (const view of ['public', 'advanced', 'full']) {
+      vi.mocked(getCampaign).mockResolvedValue({ ...gm, view } as CampaignData)
+      const first = await mountAt(PATH)
+      if (view !== 'public') await first.find('[data-testid="profile-select"]').setValue(view)
+      first.unmount()
+
+      for (const path of [PATH, `${PATH}/fullscreen`]) {
+        const reloaded = await mountAt(path)
+        // (a visitor has no selector: the block is the server's, already public)
+        if (view !== 'public')
+          expect(groups(reloaded)).toEqual([])
+        if (view !== 'public')
+          expect((reloaded.find('[data-testid="profile-select"]').element as HTMLSelectElement).value).toBe('public')
+        reloaded.unmount()
+      }
+    }
+    expect(store.size).toBe(0) // nothing about the profile was written in the browser
+  })
+
+  it('lets an advanced pilot choose Public or Advanced pilot, never Game master', async () => {
+    vi.mocked(getCampaign).mockResolvedValue({ ...gm, view: 'advanced' } as CampaignData)
+    const wrapper = await mountAt(PATH)
+
+    expect(options(wrapper)).toEqual(['public', 'advanced'])
+    expect(groups(wrapper)).toEqual([])
+    expect(wrapper.find('[data-testid="profile-preview"]').text()).toBe('Aperçu : profil Public')
+    await wrapper.find('[data-testid="profile-select"]').setValue('advanced')
+    expect(groups(wrapper)).toEqual(['mine', 'seen'])
+    expect(wrapper.find('[data-testid="profile-preview"]').exists()).toBe(false)
+  })
+
+  it('gives a visitor no selector and no menu', async () => {
+    vi.mocked(getCampaign).mockResolvedValue({ ...DATA, view: 'public' } as CampaignData)
+    const wrapper = await mountAt(PATH)
+
+    expect(wrapper.find('[data-testid="profile-select"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="customize"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="profile-preview"]').exists()).toBe(false)
+  })
+
+  it('has the same selector and menu on the full-screen tab', async () => {
+    const wrapper = await mountAt(`${PATH}/fullscreen`)
+
+    expect(options(wrapper)).toEqual(['public', 'advanced', 'full'])
+    await wrapper.find('[data-testid="profile-select"]').setValue('full')
+    expect(groups(wrapper)).toEqual(['mine', 'seen', 'hidden'])
   })
 })
