@@ -5,12 +5,13 @@ import { useServerCampaigns } from '@/composables/useServerCampaigns'
 import { formatMissionName, shortMissionName } from '@/utils/format'
 import type { DcsBotServerDetailPage } from '@/types/api'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
+import ServerMapLink from '@/components/ui/ServerMapLink.vue'
 import ServerSiteStats from '@/components/stats/ServerSiteStats.vue'
 
 const POLL_INTERVAL = 60_000
 
 const props = defineProps<{ serverName: string }>()
-const { loadCampaigns, campaignLocation } = useServerCampaigns()
+const { loadCampaigns, mapLink } = useServerCampaigns()
 
 const pageData = ref<DcsBotServerDetailPage | null>(null)
 const loading = ref(true)
@@ -195,12 +196,12 @@ function visNm(m: number): string {
                   <i class="fa-solid fa-map-location-dot mr-1"></i> Campagne
                 </th>
                 <td>
-                  <RouterLink
-                    :to="campaignLocation(props.serverName)"
+                  <ServerMapLink
+                    :link="mapLink(props.serverName, pageData.server.sitac_url)"
                     class="text-veaf-600 hover:text-veaf-800 hover:underline"
                   >
-                    Carte de campagne
-                  </RouterLink>
+                    {{ mapLink(props.serverName, pageData.server.sitac_url).title }}
+                  </ServerMapLink>
                 </td>
               </tr>
               <tr v-if="pageData.server.restart_time">
