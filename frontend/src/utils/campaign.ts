@@ -347,42 +347,76 @@ export function campaignKeyForServer(serverName: string, campaigns: CampaignList
   return own.length === 1 ? own[0].key : null
 }
 
-// The game master's `full` view carries everything of both sides. By default the map shows what an advanced
-// pilot sees; each extra only the game master may see is switched on by hand.
-export const GM_EXTRAS = ['enemyUnits', 'enemySupply', 'enemyResources'] as const
-export type GmExtra = (typeof GM_EXTRAS)[number]
+// Profiles: a preset of capabilities. The server sends the view of the user's real role (`public`, `advanced`
+// or `full`); a profile only FILTERS what was received, with the backend's own rules (`restrict_sitac` and the
+// bot's advanced view), to see what that lower level shows. It can never show more than was received.
+export const PROFILES = ['public', 'advanced', 'full'] as const
+export type Profile = (typeof PROFILES)[number]
+
+export const CAPABILITIES = {
+  advanced: ['ownUnits', 'enemyDetectedUnits', 'ownSupply'],
+  full: ['enemyHiddenUnits', 'enemySupply', 'enemyResources'],
+} as const
+export type Capability = (typeof CAPABILITIES)[keyof typeof CAPABILITIES][number]
+
+/** The capabilities of a profile (each profile has those of the one below it); Public has none. */
+export function profileCapabilities(profile: Profile): Capability[] {
+  const rank = PROFILES.indexOf(profile)
+  return [...(rank >= 1 ? CAPABILITIES.advanced : []), ...(rank >= 2 ? CAPABILITIES.full : [])]
+}
+
+/** The profiles a user may pick: up to the level the server gave them; a visitor (or an unknown level) none. */
+export function allowedProfiles(view: string | null | undefined): Profile[] {
+  const rank = PROFILES.indexOf(view as Profile)
+  return rank >= 1 ? PROFILES.slice(0, rank + 1) : []
+}
+
+/** The profile a user starts on: their own level, except a game master who starts on the standard pilot view. */
+export function defaultProfile(view: string | null | undefined): Profile {
+  return view === 'full' ? 'advanced' : view === 'advanced' ? 'advanced' : 'public'
+}
 
 /**
- * The block as the game master wants to see it. Below `full` the block is returned as is (the backend already
- * trimmed it). In `full`, without extras: the players' units and the enemy's detected ones, the players' supply
- * and the players' entry of `sides`; `enemyUnits` adds the undetected enemy units, `enemySupply` the enemy's
- * routes, deliveries and factories, `enemyResources` the enemy's stock and production (`sides` and `supply`).
+ * The block as the profile shows it, its unticked capabilities (`disabled`) taken out. Own = the players' side.
+ * Public: no `units`, no `supply`, only the players' entry of `sides`. A capability the profile lacks is ignored.
  */
-export function gmView(sitac: CampaignSitac, view: string | undefined, extras: ReadonlySet<GmExtra>): CampaignSitac {
-  if (view !== 'full') return sitac
+export function applyProfile(
+  sitac: CampaignSitac,
+  profile: Profile,
+  disabled: ReadonlySet<Capability>,
+): CampaignSitac {
+  const has = new Set(profileCapabilities(profile).filter((c) => !disabled.has(c)))
   const own = playerSide(sitac)
   const out: CampaignSitac = { ...sitac }
 
-  if (Array.isArray(sitac.units) && !extras.has('enemyUnits'))
-    out.units = sitac.units.filter((u) => u?.side === own || u?.detected === true)
+  if (profile === 'public') delete out.units
+  else if (Array.isArray(sitac.units))
+    out.units = sitac.units.filter((u) => {
+      if (u?.side === own) return has.has('ownUnits')
+      return has.has(u?.detected === true ? 'enemyDetectedUnits' : 'enemyHiddenUnits')
+    })
 
-  if (sitac.sides && typeof sitac.sides === 'object' && !Array.isArray(sitac.sides) && !extras.has('enemyResources'))
-    out.sides = Object.fromEntries(Object.entries(sitac.sides).filter(([side]) => side === own))
+  if (sitac.sides && typeof sitac.sides === 'object' && !Array.isArray(sitac.sides))
+    out.sides = Object.fromEntries(
+      Object.entries(sitac.sides).filter(([side]) => side === own || has.has('enemyResources')),
+    )
 
-  if (sitac.supply && typeof sitac.supply === 'object' && !Array.isArray(sitac.supply)) {
+  if (profile === 'public') delete out.supply
+  else if (sitac.supply && typeof sitac.supply === 'object' && !Array.isArray(sitac.supply)) {
     const supply: NonNullable<CampaignSitac['supply']> = {}
     for (const [side, v] of Object.entries(sitac.supply)) {
-      if (side === own || !v || typeof v !== 'object') {
-        supply[side] = v
+      if (!v || typeof v !== 'object') continue
+      if (side === own) {
+        if (has.has('ownSupply')) supply[side] = v
         continue
       }
       const kept: CampaignSideSupply = {}
-      if (extras.has('enemySupply')) {
+      if (has.has('enemySupply')) {
         if (v.factories !== undefined) kept.factories = v.factories
         if (v.routes !== undefined) kept.routes = v.routes
         if (v.deliveries !== undefined) kept.deliveries = v.deliveries
       }
-      if (extras.has('enemyResources')) {
+      if (has.has('enemyResources')) {
         if (v.stock !== undefined) kept.stock = v.stock
         if (v.per_hour !== undefined) kept.per_hour = v.per_hour
       }

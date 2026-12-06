@@ -10,8 +10,11 @@ import {
   campaignKeyForServer,
   olympusBasemap,
   playerSide,
-  gmView,
-  GM_EXTRAS,
+  PROFILES,
+  allowedProfiles,
+  applyProfile,
+  defaultProfile,
+  profileCapabilities,
 } from '@/utils/campaign'
 import type { CampaignSitac } from '@/types/campaign'
 import realPublic from './fixtures/northern-syria-public.json'
@@ -314,7 +317,7 @@ describe('campaignKeyForServer', () => {
   })
 })
 
-describe('game master view: the pilot view by default, extras one by one', () => {
+describe('profiles: what a profile shows of the block the server sent', () => {
   const unit = (side: string, group: string, detected?: boolean) => ({
     side, kind: 'sam', type: 'SA-6', group, lat: 36.3, lon: 36.4, ...(detected === undefined ? {} : { detected }),
   })
@@ -329,58 +332,96 @@ describe('game master view: the pilot view by default, extras one by one', () =>
       red: { stock: 20, per_hour: 3, factories: [{ zone: 'B', standing: 1, total: 2 }], routes: [{ zone: 'Tabqa', source: 'B' }], deliveries: [{ zone: 'Tabqa', route: [[3, 3], [4, 4]] }] },
     },
   } as unknown as CampaignSitac
-  // what the bot's `advanced` view keeps of the same block: the players' units, the enemy's detected ones,
-  // the players' supply and the players' entry of `sides`
-  const advancedOf = (s: CampaignSitac): CampaignSitac => ({
-    ...s,
-    sides: { blue: s.sides!.blue },
-    units: s.units!.filter((u) => u.side === 'blue' || u.detected === true),
-    supply: { blue: s.supply!.blue },
-  })
-  const none = new Set<(typeof GM_EXTRAS)[number]>()
+  const none = new Set<never>()
 
-  it('lists three extras, all off by default', () => {
-    expect([...GM_EXTRAS]).toEqual(['enemyUnits', 'enemySupply', 'enemyResources'])
-  })
+  // the backend's restrict_sitac (backend/app/services/campaign_view.py), written again here on purpose, plus the
+  // bot's rule for the advanced view: the players' units and the enemy's detected ones
+  function backend(s: CampaignSitac, view: 'public' | 'advanced'): CampaignSitac {
+    const own = (s.player_side as string) ?? 'blue'
+    const out: Record<string, unknown> = { ...s }
+    if (view === 'public') {
+      delete out.units
+      delete out.supply
+    } else {
+      out.units = s.units!.filter((u) => u.side === own || u.detected === true)
+    }
+    for (const key of ['sides', 'supply']) {
+      const value = out[key] as Record<string, unknown> | undefined
+      if (value) out[key] = Object.fromEntries(Object.entries(value).filter(([side]) => side === own))
+    }
+    return out as CampaignSitac
+  }
 
-  it('shows by default exactly what the advanced view of the same block shows', () => {
-    expect(gmView(FULL, 'full', none)).toEqual(advancedOf(FULL))
-  })
-
-  it('adds the undetected enemy units, and only them', () => {
-    const view = gmView(FULL, 'full', new Set(['enemyUnits']))
-    expect(view).toEqual({ ...advancedOf(FULL), units: FULL.units })
-  })
-
-  it("adds the enemy's supply network (routes, deliveries, factories) without its stock", () => {
-    const view = gmView(FULL, 'full', new Set(['enemySupply']))
-    expect(view.supply!.red).toEqual({ factories: FULL.supply!.red.factories, routes: FULL.supply!.red.routes, deliveries: FULL.supply!.red.deliveries })
-    expect(view.sides).toEqual({ blue: FULL.sides!.blue })
-    expect(view.units).toEqual(advancedOf(FULL).units)
-  })
-
-  it("adds the enemy's stock and production (sides and supply) without its network", () => {
-    const view = gmView(FULL, 'full', new Set(['enemyResources']))
-    expect(view.sides).toEqual(FULL.sides)
-    expect(view.supply!.red).toEqual({ stock: 20, per_hour: 3 })
-    expect(view.supply!.blue).toEqual(FULL.supply!.blue)
-    expect(view.units).toEqual(advancedOf(FULL).units)
+  it('has three profiles; a user chooses up to their real level, and starts on the standard pilot view at most', () => {
+    expect([...PROFILES]).toEqual(['public', 'advanced', 'full'])
+    expect(allowedProfiles('public')).toEqual([])
+    expect(allowedProfiles('advanced')).toEqual(['public', 'advanced'])
+    expect(allowedProfiles('full')).toEqual(['public', 'advanced', 'full'])
+    expect(allowedProfiles(undefined)).toEqual([])
+    expect(allowedProfiles('whatever')).toEqual([])
+    expect(defaultProfile('public')).toBe('public')
+    expect(defaultProfile('advanced')).toBe('advanced')
+    expect(defaultProfile('full')).toBe('advanced')
   })
 
-  it('gives back the whole block with the three extras on', () => {
-    expect(gmView(FULL, 'full', new Set(GM_EXTRAS))).toEqual(FULL)
+  it('lists the capabilities of a profile, the game master adding to the advanced pilot', () => {
+    expect(profileCapabilities('public')).toEqual([])
+    expect(profileCapabilities('advanced')).toEqual(['ownUnits', 'enemyDetectedUnits', 'ownSupply'])
+    expect(profileCapabilities('full')).toEqual([
+      'ownUnits', 'enemyDetectedUnits', 'ownSupply', 'enemyHiddenUnits', 'enemySupply', 'enemyResources',
+    ])
+  })
+
+  it('Public shows exactly what the backend sends a visitor', () => {
+    expect(applyProfile(FULL, 'public', none)).toEqual(backend(FULL, 'public'))
+  })
+
+  it('Advanced pilot shows exactly what the backend sends an advanced pilot', () => {
+    expect(applyProfile(FULL, 'advanced', none)).toEqual(backend(FULL, 'advanced'))
+  })
+
+  it('Game master shows the whole block', () => {
+    expect(applyProfile(FULL, 'full', none)).toEqual(FULL)
   })
 
   it('follows player_side: red players make blue the enemy', () => {
     const red = { ...FULL, player_side: 'red' } as CampaignSitac
-    const view = gmView(red, 'full', none)
-    expect(Object.keys(view.sides!)).toEqual(['red'])
-    expect(Object.keys(view.supply!)).toEqual(['red'])
-    expect(view.units!.map((u) => u.group)).toEqual(['B1', 'seen', 'hidden', 'unknown'])
+    expect(applyProfile(red, 'advanced', none)).toEqual(backend(red, 'advanced'))
+    expect(applyProfile(red, 'public', none)).toEqual(backend(red, 'public'))
   })
 
-  it('never touches the advanced and public views, whatever the extras', () => {
-    expect(gmView(FULL, 'advanced', new Set(GM_EXTRAS))).toBe(FULL)
-    expect(gmView(FULL, 'public', new Set(GM_EXTRAS))).toBe(FULL)
+  it('unticking a capability removes exactly that capability', () => {
+    const groups = (s: CampaignSitac) => s.units!.map((u) => u.group)
+    const advanced = backend(FULL, 'advanced')
+
+    expect(groups(applyProfile(FULL, 'advanced', new Set(['ownUnits'])))).toEqual(['seen'])
+    expect(groups(applyProfile(FULL, 'advanced', new Set(['enemyDetectedUnits'])))).toEqual(['B1', 'B2'])
+    const noSupply = applyProfile(FULL, 'advanced', new Set(['ownSupply']))
+    expect(noSupply.supply).toEqual({})
+    expect(noSupply.units).toEqual(advanced.units)
+    expect(noSupply.sides).toEqual(advanced.sides)
+
+    expect(groups(applyProfile(FULL, 'full', new Set(['enemyHiddenUnits'])))).toEqual(['B1', 'B2', 'seen'])
+    const noNetwork = applyProfile(FULL, 'full', new Set(['enemySupply']))
+    expect(noNetwork.supply!.red).toEqual({ stock: 20, per_hour: 3 })
+    expect(noNetwork.supply!.blue).toEqual(FULL.supply!.blue)
+    expect(noNetwork.units).toEqual(FULL.units)
+    expect(noNetwork.sides).toEqual(FULL.sides)
+    const noResources = applyProfile(FULL, 'full', new Set(['enemyResources']))
+    expect(noResources.sides).toEqual({ blue: FULL.sides!.blue })
+    expect(noResources.supply!.red).toEqual({
+      factories: FULL.supply!.red.factories, routes: FULL.supply!.red.routes, deliveries: FULL.supply!.red.deliveries,
+    })
+    expect(noResources.units).toEqual(FULL.units)
+  })
+
+  it('ignores a capability the profile does not have', () => {
+    expect(applyProfile(FULL, 'advanced', new Set(['enemyResources']))).toEqual(backend(FULL, 'advanced'))
+    expect(applyProfile(FULL, 'public', new Set(['ownUnits']))).toEqual(backend(FULL, 'public'))
+  })
+
+  it('never invents what the block lacks (an advanced block shown as game master stays an advanced block)', () => {
+    const advancedBlock = backend(FULL, 'advanced')
+    expect(applyProfile(advancedBlock, 'full', none)).toEqual(advancedBlock)
   })
 })
