@@ -293,11 +293,18 @@ export function buildMapModel(sitac: CampaignSitac | null | undefined): MapModel
   }
 }
 
-/** The line to show above the map, or null when the data is fresh and the server runs. */
-export function freshnessState(data: Pick<CampaignData, 'stale' | 'server_status'>): 'stopped' | 'stale' | null {
+/**
+ * The line to show above the map, or null when the data is fresh and the server runs. A paused server (the
+ * bot's `Paused` status, as on the servers pages) saves nothing since time stands still: its old save is told
+ * as a pause, not as frozen data.
+ */
+export function freshnessState(
+  data: Pick<CampaignData, 'stale' | 'server_status'>,
+): 'stopped' | 'paused' | 'stale' | null {
   const running = data.server_status === 'Running' || data.server_status === 'Paused'
   if (data.server_status && !running) return 'stopped'
-  return data.stale ? 'stale' : null
+  if (!data.stale) return null
+  return data.server_status === 'Paused' ? 'paused' : 'stale'
 }
 
 /** A duration the bot gives in seconds, as `45 s`, `12 min` or `1 h 05`; anything else is shown as written. */

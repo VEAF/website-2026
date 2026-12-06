@@ -131,6 +131,27 @@ describe('CampaignMapView', () => {
     expect(wrapper.find('[data-testid="freshness"]').text()).toContain('10 min')
   })
 
+  it('says the server is paused, not that the data is frozen, on the page and the full-screen map', async () => {
+    vi.mocked(getCampaign).mockResolvedValue({ ...DATA, stale: true, age_seconds: 7200, server_status: 'Paused' })
+    for (const path of [`/campaign/${encodeURIComponent(KEY)}`, `/campaign/${encodeURIComponent(KEY)}/fullscreen`]) {
+      const wrapper = await mountAt(path)
+      const text = wrapper.find('[data-testid="freshness"]').text()
+
+      expect(text).toContain('Serveur en pause')
+      expect(text).toContain("dès qu'un joueur se connecte")
+      expect(text).toContain('dernière sauvegarde')
+      expect(text).not.toContain('Données figées')
+      wrapper.unmount()
+    }
+  })
+
+  it('keeps the frozen-data line for a running server with an old save', async () => {
+    vi.mocked(getCampaign).mockResolvedValue({ ...DATA, stale: true, age_seconds: 7200, server_status: 'Running' })
+    const wrapper = await mountAt(`/campaign/${encodeURIComponent(KEY)}`)
+
+    expect(wrapper.find('[data-testid="freshness"]').text()).toContain('Données figées')
+  })
+
   it('keeps the last map and says the refresh failed on the full-screen map', async () => {
     const wrapper = await mountAt(`/campaign/${encodeURIComponent(KEY)}/fullscreen`)
     expect(wrapper.find('[data-testid="refresh-error"]').exists()).toBe(false)
