@@ -16,6 +16,7 @@ import {
   zoneRadius,
 } from '@/utils/campaign'
 import { formatDms, mgrsAsWritten } from '@/utils/coordinates'
+import { readPrefs, writePrefs } from '@/utils/campaignPrefs'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 
 // `fullscreen`: the map fills its parent (the full-screen tab); `fullscreenHref`: where the button on the map
@@ -317,8 +318,10 @@ function draw() {
   }
 }
 
-// layers the user switched off stay off across refreshes
-const hidden = new Set<string>()
+// layers the user switched off stay off across refreshes and reloads (browser `localStorage`, every campaign)
+const hidden = new Set<string>((readPrefs().hidden ?? []).filter((name) => LAYERS.includes(name)))
+// set while the map closes: Leaflet then removes every layer, which is not the user switching them off
+let closing = false
 
 onMounted(() => {
   if (!container.value) return
@@ -326,7 +329,7 @@ onMounted(() => {
   const imagery = L.tileLayer(
     'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
     { maxZoom: 18, attribution: 'Tiles &copy; Esri' },
-  ).addTo(map)
+  )
   const streets = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
     attribution: '&copy; OpenStreetMap',
@@ -336,20 +339,21 @@ onMounted(() => {
     maxNativeZoom: 17,
     attribution: '&copy; OpenStreetMap, SRTM | &copy; OpenTopoMap (CC-BY-SA)',
   })
-  const bases: Record<string, L.TileLayer> = {
-    [t('layer.imagery')]: imagery,
-    [t('layer.streets')]: streets,
-    [t('layer.topo')]: topo,
-  }
+  // base maps by stable key (what is remembered), shown under their label
+  const baseLayers: Record<string, L.TileLayer> = { imagery, streets, topo }
   // the Olympus tiles of this campaign's theatre, when we know some
   const olympus = olympusBasemap(props.sitac.theatre)
   if (olympus) {
-    bases[t('layer.olympus')] = L.tileLayer(olympus.url, {
+    baseLayers.olympus = L.tileLayer(olympus.url, {
       maxZoom: 18,
       maxNativeZoom: olympus.maxNativeZoom,
       attribution: olympus.attribution,
     })
   }
+  const bases = Object.fromEntries(Object.entries(baseLayers).map(([key, layer]) => [t(`layer.${key}`), layer]))
+  // the remembered base map, unless it does not exist here (Olympus of another theatre, a removed one)
+  const remembered = readPrefs().base
+  ;(remembered && baseLayers[remembered] ? baseLayers[remembered] : imagery).addTo(map)
   control = L.control.layers(bases, {}).addTo(map)
 
   map.createPane('territoryPane').style.zIndex = '350'
@@ -357,11 +361,19 @@ onMounted(() => {
   groups = Object.fromEntries(LAYERS.map((name) => [name, L.layerGroup()]))
   map.on('overlayremove', (e: L.LayersControlEvent) => {
     const name = LAYERS.find((n) => groups[n] === e.layer)
-    if (name) hidden.add(name)
+    if (!name || closing) return
+    hidden.add(name)
+    writePrefs({ hidden: [...hidden] })
   })
   map.on('overlayadd', (e: L.LayersControlEvent) => {
     const name = LAYERS.find((n) => groups[n] === e.layer)
-    if (name) hidden.delete(name)
+    if (!name || closing) return
+    hidden.delete(name)
+    writePrefs({ hidden: [...hidden] })
+  })
+  map.on('baselayerchange', (e: L.LayersControlEvent) => {
+    const key = Object.keys(baseLayers).find((k) => baseLayers[k] === e.layer)
+    if (key && !closing) writePrefs({ base: key })
   })
   draw()
 })
@@ -370,6 +382,7 @@ watch(() => props.sitac, draw)
 
 onBeforeUnmount(() => {
   if (copiedTimer) clearTimeout(copiedTimer)
+  closing = true
   map?.remove()
   map = null
 })
