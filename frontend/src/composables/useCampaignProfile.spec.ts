@@ -64,34 +64,32 @@ describe('useCampaignProfile', () => {
     expect([...p.disabled.value]).toEqual([])
   })
 
-  it('keeps the profile and the unticked capabilities for the next page load', () => {
-    const first = useCampaignProfile(ref('full'))
-    first.setProfile('full')
-    first.toggle('enemyHiddenUnits')
+  it('keeps the profile and the unticked capabilities while the page lives, not for the next page load', () => {
+    for (const level of ['public', 'advanced', 'full']) {
+      const view = ref(level)
+      const first = useCampaignProfile(view)
+      first.setProfile(level as 'public' | 'advanced' | 'full')
+      first.toggle(first.capabilities.value[0])
+      expect(first.profile.value).toBe(level)
 
-    const second = useCampaignProfile(ref('full'))
-    expect(second.profile.value).toBe('full')
-    expect([...second.disabled.value]).toEqual(['enemyHiddenUnits'])
+      // a refresh changes the data, not the page: the same composable keeps its state
+      view.value = level
+      expect(first.profile.value).toBe(level)
+
+      // a new page load starts again: Public, its default capabilities
+      const reloaded = useCampaignProfile(ref(level))
+      expect(reloaded.profile.value).toBe('public')
+      expect([...reloaded.disabled.value]).toEqual([])
+    }
   })
 
-  it('brings a stored profile above the real level back to the highest one allowed', () => {
-    localStorage.setItem(PREFS_KEY, JSON.stringify({ profile: 'full', off: ['enemySupply', 'ownUnits'] }))
-    const advanced = useCampaignProfile(ref('advanced'))
-    expect(advanced.profile.value).toBe('advanced')
-    expect([...advanced.disabled.value]).toEqual(['ownUnits'])
-    expect(useCampaignProfile(ref('public')).profile.value).toBe('public')
-    expect(useCampaignProfile(ref('full')).profile.value).toBe('full')
-  })
-
-  it('falls back on Public for unreadable preferences', () => {
-    localStorage.setItem(PREFS_KEY, '{not json')
-    expect(useCampaignProfile(ref('full')).profile.value).toBe('public')
-  })
-
-  it('writes into the same key as the layers (nothing is lost)', () => {
-    localStorage.setItem(PREFS_KEY, JSON.stringify({ base: 'topo', hidden: ['units'] }))
-    useCampaignProfile(ref('full')).setProfile('advanced')
-    expect(JSON.parse(localStorage.getItem(PREFS_KEY)!)).toEqual({ base: 'topo', hidden: ['units'], profile: 'advanced', off: [] })
+  it('writes nothing about the profile in the browser, and ignores what an older version wrote', () => {
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ base: 'topo', profile: 'full', off: ['ownUnits'] }))
+    const p = useCampaignProfile(ref('full'))
+    expect(p.profile.value).toBe('public')
+    p.setProfile('full')
+    p.toggle('enemySupply')
+    expect(JSON.parse(localStorage.getItem(PREFS_KEY)!)).toEqual({ base: 'topo', profile: 'full', off: ['ownUnits'] })
   })
 
   it('follows the real level when it changes (the first answer may come after the composable)', () => {

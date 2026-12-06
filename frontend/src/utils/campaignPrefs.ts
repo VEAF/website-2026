@@ -1,12 +1,10 @@
 // What the campaign map remembers in the browser (never on the account): one `localStorage` key, one JSON value,
-// for every campaign, read by the page and by the full-screen tab alike. Anything unreadable gives the default.
-import { PROFILES, type Capability, type Profile } from '@/utils/campaign'
-
+// for every campaign, read by the page and by the full-screen tab alike: the base map and the data layers.
+// The profile and the unticked capabilities are NOT kept: every page load starts on Public.
+// Anything unreadable gives the default.
 export const PREFS_KEY = 'campaign-map-prefs'
 
 export interface MapPrefs {
-  profile?: Profile // the profile previewed
-  off?: Capability[] // capabilities unticked in the Personnalisation menu
   base?: string // the base map (key, not label)
   hidden?: string[] // data layers switched off
 }
@@ -19,8 +17,6 @@ export function readPrefs(): MapPrefs {
     const raw = JSON.parse(localStorage.getItem(PREFS_KEY) ?? 'null')
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
     const out: MapPrefs = {}
-    if (PROFILES.includes(raw.profile)) out.profile = raw.profile
-    if (strings(raw.off)) out.off = strings(raw.off) as Capability[]
     if (typeof raw.base === 'string') out.base = raw.base
     if (strings(raw.hidden)) out.hidden = strings(raw.hidden)
     return out

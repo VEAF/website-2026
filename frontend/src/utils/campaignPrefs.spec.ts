@@ -14,10 +14,10 @@ describe('campaign map preferences (one localStorage key)', () => {
   beforeEach(() => store.clear())
 
   it('reads back what was written, one key for everything', () => {
-    writePrefs({ base: 'topo', hidden: ['units', 'front'] })
-    writePrefs({ profile: 'full', off: ['enemySupply'] })
+    writePrefs({ base: 'topo' })
+    writePrefs({ hidden: ['units', 'front'] })
 
-    expect(readPrefs()).toEqual({ base: 'topo', hidden: ['units', 'front'], profile: 'full', off: ['enemySupply'] })
+    expect(readPrefs()).toEqual({ base: 'topo', hidden: ['units', 'front'] })
     expect([...store.keys()]).toEqual([PREFS_KEY])
     expect(PREFS_KEY).toBe('campaign-map-prefs')
   })
@@ -31,8 +31,15 @@ describe('campaign map preferences (one localStorage key)', () => {
     expect(readPrefs()).toEqual({})
     store.set(PREFS_KEY, '[1, 2]')
     expect(readPrefs()).toEqual({})
-    store.set(PREFS_KEY, JSON.stringify({ profile: 'root', off: 'all', base: 3, hidden: [1, 'units', null] }))
+    store.set(PREFS_KEY, JSON.stringify({ base: 3, hidden: [1, 'units', null] }))
     expect(readPrefs()).toEqual({ hidden: ['units'] })
+  })
+
+  it('does not keep the profile or the unticked capabilities, even if an older value holds them', () => {
+    store.set(PREFS_KEY, JSON.stringify({ base: 'topo', profile: 'full', off: ['ownUnits'] }))
+    expect(readPrefs()).toEqual({ base: 'topo' })
+    writePrefs({ hidden: ['front'] })
+    expect(JSON.parse(store.get(PREFS_KEY)!)).toEqual({ base: 'topo', hidden: ['front'] })
   })
 
   it('recovers from unreadable JSON on the next write', () => {

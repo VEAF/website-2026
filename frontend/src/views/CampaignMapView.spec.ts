@@ -6,8 +6,6 @@ import { campaignRoutes } from '@/router/campaignRoutes'
 import CampaignMapView from '@/views/CampaignMapView.vue'
 import type { CampaignData } from '@/types/campaign'
 
-import { PREFS_KEY } from '@/utils/campaignPrefs'
-
 vi.mock('@/api/campaign', () => ({ getCampaign: vi.fn() }))
 import { getCampaign } from '@/api/campaign'
 
@@ -65,8 +63,6 @@ async function mountAt(path: string) {
 describe('CampaignMapView', () => {
   beforeEach(() => {
     store.clear()
-    // these tests look at the advanced pilot's map: the profile that shows it is remembered
-    store.set(PREFS_KEY, JSON.stringify({ profile: 'advanced' }))
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     vi.mocked(getCampaign).mockResolvedValue(DATA)
   })
@@ -77,6 +73,7 @@ describe('CampaignMapView', () => {
 
   it('offers the full-screen map of the same campaign in a new tab', async () => {
     const wrapper = await mountAt(`/campaign/${encodeURIComponent(KEY)}`)
+    await wrapper.find('[data-testid="profile-select"]').setValue('advanced') // every load opens on Public
 
     const map = wrapper.findComponent({ name: 'CampaignMap' })
     expect(map.props('fullscreenHref')).toBe('/campaign/foothold2_server@Bouclier%20de%20l_Oronte/fullscreen')
@@ -86,6 +83,7 @@ describe('CampaignMapView', () => {
 
   it('renders the map alone in full screen: no title, no panels, no full-screen button', async () => {
     const wrapper = await mountAt(`/campaign/${encodeURIComponent(KEY)}/fullscreen`)
+    await wrapper.find('[data-testid="profile-select"]').setValue('advanced') // every load opens on Public
 
     const map = wrapper.findComponent({ name: 'CampaignMap' })
     expect(map.exists()).toBe(true)
@@ -172,6 +170,7 @@ describe('CampaignMapView', () => {
   it('reads a block with no player_side as blue', async () => {
     vi.mocked(getCampaign).mockResolvedValue({ ...DATA, sitac: { ...DATA.sitac, sides: { blue: { resources: 10 } } } })
     const wrapper = await mountAt(`/campaign/${encodeURIComponent(KEY)}`)
+    await wrapper.find('[data-testid="profile-select"]').setValue('advanced') // every load opens on Public
 
     expect(wrapper.find('[data-testid="supply-panel"] h2').text()).toBe('Ravitaillement de votre camp (Bleu)')
     expect(wrapper.find('[data-testid="side-stock"]').text()).toContain('Votre camp')
@@ -276,7 +275,7 @@ describe('CampaignMapView profile preview', () => {
     expect(groups(wrapper)).toEqual(['mine', 'seen'])
   })
 
-  it('keeps the profile and the unticked capabilities across the 30 s refresh and a new page load', async () => {
+  it('keeps the profile and the unticked capabilities across the 30 s refresh', async () => {
     const wrapper = await mountAt(PATH)
     await wrapper.find('[data-testid="profile-select"]').setValue('full')
     await wrapper.find('[data-capability="enemyHiddenUnits"]').setValue(false)
@@ -286,11 +285,27 @@ describe('CampaignMapView profile preview', () => {
     expect(vi.mocked(getCampaign).mock.calls.length).toBeGreaterThan(1)
     expect(groups(wrapper)).toEqual(['mine', 'seen'])
     expect((wrapper.find('[data-testid="profile-select"]').element as HTMLSelectElement).value).toBe('full')
+    expect((wrapper.find('[data-capability="enemyHiddenUnits"]').element as HTMLInputElement).checked).toBe(false)
+  })
 
-    wrapper.unmount()
-    const reloaded = await mountAt(PATH)
-    expect((reloaded.find('[data-testid="profile-select"]').element as HTMLSelectElement).value).toBe('full')
-    expect(groups(reloaded)).toEqual(['mine', 'seen'])
+  it('opens on Public again at every page load, for the three roles, whatever was chosen before', async () => {
+    for (const view of ['public', 'advanced', 'full']) {
+      vi.mocked(getCampaign).mockResolvedValue({ ...gm, view } as CampaignData)
+      const first = await mountAt(PATH)
+      if (view !== 'public') await first.find('[data-testid="profile-select"]').setValue(view)
+      first.unmount()
+
+      for (const path of [PATH, `${PATH}/fullscreen`]) {
+        const reloaded = await mountAt(path)
+        // (a visitor has no selector: the block is the server's, already public)
+        if (view !== 'public')
+          expect(groups(reloaded)).toEqual([])
+        if (view !== 'public')
+          expect((reloaded.find('[data-testid="profile-select"]').element as HTMLSelectElement).value).toBe('public')
+        reloaded.unmount()
+      }
+    }
+    expect(store.size).toBe(0) // nothing about the profile was written in the browser
   })
 
   it('lets an advanced pilot choose Public or Advanced pilot, never Game master', async () => {
@@ -303,15 +318,6 @@ describe('CampaignMapView profile preview', () => {
     await wrapper.find('[data-testid="profile-select"]').setValue('advanced')
     expect(groups(wrapper)).toEqual(['mine', 'seen'])
     expect(wrapper.find('[data-testid="profile-preview"]').exists()).toBe(false)
-  })
-
-  it('brings a remembered Game master profile back to Pilote avancé for an advanced pilot', async () => {
-    store.set(PREFS_KEY, JSON.stringify({ profile: 'full' }))
-    vi.mocked(getCampaign).mockResolvedValue({ ...gm, view: 'advanced' } as CampaignData)
-    const wrapper = await mountAt(PATH)
-
-    expect((wrapper.find('[data-testid="profile-select"]').element as HTMLSelectElement).value).toBe('advanced')
-    expect(groups(wrapper)).toEqual(['mine', 'seen'])
   })
 
   it('gives a visitor no selector and no menu', async () => {

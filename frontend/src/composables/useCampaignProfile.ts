@@ -1,6 +1,6 @@
-// The profile the user previews the campaign map with, and the capabilities they unticked. State of the page,
-// kept in the browser (see `utils/campaignPrefs.ts`) so it survives the 30 s refresh and a reload; never sent to
-// the account.
+// The profile the user previews the campaign map with, and the capabilities they unticked. State of the page:
+// it lives in memory for the visit (the 30 s refresh does not touch it) and every page load starts on Public.
+// Nothing is kept in the browser or sent to the account.
 import { computed, ref, type Ref } from 'vue'
 import {
   PROFILES,
@@ -10,16 +10,14 @@ import {
   type Capability,
   type Profile,
 } from '@/utils/campaign'
-import { readPrefs, writePrefs } from '@/utils/campaignPrefs'
 
 /** `view` is the level the server gave the user (`public`, `advanced`, `full`, or unknown until loaded). */
 export function useCampaignProfile(view: Ref<string | null | undefined>) {
-  const stored = readPrefs()
-  const chosen = ref<Profile | null>(stored.profile ?? null)
-  const unticked = ref<Capability[]>(stored.off ?? [])
+  const chosen = ref<Profile | null>(null)
+  const unticked = ref<Capability[]>([])
 
   const allowed = computed(() => allowedProfiles(view.value))
-  // a remembered profile above the real level falls back on the highest one allowed
+  // a profile above the real level (the level can change between two refreshes) falls back on the highest allowed
   const profile = computed<Profile>(() => {
     if (!chosen.value) return defaultProfile(view.value)
     const highest = Math.min(PROFILES.indexOf(chosen.value), allowed.value.length - 1)
@@ -28,15 +26,10 @@ export function useCampaignProfile(view: Ref<string | null | undefined>) {
   const capabilities = computed(() => profileCapabilities(profile.value))
   const disabled = computed(() => new Set(unticked.value.filter((c) => capabilities.value.includes(c))))
 
-  function save() {
-    writePrefs({ profile: profile.value, off: [...disabled.value] })
-  }
-
   function setProfile(next: Profile) {
     if (!allowed.value.includes(next)) return
     chosen.value = next
     unticked.value = []
-    save()
   }
 
   function toggle(capability: Capability) {
@@ -45,7 +38,6 @@ export function useCampaignProfile(view: Ref<string | null | undefined>) {
     unticked.value = disabled.value.has(capability)
       ? unticked.value.filter((c) => c !== capability)
       : [...unticked.value, capability]
-    save()
   }
 
   return { profile, allowed, capabilities, disabled, setProfile, toggle }
