@@ -62,6 +62,14 @@ export function isCutOff(route: CampaignSupplyRoute): boolean {
 
 const KIND_RADIUS:Record<string, number> = { airfield: 5000, outpost: 3000, factory: 3000, depot: 3000 }
 
+const PLAYER_SIDES = ['blue', 'red']
+
+/** The side the players fly: the block's `player_side` when it is `blue` or `red`, else `blue`. */
+export function playerSide(sitac: Pick<CampaignSitac, 'player_side'> | null | undefined): string {
+  const side = sitac?.player_side
+  return typeof side === 'string' && PLAYER_SIDES.includes(side) ? side : 'blue'
+}
+
 export function sideColor(side?: string | null): string {
   return SIDE_COLORS[side ?? ''] ?? SIDE_COLORS.neutral
 }
@@ -127,11 +135,13 @@ export interface MapModel {
   bullseyes: { side: string; pos: LatLon }[]
   units: MapUnit[]
   supply: MapSupply[]
+  playerSide: string
   center: LatLon | null
 }
 
 export interface MapSupply {
   side: string
+  own: boolean // the players' side
   stock?: number
   perHour?: number
   factories: NonNullable<CampaignSideSupply['factories']>
@@ -154,6 +164,7 @@ export interface MapUnit {
 /** Everything the map draws, with malformed entries skipped and absent keys as empty lists. */
 export function buildMapModel(sitac: CampaignSitac | null | undefined): MapModel {
   const block = sitac ?? {}
+  const own = playerSide(block)
   const zones = list<CampaignZone>(block.zones).filter((z) => isNumber(z?.lat) && isNumber(z?.lon))
   const byName = new Map(zones.map((z) => [z.name, z]))
   const at = (name: string): LatLon | null => {
@@ -209,7 +220,7 @@ export function buildMapModel(sitac: CampaignSitac | null | undefined): MapModel
     .map((s) => ({
       name: s.name,
       kind: s.kind ?? 'tanker',
-      color: sideColor(s.side ?? 'blue'),
+      color: sideColor(s.side ?? own),
       pos: isNumber(s.latitude) && isNumber(s.longitude) ? ([s.latitude, s.longitude] as LatLon) : null,
       altitude: s.altitude,
       frequency: s.frequency,
@@ -241,13 +252,14 @@ export function buildMapModel(sitac: CampaignSitac | null | undefined): MapModel
       route: toPoints(u.route),
     }))
 
-  // Supply per side, blue first; an empty Lua table comes as `[]`, so only an object is read
+  // Supply per side, the players' side first; an empty Lua table comes as `[]`, so only an object is read
   const rawSupply = block.supply && !Array.isArray(block.supply) ? block.supply : {}
   const supply = Object.entries(rawSupply)
     .filter(([, v]) => v && typeof v === 'object')
-    .sort(([a], [b]) => (a === 'blue' ? -1 : b === 'blue' ? 1 : a.localeCompare(b)))
+    .sort(([a], [b]) => (a === own ? -1 : b === own ? 1 : a.localeCompare(b)))
     .map(([side, v]) => ({
       side,
+      own: side === own,
       stock: isNumber(v.stock) ? v.stock : undefined,
       perHour: isNumber(v.per_hour) ? v.per_hour : undefined,
       factories: list<NonNullable<CampaignSideSupply['factories']>[number]>(v.factories),
@@ -262,7 +274,21 @@ export function buildMapModel(sitac: CampaignSitac | null | undefined): MapModel
     ? [zones.reduce((s, z) => s + z.lat, 0) / zones.length, zones.reduce((s, z) => s + z.lon, 0) / zones.length]
     : null
 
-  return { zones, connections, convoys, front, territory, players, ejected, support, bullseyes, units, supply, center }
+  return {
+    zones,
+    connections,
+    convoys,
+    front,
+    territory,
+    players,
+    ejected,
+    support,
+    bullseyes,
+    units,
+    supply,
+    playerSide: own,
+    center,
+  }
 }
 
 /** The line to show above the map, or null when the data is fresh and the server runs. */

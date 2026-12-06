@@ -63,7 +63,12 @@ function formatAge(seconds: number | null): string {
 
 const state = computed(() => (data.value ? freshnessState(data.value) : null))
 const model = computed(() => buildMapModel(data.value?.sitac))
-const sides = computed(() => Object.entries(data.value?.sitac.sides ?? {}))
+// The players' side first (`player_side`, blue when absent), then the enemy's when the view carries it
+const sides = computed(() =>
+  Object.entries(data.value?.sitac.sides ?? {}).sort(([a], [b]) =>
+    a === model.value.playerSide ? -1 : b === model.value.playerSide ? 1 : a.localeCompare(b),
+  ),
+)
 const missions = computed(() => (Array.isArray(data.value?.sitac.missions) ? data.value!.sitac.missions : []))
 
 onMounted(() => {
@@ -121,8 +126,9 @@ watch(
       <div class="flex flex-wrap items-center gap-3 text-sm text-gray-600 mb-3">
         <span v-if="data.updated_at"><i class="fa-solid fa-floppy-disk mr-1"></i>{{ t('updatedAt', { date: formatDate(data.updated_at) }) }}</span>
         <span v-if="data.server_status"><i class="fa-solid fa-server mr-1"></i>{{ t('status') }} {{ data.server_status }}</span>
-        <span v-for="[side, values] in sides" :key="side" class="inline-flex items-center gap-2">
+        <span v-for="[side, values] in sides" :key="side" class="inline-flex items-center gap-2" data-testid="side-stock">
           <span class="inline-block w-3 h-3 rounded-full" :style="{ background: sideColor(side) }"></span>
+          <span class="font-medium">{{ t(side === model.playerSide ? 'ownSide' : 'enemySide') }}</span>
           <span v-if="values.credits != null">{{ t('credits') }} {{ Math.round(values.credits) }}</span>
           <span v-if="values.resources != null">{{ t('stock') }} {{ Math.round(values.resources) }}</span>
         </span>
@@ -138,7 +144,7 @@ watch(
         <div v-for="s in model.supply" :key="s.side" class="card">
           <h2 class="font-semibold mb-1 flex items-center gap-2">
             <span class="inline-block w-3 h-3 rounded-full" :style="{ background: sideColor(s.side) }"></span>
-            {{ t('supplyTitle', { side: t(`side.${s.side}`, {}, s.side) }) }}
+            {{ t(s.own ? 'supplyOwn' : 'supplyEnemy', { side: t(`side.${s.side}`, {}, s.side) }) }}
           </h2>
           <p class="text-xs text-gray-500 mb-2">
             <span v-if="s.stock != null">{{ t('supplyStock', { n: Math.round(s.stock) }) }}</span>

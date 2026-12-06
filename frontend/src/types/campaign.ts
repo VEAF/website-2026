@@ -138,6 +138,7 @@ export interface CampaignSitac {
   theatre?: string
   campaign?: string
   updated?: number
+  player_side?: string // the side the players fly, `blue` or `red` (blue when absent)
   zones?: CampaignZone[]
   connections?: [string, string][]
   convoys?: CampaignConvoy[]

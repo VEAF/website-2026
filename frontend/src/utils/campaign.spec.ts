@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { DELIVERY_ICONS, buildMapModel, etaIsEstimate, formatDuration, freshnessState, isCutOff } from '@/utils/campaign'
+import {
+  DELIVERY_ICONS,
+  SIDE_COLORS,
+  buildMapModel,
+  etaIsEstimate,
+  formatDuration,
+  freshnessState,
+  isCutOff,
+  playerSide,
+} from '@/utils/campaign'
 import type { CampaignSitac } from '@/types/campaign'
 import realPublic from './fixtures/northern-syria-public.json'
 import realFull from './fixtures/northern-syria-full.json'
@@ -227,5 +236,36 @@ describe('formatDuration', () => {
     expect(formatDuration(3900)).toBe('1 h 05')
     expect(formatDuration('soon')).toBe('soon')
     expect(formatDuration(undefined)).toBe('')
+  })
+})
+
+describe("the players' side", () => {
+  it('reads player_side, blue when absent or unknown', () => {
+    expect(playerSide({ player_side: 'red' })).toBe('red')
+    expect(playerSide({ player_side: 'blue' })).toBe('blue')
+    expect(playerSide({})).toBe('blue')
+    expect(playerSide({ player_side: 'green' })).toBe('blue')
+    expect(playerSide(null)).toBe('blue')
+  })
+
+  it("puts the players' supply first and marks it as their own", () => {
+    const red = { player_side: 'red', supply: { blue: { stock: 1 }, red: { stock: 2 } } } as CampaignSitac
+    const model = buildMapModel(red)
+
+    expect(model.playerSide).toBe('red')
+    expect(model.supply.map((s) => [s.side, s.own])).toEqual([
+      ['red', true],
+      ['blue', false],
+    ])
+    const blue = buildMapModel({ supply: { red: { stock: 2 }, blue: { stock: 1 } } } as CampaignSitac)
+    expect(blue.supply.map((s) => [s.side, s.own])).toEqual([
+      ['blue', true],
+      ['red', false],
+    ])
+  })
+
+  it("gives a support aircraft with no side the players' colour", () => {
+    const model = buildMapModel({ player_side: 'red', support: [{ name: 'Texaco' }] } as CampaignSitac)
+    expect(model.support[0].color).toBe(SIDE_COLORS.red)
   })
 })

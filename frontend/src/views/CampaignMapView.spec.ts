@@ -131,4 +131,33 @@ describe('CampaignMapView', () => {
     expect(wrapper.find('[data-testid="refresh-error"]').text()).toContain('Le bot DCS a renvoyé une erreur.')
     expect(wrapper.find('[data-testid="refresh-error"]').text()).toContain('Sauvegarde du')
   })
+
+  it("labels the panels own side and enemy from player_side", async () => {
+    vi.mocked(getCampaign).mockResolvedValue({
+      ...DATA,
+      view: 'full',
+      sitac: {
+        player_side: 'red',
+        zones: DATA.sitac.zones,
+        sides: { blue: { resources: 10 }, red: { resources: 20 } },
+        supply: { blue: { stock: 1 }, red: { stock: 2 } },
+      },
+    })
+    const wrapper = await mountAt(`/campaign/${encodeURIComponent(KEY)}`)
+
+    const titles = wrapper.findAll('[data-testid="supply-panel"] h2').map((h) => h.text())
+    expect(titles).toEqual(['Ravitaillement de votre camp (Rouge)', 'Ravitaillement ennemi (Bleu)'])
+    const stock = wrapper.findAll('[data-testid="side-stock"]').map((s) => s.text())
+    expect(stock[0]).toContain('Votre camp')
+    expect(stock[0]).toContain('20')
+    expect(stock[1]).toContain('Ennemi')
+  })
+
+  it('reads a block with no player_side as blue', async () => {
+    vi.mocked(getCampaign).mockResolvedValue({ ...DATA, sitac: { ...DATA.sitac, sides: { blue: { resources: 10 } } } })
+    const wrapper = await mountAt(`/campaign/${encodeURIComponent(KEY)}`)
+
+    expect(wrapper.find('[data-testid="supply-panel"] h2').text()).toBe('Ravitaillement de votre camp (Bleu)')
+    expect(wrapper.find('[data-testid="side-stock"]').text()).toContain('Votre camp')
+  })
 })
