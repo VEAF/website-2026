@@ -6,12 +6,13 @@ import { useServerCampaigns } from '@/composables/useServerCampaigns'
 import { formatMissionName, shortMissionName } from '@/utils/format'
 import type { DcsBotPage } from '@/types/api'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
+import ServerMapLink from '@/components/ui/ServerMapLink.vue'
 
 const pageData = ref<DcsBotPage | null>(null)
 const loading = ref(true)
 const refreshing = ref(false)
 const error = ref(false)
-const { loadCampaigns, campaignLocation } = useServerCampaigns()
+const { loadCampaigns, mapLink } = useServerCampaigns()
 
 // the campaign list is only needed to point a map icon at the right campaign
 function loadCampaignsIfAny() {
@@ -144,14 +145,13 @@ function formatAvgPlaytime(seconds: number): string {
                 >
                   {{ shortName(server.name) }}
                 </RouterLink>
-                <RouterLink
+                <ServerMapLink
                   v-if="server.sitac_url"
-                  :to="campaignLocation(server.name)"
+                  :link="mapLink(server.name, server.sitac_url)"
                   class="ml-2 text-gray-500 hover:text-veaf-600"
-                  title="Carte de campagne"
                 >
                   <i class="fa-solid fa-map-location-dot"></i>
-                </RouterLink>
+                </ServerMapLink>
               </td>
               <td class="py-2 px-3">
                 <span

@@ -1,6 +1,7 @@
 // What the campaign map draws, computed from the bot's `sitac` block. Pure functions, no Leaflet:
 // the public view lacks most keys, so every list is read through a tolerant accessor.
 
+import type { RouteLocationRaw } from 'vue-router'
 import type {
   CampaignData,
   CampaignListItem,
@@ -345,4 +346,24 @@ export function olympusBasemap(theatre: string | null | undefined): Basemap | nu
 export function campaignKeyForServer(serverName: string, campaigns: CampaignListItem[]): string | null {
   const own = campaigns.filter((c) => c.server_name === serverName)
   return own.length === 1 ? own[0].key : null
+}
+
+export type ServerMapLink =
+  | { kind: 'campaign'; to: RouteLocationRaw; title: string }
+  | { kind: 'external'; href: string; title: string }
+
+// Where the map icon of a DCS server leads: the map of its campaign when the bot lists exactly one; else the
+// old Foothold SITAC (`sitacUrl`) when the server has one; else the list of campaigns.
+export function serverMapLink(
+  serverName: string,
+  sitacUrl: string | null | undefined,
+  campaigns: CampaignListItem[],
+): ServerMapLink {
+  const key = campaignKeyForServer(serverName, campaigns)
+  if (key) return { kind: 'campaign', to: { name: 'campaign', params: { campaignKey: key } }, title: 'Carte de campagne' }
+  // several campaigns: the list is the honest answer, the old SITAC would only show one of them
+  if (sitacUrl && !campaigns.some((c) => c.server_name === serverName)) {
+    return { kind: 'external', href: sitacUrl, title: 'SITAC Foothold' }
+  }
+  return { kind: 'campaign', to: { name: 'campaigns' }, title: 'Carte de campagne' }
 }

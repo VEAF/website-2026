@@ -20,8 +20,8 @@ const campaign = (key: string, server_name: string): CampaignListItem => ({
   key, server_name, campaign: key, theatre: 'Syria', kind: null, updated_at: null, server_status: null, server_label: null,
 })
 
-async function mapIconHref(campaigns: CampaignListItem[] | Error) {
-  vi.mocked(getDcsBotServers).mockResolvedValue({ servers: [server('Campagne', 'https://x'), server('Libre', null)], stats: null } as never)
+async function mapIcon(campaigns: CampaignListItem[] | Error, sitacUrl: string | null = 'https://x') {
+  vi.mocked(getDcsBotServers).mockResolvedValue({ servers: [server('Campagne', sitacUrl), server('Libre', null)], stats: null } as never)
   if (campaigns instanceof Error) vi.mocked(getCampaigns).mockRejectedValue(campaigns)
   else vi.mocked(getCampaigns).mockResolvedValue(campaigns)
   const router = createRouter({
@@ -33,10 +33,12 @@ async function mapIconHref(campaigns: CampaignListItem[] | Error) {
   })
   const wrapper = mount(ServersView, { global: { plugins: [router], stubs: { AppBreadcrumb: true } } })
   await flushPromises()
-  const icons = wrapper.findAll('a[title="Carte de campagne"]')
-  expect(icons).toHaveLength(1) // only the server with a campaign has one
-  return icons[0].attributes('href')
+  const icons = wrapper.findAll('a[title="Carte de campagne"], a[title="SITAC Foothold"]')
+  expect(icons.length).toBe(sitacUrl ? 1 : 0) // only a server with a `sitac_url` has one
+  return icons[0]
 }
+
+const mapIconHref = async (campaigns: CampaignListItem[] | Error) => (await mapIcon(campaigns)).attributes('href')
 
 describe('ServersView campaign map icon', () => {
   beforeEach(() => vi.clearAllMocks())
@@ -47,9 +49,17 @@ describe('ServersView campaign map icon', () => {
     )
   })
 
-  it('keeps the list when the server has several campaigns, none, or the bot is down', async () => {
+  it('keeps the list when the server has several campaigns', async () => {
     expect(await mapIconHref([campaign('a@x', 'Campagne'), campaign('b@x', 'Campagne')])).toBe('/campaign')
-    expect(await mapIconHref([campaign('o@x', 'Autre')])).toBe('/campaign')
-    expect(await mapIconHref(new Error('down'))).toBe('/campaign')
+  })
+
+  it('opens the old Foothold SITAC in a new tab when the server has no campaign', async () => {
+    for (const campaigns of [[campaign('o@x', 'Autre')], new Error('down')]) {
+      const icon = await mapIcon(campaigns, 'https://foothold.example/sitac')
+      expect(icon.attributes('href')).toBe('https://foothold.example/sitac')
+      expect(icon.attributes('title')).toBe('SITAC Foothold')
+      expect(icon.attributes('target')).toBe('_blank')
+      expect(icon.attributes('rel')).toBe('noopener noreferrer')
+    }
   })
 })
