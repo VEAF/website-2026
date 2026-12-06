@@ -117,11 +117,15 @@ function draw() {
       groups.front,
     ),
   )
-  model.connections.forEach((c) =>
-    L.polyline([c.from, c.to], { color: '#e5e7eb', weight: 2, opacity: 0.7, dashArray: '8, 12' }).addTo(
+  // a white halo under a dark dashed line: readable on the dark satellite imagery and on the light maps alike
+  model.connections.forEach((c) => {
+    L.polyline([c.from, c.to], { interactive: false, color: '#ffffff', weight: 5, opacity: 0.85 }).addTo(
       groups.connections,
-    ),
-  )
+    )
+    L.polyline([c.from, c.to], { interactive: false, color: '#1f2937', weight: 2, opacity: 0.95, dashArray: '8, 12' }).addTo(
+      groups.connections,
+    )
+  })
 
   model.zones.forEach((zone) => {
     const color = sideColor(zone.owner)

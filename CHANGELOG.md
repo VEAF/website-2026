@@ -1,5 +1,6 @@
 ## next release
 
+- FIXED campaign - the links between zones were invisible on the light base maps (Plan, and Relief/Olympus): a pale grey line is now drawn over a white halo as a dark dashed line, readable on Satellite, Plan, Relief and Olympus
 - ADDED campaign - base maps of the old SITAC are back: **Relief** (OpenTopoMap) and **Olympus**, the DCS Olympus tiles of the campaign's theatre (Caucasus, Syria, Persian Gulf, Mariana Islands, Mariana Islands WWII, Nevada, Normandy, Germany Cold War); a theatre without known tiles gets no Olympus entry
 - CHANGED servers - the campaign map icon on the servers list and on the server page opens the map of the server's campaign directly; with no campaign found, several, or the bot unreachable, it still opens the list of campaigns
 - ADDED campaign - role ladder for the campaign map: `ROLE_CAMPAIGN_MAP` (visitor), new `ROLE_CAMPAIGN_ADVANCED` (advanced pilot, units layer and supply panel, blue only) and `ROLE_CAMPAIGN_GAMEMASTER` (both sides, asks the bot for `full`); the backend picks the view from the highest role and trims units and red resources below the right level. `ROLE_CAMPAIGN_MAP` now gives the `public` view (it used to give `full`)
