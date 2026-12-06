@@ -305,13 +305,27 @@ async def test_visitor_never_receives_units_or_red_resources(
     # WHEN: an anonymous visitor, a plain user, and a holder of the visitor role
     body = await _get_as(client, db_session, roles)
 
-    # THEN: the bot is asked for `public`, and units and red are gone even though the bot sent them
+    # THEN: the bot is asked for `public`, and units, supply and red are gone even though the bot sent them
     assert rich_bot == ["public"]
     assert body["view"] == "public"
     assert "units" not in body["sitac"]
+    assert "supply" not in body["sitac"]
     assert list(body["sitac"]["sides"]) == ["blue"]
-    assert list(body["sitac"]["supply"]) == ["blue"]
+
+
+@pytest.mark.parametrize(
+    "query", ["?fullscreen", "?fullscreen=1&view=full", "?view=advanced&role=ROLE_CAMPAIGN_GAMEMASTER"]
+)
+async def test_full_screen_map_query_grants_nothing_more(client: AsyncClient, rich_bot, query):
+    # WHEN: the full-screen map (or anything else the browser adds) asks with extra query parameters
+    resp = await client.get(f"/api/dcsbot/campaigns/{KEY}{query}")
+
+    # THEN: the server still picks the view, and the public block carries neither units nor supply
+    body = resp.json()
+    assert rich_bot == ["public"]
+    assert body["view"] == "public"
     assert "units" not in body["sitac"]
+    assert "supply" not in body["sitac"]
 
 
 async def test_advanced_pilot_receives_units_and_not_red_resources(
@@ -404,6 +418,7 @@ async def test_restricting_a_block_does_not_change_the_cached_one():
 
     # THEN
     assert "units" in RICH
+    assert "supply" in RICH
     assert "red" in RICH["sides"]
 
 

@@ -1,7 +1,7 @@
 """Which campaign view a user gets, and what a view may carry.
 
 The bot builds each view, but the site does not rely on it alone: a block is trimmed here to what the
-view allows before it leaves the server, so a visitor never receives `units` or red resources even if the
+view allows before it leaves the server, so a visitor never receives `units`, `supply` or red resources even if the
 bot (or its cache) answered with more.
 """
 
@@ -29,10 +29,15 @@ def view_for(user: User | None) -> str:
 
 
 def restrict_sitac(sitac: dict, view: str) -> dict:
-    """A copy of the block holding only what *view* allows (the input, which may be cached, is not changed)."""
+    """A copy of the block holding only what *view* allows (the input, which may be cached, is not changed).
+
+    `full` keeps everything; `advanced` keeps `units` and the blue `supply`; anything else (the public view,
+    or an unknown name) drops `units` and `supply` altogether and keeps only the blue entry of `sides`.
+    """
     if view == "full":
         return sitac
-    out = {k: v for k, v in sitac.items() if k != "units" or view == "advanced"}
+    advanced_only = ("units", "supply")
+    out = {k: v for k, v in sitac.items() if k not in advanced_only or view == "advanced"}
     for key in SIDE_KEYED:
         value = out.get(key)
         if isinstance(value, dict):
