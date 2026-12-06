@@ -53,6 +53,14 @@ describe('formatDms', () => {
     expect(formatDms(-90, -180)).toBe(`S 90°00'00.00" W 180°00'00.00"`)
   })
 
+  it('does not call a value that rounds to zero south or west', () => {
+    // -0.0000001° is 0.00036": it displays as zero, so its hemisphere is the one of zero
+    expect(formatDms(-0.0000001, -0.0000001)).toBe(`N 00°00'00.00" E 000°00'00.00"`)
+    expect(formatDms(-0, -0)).toBe(`N 00°00'00.00" E 000°00'00.00"`)
+    // one hundredth of a second south and west is still displayed as such
+    expect(formatDms(-0.01 / 3600, -0.01 / 3600)).toBe(`S 00°00'00.01" W 000°00'00.01"`)
+  })
+
   it('cuts a real DCS position of the Northern Syria fixture', () => {
     // Incirlik, as DCS wrote it in the saved answer
     expect(formatDms(36.994254281542126, 35.412713065757174)).toBe(`N 36°59'39.32" E 035°24'45.77"`)

@@ -4,9 +4,10 @@
 
 /** One axis cut into degrees, minutes and seconds (hundredths kept), carrying in whole hundredths of a second. */
 function cut(value: number, hemispheres: [string, string], degreeDigits: number): string {
-  const hemisphere = value < 0 ? hemispheres[1] : hemispheres[0]
   // Whole hundredths of a second first, then split: 59.995" rounds up and carries into the minute
   const hundredths = Math.round(Math.abs(value) * 3600 * 100)
+  // The hemisphere follows the displayed value: a tiny negative that rounds to zero is N or E, not S or W
+  const hemisphere = value < 0 && hundredths > 0 ? hemispheres[1] : hemispheres[0]
   const degrees = Math.floor(hundredths / 360000)
   const minutes = Math.floor(hundredths / 6000) % 60
   const seconds = (hundredths % 6000) / 100
