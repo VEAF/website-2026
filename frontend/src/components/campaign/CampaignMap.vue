@@ -6,7 +6,15 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import type { CampaignSitac } from '@/types/campaign'
-import { DELIVERY_ICONS, KIND_ICONS, UNIT_ICONS, buildMapModel, sideColor, zoneRadius } from '@/utils/campaign'
+import {
+  DELIVERY_ICONS,
+  KIND_ICONS,
+  UNIT_ICONS,
+  buildMapModel,
+  olympusBasemap,
+  sideColor,
+  zoneRadius,
+} from '@/utils/campaign'
 import { formatDms, mgrsAsWritten } from '@/utils/coordinates'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 
@@ -109,11 +117,15 @@ function draw() {
       groups.front,
     ),
   )
-  model.connections.forEach((c) =>
-    L.polyline([c.from, c.to], { color: '#e5e7eb', weight: 2, opacity: 0.7, dashArray: '8, 12' }).addTo(
+  // a white halo under a dark dashed line: readable on the dark satellite imagery and on the light maps alike
+  model.connections.forEach((c) => {
+    L.polyline([c.from, c.to], { interactive: false, color: '#ffffff', weight: 5, opacity: 0.85 }).addTo(
       groups.connections,
-    ),
-  )
+    )
+    L.polyline([c.from, c.to], { interactive: false, color: '#1f2937', weight: 2, opacity: 0.95, dashArray: '8, 12' }).addTo(
+      groups.connections,
+    )
+  })
 
   model.zones.forEach((zone) => {
     const color = sideColor(zone.owner)
@@ -319,7 +331,26 @@ onMounted(() => {
     maxZoom: 19,
     attribution: '&copy; OpenStreetMap',
   })
-  control = L.control.layers({ [t('layer.imagery')]: imagery, [t('layer.streets')]: streets }, {}).addTo(map)
+  const topo = L.tileLayer('https://tile.opentopomap.org/{z}/{x}/{y}.png', {
+    maxZoom: 18,
+    maxNativeZoom: 17,
+    attribution: '&copy; OpenStreetMap, SRTM | &copy; OpenTopoMap (CC-BY-SA)',
+  })
+  const bases: Record<string, L.TileLayer> = {
+    [t('layer.imagery')]: imagery,
+    [t('layer.streets')]: streets,
+    [t('layer.topo')]: topo,
+  }
+  // the Olympus tiles of this campaign's theatre, when we know some
+  const olympus = olympusBasemap(props.sitac.theatre)
+  if (olympus) {
+    bases[t('layer.olympus')] = L.tileLayer(olympus.url, {
+      maxZoom: 18,
+      maxNativeZoom: olympus.maxNativeZoom,
+      attribution: olympus.attribution,
+    })
+  }
+  control = L.control.layers(bases, {}).addTo(map)
 
   map.createPane('territoryPane').style.zIndex = '350'
   map.createPane('frontPane').style.zIndex = '450'

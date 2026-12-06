@@ -7,6 +7,8 @@ import {
   formatDuration,
   freshnessState,
   isCutOff,
+  campaignKeyForServer,
+  olympusBasemap,
   playerSide,
 } from '@/utils/campaign'
 import type { CampaignSitac } from '@/types/campaign'
@@ -267,5 +269,45 @@ describe("the players' side", () => {
   it("gives a support aircraft with no side the players' colour", () => {
     const model = buildMapModel({ player_side: 'red', support: [{ name: 'Texaco' }] } as CampaignSitac)
     expect(model.support[0].color).toBe(SIDE_COLORS.red)
+  })
+})
+
+describe('olympusBasemap', () => {
+  it('gives the Olympus tiles of the campaign theatre, whatever its spelling', () => {
+    expect(olympusBasemap('Syria')).toMatchObject({
+      url: 'https://maps.dcsolympus.com/maps/alt-syria/{z}/{x}/{y}.png',
+      maxNativeZoom: 16,
+    })
+    expect(olympusBasemap('PersianGulf')?.url).toContain('/alt-persiangulf/')
+    expect(olympusBasemap('Persian Gulf')?.url).toContain('/alt-persiangulf/')
+    expect(olympusBasemap('GermanyCW')?.url).toContain('/alt-GermanyCW/')
+    expect(olympusBasemap('MarianaIslands')?.url).toContain('/alt-marianasislands/')
+    expect(olympusBasemap('MarianaIslandsWWII')?.url).toContain('/alt-MarianaIslandsWWII/')
+  })
+
+  it('stops at the deepest zoom the Caucasus tiles have', () => {
+    expect(olympusBasemap('Caucasus')?.maxNativeZoom).toBe(13)
+  })
+
+  it('gives nothing for a theatre without known tiles', () => {
+    expect(olympusBasemap('Sinai')).toBeNull()
+    expect(olympusBasemap(null)).toBeNull()
+    expect(olympusBasemap(undefined)).toBeNull()
+  })
+})
+
+describe('campaignKeyForServer', () => {
+  const c = (key: string, server_name: string) =>
+    ({ key, server_name, campaign: key, theatre: null, kind: null, updated_at: null, server_status: null, server_label: null })
+
+  it('gives the key of the only campaign of the server', () => {
+    const list = [c('a@Northern Syria', 'Campagne'), c('b@x', 'Autre')]
+    expect(campaignKeyForServer('Campagne', list)).toBe('a@Northern Syria')
+  })
+
+  it('gives nothing when the server has no campaign or several', () => {
+    expect(campaignKeyForServer('Campagne', [])).toBeNull()
+    expect(campaignKeyForServer('Campagne', [c('a', 'Autre')])).toBeNull()
+    expect(campaignKeyForServer('Campagne', [c('a', 'Campagne'), c('b', 'Campagne')])).toBeNull()
   })
 })
