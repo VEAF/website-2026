@@ -3,6 +3,7 @@
 
 import type {
   CampaignData,
+  CampaignListItem,
   CampaignSideSupply,
   CampaignSupplyDelivery,
   CampaignSupplyRoute,
@@ -306,4 +307,42 @@ export function formatDuration(value: unknown): string {
   const minutes = Math.round(seconds / 60)
   if (minutes < 60) return `${minutes} min`
   return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')}`
+}
+
+export interface Basemap {
+  url: string
+  maxNativeZoom: number
+  attribution: string
+}
+
+// DCS Olympus' tile sets, by theatre (name lowercased, without spaces, dashes or underscores).
+// Checked against maps.dcsolympus.com; the Caucasus set stops at zoom 13, the others go to 16 or beyond.
+const OLYMPUS_MAPS: Record<string, { folder: string; maxNativeZoom: number }> = {
+  caucasus: { folder: 'alt-caucasus', maxNativeZoom: 13 },
+  syria: { folder: 'alt-syria', maxNativeZoom: 16 },
+  persiangulf: { folder: 'alt-persiangulf', maxNativeZoom: 16 },
+  marianaislands: { folder: 'alt-marianasislands', maxNativeZoom: 16 },
+  marianas: { folder: 'alt-marianasislands', maxNativeZoom: 16 },
+  marianaislandswwii: { folder: 'alt-MarianaIslandsWWII', maxNativeZoom: 16 },
+  nevada: { folder: 'alt-nevada', maxNativeZoom: 16 },
+  normandy: { folder: 'alt-Normandy', maxNativeZoom: 16 },
+  germanycw: { folder: 'alt-GermanyCW', maxNativeZoom: 16 },
+}
+
+// The Olympus base map of a theatre, or null when none is known (nothing is guessed)
+export function olympusBasemap(theatre: string | null | undefined): Basemap | null {
+  const entry = OLYMPUS_MAPS[(theatre ?? '').toLowerCase().replace(/[\s_-]/g, '')]
+  if (!entry) return null
+  return {
+    url: `https://maps.dcsolympus.com/maps/${entry.folder}/{z}/{x}/{y}.png`,
+    maxNativeZoom: entry.maxNativeZoom,
+    attribution: '&copy; DCS Olympus',
+  }
+}
+
+// The key of the campaign of a DCS server (the bot's server name), or null when it has none or several:
+// the caller then falls back on the list of campaigns
+export function campaignKeyForServer(serverName: string, campaigns: CampaignListItem[]): string | null {
+  const own = campaigns.filter((c) => c.server_name === serverName)
+  return own.length === 1 ? own[0].key : null
 }

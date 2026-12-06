@@ -26,3 +26,21 @@ describe('CampaignMap full-screen button', () => {
     wrapper.unmount()
   })
 })
+
+describe('CampaignMap base maps', () => {
+  const baseLabels = (sitac: object) => {
+    const wrapper = mount(CampaignMap, { props: { sitac }, attachTo: document.body })
+    const labels = wrapper.findAll('.leaflet-control-layers-base label').map((l) => l.text())
+    wrapper.unmount()
+    return labels
+  }
+
+  it('offers the Olympus tiles of the campaign theatre next to the generic ones', () => {
+    expect(baseLabels({ ...SITAC, theatre: 'Syria' })).toEqual(['Satellite', 'Plan', 'Relief', 'Olympus'])
+  })
+
+  it('offers no Olympus tiles for a theatre without known ones, or without a theatre', () => {
+    expect(baseLabels({ ...SITAC, theatre: 'Sinai' })).toEqual(['Satellite', 'Plan', 'Relief'])
+    expect(baseLabels(SITAC)).toEqual(['Satellite', 'Plan', 'Relief'])
+  })
+})

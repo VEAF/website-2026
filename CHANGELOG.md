@@ -1,5 +1,7 @@
 ## next release
 
+- ADDED campaign - base maps of the old SITAC are back: **Relief** (OpenTopoMap) and **Olympus**, the DCS Olympus tiles of the campaign's theatre (Caucasus, Syria, Persian Gulf, Mariana Islands, Mariana Islands WWII, Nevada, Normandy, Germany Cold War); a theatre without known tiles gets no Olympus entry
+- CHANGED servers - the campaign map icon on the servers list and on the server page opens the map of the server's campaign directly; with no campaign found, several, or the bot unreachable, it still opens the list of campaigns
 - ADDED campaign - role ladder for the campaign map: `ROLE_CAMPAIGN_MAP` (visitor), new `ROLE_CAMPAIGN_ADVANCED` (advanced pilot, units layer and supply panel, blue only) and `ROLE_CAMPAIGN_GAMEMASTER` (both sides, asks the bot for `full`); the backend picks the view from the highest role and trims units and red resources below the right level. `ROLE_CAMPAIGN_MAP` now gives the `public` view (it used to give `full`)
 - ADDED campaign - click a unit or a zone: panel with its coordinates in degrees-minutes-seconds and in MGRS (as DCS wrote it), copied in one click
 - CHANGED campaign - the public view no longer carries `supply` at all (it is kept for advanced pilots), and the supply layer only exists when the view carries it
