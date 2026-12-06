@@ -371,9 +371,9 @@ export function allowedProfiles(view: string | null | undefined): Profile[] {
   return rank >= 1 ? PROFILES.slice(0, rank + 1) : []
 }
 
-/** The profile a user starts on: their own level, except a game master who starts on the standard pilot view. */
-export function defaultProfile(view: string | null | undefined): Profile {
-  return view === 'full' ? 'advanced' : view === 'advanced' ? 'advanced' : 'public'
+/** The profile everybody starts on, whatever their real level: Public, until they pick another one. */
+export function defaultProfile(_view?: string | null): Profile {
+  return 'public'
 }
 
 /**

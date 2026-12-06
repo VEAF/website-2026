@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
-import { PROFILE_STORAGE_KEY, useCampaignProfile } from '@/composables/useCampaignProfile'
+import { useCampaignProfile } from '@/composables/useCampaignProfile'
+import { PREFS_KEY } from '@/utils/campaignPrefs'
 
 // Node's own (empty) `localStorage` global shadows the DOM one here: a plain in-memory one instead
 const store = new Map<string, string>()
@@ -15,9 +16,9 @@ vi.stubGlobal('localStorage', {
 describe('useCampaignProfile', () => {
   beforeEach(() => localStorage.clear())
 
-  it('starts on the standard pilot view for a game master, on their own level for the others', () => {
-    expect(useCampaignProfile(ref('full')).profile.value).toBe('advanced')
-    expect(useCampaignProfile(ref('advanced')).profile.value).toBe('advanced')
+  it('starts on Public whatever the real level', () => {
+    expect(useCampaignProfile(ref('full')).profile.value).toBe('public')
+    expect(useCampaignProfile(ref('advanced')).profile.value).toBe('public')
     expect(useCampaignProfile(ref('public')).profile.value).toBe('public')
   })
 
@@ -29,6 +30,7 @@ describe('useCampaignProfile', () => {
 
   it('refuses a profile above the real level', () => {
     const p = useCampaignProfile(ref('advanced'))
+    p.setProfile('advanced')
     p.setProfile('full')
     expect(p.profile.value).toBe('advanced')
     const visitor = useCampaignProfile(ref('public'))
@@ -38,6 +40,8 @@ describe('useCampaignProfile', () => {
 
   it('starts with every capability of the profile ticked, and choosing a profile ticks them again', () => {
     const p = useCampaignProfile(ref('full'))
+    expect(p.capabilities.value).toEqual([])
+    p.setProfile('advanced')
     expect(p.capabilities.value).toEqual(['ownUnits', 'enemyDetectedUnits', 'ownSupply'])
     expect([...p.disabled.value]).toEqual([])
 
@@ -70,14 +74,24 @@ describe('useCampaignProfile', () => {
     expect([...second.disabled.value]).toEqual(['enemyHiddenUnits'])
   })
 
-  it('does not trust a stored profile above the real level, nor garbage', () => {
-    localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify({ profile: 'full', off: ['enemySupply'] }))
-    const p = useCampaignProfile(ref('advanced'))
-    expect(p.profile.value).toBe('advanced')
-    expect([...p.disabled.value]).toEqual([])
+  it('brings a stored profile above the real level back to the highest one allowed', () => {
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ profile: 'full', off: ['enemySupply', 'ownUnits'] }))
+    const advanced = useCampaignProfile(ref('advanced'))
+    expect(advanced.profile.value).toBe('advanced')
+    expect([...advanced.disabled.value]).toEqual(['ownUnits'])
+    expect(useCampaignProfile(ref('public')).profile.value).toBe('public')
+    expect(useCampaignProfile(ref('full')).profile.value).toBe('full')
+  })
 
-    localStorage.setItem(PROFILE_STORAGE_KEY, '{not json')
-    expect(useCampaignProfile(ref('full')).profile.value).toBe('advanced')
+  it('falls back on Public for unreadable preferences', () => {
+    localStorage.setItem(PREFS_KEY, '{not json')
+    expect(useCampaignProfile(ref('full')).profile.value).toBe('public')
+  })
+
+  it('writes into the same key as the layers (nothing is lost)', () => {
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ base: 'topo', hidden: ['units'] }))
+    useCampaignProfile(ref('full')).setProfile('advanced')
+    expect(JSON.parse(localStorage.getItem(PREFS_KEY)!)).toEqual({ base: 'topo', hidden: ['units'], profile: 'advanced', off: [] })
   })
 
   it('follows the real level when it changes (the first answer may come after the composable)', () => {
@@ -85,7 +99,7 @@ describe('useCampaignProfile', () => {
     const p = useCampaignProfile(view)
     expect(p.allowed.value).toEqual([])
     view.value = 'full'
-    expect(p.profile.value).toBe('advanced')
+    expect(p.profile.value).toBe('public')
     expect(p.allowed.value).toHaveLength(3)
   })
 })

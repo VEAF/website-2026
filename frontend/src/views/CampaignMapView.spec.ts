@@ -6,6 +6,8 @@ import { campaignRoutes } from '@/router/campaignRoutes'
 import CampaignMapView from '@/views/CampaignMapView.vue'
 import type { CampaignData } from '@/types/campaign'
 
+import { PREFS_KEY } from '@/utils/campaignPrefs'
+
 vi.mock('@/api/campaign', () => ({ getCampaign: vi.fn() }))
 import { getCampaign } from '@/api/campaign'
 
@@ -63,6 +65,8 @@ async function mountAt(path: string) {
 describe('CampaignMapView', () => {
   beforeEach(() => {
     store.clear()
+    // these tests look at the advanced pilot's map: the profile that shows it is remembered
+    store.set(PREFS_KEY, JSON.stringify({ profile: 'advanced' }))
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     vi.mocked(getCampaign).mockResolvedValue(DATA)
   })
@@ -210,15 +214,26 @@ describe('CampaignMapView profile preview', () => {
     vi.mocked(getCampaign).mockReset()
   })
 
-  it('previews a game master as a standard advanced pilot, and says so while the level line keeps the real level', async () => {
+  it('opens on Public for a game master: what a visitor sees, the level line keeping the real level', async () => {
     const wrapper = await mountAt(PATH)
 
+    expect(groups(wrapper)).toEqual([])
+    expect(wrapper.findAll('[data-testid="side-stock"]')).toHaveLength(1)
+    expect(wrapper.find('[data-testid="supply-panel"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="view-level"]').text()).toContain('Vue maître de jeu')
+    expect(wrapper.find('[data-testid="profile-preview"]').text()).toBe('Aperçu : profil Public')
+    expect(options(wrapper)).toEqual(['public', 'advanced', 'full'])
+    expect(boxes(wrapper)).toEqual([])
+  })
+
+  it('shows what a standard advanced pilot sees with the Pilote avancé profile', async () => {
+    const wrapper = await mountAt(PATH)
+
+    await wrapper.find('[data-testid="profile-select"]').setValue('advanced')
     expect(groups(wrapper)).toEqual(['mine', 'seen'])
     expect(wrapper.findAll('[data-testid="side-stock"]')).toHaveLength(1)
     expect(wrapper.findAll('[data-testid="supply-panel"] .card')).toHaveLength(1)
-    expect(wrapper.find('[data-testid="view-level"]').text()).toContain('Vue maître de jeu')
     expect(wrapper.find('[data-testid="profile-preview"]').text()).toBe('Aperçu : profil Pilote avancé')
-    expect(options(wrapper)).toEqual(['public', 'advanced', 'full'])
     expect(boxes(wrapper)).toEqual(['ownUnits', 'enemyDetectedUnits', 'ownSupply'])
   })
 
@@ -283,10 +298,20 @@ describe('CampaignMapView profile preview', () => {
     const wrapper = await mountAt(PATH)
 
     expect(options(wrapper)).toEqual(['public', 'advanced'])
-    expect(wrapper.find('[data-testid="profile-preview"]').exists()).toBe(false)
-    await wrapper.find('[data-testid="profile-select"]').setValue('public')
     expect(groups(wrapper)).toEqual([])
     expect(wrapper.find('[data-testid="profile-preview"]').text()).toBe('Aperçu : profil Public')
+    await wrapper.find('[data-testid="profile-select"]').setValue('advanced')
+    expect(groups(wrapper)).toEqual(['mine', 'seen'])
+    expect(wrapper.find('[data-testid="profile-preview"]').exists()).toBe(false)
+  })
+
+  it('brings a remembered Game master profile back to Pilote avancé for an advanced pilot', async () => {
+    store.set(PREFS_KEY, JSON.stringify({ profile: 'full' }))
+    vi.mocked(getCampaign).mockResolvedValue({ ...gm, view: 'advanced' } as CampaignData)
+    const wrapper = await mountAt(PATH)
+
+    expect((wrapper.find('[data-testid="profile-select"]').element as HTMLSelectElement).value).toBe('advanced')
+    expect(groups(wrapper)).toEqual(['mine', 'seen'])
   })
 
   it('gives a visitor no selector and no menu', async () => {

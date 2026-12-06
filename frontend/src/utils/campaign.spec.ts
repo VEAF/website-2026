@@ -352,7 +352,7 @@ describe('profiles: what a profile shows of the block the server sent', () => {
     return out as CampaignSitac
   }
 
-  it('has three profiles; a user chooses up to their real level, and starts on the standard pilot view at most', () => {
+  it('has three profiles; a user chooses up to their real level, and everybody starts on Public', () => {
     expect([...PROFILES]).toEqual(['public', 'advanced', 'full'])
     expect(allowedProfiles('public')).toEqual([])
     expect(allowedProfiles('advanced')).toEqual(['public', 'advanced'])
@@ -360,8 +360,8 @@ describe('profiles: what a profile shows of the block the server sent', () => {
     expect(allowedProfiles(undefined)).toEqual([])
     expect(allowedProfiles('whatever')).toEqual([])
     expect(defaultProfile('public')).toBe('public')
-    expect(defaultProfile('advanced')).toBe('advanced')
-    expect(defaultProfile('full')).toBe('advanced')
+    expect(defaultProfile('advanced')).toBe('public')
+    expect(defaultProfile('full')).toBe('public')
   })
 
   it('lists the capabilities of a profile, the game master adding to the advanced pilot', () => {
