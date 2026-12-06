@@ -6,10 +6,13 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import type { CampaignSitac } from '@/types/campaign'
-import { KIND_ICONS, buildMapModel, sideColor, zoneRadius } from '@/utils/campaign'
+import { DELIVERY_ICONS, KIND_ICONS, UNIT_ICONS, buildMapModel, sideColor, zoneRadius } from '@/utils/campaign'
+import { formatDms, mgrsAsWritten } from '@/utils/coordinates'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 
-const props = defineProps<{ sitac: CampaignSitac }>()
+// `fullscreen`: the map fills its parent (the full-screen tab); `fullscreenHref`: where the button on the map
+// opens that tab (no button without it)
+const props = defineProps<{ sitac: CampaignSitac; fullscreen?: boolean; fullscreenHref?: string }>()
 
 const { t } = useCampaignMessages()
 const container = ref<HTMLDivElement | null>(null)
@@ -19,7 +22,54 @@ let control: L.Control.Layers | null = null
 let groups: Record<string, L.LayerGroup> = {}
 let fitted = false
 
-const LAYERS = ['territory', 'front', 'connections', 'zones', 'convoys', 'support', 'players', 'ejected', 'bullseye']
+const LAYERS = [
+  'territory',
+  'front',
+  'connections',
+  'zones',
+  'convoys',
+  'supply',
+  'units',
+  'support',
+  'players',
+  'ejected',
+  'bullseye',
+]
+
+// The unit or zone whose coordinates the panel shows (click on its marker); DCS's own lat, lon and mgrs
+interface Selection {
+  title: string
+  subtitle: string
+  dms: string
+  mgrs: string | null
+}
+const selected = ref<Selection | null>(null)
+const copiedField = ref<'dms' | 'mgrs' | null>(null)
+let copiedTimer: ReturnType<typeof setTimeout> | null = null
+
+function select(title: string, subtitle: string, lat: number, lon: number, mgrs?: unknown) {
+  selected.value = { title, subtitle, dms: formatDms(lat, lon), mgrs: mgrsAsWritten(mgrs) }
+  copiedField.value = null
+}
+
+async function copy(field: 'dms' | 'mgrs') {
+  const text = selected.value?.[field]
+  if (!text) return
+  try {
+    await navigator.clipboard.writeText(text)
+  } catch {
+    // clipboard API refused (insecure context): select the text through a temporary field
+    const area = document.createElement('textarea')
+    area.value = text
+    document.body.appendChild(area)
+    area.select()
+    document.execCommand('copy')
+    area.remove()
+  }
+  copiedField.value = field
+  if (copiedTimer) clearTimeout(copiedTimer)
+  copiedTimer = setTimeout(() => (copiedField.value = null), 1500)
+}
 
 function escapeHtml(value: unknown): string {
   return String(value ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
@@ -68,13 +118,17 @@ function draw() {
   model.zones.forEach((zone) => {
     const color = sideColor(zone.owner)
     const asleep = zone.awake === false
+    const pick = () =>
+      select(zone.name, t(`kind.${zone.kind}`, {}, zone.kind ?? ''), zone.lat, zone.lon, zone.mgrs)
     L.circle([zone.lat, zone.lon], {
       radius: zoneRadius(zone),
       color,
       weight: 2,
       fillColor: color,
       fillOpacity: asleep ? 0.12 : 0.3,
-    }).addTo(groups.zones)
+    })
+      .on('click', pick)
+      .addTo(groups.zones)
     if (zone.capture?.side) {
       L.circle([zone.lat, zone.lon], {
         radius: zoneRadius(zone) * 1.3,
@@ -109,6 +163,7 @@ function draw() {
       icon: icon(KIND_ICONS[zone.kind ?? ''] ?? 'fa-circle', color, zone.name),
     })
       .bindPopup(rows.join('<br>'))
+      .on('click', pick)
       .addTo(groups.zones)
   })
 
@@ -131,6 +186,61 @@ function draw() {
         ),
       )
       .addTo(groups.convoys)
+  })
+
+  // Deliveries on their way, along their `route` (only present when the view carries `supply`): a line
+  // for a path, a marker for a single point (a staged convoy). A timer moves nothing: thin dotted line.
+  model.supply.forEach((side) =>
+    side.deliveries.forEach((d) => {
+      const color = sideColor(side.side)
+      const tooltip = [
+        [d.source, d.zone].filter(Boolean).join(' → '),
+        [d.how ? t(`how.${d.how}`, {}, d.how) : '', d.phase ? t(`phase.${d.phase}`, {}, d.phase) : '']
+          .filter(Boolean)
+          .join(' · '),
+      ]
+        .filter(Boolean)
+        .map(escapeHtml)
+        .join('<br>')
+      const timer = d.how === 'timer'
+      if (d.path.length >= 2)
+        L.polyline(d.path, {
+          color,
+          weight: timer ? 2 : 3,
+          opacity: timer ? 0.6 : 0.8,
+          dashArray: timer ? '1, 8' : '10, 6',
+        })
+          .bindTooltip(tooltip)
+          .addTo(groups.supply)
+      // a path's ends are not where the vehicle is: only a single point gets a marker
+      else if (d.path.length === 1)
+        L.marker(d.path[0], { icon: icon(DELIVERY_ICONS[d.how ?? ''] ?? 'fa-box', color) })
+          .bindTooltip(tooltip)
+          .addTo(groups.supply)
+    }),
+  )
+
+  model.units.forEach((u) => {
+    const color = sideColor(u.side)
+    if (u.route.length >= 2)
+      L.polyline(u.route, { color, weight: 3, opacity: 0.7, dashArray: '4, 8', interactive: false }).addTo(
+        groups.units,
+      )
+    const label = [u.type, u.group].filter(Boolean).join(' · ')
+    L.marker(u.pos, { icon: icon(UNIT_ICONS[u.kind] ?? 'fa-crosshairs', color) })
+      .bindTooltip(escapeHtml(label || u.kind))
+      .on('click', () =>
+        select(
+          label || u.kind,
+          [t(`side.${u.side}`, {}, u.side), u.zone ? t('unitIn', { zone: u.zone }) : '', u.detected === false ? t('unitDetected') : '']
+            .filter(Boolean)
+            .join(' · '),
+          u.pos[0],
+          u.pos[1],
+          u.mgrs,
+        ),
+      )
+      .addTo(groups.units)
   })
 
   model.support.forEach((s) => {
@@ -228,13 +338,47 @@ onMounted(() => {
 watch(() => props.sitac, draw)
 
 onBeforeUnmount(() => {
+  if (copiedTimer) clearTimeout(copiedTimer)
   map?.remove()
   map = null
 })
 </script>
 
 <template>
-  <div ref="container" class="campaign-map"></div>
+  <div class="relative" :class="{ 'h-full': fullscreen }">
+    <div ref="container" class="campaign-map" :class="{ 'campaign-map-fullscreen': fullscreen }"></div>
+    <a
+      v-if="fullscreenHref && !fullscreen"
+      :href="fullscreenHref"
+      target="_blank"
+      rel="noopener"
+      class="campaign-fullscreen-button leaflet-bar"
+      :title="t('fullscreen')"
+      :aria-label="t('fullscreen')"
+      data-testid="map-fullscreen"
+    >
+      <i class="fa-solid fa-expand"></i>
+    </a>
+    <div
+      v-if="selected"
+      class="absolute left-3 bottom-3 z-[1000] w-72 rounded-lg bg-white shadow-lg p-3 text-sm"
+      data-testid="coordinate-panel"
+    >
+      <button class="absolute right-2 top-1 text-gray-400 hover:text-gray-700" :title="t('closePanel')" @click="selected = null">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+      <div class="font-semibold pr-5">{{ selected.title }}</div>
+      <div v-if="selected.subtitle" class="text-xs text-gray-500 mb-2">{{ selected.subtitle }}</div>
+      <button class="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left hover:bg-gray-100" :title="t('copy')" @click="copy('dms')">
+        <span><span class="text-xs text-gray-500 mr-1">{{ t('coordDms') }}</span><span class="font-mono text-xs">{{ selected.dms }}</span></span>
+        <i :class="['fa-solid text-xs', copiedField === 'dms' ? 'fa-check text-green-600' : 'fa-copy text-gray-400']"></i>
+      </button>
+      <button v-if="selected.mgrs" class="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left hover:bg-gray-100" :title="t('copy')" @click="copy('mgrs')">
+        <span><span class="text-xs text-gray-500 mr-1">{{ t('coordMgrs') }}</span><span class="font-mono text-xs">{{ selected.mgrs }}</span></span>
+        <i :class="['fa-solid text-xs', copiedField === 'mgrs' ? 'fa-check text-green-600' : 'fa-copy text-gray-400']"></i>
+      </button>
+    </div>
+  </div>
 </template>
 
 <style>
@@ -243,6 +387,27 @@ onBeforeUnmount(() => {
   min-height: 420px;
   border-radius: 0.5rem;
   z-index: 0;
+}
+.campaign-map-fullscreen {
+  height: 100%;
+  min-height: 0;
+  border-radius: 0;
+}
+/* under Leaflet's zoom buttons, drawn like them */
+.campaign-fullscreen-button {
+  position: absolute;
+  top: 80px;
+  left: 10px;
+  z-index: 1000;
+  width: 34px;
+  height: 34px;
+  line-height: 30px;
+  text-align: center;
+  background: #fff;
+  color: #333;
+}
+.campaign-fullscreen-button:hover {
+  background: #f4f4f4;
 }
 .campaign-icon {
   background: none;

@@ -18,8 +18,12 @@ from app.services.discord_roles import DiscordUnavailableError, get_member_role_
 
 logger = logging.getLogger(__name__)
 
+# Campaign map role ladder, lowest first: visitor, advanced pilot, game master. A user holding several gets the highest.
 ROLE_CAMPAIGN_MAP = "ROLE_CAMPAIGN_MAP"
-MAPPABLE_ROLES = (ROLE_CAMPAIGN_MAP,)
+ROLE_CAMPAIGN_ADVANCED = "ROLE_CAMPAIGN_ADVANCED"
+ROLE_CAMPAIGN_GAMEMASTER = "ROLE_CAMPAIGN_GAMEMASTER"
+CAMPAIGN_ROLES = (ROLE_CAMPAIGN_MAP, ROLE_CAMPAIGN_ADVANCED, ROLE_CAMPAIGN_GAMEMASTER)
+MAPPABLE_ROLES = CAMPAIGN_ROLES
 
 
 def _split(roles: str) -> list[str]:

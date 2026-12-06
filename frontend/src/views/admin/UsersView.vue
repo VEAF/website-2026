@@ -66,7 +66,9 @@ const statusOptions = [
 const availableRoles = [
   { value: 'ROLE_USER', label: 'Utilisateur' },
   { value: 'ROLE_RECRUITER', label: 'Recruteur' },
-  { value: 'ROLE_CAMPAIGN_MAP', label: 'Carte de campagne complète' },
+  { value: 'ROLE_CAMPAIGN_MAP', label: 'Carte de campagne : visiteur' },
+  { value: 'ROLE_CAMPAIGN_ADVANCED', label: 'Carte de campagne : pilote avancé' },
+  { value: 'ROLE_CAMPAIGN_GAMEMASTER', label: 'Carte de campagne : maître de jeu' },
   { value: 'ROLE_ADMIN', label: 'Administrateur' },
 ]
 

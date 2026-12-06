@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { buildMapModel, freshnessState } from '@/utils/campaign'
+import {
+  DELIVERY_ICONS,
+  SIDE_COLORS,
+  buildMapModel,
+  etaIsEstimate,
+  formatDuration,
+  freshnessState,
+  isCutOff,
+  playerSide,
+} from '@/utils/campaign'
 import type { CampaignSitac } from '@/types/campaign'
 import realPublic from './fixtures/northern-syria-public.json'
 import realFull from './fixtures/northern-syria-full.json'
@@ -117,5 +126,146 @@ describe('real bot answers', () => {
     expect(model.support.map((s) => s.name)).toEqual(['AWACS Magic', 'Tanker Texaco', 'Tanker Arco'])
     expect(model.support.every((s) => s.pos !== null)).toBe(true)
     expect(model.support.every((s) => s.route.length === 0 && s.orbit.length === 0)).toBe(true)
+  })
+})
+
+describe('units and supply (advanced pilot and above)', () => {
+  const sitac: CampaignSitac = {
+    zones: [{ name: 'Minakh', kind: 'airfield', lat: 36.5, lon: 36.9, mgrs: '37S BA 1234 5678' }],
+    units: [
+      {
+        side: 'blue',
+        kind: 'convoy',
+        type: 'M-939',
+        group: 'Convoi 1',
+        lat: 36.1,
+        lon: 36.2,
+        mgrs: '37S BA 0001 0002',
+        zone: 'Minakh',
+        detected: true,
+        route: [[36.1, 36.2], [36.2, 36.3], ['x', 1] as unknown as [number, number]],
+      },
+      { side: 'red', kind: 'sam', type: 'SA-6', group: 'G2', lat: 36.3, lon: 36.4, mgrs: '', detected: false },
+      { side: 'red', kind: 'sam', type: 'no position' } as never,
+    ],
+    supply: {
+      red: { stock: 5, routes: [], deliveries: [] },
+      blue: {
+        stock: 120.4,
+        per_hour: 3,
+        factories: [{ zone: 'Kafr Naya', standing: 2, total: 3 }],
+        routes: [
+          { zone: 'Minakh', source: 'Incirlik', kind: 'factory', delay: 900 },
+          { zone: 'Tabqa', cut_off: true },
+        ],
+        // the shape the bot's advanced view sends (VMCT `sitacSupply`): `route` is the path, `cost` the points paid
+        deliveries: [
+          { zone: 'Minakh', source: 'Incirlik', how: 'convoy', phase: 'on_road', eta: 600, cost: 40, route: [[36.1, 36.2], [36.5, 36.9]] },
+          { zone: 'Minakh', source: 'Incirlik', how: 'staged', phase: 'staged', cost: 40, route: [[36.2, 36.3]] },
+          { zone: 'Tabqa', source: 'Incirlik', how: 'helicopter', phase: 'in_the_air', eta: 300, cost: 25, route: [[36.0, 36.0], [36.6, 37.0]] },
+          { zone: 'Minakh', source: 'Minakh', how: 'timer', phase: 'waiting_delay', eta: 120, cost: 10, route: [[36.5, 36.9], [36.5, 36.9]] },
+          { zone: 'Minakh', how: 'convoy', phase: 'waiting_calm', route: 'not a path' } as never,
+        ],
+      },
+    },
+  }
+
+  it('places units, skips those without a position, keeps routes and the written mgrs', () => {
+    const model = buildMapModel(sitac)
+
+    expect(model.units).toHaveLength(2)
+    expect(model.units[0]).toMatchObject({ side: 'blue', type: 'M-939', mgrs: '37S BA 0001 0002', route: [[36.1, 36.2], [36.2, 36.3]] })
+    expect(model.units[1].mgrs).toBeNull()
+    expect(model.units[1].detected).toBe(false)
+    expect(model.zones[0].mgrs).toBe('37S BA 1234 5678')
+  })
+
+  it('reads supply per side, blue first, with the delivery path taken from `route`', () => {
+    const model = buildMapModel(sitac)
+
+    expect(model.supply.map((s) => s.side)).toEqual(['blue', 'red'])
+    expect(model.supply[0].routes[0].delay).toBe(900)
+    const [convoy, staged, helicopter, timer, bad] = model.supply[0].deliveries
+    expect(convoy).toMatchObject({ phase: 'on_road', eta: 600, cost: 40, path: [[36.1, 36.2], [36.5, 36.9]] })
+    expect(staged.path).toEqual([[36.2, 36.3]])
+    expect(helicopter).toMatchObject({ how: 'helicopter', cost: 25, path: [[36.0, 36.0], [36.6, 37.0]] })
+    expect(timer.path).toHaveLength(2)
+    expect(bad.path).toEqual([])
+  })
+
+  it('ignores the old `points` key: it is not a path', () => {
+    const old = { supply: { blue: { deliveries: [{ zone: 'Minakh', points: [[36.1, 36.2], [36.5, 36.9]] }] } } } as unknown as CampaignSitac
+    expect(buildMapModel(old).supply[0].deliveries[0].path).toEqual([])
+  })
+
+  it('marks a cut-off route as cut off, with no source or delay', () => {
+    const route = buildMapModel(sitac).supply[0].routes[1]
+    expect(isCutOff(route)).toBe(true)
+    expect(isCutOff(buildMapModel(sitac).supply[0].routes[0])).toBe(false)
+  })
+
+  it('tells a timer from a convoy, and calls only a road convoy eta an estimate', () => {
+    expect(DELIVERY_ICONS.timer).not.toBe(DELIVERY_ICONS.convoy)
+    expect(DELIVERY_ICONS.helicopter).toBe('fa-helicopter')
+    expect(etaIsEstimate({ how: 'convoy' })).toBe(true)
+    expect(etaIsEstimate({ how: 'timer' })).toBe(false)
+    expect(etaIsEstimate({ how: 'helicopter' })).toBe(false)
+    expect(etaIsEstimate({ how: 'staged' })).toBe(false)
+  })
+
+  it('has no units and no supply when the view does not carry them', () => {
+    expect(buildMapModel(PUBLIC_SITAC).units).toEqual([])
+    expect(buildMapModel(PUBLIC_SITAC).supply).toEqual([])
+    const odd = { units: {}, supply: [] } as unknown as CampaignSitac
+    expect(buildMapModel(odd).units).toEqual([])
+    expect(buildMapModel(odd).supply).toEqual([])
+  })
+
+  it('survives side supplies missing their lists', () => {
+    const model = buildMapModel({ supply: { blue: { stock: 1 }, red: null } } as unknown as CampaignSitac)
+    expect(model.supply).toHaveLength(1)
+    expect(model.supply[0].routes).toEqual([])
+    expect(model.supply[0].deliveries).toEqual([])
+  })
+})
+
+describe('formatDuration', () => {
+  it('formats seconds', () => {
+    expect(formatDuration(45)).toBe('45 s')
+    expect(formatDuration(900)).toBe('15 min')
+    expect(formatDuration(3900)).toBe('1 h 05')
+    expect(formatDuration('soon')).toBe('soon')
+    expect(formatDuration(undefined)).toBe('')
+  })
+})
+
+describe("the players' side", () => {
+  it('reads player_side, blue when absent or unknown', () => {
+    expect(playerSide({ player_side: 'red' })).toBe('red')
+    expect(playerSide({ player_side: 'blue' })).toBe('blue')
+    expect(playerSide({})).toBe('blue')
+    expect(playerSide({ player_side: 'green' })).toBe('blue')
+    expect(playerSide(null)).toBe('blue')
+  })
+
+  it("puts the players' supply first and marks it as their own", () => {
+    const red = { player_side: 'red', supply: { blue: { stock: 1 }, red: { stock: 2 } } } as CampaignSitac
+    const model = buildMapModel(red)
+
+    expect(model.playerSide).toBe('red')
+    expect(model.supply.map((s) => [s.side, s.own])).toEqual([
+      ['red', true],
+      ['blue', false],
+    ])
+    const blue = buildMapModel({ supply: { red: { stock: 2 }, blue: { stock: 1 } } } as CampaignSitac)
+    expect(blue.supply.map((s) => [s.side, s.own])).toEqual([
+      ['blue', true],
+      ['red', false],
+    ])
+  })
+
+  it("gives a support aircraft with no side the players' colour", () => {
+    const model = buildMapModel({ player_side: 'red', support: [{ name: 'Texaco' }] } as CampaignSitac)
+    expect(model.support[0].color).toBe(SIDE_COLORS.red)
   })
 })

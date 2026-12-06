@@ -1,7 +1,7 @@
 // The campaign map (SITAC): the bot's `sitac` block as the backend forwards it.
 // Every key but the public ones is absent from the `public` view, so everything is optional.
 
-export type CampaignView = 'public' | 'full'
+export type CampaignView = 'public' | 'advanced' | 'full'
 export type CampaignSide = 'blue' | 'red' | 'neutral'
 export type LatLon = [number, number]
 
@@ -18,6 +18,7 @@ export interface CampaignListItem {
 
 export interface CampaignZone {
   name: string
+  mgrs?: string
   kind?: string
   lat: number
   lon: number
@@ -91,16 +92,61 @@ export interface CampaignPosition {
 
 export type CampaignBullseye = CampaignPosition
 
+// `units` (advanced pilot and above) as VMCT writes them; every key may be absent
+export interface CampaignUnit {
+  side?: string
+  kind?: string
+  type?: string
+  group?: string
+  lat: number
+  lon: number
+  mgrs?: string
+  zone?: string
+  detected?: boolean
+  route?: LatLon[] // convoys
+}
+
+// A zone no source reaches comes as `{ zone, cut_off: true }`, with no source, kind or delay
+export interface CampaignSupplyRoute {
+  zone?: string
+  source?: string
+  kind?: string
+  delay?: number // seconds
+  cut_off?: boolean
+}
+
+// `how`: convoy, staged, helicopter or timer; `phase`: waiting_calm, waiting_delay, staged, on_road, in_the_air, landed
+export interface CampaignSupplyDelivery {
+  zone?: string
+  source?: string
+  how?: string
+  phase?: string
+  eta?: number // seconds
+  cost?: number // resource points paid for the delivery
+  route?: unknown // its path as [lat, lon] pairs (one point for a staged convoy)
+}
+
+export interface CampaignSideSupply {
+  stock?: number
+  per_hour?: number
+  factories?: { zone?: string; standing?: number; total?: number }[]
+  routes?: CampaignSupplyRoute[]
+  deliveries?: CampaignSupplyDelivery[]
+}
+
 export interface CampaignSitac {
   theatre?: string
   campaign?: string
   updated?: number
+  player_side?: string // the side the players fly, `blue` or `red` (blue when absent)
   zones?: CampaignZone[]
   connections?: [string, string][]
   convoys?: CampaignConvoy[]
   front?: [LatLon, LatLon][]
   territory?: CampaignTerritoryCell[]
   sides?: Record<string, { credits?: number; resources?: number }>
+  units?: CampaignUnit[]
+  supply?: Record<string, CampaignSideSupply>
   players?: CampaignPlayer[]
   playerStats?: Record<string, Record<string, number>>
   ejectedPilots?: CampaignEjectedPilot[]

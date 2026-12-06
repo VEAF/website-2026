@@ -1,5 +1,14 @@
 ## next release
 
+- ADDED campaign - role ladder for the campaign map: `ROLE_CAMPAIGN_MAP` (visitor), new `ROLE_CAMPAIGN_ADVANCED` (advanced pilot, units layer and supply panel, blue only) and `ROLE_CAMPAIGN_GAMEMASTER` (both sides, asks the bot for `full`); the backend picks the view from the highest role and trims units and red resources below the right level. `ROLE_CAMPAIGN_MAP` now gives the `public` view (it used to give `full`)
+- ADDED campaign - click a unit or a zone: panel with its coordinates in degrees-minutes-seconds and in MGRS (as DCS wrote it), copied in one click
+- CHANGED campaign - the public view no longer carries `supply` at all (it is kept for advanced pilots), and the supply layer only exists when the view carries it
+- ADDED campaign - supply layer and panel read the bot's real shape: each delivery drawn along its `route`, with its `cost` (resource points), its `eta` ("about" for a road convoy), how it travels (convoy, staged convoy, helicopter, or a timer that moves no vehicle) and its phase in words; a cut-off route shows as cut off
+- ADDED campaign - full-screen map: a button on the map opens it alone in a new tab (`/campaign/<key>/fullscreen`), filling the window, same view level, layers and refresh
+- FIXED campaign - a coordinate that rounds to zero no longer shows as south or west (`S 00°00'00.00"`)
+- FIXED campaign - an expired or invalid token on the campaign map is a 401 (refreshed and retried by the page) instead of a silent fall back to the public view 15 min after opening it; no token still gives the public view
+- ADDED campaign - the map shows the level it displays (public, advanced, game master); the full-screen tab also shows when the data is frozen or the refresh failed
+- ADDED campaign - the players' side follows the block's `player_side` (`blue` or `red`, blue when absent): resources and supply of that side are the ones kept below the game master, and the page labels them "your side" and "enemy"
 - ADDED campaign - `/campaign` page: the dynamic campaign map (SITAC) drawn by the site from DCSServerBot's campaign plugin (`/serverapi/campaign/*`): zones, front line, territory, connections, convoys, support tracks, players, bullseye. Visible to everyone in a public view; players, tankers, garrisons, credits and missions only for users holding the new `ROLE_CAMPAIGN_MAP` (the backend picks the view, a visitor cannot ask for more)
 - ADDED roles - admin page "Rôles Discord": maps a Discord role id to a website role (only `ROLE_CAMPAIGN_MAP` can be mapped, never admin); a mapped role is granted or removed at login and every hour from the member's roles on the VEAF Discord server (needs a linked Discord account; a Discord outage never removes a role)
 - CHANGED servers - the SITAC link of a server opens the site's campaign page; the admin field "SITAC URL" is optional and no longer followed

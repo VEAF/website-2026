@@ -26,7 +26,7 @@ class CampaignSitacOut(BaseModel):
     campaign: str | None = None
     theatre: str | None = None
     kind: str | None = None
-    view: str  # what the site chose for this visitor: `public` or `full`
+    view: str  # what the site chose for this visitor: `public`, `advanced` or `full`
     updated_at: str | None = None
     age_seconds: float | None = None
     stale: bool = False

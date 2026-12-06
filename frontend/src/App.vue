@@ -32,11 +32,11 @@ onUnmounted(() => {
 
 <template>
   <div class="min-h-screen flex flex-col">
-    <AppHeader />
-    <main class="flex-1" :class="$route.meta.fullWidth ? '' : 'page-container py-6'">
+    <AppHeader v-if="!$route.meta.bare" />
+    <main class="flex-1" :class="$route.meta.fullWidth || $route.meta.bare ? '' : 'page-container py-6'">
       <RouterView />
     </main>
-    <AppFooter />
+    <AppFooter v-if="!$route.meta.bare" />
   </div>
   <ConfirmModal />
   <DiscordSupportModal />

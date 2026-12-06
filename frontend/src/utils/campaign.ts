@@ -3,10 +3,14 @@
 
 import type {
   CampaignData,
+  CampaignSideSupply,
+  CampaignSupplyDelivery,
+  CampaignSupplyRoute,
   CampaignSitac,
   CampaignZone,
   LatLon,
 } from '@/types/campaign'
+import { mgrsAsWritten } from '@/utils/coordinates'
 
 export const SIDE_COLORS: Record<string, string> = {
   blue: '#3b82f6',
@@ -21,7 +25,50 @@ export const KIND_ICONS: Record<string, string> = {
   depot: 'fa-warehouse',
 }
 
-const KIND_RADIUS: Record<string, number> = { airfield: 5000, outpost: 3000, factory: 3000, depot: 3000 }
+// Icons for the unit kinds we expect; any other kind (the list of kinds is VMCT's) falls back to a generic one
+export const UNIT_ICONS: Record<string, string> = {
+  convoy: 'fa-truck-moving',
+  ground: 'fa-truck-moving',
+  armor: 'fa-truck-moving',
+  air_defense: 'fa-shield',
+  sam: 'fa-shield',
+  ship: 'fa-ship',
+  naval: 'fa-ship',
+  helicopter: 'fa-helicopter',
+  plane: 'fa-plane',
+}
+
+// How a supply travels (VMCT `sitacSupply`): a road convoy, a staged convoy standing in view, a supply
+// helicopter, or a timer (nothing physical exists, only the delay: never drawn or named as a convoy)
+export const DELIVERY_HOWS = ['convoy', 'staged', 'helicopter', 'timer'] as const
+export const DELIVERY_PHASES = ['waiting_calm', 'waiting_delay', 'staged', 'on_road', 'in_the_air', 'landed'] as const
+
+export const DELIVERY_ICONS: Record<string, string> = {
+  convoy: 'fa-truck-moving',
+  staged: 'fa-truck-ramp-box',
+  helicopter: 'fa-helicopter',
+  timer: 'fa-hourglass-half',
+}
+
+/** A road convoy's `eta` is a straight line from its lead vehicle to the zone: an estimate, said "about". */
+export function etaIsEstimate(delivery: Pick<CampaignSupplyDelivery, 'how'>): boolean {
+  return delivery.how === 'convoy'
+}
+
+/** A zone no source reaches: listed as a route with `cut_off`, and no source or delay. */
+export function isCutOff(route: CampaignSupplyRoute): boolean {
+  return route?.cut_off === true
+}
+
+const KIND_RADIUS:Record<string, number> = { airfield: 5000, outpost: 3000, factory: 3000, depot: 3000 }
+
+const PLAYER_SIDES = ['blue', 'red']
+
+/** The side the players fly: the block's `player_side` when it is `blue` or `red`, else `blue`. */
+export function playerSide(sitac: Pick<CampaignSitac, 'player_side'> | null | undefined): string {
+  const side = sitac?.player_side
+  return typeof side === 'string' && PLAYER_SIDES.includes(side) ? side : 'blue'
+}
 
 export function sideColor(side?: string | null): string {
   return SIDE_COLORS[side ?? ''] ?? SIDE_COLORS.neutral
@@ -86,12 +133,38 @@ export interface MapModel {
     orbitPattern?: string
   }[]
   bullseyes: { side: string; pos: LatLon }[]
+  units: MapUnit[]
+  supply: MapSupply[]
+  playerSide: string
   center: LatLon | null
+}
+
+export interface MapSupply {
+  side: string
+  own: boolean // the players' side
+  stock?: number
+  perHour?: number
+  factories: NonNullable<CampaignSideSupply['factories']>
+  routes: NonNullable<CampaignSideSupply['routes']>
+  deliveries: (CampaignSupplyDelivery & { path: LatLon[] })[]
+}
+
+export interface MapUnit {
+  side: string
+  kind: string
+  type: string
+  group: string
+  pos: LatLon
+  mgrs: string | null
+  zone?: string
+  detected?: boolean
+  route: LatLon[]
 }
 
 /** Everything the map draws, with malformed entries skipped and absent keys as empty lists. */
 export function buildMapModel(sitac: CampaignSitac | null | undefined): MapModel {
   const block = sitac ?? {}
+  const own = playerSide(block)
   const zones = list<CampaignZone>(block.zones).filter((z) => isNumber(z?.lat) && isNumber(z?.lon))
   const byName = new Map(zones.map((z) => [z.name, z]))
   const at = (name: string): LatLon | null => {
@@ -147,7 +220,7 @@ export function buildMapModel(sitac: CampaignSitac | null | undefined): MapModel
     .map((s) => ({
       name: s.name,
       kind: s.kind ?? 'tanker',
-      color: sideColor(s.side ?? 'blue'),
+      color: sideColor(s.side ?? own),
       pos: isNumber(s.latitude) && isNumber(s.longitude) ? ([s.latitude, s.longitude] as LatLon) : null,
       altitude: s.altitude,
       frequency: s.frequency,
@@ -164,11 +237,58 @@ export function buildMapModel(sitac: CampaignSitac | null | undefined): MapModel
     if (pos) bullseyes.push({ side, pos })
   }
 
+  // Units (advanced pilot and above): an entry without a numeric lat and lon cannot be placed and is skipped
+  const units = list<NonNullable<CampaignSitac['units']>[number]>(block.units)
+    .filter((u) => isNumber(u?.lat) && isNumber(u?.lon))
+    .map((u) => ({
+      side: u.side ?? 'neutral',
+      kind: u.kind ?? '',
+      type: u.type ?? '',
+      group: u.group ?? '',
+      pos: [u.lat, u.lon] as LatLon,
+      mgrs: mgrsAsWritten(u.mgrs),
+      zone: u.zone,
+      detected: u.detected,
+      route: toPoints(u.route),
+    }))
+
+  // Supply per side, the players' side first; an empty Lua table comes as `[]`, so only an object is read
+  const rawSupply = block.supply && !Array.isArray(block.supply) ? block.supply : {}
+  const supply = Object.entries(rawSupply)
+    .filter(([, v]) => v && typeof v === 'object')
+    .sort(([a], [b]) => (a === own ? -1 : b === own ? 1 : a.localeCompare(b)))
+    .map(([side, v]) => ({
+      side,
+      own: side === own,
+      stock: isNumber(v.stock) ? v.stock : undefined,
+      perHour: isNumber(v.per_hour) ? v.per_hour : undefined,
+      factories: list<NonNullable<CampaignSideSupply['factories']>[number]>(v.factories),
+      routes: list<NonNullable<CampaignSideSupply['routes']>[number]>(v.routes),
+      deliveries: list<NonNullable<CampaignSideSupply['deliveries']>[number]>(v.deliveries).map((d) => ({
+        ...d,
+        path: toPoints(d?.route),
+      })),
+    }))
+
   const center: LatLon | null = zones.length
     ? [zones.reduce((s, z) => s + z.lat, 0) / zones.length, zones.reduce((s, z) => s + z.lon, 0) / zones.length]
     : null
 
-  return { zones, connections, convoys, front, territory, players, ejected, support, bullseyes, center }
+  return {
+    zones,
+    connections,
+    convoys,
+    front,
+    territory,
+    players,
+    ejected,
+    support,
+    bullseyes,
+    units,
+    supply,
+    playerSide: own,
+    center,
+  }
 }
 
 /** The line to show above the map, or null when the data is fresh and the server runs. */
@@ -176,4 +296,14 @@ export function freshnessState(data: Pick<CampaignData, 'stale' | 'server_status
   const running = data.server_status === 'Running' || data.server_status === 'Paused'
   if (data.server_status && !running) return 'stopped'
   return data.stale ? 'stale' : null
+}
+
+/** A duration the bot gives in seconds, as `45 s`, `12 min` or `1 h 05`; anything else is shown as written. */
+export function formatDuration(value: unknown): string {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return value == null ? '' : String(value)
+  const seconds = Math.max(0, Math.round(value))
+  if (seconds < 60) return `${seconds} s`
+  const minutes = Math.round(seconds / 60)
+  if (minutes < 60) return `${minutes} min`
+  return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')}`
 }
