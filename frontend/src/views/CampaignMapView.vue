@@ -126,6 +126,9 @@ watch(
       <div v-if="data && state === 'stopped'" class="rounded bg-amber-50 px-3 py-1 text-amber-800 shadow" data-testid="freshness">
         <i class="fa-solid fa-power-off mr-1"></i>{{ t('stopped', { date: formatDate(data.updated_at) }) }}
       </div>
+      <div v-else-if="data && state === 'paused'" class="rounded bg-amber-50 px-3 py-1 text-amber-800 shadow" data-testid="freshness">
+        <i class="fa-solid fa-pause mr-1"></i>{{ t('paused', { date: formatDate(data.updated_at) }) }}
+      </div>
       <div v-else-if="data && state === 'stale'" class="rounded bg-amber-50 px-3 py-1 text-amber-800 shadow" data-testid="freshness">
         <i class="fa-solid fa-clock mr-1"></i>{{ t('stale', { age: formatAge(data.age_seconds) }) }}
       </div>
@@ -141,10 +144,13 @@ watch(
     <div v-else-if="!data" class="card text-red-700 bg-red-50">{{ error }}</div>
     <template v-else>
       <div v-if="error" class="card text-amber-800 bg-amber-50 mb-3 py-2 text-sm">{{ error }}</div>
-      <div v-if="state === 'stopped'" class="card text-amber-800 bg-amber-50 mb-3 py-2 text-sm">
+      <div v-if="state === 'stopped'" class="card text-amber-800 bg-amber-50 mb-3 py-2 text-sm" data-testid="freshness">
         <i class="fa-solid fa-power-off mr-1"></i>{{ t('stopped', { date: formatDate(data.updated_at) }) }}
       </div>
-      <div v-else-if="state === 'stale'" class="card text-amber-800 bg-amber-50 mb-3 py-2 text-sm">
+      <div v-else-if="state === 'paused'" class="card text-amber-800 bg-amber-50 mb-3 py-2 text-sm" data-testid="freshness">
+        <i class="fa-solid fa-pause mr-1"></i>{{ t('paused', { date: formatDate(data.updated_at) }) }}
+      </div>
+      <div v-else-if="state === 'stale'" class="card text-amber-800 bg-amber-50 mb-3 py-2 text-sm" data-testid="freshness">
         <i class="fa-solid fa-clock mr-1"></i>{{ t('stale', { age: formatAge(data.age_seconds) }) }}
       </div>
 

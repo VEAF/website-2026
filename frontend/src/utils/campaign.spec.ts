@@ -101,9 +101,14 @@ describe('freshnessState', () => {
   it('says the server is stopped, whatever the staleness', () => {
     expect(freshnessState({ stale: true, server_status: 'Shutdown' })).toBe('stopped')
   })
-  it('flags stale data on a running or paused server', () => {
+  it('flags stale data on a running server as frozen', () => {
     expect(freshnessState({ stale: true, server_status: 'Running' })).toBe('stale')
-    expect(freshnessState({ stale: true, server_status: 'Paused' })).toBe('stale')
+  })
+  it('says a paused server is paused (time stands still, nothing is saved: nothing is broken)', () => {
+    expect(freshnessState({ stale: true, server_status: 'Paused' })).toBe('paused')
+  })
+  it('stays quiet for a paused server whose save is still fresh', () => {
+    expect(freshnessState({ stale: false, server_status: 'Paused' })).toBeNull()
   })
 })
 
