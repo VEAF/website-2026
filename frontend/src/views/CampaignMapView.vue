@@ -11,10 +11,12 @@ import {
   etaIsEstimate,
   formatDuration,
   freshnessState,
+  gmView,
   isCutOff,
   sideColor,
 } from '@/utils/campaign'
 import type { CampaignData } from '@/types/campaign'
+import type { GmExtra } from '@/utils/campaign'
 
 // `fullscreen`: the map alone filling its tab (route `campaign-fullscreen`); same data, same refresh
 const props = defineProps<{ campaignKey: string; fullscreen?: boolean }>()
@@ -62,10 +64,15 @@ function formatAge(seconds: number | null): string {
 }
 
 const state = computed(() => (data.value ? freshnessState(data.value) : null))
-const model = computed(() => buildMapModel(data.value?.sitac))
+// The game master's extras that are on (kept here, not in the map, so a 30 s refresh keeps them and the header
+// and the supply panel follow the same switches); nothing is saved on the account
+const extras = ref<GmExtra[]>([])
+// What the page and the map show: the block as the view allows, and in `full` the pilot view plus the extras on
+const sitac = computed(() => (data.value ? gmView(data.value.sitac, data.value.view, new Set(extras.value)) : null))
+const model = computed(() => buildMapModel(sitac.value))
 // The players' side first (`player_side`, blue when absent), then the enemy's when the view carries it
 const sides = computed(() =>
-  Object.entries(data.value?.sitac.sides ?? {}).sort(([a], [b]) =>
+  Object.entries(sitac.value?.sides ?? {}).sort(([a], [b]) =>
     a === model.value.playerSide ? -1 : b === model.value.playerSide ? 1 : a.localeCompare(b),
   ),
 )
@@ -88,7 +95,7 @@ watch(
 
 <template>
   <div v-if="fullscreen" class="relative h-screen w-screen" data-testid="campaign-fullscreen">
-    <CampaignMap v-if="data" :sitac="data.sitac" fullscreen />
+    <CampaignMap v-if="data && sitac" v-model:extras="extras" :sitac="sitac" :view="data.view" fullscreen />
     <div v-if="loading" class="absolute inset-0 flex items-center justify-center text-gray-500">{{ t('loading') }}</div>
     <!-- the level the server granted, and the same freshness lines as the page, over the map -->
     <div v-else class="absolute left-1/2 top-3 z-[1000] -translate-x-1/2 flex flex-col items-center gap-1 text-sm">
@@ -134,7 +141,7 @@ watch(
         </span>
       </div>
 
-      <CampaignMap :sitac="data.sitac" :fullscreen-href="fullscreenHref" />
+      <CampaignMap v-if="sitac" v-model:extras="extras" :sitac="sitac" :view="data.view" :fullscreen-href="fullscreenHref" />
 
       <p class="text-xs text-gray-500 mt-2" data-testid="view-level">
         <i class="fa-solid fa-lock mr-1"></i>{{ t(data.view === 'public' ? 'publicView' : data.view === 'advanced' ? 'advancedView' : 'fullView') }}

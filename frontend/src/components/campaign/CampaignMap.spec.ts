@@ -44,3 +44,55 @@ describe('CampaignMap base maps', () => {
     expect(baseLabels(SITAC)).toEqual(['Satellite', 'Plan', 'Relief'])
   })
 })
+
+describe('CampaignMap game master switches', () => {
+  const GM_LABELS = [
+    'MJ : unités ennemies non détectées',
+    'MJ : réseau de ravitaillement ennemi',
+    'MJ : ressources de l\'ennemi',
+  ]
+  const overlays = (wrapper: ReturnType<typeof mount>) =>
+    wrapper.findAll('.leaflet-control-layers-overlays label').map((l) => l.text())
+  const mountView = (view?: string, extras: string[] = []) =>
+    mount(CampaignMap, { props: { sitac: SITAC, view, extras } as never, attachTo: document.body })
+
+  it('offers the three extras, off, in the layer control of the game master view only', () => {
+    const wrapper = mountView('full')
+
+    expect(overlays(wrapper)).toEqual(expect.arrayContaining(GM_LABELS))
+    for (const label of GM_LABELS) {
+      const input = wrapper.findAll('.leaflet-control-layers-overlays label').find((l) => l.text() === label)!.find('input')
+      expect((input.element as HTMLInputElement).checked).toBe(false)
+    }
+    wrapper.unmount()
+  })
+
+  it('offers none of them to an advanced pilot, a visitor, or when the level is unknown', () => {
+    for (const view of ['advanced', 'public', undefined]) {
+      const wrapper = mountView(view)
+      for (const label of GM_LABELS) expect(overlays(wrapper)).not.toContain(label)
+      wrapper.unmount()
+    }
+  })
+
+  it('shows an extra as on when the page says so', () => {
+    const wrapper = mountView('full', ['enemySupply'])
+
+    const row = wrapper.findAll('.leaflet-control-layers-overlays label').find((l) => l.text() === GM_LABELS[1])!
+    expect((row.find('input').element as HTMLInputElement).checked).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('tells the page which extras are on when one is switched, then off', async () => {
+    const wrapper = mountView('full')
+    const input = () =>
+      wrapper.findAll('.leaflet-control-layers-overlays label').find((l) => l.text() === GM_LABELS[0])!.find('input')
+
+    await input().trigger('click')
+    expect(wrapper.emitted('update:extras')!.at(-1)).toEqual([['enemyUnits']])
+    await wrapper.setProps({ extras: ['enemyUnits'] } as never) // the page keeps the choice and hands it back
+    await input().trigger('click')
+    expect(wrapper.emitted('update:extras')!.at(-1)).toEqual([[]])
+    wrapper.unmount()
+  })
+})

@@ -6,10 +6,12 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import type { CampaignSitac } from '@/types/campaign'
+import type { GmExtra } from '@/utils/campaign'
 import {
   DELIVERY_ICONS,
   KIND_ICONS,
   UNIT_ICONS,
+  GM_EXTRAS,
   buildMapModel,
   olympusBasemap,
   sideColor,
@@ -20,7 +22,17 @@ import { useCampaignMessages } from '@/composables/useCampaignMessages'
 
 // `fullscreen`: the map fills its parent (the full-screen tab); `fullscreenHref`: where the button on the map
 // opens that tab (no button without it)
-const props = defineProps<{ sitac: CampaignSitac; fullscreen?: boolean; fullscreenHref?: string }>()
+// `view`: the level the server granted; only `full` (game master) gets the switches of the extras. `sitac` is
+// already trimmed by the page (`gmView`); `extras` are the switches that are on, kept by the page so they survive
+// a refresh and also drive its header and panel.
+const props = defineProps<{
+  sitac: CampaignSitac
+  fullscreen?: boolean
+  fullscreenHref?: string
+  view?: string
+  extras?: GmExtra[]
+}>()
+const emit = defineEmits<{ 'update:extras': [extras: GmExtra[]] }>()
 
 const { t } = useCampaignMessages()
 const container = ref<HTMLDivElement | null>(null)
@@ -28,6 +40,9 @@ const container = ref<HTMLDivElement | null>(null)
 let map: L.Map | null = null
 let control: L.Control.Layers | null = null
 let groups: Record<string, L.LayerGroup> = {}
+// the game master's switches: empty groups, on when added to the map (nothing is drawn in them)
+let switches: Record<string, L.LayerGroup> = {}
+let switchesListed = false
 let fitted = false
 
 const LAYERS = [
@@ -311,6 +326,8 @@ function draw() {
     if (has && !map.hasLayer(group) && !hidden.has(name)) map.addLayer(group)
   }
 
+  syncSwitches()
+
   if (!fitted && model.zones.length) {
     map.fitBounds(L.latLngBounds(model.zones.map((z) => [z.lat, z.lon] as [number, number])).pad(0.15))
     fitted = true
@@ -319,6 +336,26 @@ function draw() {
 
 // layers the user switched off stay off across refreshes
 const hidden = new Set<string>()
+
+// The game master's switches show in the control while the view is `full`, each on or off as the page says
+function syncSwitches() {
+  if (!map || !control) return
+  const wanted = props.view === 'full'
+  if (wanted !== switchesListed) {
+    // add or remove the rows once: rebuilding the control while the user clicks in it would eat the click
+    for (const name of GM_EXTRAS) {
+      if (wanted) control.addOverlay(switches[name], t(`layer.gm.${name}`))
+      else control.removeLayer(switches[name])
+    }
+    switchesListed = wanted
+  }
+  for (const name of GM_EXTRAS) {
+    const sw = switches[name]
+    const on = wanted && (props.extras?.includes(name) ?? false)
+    if (on && !map.hasLayer(sw)) map.addLayer(sw)
+    if (!on && map.hasLayer(sw)) map.removeLayer(sw)
+  }
+}
 
 onMounted(() => {
   if (!container.value) return
@@ -355,18 +392,29 @@ onMounted(() => {
   map.createPane('territoryPane').style.zIndex = '350'
   map.createPane('frontPane').style.zIndex = '450'
   groups = Object.fromEntries(LAYERS.map((name) => [name, L.layerGroup()]))
+  switches = Object.fromEntries(GM_EXTRAS.map((name) => [name, L.layerGroup()]))
+  const switchedOn = (): GmExtra[] => GM_EXTRAS.filter((n) => map?.hasLayer(switches[n]))
   map.on('overlayremove', (e: L.LayersControlEvent) => {
     const name = LAYERS.find((n) => groups[n] === e.layer)
     if (name) hidden.add(name)
+    if (GM_EXTRAS.some((n) => switches[n] === e.layer) && !sameExtras(switchedOn(), props.extras))
+      emit('update:extras', switchedOn())
   })
   map.on('overlayadd', (e: L.LayersControlEvent) => {
     const name = LAYERS.find((n) => groups[n] === e.layer)
     if (name) hidden.delete(name)
+    if (GM_EXTRAS.some((n) => switches[n] === e.layer) && !sameExtras(switchedOn(), props.extras))
+      emit('update:extras', switchedOn())
   })
   draw()
 })
 
+function sameExtras(a: GmExtra[], b: GmExtra[] | undefined): boolean {
+  return a.length === (b?.length ?? 0) && a.every((x) => b?.includes(x))
+}
+
 watch(() => props.sitac, draw)
+watch(() => [props.view, props.extras], syncSwitches)
 
 onBeforeUnmount(() => {
   if (copiedTimer) clearTimeout(copiedTimer)

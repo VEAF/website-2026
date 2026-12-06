@@ -41,7 +41,8 @@ async function mountAt(path: string) {
         // same props as the real component (a bare `fullscreen` attribute is a boolean true)
         CampaignMap: {
           name: 'CampaignMap',
-          props: { sitac: Object, fullscreen: Boolean, fullscreenHref: String },
+          props: { sitac: Object, fullscreen: Boolean, fullscreenHref: String, view: String, extras: Array },
+          emits: ['update:extras'],
           template: '<div class="map-stub" />',
         },
       },
@@ -144,6 +145,9 @@ describe('CampaignMapView', () => {
       },
     })
     const wrapper = await mountAt(`/campaign/${encodeURIComponent(KEY)}`)
+    // the enemy's side only shows once the game master switches its extras on
+    await wrapper.findComponent({ name: 'CampaignMap' }).vm.$emit('update:extras', ['enemySupply', 'enemyResources'])
+    await flushPromises()
 
     const titles = wrapper.findAll('[data-testid="supply-panel"] h2').map((h) => h.text())
     expect(titles).toEqual(['Ravitaillement de votre camp (Rouge)', 'Ravitaillement ennemi (Bleu)'])
@@ -159,5 +163,87 @@ describe('CampaignMapView', () => {
 
     expect(wrapper.find('[data-testid="supply-panel"] h2').text()).toBe('Ravitaillement de votre camp (Bleu)')
     expect(wrapper.find('[data-testid="side-stock"]').text()).toContain('Votre camp')
+  })
+})
+
+describe('CampaignMapView game master extras', () => {
+  const FULL_DATA = {
+    ...DATA,
+    view: 'full',
+    sitac: {
+      player_side: 'blue',
+      zones: [{ name: 'Minakh', lat: 36.5, lon: 36.9 }],
+      sides: { blue: { credits: 100, resources: 50 }, red: { credits: 200, resources: 80 } },
+      units: [
+        { side: 'red', kind: 'sam', type: 'SA-6', group: 'seen', lat: 36.3, lon: 36.4, detected: true },
+        { side: 'red', kind: 'sam', type: 'SA-6', group: 'hidden', lat: 36.3, lon: 36.4, detected: false },
+      ],
+      supply: {
+        blue: { stock: 10, routes: [], deliveries: [] },
+        red: { stock: 20, per_hour: 3, routes: [{ zone: 'Tabqa', source: 'B' }], deliveries: [] },
+      },
+    },
+  } as unknown as CampaignData
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    vi.mocked(getCampaign).mockResolvedValue(FULL_DATA)
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.mocked(getCampaign).mockReset()
+  })
+
+  const PATH = `/campaign/${encodeURIComponent(KEY)}`
+
+  it('hands the map the pilot view: no undetected enemy unit, no enemy supply or resources', async () => {
+    const wrapper = await mountAt(PATH)
+
+    const map = wrapper.findComponent({ name: 'CampaignMap' })
+    expect(map.props('view')).toBe('full')
+    expect(map.props('extras')).toEqual([])
+    const sitac = map.props('sitac') as NonNullable<CampaignData['sitac']>
+    expect(sitac.units!.map((u) => u.group)).toEqual(['seen'])
+    expect(Object.keys(sitac.supply!)).toEqual(['blue'])
+    expect(Object.keys(sitac.sides!)).toEqual(['blue'])
+    expect(wrapper.findAll('[data-testid="side-stock"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-testid="supply-panel"] .card')).toHaveLength(1)
+    expect(wrapper.find('[data-testid="view-level"]').text()).toContain('Vue maître de jeu')
+  })
+
+  it("shows the enemy's resources in the header and the panel once that extra is on, and keeps it after a refresh", async () => {
+    const wrapper = await mountAt(PATH)
+    const map = wrapper.findComponent({ name: 'CampaignMap' })
+
+    await map.vm.$emit('update:extras', ['enemyResources'])
+    await flushPromises()
+    expect(wrapper.findAll('[data-testid="side-stock"]')).toHaveLength(2)
+    expect(wrapper.find('[data-testid="supply-panel"]').text()).toContain('20')
+    expect(wrapper.find('[data-testid="supply-panel"]').text()).not.toContain('Tabqa')
+
+    await vi.advanceTimersByTimeAsync(30_000)
+    await flushPromises()
+    expect(vi.mocked(getCampaign).mock.calls.length).toBeGreaterThan(1)
+    expect(wrapper.findComponent({ name: 'CampaignMap' }).props('extras')).toEqual(['enemyResources'])
+    expect(wrapper.findAll('[data-testid="side-stock"]')).toHaveLength(2)
+  })
+
+  it('has no extras for an advanced pilot: the block reaches the map as received', async () => {
+    vi.mocked(getCampaign).mockResolvedValue(DATA)
+    const wrapper = await mountAt(PATH)
+
+    const map = wrapper.findComponent({ name: 'CampaignMap' })
+    expect(map.props('view')).toBe('advanced')
+    expect(map.props('sitac')).toEqual(DATA.sitac)
+  })
+
+  it('keeps the extras on the full-screen tab too', async () => {
+    const wrapper = await mountAt(`${PATH}/fullscreen`)
+    const map = wrapper.findComponent({ name: 'CampaignMap' })
+
+    await map.vm.$emit('update:extras', ['enemyUnits'])
+    await flushPromises()
+    const sitac = wrapper.findComponent({ name: 'CampaignMap' }).props('sitac') as NonNullable<CampaignData['sitac']>
+    expect(sitac.units!.map((u) => u.group)).toEqual(['seen', 'hidden'])
   })
 })
