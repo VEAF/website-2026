@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import axios from 'axios'
+import { useRouter } from 'vue-router'
 import { getCampaign } from '@/api/campaign'
 import CampaignMap from '@/components/campaign/CampaignMap.vue'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
@@ -15,7 +16,13 @@ import {
 } from '@/utils/campaign'
 import type { CampaignData } from '@/types/campaign'
 
-const props = defineProps<{ campaignKey: string }>()
+// `fullscreen`: the map alone filling its tab (route `campaign-fullscreen`); same data, same refresh
+const props = defineProps<{ campaignKey: string; fullscreen?: boolean }>()
+
+const router = useRouter()
+const fullscreenHref = computed(
+  () => router.resolve({ name: 'campaign-fullscreen', params: { campaignKey: props.campaignKey } }).href,
+)
 
 const REFRESH_MS = 30_000 // the bot saves every minute and the backend caches for 30 s
 
@@ -75,7 +82,14 @@ watch(
 </script>
 
 <template>
-  <div>
+  <div v-if="fullscreen" class="relative h-screen w-screen" data-testid="campaign-fullscreen">
+    <CampaignMap v-if="data" :sitac="data.sitac" fullscreen />
+    <div v-if="loading" class="absolute inset-0 flex items-center justify-center text-gray-500">{{ t('loading') }}</div>
+    <div v-else-if="error" class="absolute left-1/2 top-3 z-[1000] -translate-x-1/2 card py-2 text-sm text-amber-800 bg-amber-50">
+      {{ error }}
+    </div>
+  </div>
+  <div v-else>
     <RouterLink :to="{ name: 'campaigns' }" class="text-sm text-veaf-600 hover:underline">
       <i class="fa-solid fa-arrow-left mr-1"></i>{{ t('back') }}
     </RouterLink>
@@ -102,7 +116,7 @@ watch(
         </span>
       </div>
 
-      <CampaignMap :sitac="data.sitac" />
+      <CampaignMap :sitac="data.sitac" :fullscreen-href="fullscreenHref" />
 
       <p class="text-xs text-gray-500 mt-2">
         <i class="fa-solid fa-lock mr-1"></i>{{ t(data.view === 'public' ? 'publicView' : data.view === 'advanced' ? 'advancedView' : 'fullView') }}

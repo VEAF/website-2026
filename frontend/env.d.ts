@@ -11,6 +11,8 @@ import 'vue-router'
 declare module 'vue-router' {
   interface RouteMeta {
     fullWidth?: boolean
+    // the page fills the window alone: no site header, footer or page container
+    bare?: boolean
     requiresAuth?: boolean
     requiresAdmin?: boolean
   }

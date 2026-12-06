@@ -1,0 +1,55 @@
+// @vitest-environment happy-dom
+import { describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { campaignRoutes } from '@/router/campaignRoutes'
+import App from '@/App.vue'
+
+// The frame's own data is not under test: stores and version check do nothing
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isAuthenticated: false, fetchUser: vi.fn() }) }))
+vi.mock('@/stores/menu', () => ({ useMenuStore: () => ({ fetchMenu: vi.fn() }) }))
+vi.mock('@/stores/header', () => ({ useHeaderStore: () => ({ startPolling: vi.fn(), stopPolling: vi.fn() }) }))
+vi.mock('@/composables/useVersionCheck', () => ({
+  useVersionCheck: () => ({ startVersionCheck: vi.fn(), stopVersionCheck: vi.fn() }),
+}))
+
+const KEY = encodeURIComponent('foothold2_server@Bouclier de l_Oronte')
+
+async function mountAt(path: string) {
+  const router = createRouter({ history: createMemoryHistory(), routes: campaignRoutes })
+  await router.push(path)
+  const wrapper = mount(App, {
+    global: {
+      plugins: [router],
+      stubs: {
+        AppHeader: { name: 'AppHeader', template: '<header class="site-header" />' },
+        AppFooter: { name: 'AppFooter', template: '<footer class="site-footer" />' },
+        RouterView: { template: '<div class="page" />' },
+        ConfirmModal: true,
+        DiscordSupportModal: true,
+        VersionNotification: true,
+      },
+    },
+  })
+  await flushPromises()
+  return wrapper
+}
+
+describe('site frame', () => {
+  it('wraps the campaign page in the header, the footer and the page container', async () => {
+    const wrapper = await mountAt(`/campaign/${KEY}`)
+
+    expect(wrapper.find('.site-header').exists()).toBe(true)
+    expect(wrapper.find('.site-footer').exists()).toBe(true)
+    expect(wrapper.find('main').classes()).toContain('page-container')
+  })
+
+  it('leaves the full-screen map alone in the window', async () => {
+    const wrapper = await mountAt(`/campaign/${KEY}/fullscreen`)
+
+    expect(wrapper.find('.site-header').exists()).toBe(false)
+    expect(wrapper.find('.site-footer').exists()).toBe(false)
+    expect(wrapper.find('main').classes()).not.toContain('page-container')
+    expect(wrapper.find('.page').exists()).toBe(true)
+  })
+})

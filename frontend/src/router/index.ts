@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { campaignRoutes } from './campaignRoutes'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -121,19 +122,7 @@ const router = createRouter({
       component: () => import('@/views/ProfileEditView.vue'),
       meta: { requiresAuth: true },
     },
-    {
-      path: '/campaign',
-      name: 'campaigns',
-      component: () => import('@/views/CampaignListView.vue'),
-      meta: { breadcrumb: [{ label: 'Campagnes', icon: 'fa-solid fa-map-location-dot' }] },
-    },
-    {
-      // the key is `{instance}@{folder}`: it can hold spaces and an at sign
-      path: '/campaign/:campaignKey',
-      name: 'campaign',
-      component: () => import('@/views/CampaignMapView.vue'),
-      props: true,
-    },
+    ...campaignRoutes,
     {
       path: '/map/:server',
       name: 'map',

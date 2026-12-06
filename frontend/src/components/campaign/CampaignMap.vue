@@ -10,7 +10,9 @@ import { DELIVERY_ICONS, KIND_ICONS, UNIT_ICONS, buildMapModel, sideColor, zoneR
 import { formatDms, mgrsAsWritten } from '@/utils/coordinates'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 
-const props = defineProps<{ sitac: CampaignSitac }>()
+// `fullscreen`: the map fills its parent (the full-screen tab); `fullscreenHref`: where the button on the map
+// opens that tab (no button without it)
+const props = defineProps<{ sitac: CampaignSitac; fullscreen?: boolean; fullscreenHref?: string }>()
 
 const { t } = useCampaignMessages()
 const container = ref<HTMLDivElement | null>(null)
@@ -343,8 +345,20 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="relative">
-    <div ref="container" class="campaign-map"></div>
+  <div class="relative" :class="{ 'h-full': fullscreen }">
+    <div ref="container" class="campaign-map" :class="{ 'campaign-map-fullscreen': fullscreen }"></div>
+    <a
+      v-if="fullscreenHref && !fullscreen"
+      :href="fullscreenHref"
+      target="_blank"
+      rel="noopener"
+      class="campaign-fullscreen-button leaflet-bar"
+      :title="t('fullscreen')"
+      :aria-label="t('fullscreen')"
+      data-testid="map-fullscreen"
+    >
+      <i class="fa-solid fa-expand"></i>
+    </a>
     <div
       v-if="selected"
       class="absolute left-3 bottom-3 z-[1000] w-72 rounded-lg bg-white shadow-lg p-3 text-sm"
@@ -373,6 +387,27 @@ onBeforeUnmount(() => {
   min-height: 420px;
   border-radius: 0.5rem;
   z-index: 0;
+}
+.campaign-map-fullscreen {
+  height: 100%;
+  min-height: 0;
+  border-radius: 0;
+}
+/* under Leaflet's zoom buttons, drawn like them */
+.campaign-fullscreen-button {
+  position: absolute;
+  top: 80px;
+  left: 10px;
+  z-index: 1000;
+  width: 34px;
+  height: 34px;
+  line-height: 30px;
+  text-align: center;
+  background: #fff;
+  color: #333;
+}
+.campaign-fullscreen-button:hover {
+  background: #f4f4f4;
 }
 .campaign-icon {
   background: none;
