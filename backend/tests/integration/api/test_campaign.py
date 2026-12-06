@@ -485,6 +485,41 @@ async def test_odd_lua_tables_are_kept_as_they_come(client: AsyncClient, db_sess
     assert body["sitac"]["sides"] == []
 
 
+RED_CAMPAIGN = {**RICH, "player_side": "red"}
+
+
+@pytest.mark.parametrize(
+    ("view", "sides", "supply"),
+    [("public", ["red"], None), ("advanced", ["red"], ["red"]), ("full", ["blue", "red"], ["blue", "red"])],
+)
+def test_a_red_campaign_keeps_the_red_side(view, sides, supply):
+    # GIVEN: the players fly red (`player_side` written by VMCT)
+    from app.services.campaign_view import restrict_sitac
+
+    # WHEN
+    out = restrict_sitac(RED_CAMPAIGN, view)
+
+    # THEN: the players' side is the one kept below the game master
+    assert sorted(out["sides"]) == sides
+    assert (sorted(out["supply"]) if "supply" in out else None) == supply
+    assert out["player_side"] == "red"
+
+
+@pytest.mark.parametrize("player_side", [None, "green", "", 3])
+def test_no_or_unknown_player_side_reads_as_blue(player_side):
+    # GIVEN: an older block, or a value the site does not know
+    from app.services.campaign_view import restrict_sitac
+
+    block = dict(RICH) if player_side is None else {**RICH, "player_side": player_side}
+
+    # WHEN
+    out = restrict_sitac(block, "advanced")
+
+    # THEN
+    assert list(out["sides"]) == ["blue"]
+    assert list(out["supply"]) == ["blue"]
+
+
 async def test_restricting_a_block_does_not_change_the_cached_one():
     # GIVEN
     from app.services.campaign_view import restrict_sitac
