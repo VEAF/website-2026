@@ -346,3 +346,49 @@ export function campaignKeyForServer(serverName: string, campaigns: CampaignList
   const own = campaigns.filter((c) => c.server_name === serverName)
   return own.length === 1 ? own[0].key : null
 }
+
+// The game master's `full` view carries everything of both sides. By default the map shows what an advanced
+// pilot sees; each extra only the game master may see is switched on by hand.
+export const GM_EXTRAS = ['enemyUnits', 'enemySupply', 'enemyResources'] as const
+export type GmExtra = (typeof GM_EXTRAS)[number]
+
+/**
+ * The block as the game master wants to see it. Below `full` the block is returned as is (the backend already
+ * trimmed it). In `full`, without extras: the players' units and the enemy's detected ones, the players' supply
+ * and the players' entry of `sides`; `enemyUnits` adds the undetected enemy units, `enemySupply` the enemy's
+ * routes, deliveries and factories, `enemyResources` the enemy's stock and production (`sides` and `supply`).
+ */
+export function gmView(sitac: CampaignSitac, view: string | undefined, extras: ReadonlySet<GmExtra>): CampaignSitac {
+  if (view !== 'full') return sitac
+  const own = playerSide(sitac)
+  const out: CampaignSitac = { ...sitac }
+
+  if (Array.isArray(sitac.units) && !extras.has('enemyUnits'))
+    out.units = sitac.units.filter((u) => u?.side === own || u?.detected === true)
+
+  if (sitac.sides && typeof sitac.sides === 'object' && !Array.isArray(sitac.sides) && !extras.has('enemyResources'))
+    out.sides = Object.fromEntries(Object.entries(sitac.sides).filter(([side]) => side === own))
+
+  if (sitac.supply && typeof sitac.supply === 'object' && !Array.isArray(sitac.supply)) {
+    const supply: NonNullable<CampaignSitac['supply']> = {}
+    for (const [side, v] of Object.entries(sitac.supply)) {
+      if (side === own || !v || typeof v !== 'object') {
+        supply[side] = v
+        continue
+      }
+      const kept: CampaignSideSupply = {}
+      if (extras.has('enemySupply')) {
+        if (v.factories !== undefined) kept.factories = v.factories
+        if (v.routes !== undefined) kept.routes = v.routes
+        if (v.deliveries !== undefined) kept.deliveries = v.deliveries
+      }
+      if (extras.has('enemyResources')) {
+        if (v.stock !== undefined) kept.stock = v.stock
+        if (v.per_hour !== undefined) kept.per_hour = v.per_hour
+      }
+      if (Object.keys(kept).length) supply[side] = kept
+    }
+    out.supply = supply
+  }
+  return out
+}

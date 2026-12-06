@@ -10,6 +10,8 @@ import {
   campaignKeyForServer,
   olympusBasemap,
   playerSide,
+  gmView,
+  GM_EXTRAS,
 } from '@/utils/campaign'
 import type { CampaignSitac } from '@/types/campaign'
 import realPublic from './fixtures/northern-syria-public.json'
@@ -309,5 +311,76 @@ describe('campaignKeyForServer', () => {
     expect(campaignKeyForServer('Campagne', [])).toBeNull()
     expect(campaignKeyForServer('Campagne', [c('a', 'Autre')])).toBeNull()
     expect(campaignKeyForServer('Campagne', [c('a', 'Campagne'), c('b', 'Campagne')])).toBeNull()
+  })
+})
+
+describe('game master view: the pilot view by default, extras one by one', () => {
+  const unit = (side: string, group: string, detected?: boolean) => ({
+    side, kind: 'sam', type: 'SA-6', group, lat: 36.3, lon: 36.4, ...(detected === undefined ? {} : { detected }),
+  })
+  // what the `full` view carries: everything of both sides
+  const FULL = {
+    player_side: 'blue',
+    zones: [{ name: 'Minakh', lat: 36.5, lon: 36.9 }],
+    sides: { blue: { credits: 100, resources: 50 }, red: { credits: 200, resources: 80 } },
+    units: [unit('blue', 'B1', true), unit('blue', 'B2'), unit('red', 'seen', true), unit('red', 'hidden', false), unit('red', 'unknown')],
+    supply: {
+      blue: { stock: 10, per_hour: 2, factories: [{ zone: 'A', standing: 1, total: 1 }], routes: [{ zone: 'Minakh', source: 'A' }], deliveries: [{ zone: 'Minakh', route: [[1, 1], [2, 2]] }] },
+      red: { stock: 20, per_hour: 3, factories: [{ zone: 'B', standing: 1, total: 2 }], routes: [{ zone: 'Tabqa', source: 'B' }], deliveries: [{ zone: 'Tabqa', route: [[3, 3], [4, 4]] }] },
+    },
+  } as unknown as CampaignSitac
+  // what the bot's `advanced` view keeps of the same block: the players' units, the enemy's detected ones,
+  // the players' supply and the players' entry of `sides`
+  const advancedOf = (s: CampaignSitac): CampaignSitac => ({
+    ...s,
+    sides: { blue: s.sides!.blue },
+    units: s.units!.filter((u) => u.side === 'blue' || u.detected === true),
+    supply: { blue: s.supply!.blue },
+  })
+  const none = new Set<(typeof GM_EXTRAS)[number]>()
+
+  it('lists three extras, all off by default', () => {
+    expect([...GM_EXTRAS]).toEqual(['enemyUnits', 'enemySupply', 'enemyResources'])
+  })
+
+  it('shows by default exactly what the advanced view of the same block shows', () => {
+    expect(gmView(FULL, 'full', none)).toEqual(advancedOf(FULL))
+  })
+
+  it('adds the undetected enemy units, and only them', () => {
+    const view = gmView(FULL, 'full', new Set(['enemyUnits']))
+    expect(view).toEqual({ ...advancedOf(FULL), units: FULL.units })
+  })
+
+  it("adds the enemy's supply network (routes, deliveries, factories) without its stock", () => {
+    const view = gmView(FULL, 'full', new Set(['enemySupply']))
+    expect(view.supply!.red).toEqual({ factories: FULL.supply!.red.factories, routes: FULL.supply!.red.routes, deliveries: FULL.supply!.red.deliveries })
+    expect(view.sides).toEqual({ blue: FULL.sides!.blue })
+    expect(view.units).toEqual(advancedOf(FULL).units)
+  })
+
+  it("adds the enemy's stock and production (sides and supply) without its network", () => {
+    const view = gmView(FULL, 'full', new Set(['enemyResources']))
+    expect(view.sides).toEqual(FULL.sides)
+    expect(view.supply!.red).toEqual({ stock: 20, per_hour: 3 })
+    expect(view.supply!.blue).toEqual(FULL.supply!.blue)
+    expect(view.units).toEqual(advancedOf(FULL).units)
+  })
+
+  it('gives back the whole block with the three extras on', () => {
+    expect(gmView(FULL, 'full', new Set(GM_EXTRAS))).toEqual(FULL)
+  })
+
+  it('follows player_side: red players make blue the enemy', () => {
+    const red = { ...FULL, player_side: 'red' } as CampaignSitac
+    const view = gmView(red, 'full', none)
+    expect(Object.keys(view.sides!)).toEqual(['red'])
+    expect(Object.keys(view.supply!)).toEqual(['red'])
+    expect(view.units!.map((u) => u.group)).toEqual(['B1', 'seen', 'hidden', 'unknown'])
+  })
+
+  it('never touches the advanced and public views, whatever the extras', () => {
+    expect(gmView(FULL, 'advanced', new Set(GM_EXTRAS))).toBe(FULL)
+    expect(gmView(FULL, 'public', new Set(GM_EXTRAS))).toBe(FULL)
   })
 })
