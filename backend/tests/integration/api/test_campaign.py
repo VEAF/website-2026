@@ -3,14 +3,17 @@
 from unittest.mock import patch
 
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
 import pytest
 from httpx import AsyncClient
+from jose import jwt
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.jwt import create_access_token
+from app.config import settings
 from app.models.discord_role_mapping import DiscordRoleMapping
 from app.services import dcsbot as dcsbot_service
 from app.services import discord_role_sync
@@ -146,6 +149,79 @@ async def test_role_only_in_the_token_does_not_grant_the_full_view(client: Async
 
     # THEN
     assert resp.json()["view"] == "public"
+
+
+def _token(user_id: int, *, minutes: int, kind: str = "access") -> str:
+    payload = {"sub": str(user_id), "roles": [], "exp": datetime.now(UTC) + timedelta(minutes=minutes), "type": kind}
+    return jwt.encode(payload, settings.JWT_SECRET.get_secret_value(), algorithm=settings.JWT_ALGORITHM)
+
+
+async def _game_master(db: AsyncSession):
+    user = UserFactory.build(roles="ROLE_USER,ROLE_CAMPAIGN_GAMEMASTER")
+    await _save(db, user)
+    return user
+
+
+@pytest.mark.parametrize("which", ["expired", "garbage", "refresh_token", "unknown_user"])
+async def test_a_bad_token_is_a_401_not_a_silent_public_view(client: AsyncClient, db_session: AsyncSession, bot, which):
+    # GIVEN: the full-screen tab of a game master, 15 minutes later (or any token the server cannot honour)
+    user = await _game_master(db_session)
+    token = {
+        "expired": _token(user.id, minutes=-1),
+        "garbage": "not-a-jwt",
+        "refresh_token": _token(user.id, minutes=60, kind="refresh"),
+        "unknown_user": _token(987654, minutes=15),
+    }[which]
+
+    # WHEN
+    resp = await client.get(f"/api/dcsbot/campaigns/{KEY}", headers={"Authorization": f"Bearer {token}"})
+
+    # THEN: a 401 the client's interceptor refreshes, and the bot was never asked for a lower view
+    assert resp.status_code == 401
+    assert bot == []
+
+
+async def test_a_disabled_account_with_a_valid_token_is_a_401(client: AsyncClient, db_session: AsyncSession, bot):
+    # GIVEN
+    user = UserFactory.build(roles="ROLE_CAMPAIGN_GAMEMASTER", disabled=True)
+    await _save(db_session, user)
+
+    # WHEN
+    resp = await client.get(f"/api/dcsbot/campaigns/{KEY}", headers=_auth(user))
+
+    # THEN
+    assert resp.status_code == 401
+
+
+async def test_no_token_stays_anonymous_and_public(client: AsyncClient, bot):
+    # WHEN
+    resp = await client.get(f"/api/dcsbot/campaigns/{KEY}")
+
+    # THEN
+    assert resp.status_code == 200
+    assert resp.json()["view"] == "public"
+
+
+async def test_a_fresh_token_after_refresh_gives_the_full_view_back(client: AsyncClient, db_session: AsyncSession, bot):
+    # GIVEN: the expired token is refused, then the refreshed one is sent
+    user = await _game_master(db_session)
+    stale = {"Authorization": f"Bearer {_token(user.id, minutes=-1)}"}
+    expired = await client.get(f"/api/dcsbot/campaigns/{KEY}", headers=stale)
+
+    # WHEN
+    resp = await client.get(f"/api/dcsbot/campaigns/{KEY}", headers=_auth(user))
+
+    # THEN
+    assert expired.status_code == 401
+    assert resp.json()["view"] == "full"
+
+
+async def test_the_campaign_list_keeps_answering_with_a_stale_token(client: AsyncClient, bot):
+    # WHEN: the list needs no user at all
+    resp = await client.get("/api/dcsbot/campaigns", headers={"Authorization": "Bearer not-a-jwt"})
+
+    # THEN
+    assert resp.status_code == 200
 
 
 async def test_views_are_cached_apart(client: AsyncClient, db_session: AsyncSession, bot):

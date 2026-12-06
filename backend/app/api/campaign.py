@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.dependencies import get_optional_user, require_admin
+from app.auth.dependencies import get_user_if_token, require_admin
 from app.database import get_db
 from app.models.dcs import Server
 from app.models.discord_role_mapping import DiscordRoleMapping
@@ -63,7 +63,7 @@ async def list_campaigns(db: AsyncSession = Depends(get_db)):
 
 
 @router.get("/dcsbot/campaigns/{key:path}", response_model=CampaignSitacOut)
-async def get_campaign(key: str, user: User | None = Depends(get_optional_user)):
+async def get_campaign(key: str, user: User | None = Depends(get_user_if_token)):
     # No `view` parameter on purpose: a visitor cannot ask for more than their role gives
     view = view_for(user)
     try:
