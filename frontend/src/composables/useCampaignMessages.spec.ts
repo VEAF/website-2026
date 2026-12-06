@@ -9,6 +9,18 @@ describe('campaign messages', () => {
     for (const how of DELIVERY_HOWS) expect(t(`how.${how}`, {}, 'MISSING')).not.toBe('MISSING')
   })
 
+  it('names a timer "minuteur" in French and "timer" in English', () => {
+    expect(useCampaignMessages('fr').t('how.timer')).toBe('Minuteur (aucun véhicule)')
+    expect(useCampaignMessages('en').t('how.timer')).toBe('Timer (no vehicle)')
+  })
+
+  it.each(CAMPAIGN_LOCALES)('names each view level in %s', (locale) => {
+    const { t } = useCampaignMessages(locale)
+    const labels = ['public', 'advanced', 'full'].map((v) => t(`level.${v}`, {}, 'MISSING'))
+    expect(labels).not.toContain('MISSING')
+    expect(new Set(labels).size).toBe(3)
+  })
+
   it('never calls a timer a convoy', () => {
     for (const locale of CAMPAIGN_LOCALES) {
       const { t } = useCampaignMessages(locale)

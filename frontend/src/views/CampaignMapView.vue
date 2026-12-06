@@ -85,8 +85,20 @@ watch(
   <div v-if="fullscreen" class="relative h-screen w-screen" data-testid="campaign-fullscreen">
     <CampaignMap v-if="data" :sitac="data.sitac" fullscreen />
     <div v-if="loading" class="absolute inset-0 flex items-center justify-center text-gray-500">{{ t('loading') }}</div>
-    <div v-else-if="error" class="absolute left-1/2 top-3 z-[1000] -translate-x-1/2 card py-2 text-sm text-amber-800 bg-amber-50">
-      {{ error }}
+    <!-- the level the server granted, and the same freshness lines as the page, over the map -->
+    <div v-else class="absolute left-1/2 top-3 z-[1000] -translate-x-1/2 flex flex-col items-center gap-1 text-sm">
+      <span v-if="data" class="rounded bg-white/90 px-2 py-0.5 text-xs text-gray-700 shadow" data-testid="view-level">
+        <i class="fa-solid fa-lock mr-1"></i>{{ t(`level.${data.view}`, {}, data.view) }}
+      </span>
+      <div v-if="error" class="rounded bg-amber-50 px-3 py-1 text-amber-800 shadow" data-testid="refresh-error">
+        {{ error }}<template v-if="data?.updated_at"> · {{ t('updatedAt', { date: formatDate(data.updated_at) }) }}</template>
+      </div>
+      <div v-if="data && state === 'stopped'" class="rounded bg-amber-50 px-3 py-1 text-amber-800 shadow" data-testid="freshness">
+        <i class="fa-solid fa-power-off mr-1"></i>{{ t('stopped', { date: formatDate(data.updated_at) }) }}
+      </div>
+      <div v-else-if="data && state === 'stale'" class="rounded bg-amber-50 px-3 py-1 text-amber-800 shadow" data-testid="freshness">
+        <i class="fa-solid fa-clock mr-1"></i>{{ t('stale', { age: formatAge(data.age_seconds) }) }}
+      </div>
     </div>
   </div>
   <div v-else>
@@ -118,7 +130,7 @@ watch(
 
       <CampaignMap :sitac="data.sitac" :fullscreen-href="fullscreenHref" />
 
-      <p class="text-xs text-gray-500 mt-2">
+      <p class="text-xs text-gray-500 mt-2" data-testid="view-level">
         <i class="fa-solid fa-lock mr-1"></i>{{ t(data.view === 'public' ? 'publicView' : data.view === 'advanced' ? 'advancedView' : 'fullView') }}
       </p>
 

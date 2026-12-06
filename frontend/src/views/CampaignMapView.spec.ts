@@ -92,4 +92,43 @@ describe('CampaignMapView', () => {
     await flushPromises()
     expect(getCampaign).toHaveBeenCalledTimes(2)
   })
+
+  it.each([
+    ['public', 'Vue publique'],
+    ['advanced', 'Vue avancée'],
+    ['full', 'Vue maître de jeu'],
+  ] as const)('labels the level the server returned (%s) on the full-screen map', async (view, label) => {
+    vi.mocked(getCampaign).mockResolvedValue({ ...DATA, view })
+    const wrapper = await mountAt(`/campaign/${encodeURIComponent(KEY)}/fullscreen`)
+
+    expect(wrapper.find('[data-testid="view-level"]').text()).toBe(label)
+  })
+
+  it('labels the level on the normal page too', async () => {
+    vi.mocked(getCampaign).mockResolvedValue({ ...DATA, view: 'public' })
+    const wrapper = await mountAt(`/campaign/${encodeURIComponent(KEY)}`)
+
+    expect(wrapper.find('[data-testid="view-level"]').text()).toContain('Vue publique')
+  })
+
+  it('says the data is frozen on the full-screen map, like the page', async () => {
+    vi.mocked(getCampaign).mockResolvedValue({ ...DATA, stale: true, age_seconds: 600 })
+    const wrapper = await mountAt(`/campaign/${encodeURIComponent(KEY)}/fullscreen`)
+
+    expect(wrapper.find('[data-testid="freshness"]').text()).toContain('Données figées')
+    expect(wrapper.find('[data-testid="freshness"]').text()).toContain('10 min')
+  })
+
+  it('keeps the last map and says the refresh failed on the full-screen map', async () => {
+    const wrapper = await mountAt(`/campaign/${encodeURIComponent(KEY)}/fullscreen`)
+    expect(wrapper.find('[data-testid="refresh-error"]').exists()).toBe(false)
+
+    vi.mocked(getCampaign).mockRejectedValue(new Error('network'))
+    vi.advanceTimersByTime(30_000)
+    await flushPromises()
+
+    expect(wrapper.findComponent({ name: 'CampaignMap' }).exists()).toBe(true)
+    expect(wrapper.find('[data-testid="refresh-error"]').text()).toContain('Le bot DCS a renvoyé une erreur.')
+    expect(wrapper.find('[data-testid="refresh-error"]').text()).toContain('Sauvegarde du')
+  })
 })
