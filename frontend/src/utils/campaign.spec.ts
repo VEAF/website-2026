@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildMapModel, formatDuration, freshnessState } from '@/utils/campaign'
+import { DELIVERY_ICONS, buildMapModel, etaIsEstimate, formatDuration, freshnessState, isCutOff } from '@/utils/campaign'
 import type { CampaignSitac } from '@/types/campaign'
 import realPublic from './fixtures/northern-syria-public.json'
 import realFull from './fixtures/northern-syria-full.json'
@@ -145,8 +145,18 @@ describe('units and supply (advanced pilot and above)', () => {
         stock: 120.4,
         per_hour: 3,
         factories: [{ zone: 'Kafr Naya', standing: 2, total: 3 }],
-        routes: [{ zone: 'Minakh', source: 'Incirlik', kind: 'road', delay: 900 }],
-        deliveries: [{ zone: 'Minakh', source: 'Incirlik', how: 'convoy', phase: 'road', eta: 600, points: [[36.1, 36.2], [36.5, 36.9]] }],
+        routes: [
+          { zone: 'Minakh', source: 'Incirlik', kind: 'factory', delay: 900 },
+          { zone: 'Tabqa', cut_off: true },
+        ],
+        // the shape the bot's advanced view sends (VMCT `sitacSupply`): `route` is the path, `cost` the points paid
+        deliveries: [
+          { zone: 'Minakh', source: 'Incirlik', how: 'convoy', phase: 'on_road', eta: 600, cost: 40, route: [[36.1, 36.2], [36.5, 36.9]] },
+          { zone: 'Minakh', source: 'Incirlik', how: 'staged', phase: 'staged', cost: 40, route: [[36.2, 36.3]] },
+          { zone: 'Tabqa', source: 'Incirlik', how: 'helicopter', phase: 'in_the_air', eta: 300, cost: 25, route: [[36.0, 36.0], [36.6, 37.0]] },
+          { zone: 'Minakh', source: 'Minakh', how: 'timer', phase: 'waiting_delay', eta: 120, cost: 10, route: [[36.5, 36.9], [36.5, 36.9]] },
+          { zone: 'Minakh', how: 'convoy', phase: 'waiting_calm', route: 'not a path' } as never,
+        ],
       },
     },
   }
@@ -161,12 +171,37 @@ describe('units and supply (advanced pilot and above)', () => {
     expect(model.zones[0].mgrs).toBe('37S BA 1234 5678')
   })
 
-  it('reads supply per side, blue first, with the delivery path', () => {
+  it('reads supply per side, blue first, with the delivery path taken from `route`', () => {
     const model = buildMapModel(sitac)
 
     expect(model.supply.map((s) => s.side)).toEqual(['blue', 'red'])
     expect(model.supply[0].routes[0].delay).toBe(900)
-    expect(model.supply[0].deliveries[0]).toMatchObject({ phase: 'road', eta: 600, path: [[36.1, 36.2], [36.5, 36.9]] })
+    const [convoy, staged, helicopter, timer, bad] = model.supply[0].deliveries
+    expect(convoy).toMatchObject({ phase: 'on_road', eta: 600, cost: 40, path: [[36.1, 36.2], [36.5, 36.9]] })
+    expect(staged.path).toEqual([[36.2, 36.3]])
+    expect(helicopter).toMatchObject({ how: 'helicopter', cost: 25, path: [[36.0, 36.0], [36.6, 37.0]] })
+    expect(timer.path).toHaveLength(2)
+    expect(bad.path).toEqual([])
+  })
+
+  it('ignores the old `points` key: it is not a path', () => {
+    const old = { supply: { blue: { deliveries: [{ zone: 'Minakh', points: [[36.1, 36.2], [36.5, 36.9]] }] } } } as unknown as CampaignSitac
+    expect(buildMapModel(old).supply[0].deliveries[0].path).toEqual([])
+  })
+
+  it('marks a cut-off route as cut off, with no source or delay', () => {
+    const route = buildMapModel(sitac).supply[0].routes[1]
+    expect(isCutOff(route)).toBe(true)
+    expect(isCutOff(buildMapModel(sitac).supply[0].routes[0])).toBe(false)
+  })
+
+  it('tells a timer from a convoy, and calls only a road convoy eta an estimate', () => {
+    expect(DELIVERY_ICONS.timer).not.toBe(DELIVERY_ICONS.convoy)
+    expect(DELIVERY_ICONS.helicopter).toBe('fa-helicopter')
+    expect(etaIsEstimate({ how: 'convoy' })).toBe(true)
+    expect(etaIsEstimate({ how: 'timer' })).toBe(false)
+    expect(etaIsEstimate({ how: 'helicopter' })).toBe(false)
+    expect(etaIsEstimate({ how: 'staged' })).toBe(false)
   })
 
   it('has no units and no supply when the view does not carry them', () => {

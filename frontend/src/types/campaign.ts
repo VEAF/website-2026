@@ -106,20 +106,24 @@ export interface CampaignUnit {
   route?: LatLon[] // convoys
 }
 
+// A zone no source reaches comes as `{ zone, cut_off: true }`, with no source, kind or delay
 export interface CampaignSupplyRoute {
   zone?: string
   source?: string
   kind?: string
-  delay?: number
+  delay?: number // seconds
+  cut_off?: boolean
 }
 
+// `how`: convoy, staged, helicopter or timer; `phase`: waiting_calm, waiting_delay, staged, on_road, in_the_air, landed
 export interface CampaignSupplyDelivery {
   zone?: string
   source?: string
   how?: string
   phase?: string
-  eta?: number
-  points?: unknown
+  eta?: number // seconds
+  cost?: number // resource points paid for the delivery
+  route?: unknown // its path as [lat, lon] pairs (one point for a staged convoy)
 }
 
 export interface CampaignSideSupply {

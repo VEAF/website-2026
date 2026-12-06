@@ -5,6 +5,7 @@ import type {
   CampaignData,
   CampaignSideSupply,
   CampaignSupplyDelivery,
+  CampaignSupplyRoute,
   CampaignSitac,
   CampaignZone,
   LatLon,
@@ -37,7 +38,29 @@ export const UNIT_ICONS: Record<string, string> = {
   plane: 'fa-plane',
 }
 
-const KIND_RADIUS: Record<string, number> = { airfield: 5000, outpost: 3000, factory: 3000, depot: 3000 }
+// How a supply travels (VMCT `sitacSupply`): a road convoy, a staged convoy standing in view, a supply
+// helicopter, or a timer (nothing physical exists, only the delay: never drawn or named as a convoy)
+export const DELIVERY_HOWS = ['convoy', 'staged', 'helicopter', 'timer'] as const
+export const DELIVERY_PHASES = ['waiting_calm', 'waiting_delay', 'staged', 'on_road', 'in_the_air', 'landed'] as const
+
+export const DELIVERY_ICONS: Record<string, string> = {
+  convoy: 'fa-truck-moving',
+  staged: 'fa-truck-ramp-box',
+  helicopter: 'fa-helicopter',
+  timer: 'fa-hourglass-half',
+}
+
+/** A road convoy's `eta` is a straight line from its lead vehicle to the zone: an estimate, said "about". */
+export function etaIsEstimate(delivery: Pick<CampaignSupplyDelivery, 'how'>): boolean {
+  return delivery.how === 'convoy'
+}
+
+/** A zone no source reaches: listed as a route with `cut_off`, and no source or delay. */
+export function isCutOff(route: CampaignSupplyRoute): boolean {
+  return route?.cut_off === true
+}
+
+const KIND_RADIUS:Record<string, number> = { airfield: 5000, outpost: 3000, factory: 3000, depot: 3000 }
 
 export function sideColor(side?: string | null): string {
   return SIDE_COLORS[side ?? ''] ?? SIDE_COLORS.neutral
@@ -231,7 +254,7 @@ export function buildMapModel(sitac: CampaignSitac | null | undefined): MapModel
       routes: list<NonNullable<CampaignSideSupply['routes']>[number]>(v.routes),
       deliveries: list<NonNullable<CampaignSideSupply['deliveries']>[number]>(v.deliveries).map((d) => ({
         ...d,
-        path: toPoints(d?.points),
+        path: toPoints(d?.route),
       })),
     }))
 

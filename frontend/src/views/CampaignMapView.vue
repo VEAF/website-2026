@@ -4,7 +4,15 @@ import axios from 'axios'
 import { getCampaign } from '@/api/campaign'
 import CampaignMap from '@/components/campaign/CampaignMap.vue'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
-import { buildMapModel, formatDuration, freshnessState, sideColor } from '@/utils/campaign'
+import {
+  DELIVERY_ICONS,
+  buildMapModel,
+  etaIsEstimate,
+  formatDuration,
+  freshnessState,
+  isCutOff,
+  sideColor,
+} from '@/utils/campaign'
 import type { CampaignData } from '@/types/campaign'
 
 const props = defineProps<{ campaignKey: string }>()
@@ -114,19 +122,29 @@ watch(
           <p v-if="s.routes.length === 0" class="text-sm text-gray-500 mb-2">{{ t('noRoute') }}</p>
           <ul v-else class="text-sm space-y-1 mb-2">
             <li v-for="(r, i) in s.routes" :key="i">
-              {{ [r.source, r.zone].filter(Boolean).join(' → ') }}
-              <span v-if="r.kind" class="text-gray-500">({{ r.kind }})</span>
-              <span v-if="r.delay != null" class="text-gray-500"> · {{ t('delay', { t: formatDuration(r.delay) }) }}</span>
+              <template v-if="isCutOff(r)">
+                {{ r.zone }}
+                <span class="text-red-700"><i class="fa-solid fa-link-slash mx-1"></i>{{ t('cutOff') }}</span>
+              </template>
+              <template v-else>
+                {{ [r.source, r.zone].filter(Boolean).join(' → ') }}
+                <span v-if="r.kind" class="text-gray-500">({{ t(`kind.${r.kind}`, {}, r.kind) }})</span>
+                <span v-if="r.delay != null" class="text-gray-500"> · {{ t('delay', { t: formatDuration(r.delay) }) }}</span>
+              </template>
             </li>
           </ul>
           <h3 class="text-sm font-semibold">{{ t('supplyDeliveries') }}</h3>
           <p v-if="s.deliveries.length === 0" class="text-sm text-gray-500">{{ t('noDelivery') }}</p>
           <ul v-else class="text-sm space-y-1">
             <li v-for="(d, i) in s.deliveries" :key="i">
+              <i v-if="d.how" :class="['fa-solid mr-1 text-gray-500', DELIVERY_ICONS[d.how] ?? 'fa-box']"></i>
               {{ [d.source, d.zone].filter(Boolean).join(' → ') }}
-              <span v-if="d.how" class="text-gray-500">({{ d.how }})</span>
-              <span v-if="d.phase" class="text-gray-500"> · {{ t('phase', { p: d.phase }) }}</span>
-              <span v-if="d.eta != null" class="text-gray-500"> · {{ t('eta', { t: formatDuration(d.eta) }) }}</span>
+              <span v-if="d.how" class="text-gray-500">({{ t(`how.${d.how}`, {}, d.how) }})</span>
+              <span v-if="d.phase" class="text-gray-500"> · {{ t(`phase.${d.phase}`, {}, d.phase) }}</span>
+              <span v-if="d.cost != null" class="text-gray-500"> · {{ t('cost', { n: Math.round(d.cost) }) }}</span>
+              <span v-if="d.eta != null" class="text-gray-500">
+                · {{ t(etaIsEstimate(d) ? 'etaAbout' : 'eta', { t: formatDuration(d.eta) }) }}</span
+              >
             </li>
           </ul>
         </div>

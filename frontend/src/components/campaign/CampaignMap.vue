@@ -6,7 +6,7 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import type { CampaignSitac } from '@/types/campaign'
-import { KIND_ICONS, UNIT_ICONS, buildMapModel, sideColor, zoneRadius } from '@/utils/campaign'
+import { DELIVERY_ICONS, KIND_ICONS, UNIT_ICONS, buildMapModel, sideColor, zoneRadius } from '@/utils/campaign'
 import { formatDms, mgrsAsWritten } from '@/utils/coordinates'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 
@@ -186,12 +186,34 @@ function draw() {
       .addTo(groups.convoys)
   })
 
-  // Deliveries on their way: the points the bot gives, drawn when it gives any
+  // Deliveries on their way, along their `route` (only present when the view carries `supply`): a line
+  // for a path, a marker for a single point (a staged convoy). A timer moves nothing: thin dotted line.
   model.supply.forEach((side) =>
     side.deliveries.forEach((d) => {
+      const color = sideColor(side.side)
+      const tooltip = [
+        [d.source, d.zone].filter(Boolean).join(' → '),
+        [d.how ? t(`how.${d.how}`, {}, d.how) : '', d.phase ? t(`phase.${d.phase}`, {}, d.phase) : '']
+          .filter(Boolean)
+          .join(' · '),
+      ]
+        .filter(Boolean)
+        .map(escapeHtml)
+        .join('<br>')
+      const timer = d.how === 'timer'
       if (d.path.length >= 2)
-        L.polyline(d.path, { color: sideColor(side.side), weight: 3, opacity: 0.8, dashArray: '10, 6' })
-          .bindTooltip(escapeHtml([d.source, d.zone].filter(Boolean).join(' → ')))
+        L.polyline(d.path, {
+          color,
+          weight: timer ? 2 : 3,
+          opacity: timer ? 0.6 : 0.8,
+          dashArray: timer ? '1, 8' : '10, 6',
+        })
+          .bindTooltip(tooltip)
+          .addTo(groups.supply)
+      // a path's ends are not where the vehicle is: only a single point gets a marker
+      else if (d.path.length === 1)
+        L.marker(d.path[0], { icon: icon(DELIVERY_ICONS[d.how ?? ''] ?? 'fa-box', color) })
+          .bindTooltip(tooltip)
           .addTo(groups.supply)
     }),
   )
