@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.jwt import create_access_token
 from app.models.content import MenuItem
 from app.models.radio import RadioBan
+from app.models.user import User
 from tests.factories import AdminFactory, MenuItemFactory, UserFactory
 
 
@@ -100,6 +101,18 @@ async def test_radio_item_is_hidden_from_everyone_else_even_at_level_all(client:
     assert await _labels(client) == ["Serveurs"]
     assert await _labels(client, member) == ["Serveurs"]
     assert await _labels(client, banned) == ["Serveurs"]
+
+
+@pytest.mark.asyncio
+async def test_radio_item_ignores_the_restriction_level(client: AsyncClient, db_session: AsyncSession):
+    # GIVEN a radio item restricted to members, and a guest holding the radio role
+    await _create_menu_item(
+        db_session, label="Radio", type=MenuItem.TYPE_RADIO, link=None, restriction=MenuItem.LEVEL_MEMBER
+    )
+    guest = await _user(db_session, roles="ROLE_USER,ROLE_RADIO", status=User.STATUS_GUEST)
+
+    # WHEN / THEN
+    assert await _labels(client, guest) == ["Radio"]
 
 
 @pytest.mark.asyncio

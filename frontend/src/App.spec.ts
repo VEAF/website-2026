@@ -1,17 +1,23 @@
 // @vitest-environment happy-dom
-import { describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { reactive } from 'vue'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { campaignRoutes } from '@/router/campaignRoutes'
 import App from '@/App.vue'
 
 // The frame's own data is not under test: stores and version check do nothing
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isAuthenticated: false, fetchUser: vi.fn() }) }))
-vi.mock('@/stores/menu', () => ({ useMenuStore: () => ({ fetchMenu: vi.fn() }) }))
+const auth = reactive({ isAuthenticated: false, user: null as { id: number } | null, canSendRadio: false, fetchUser: vi.fn() })
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
+const menu = { fetchMenu: vi.fn() }
+vi.mock('@/stores/menu', () => ({ useMenuStore: () => menu }))
 vi.mock('@/stores/header', () => ({ useHeaderStore: () => ({ startPolling: vi.fn(), stopPolling: vi.fn() }) }))
 vi.mock('@/composables/useVersionCheck', () => ({
   useVersionCheck: () => ({ startVersionCheck: vi.fn(), stopVersionCheck: vi.fn() }),
 }))
+
+// Each mounted App watches the user: unmount it, or the next test counts its reloads too
+enableAutoUnmount(afterEach)
 
 const KEY = encodeURIComponent('foothold2_server@Bouclier de l_Oronte')
 
@@ -51,5 +57,30 @@ describe('site frame', () => {
     expect(wrapper.find('.site-footer').exists()).toBe(false)
     expect(wrapper.find('main').classes()).not.toContain('page-container')
     expect(wrapper.find('.page').exists()).toBe(true)
+  })
+})
+
+describe('menu reload', () => {
+  beforeEach(() => {
+    menu.fetchMenu.mockClear()
+    Object.assign(auth, { user: null, canSendRadio: false })
+  })
+
+  it('reloads the menu on login, on logout and when the radio right changes', async () => {
+    await mountAt('/campaign')
+    expect(menu.fetchMenu).toHaveBeenCalledTimes(1)
+
+    auth.user = { id: 7 } // login
+    await flushPromises()
+    expect(menu.fetchMenu).toHaveBeenCalledTimes(2)
+
+    auth.canSendRadio = true // e.g. a ban lifted, seen by the next /users/me
+    await flushPromises()
+    expect(menu.fetchMenu).toHaveBeenCalledTimes(3)
+
+    auth.user = null // logout
+    auth.canSendRadio = false
+    await flushPromises()
+    expect(menu.fetchMenu).toHaveBeenCalledTimes(4)
   })
 })

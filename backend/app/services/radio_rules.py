@@ -68,7 +68,7 @@ async def active_ban(db: AsyncSession, user_id: int) -> RadioBan | None:
 async def may_send_radio(db: AsyncSession, user: User | None) -> bool:
     """Whether the user may send radio messages now: role and active ban.
 
-    The ban is only looked up for a non-admin holding the role: the menu asks on every page.
+    The ban is only looked up for a non-admin holding the role: the menu asks too, for every visitor.
     """
     if user is None:
         return False

@@ -18,14 +18,13 @@ router = APIRouter(prefix="/menu", tags=["menu"])
 async def build_menu_tree(
     items: list[MenuItem], user: User | None, checker: PageAccessChecker, *, radio: bool
 ) -> list[MenuItemOut]:
-    """`radio`: whether the user may send radio messages (the Radio item needs it, whatever its level)."""
+    """`radio`: whether the user may send radio messages. The Radio item depends on it alone, not on its level."""
     result = []
     for item in items:
         if not item.enabled or item.type in MenuItem.RETIRED_TYPES:
             continue
-        if not is_granted_to_level(user, item.restriction):
-            continue
-        if item.type == MenuItem.TYPE_RADIO and not radio:
+        allowed = radio if item.type == MenuItem.TYPE_RADIO else is_granted_to_level(user, item.restriction)
+        if not allowed:
             continue
         # Never show a link to a page the user cannot open (disabled, level or Discord role)
         if item.page is not None and not (item.page.enabled and await checker.can_open(item.page)):

@@ -2,6 +2,7 @@
 
 - ADDED radio - servers page: a "Message radio" icon on each server, for users who may send (`ROLE_RADIO` or admin, not banned), opens `/radio?server=<DCS server name>` with that server already picked; an unknown name is ignored
 - ADDED menu - new menu item type "Message radio" (`TYPE_RADIO = 14`) pointing to `/radio`; the backend only sends it to users who may send radio messages, whatever restriction level the item has
+- FIXED menu - the menu reloads on login, logout and when the radio right changes; it was only loaded when the app started, so items for members (or for radio senders) only showed after reloading the page
 - REMOVED campaign - the "Message radio" button of `/campaign`: that page is rarely shown (the menu opens the map directly) and the radio serves every VMCT mission, not only the campaign
 - ADDED radio - "Message radio" page (`/radio`, reached from the servers page and from a menu item): a typed message (DCS server, one or more frequencies with AM/FM, coalition, text up to 1000 characters, optional voice) is spoken on SRS by the VEAF SRS gateway (`POST /say`, channel `web`); the SRS port comes from the server's SRS extension in DCSServerBot; the gateway's refusals become clear messages (queue full, SRS server not connected...)
 - ADDED roles - new `ROLE_RADIO` (sending radio messages; `ROLE_ADMIN` includes it), given by hand or from a Discord role in Administration > Rôles Discord
