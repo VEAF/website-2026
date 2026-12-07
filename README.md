@@ -173,6 +173,21 @@ The `/campaign` page draws the dynamic campaign map from the DCSServerBot `campa
 
 ---
 
+## Radio messages (SRS gateway)
+
+The `/radio` page ("Message radio") sends a typed message that the VEAF SRS gateway ([VEAF/VEAF-SRS-Gateway](https://github.com/VEAF/VEAF-SRS-Gateway), contract in its `docs/API.md`) speaks on SRS with a synthetic voice.
+There is no microphone and no SRS client in the browser: the site only calls the gateway's `POST /say` on its `web` channel.
+
+- **Who can send**: users holding `ROLE_RADIO`; `ROLE_ADMIN` includes it. Everyone else gets a `403` and does not see the page or its link (a "Message radio" button on the `/campaign` page; an admin can also add a menu item pointing to `/radio`).
+- **Giving the role**: by hand (Administration > Utilisateurs, role "Radio : envoyer des messages sur SRS") or from Discord (Administration > Rôles Discord, a row mapping a Discord role id to `ROLE_RADIO`). As for the campaign roles, a role listed in the Discord table is managed by Discord: granted or removed at login and every hour.
+- **The form**: DCS server, one to ten frequencies in MHz each with AM or FM, coalition (Tous = 0, the default, heard by everyone; Rouge = 1; Bleu = 2), text (1000 characters at most), optional Piper voice name (the gateway's default when empty; an unknown voice is refused by the gateway).
+- **Server -> SRS port**: read from DCSServerBot (`/serverapi/servers`, cached 2 min): the `SRS` extension of each server gives `host:port`, and the port becomes the gateway's `srs_port`. Only servers listing an SRS extension can be chosen, so a stopped DCS server is not offered. The page names a server; the backend reads its port again on send.
+- **Answers**: the gateway's `202` gives an id and `queued` (messages ahead on the same frequencies). Its refusals become a French message: `400` refused (with the gateway's reason), `413` text too long, `429` queue full on that server (try again later), `503` SRS server not connected to the gateway; `401` (wrong key), `404` (port unknown to the gateway), another code or an unreachable gateway become a `502` "tell an administrator" (never a `401`, which the page would read as its own expired session).
+- **Log**: every message handed to the gateway is stored in `radio_message` (author and nickname, date, DCS server, SRS port, frequencies, coalition, text, voice, gateway code and id, gateway reason), whatever the answer. Administration > Messages radio lists it, newest first.
+- **Configuration**: `SRS_GATEWAY_URL` and `SRS_GATEWAY_KEY` (sent as `X-API-Key`). If either is empty, the feature is off: `/api/radio/*` answers `503` and the page shows that radio is not configured instead of the form.
+
+---
+
 ## Environment variables
 
 See `backend/.env.dist` for the full list. Essential variables:
@@ -188,3 +203,5 @@ See `backend/.env.dist` for the full list. Essential variables:
 | `DISCORD_REDIRECT_URI` | Discord OAuth2 redirect URI (must match Discord Developer Portal) |
 | `DISCORD_BOT_TOKEN` | Discord bot token (for voice channel display) |
 | `DISCORD_GUILD_ID` | Discord server (guild) ID (for voice channel display) |
+| `SRS_GATEWAY_URL` | VEAF SRS gateway base URL (radio messages); empty = feature off |
+| `SRS_GATEWAY_KEY` | VEAF SRS gateway API key, sent as `X-API-Key`; empty = feature off |
