@@ -52,37 +52,57 @@ export function conjWindow(len: number): Float32Array {
   return w
 }
 
-// In-place radix-2 complex FFT
-function fft(re: Float64Array, im: Float64Array) {
-  const n = re.length
-  for (let i = 1, j = 0; i < n; i++) {
-    let bit = n >> 1
-    for (; j & bit; bit >>= 1) j ^= bit
-    j ^= bit
-    if (i < j) {
-      ;[re[i], re[j]] = [re[j], re[i]]
-      ;[im[i], im[j]] = [im[j], im[i]]
+// In-place radix-2 complex FFT, tables computed once per size
+class Fft {
+  private readonly rev: Uint32Array
+  private readonly cos: Float64Array
+  private readonly sin: Float64Array
+
+  constructor(private readonly n: number) {
+    const bits = Math.log2(n)
+    this.rev = new Uint32Array(n)
+    for (let i = 0; i < n; i++) {
+      let r = 0
+      for (let b = 0; b < bits; b++) r |= ((i >> b) & 1) << (bits - 1 - b)
+      this.rev[i] = r
+    }
+    this.cos = new Float64Array(n / 2)
+    this.sin = new Float64Array(n / 2)
+    for (let k = 0; k < n / 2; k++) {
+      this.cos[k] = Math.cos((-2 * Math.PI * k) / n)
+      this.sin[k] = Math.sin((-2 * Math.PI * k) / n)
     }
   }
-  for (let len = 2; len <= n; len <<= 1) {
-    const ang = (-2 * Math.PI) / len
-    const wr = Math.cos(ang)
-    const wi = Math.sin(ang)
-    for (let i = 0; i < n; i += len) {
-      let cr = 1
-      let ci = 0
-      for (let k = 0; k < len / 2; k++) {
-        const a = i + k
-        const b = a + len / 2
-        const xr = re[b] * cr - im[b] * ci
-        const xi = re[b] * ci + im[b] * cr
-        re[b] = re[a] - xr
-        im[b] = im[a] - xi
-        re[a] += xr
-        im[a] += xi
-        const t = cr * wr - ci * wi
-        ci = cr * wi + ci * wr
-        cr = t
+
+  run(re: Float64Array, im: Float64Array) {
+    const n = this.n
+    for (let i = 0; i < n; i++) {
+      const j = this.rev[i]
+      if (i < j) {
+        let t = re[i]
+        re[i] = re[j]
+        re[j] = t
+        t = im[i]
+        im[i] = im[j]
+        im[j] = t
+      }
+    }
+    for (let len = 2; len <= n; len <<= 1) {
+      const half = len >> 1
+      const step = n / len
+      for (let i = 0; i < n; i += len) {
+        for (let k = 0; k < half; k++) {
+          const cr = this.cos[k * step]
+          const ci = this.sin[k * step]
+          const a = i + k
+          const b = a + half
+          const xr = re[b] * cr - im[b] * ci
+          const xi = re[b] * ci + im[b] * cr
+          re[b] = re[a] - xr
+          im[b] = im[a] - xi
+          re[a] += xr
+          im[a] += xi
+        }
       }
     }
   }
@@ -92,6 +112,7 @@ export class SpeexAgc {
   readonly frameSize: number
   private readonly window: Float32Array
   private readonly fftSize: number
+  private readonly fft: Fft
   private readonly weight: Float64Array
   private readonly re: Float64Array
   private readonly im: Float64Array
@@ -132,6 +153,7 @@ export class SpeexAgc {
     let size = 1
     while (size < 2 * n) size <<= 1
     this.fftSize = size
+    this.fft = new Fft(size)
     this.re = new Float64Array(size)
     this.im = new Float64Array(size)
     // Speex loudness_weight at the frequency of each bin of the zero-padded FFT
@@ -200,7 +222,7 @@ export class SpeexAgc {
     re.fill(0)
     im.fill(0)
     for (let i = 0; i < frame.length; i++) re[i] = frame[i]
-    fft(re, im)
+    this.fft.run(re, im)
     const n = this.frameSize
     const scale = 1 / (2 * n * fftSize)
     let weighted = 0

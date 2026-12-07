@@ -10,7 +10,6 @@
 export type FxModulation = 'AM' | 'FM'
 
 export const dbToLinear = (db: number) => Math.pow(10, db / 20)
-export const linearToDb = (lin: number) => 20 * Math.log10(lin)
 
 export interface Filter {
   process(x: number): number
@@ -58,10 +57,18 @@ export class BiQuadFilter implements Filter {
   private x2 = 0
   private y1 = 0
   private y2 = 0
-  private readonly c: [number, number, number, number, number]
+  private readonly b0: number
+  private readonly b1: number
+  private readonly b2: number
+  private readonly a1: number
+  private readonly a2: number
 
   private constructor(aa0: number, aa1: number, aa2: number, b0: number, b1: number, b2: number) {
-    this.c = [b0 / aa0, b1 / aa0, b2 / aa0, aa1 / aa0, aa2 / aa0]
+    this.b0 = b0 / aa0
+    this.b1 = b1 / aa0
+    this.b2 = b2 / aa0
+    this.a1 = aa1 / aa0
+    this.a2 = aa2 / aa0
   }
 
   static lowPass(sampleRate: number, cutoff: number, q: number) {
@@ -87,8 +94,7 @@ export class BiQuadFilter implements Filter {
   }
 
   process(x: number): number {
-    const [b0, b1, b2, a1, a2] = this.c
-    const y = b0 * x + b1 * this.x1 + b2 * this.x2 - a1 * this.y1 - a2 * this.y2
+    const y = this.b0 * x + this.b1 * this.x1 + this.b2 * this.x2 - this.a1 * this.y1 - this.a2 * this.y2
     this.x2 = this.x1
     this.x1 = x
     this.y2 = this.y1
@@ -102,7 +108,8 @@ export class FilterChain implements Filter {
   constructor(private readonly filters: Filter[]) {}
 
   process(x: number): number {
-    for (const f of this.filters) if (x !== 0) x = f.process(x)
+    const filters = this.filters
+    for (let i = 0; i < filters.length; i++) if (x !== 0) x = filters[i].process(x)
     return x
   }
 }
@@ -124,6 +131,7 @@ export class Saturation {
 }
 
 const DC_OFFSET = 1e-25
+const DB_PER_NEPER = 20 / Math.LN10
 
 // Compressor keyed on another signal, attack/release envelope in dB (SRS Dsp/SidechainCompressor.cs).
 // `ratio` follows SRS: gain change = (dB over threshold) * (ratio - 1), so 1.18 lifts loud passages slightly.
@@ -147,12 +155,13 @@ export class SidechainCompressor {
   }
 
   process(side: number, signal: number): number {
-    const key = linearToDb(Math.abs(side) + DC_OFFSET)
+    // 20 log10 and 10^(x/20) through natural log and exp: same values, cheaper
+    const key = DB_PER_NEPER * Math.log(Math.abs(side) + DC_OFFSET)
     const over = Math.max(0, key - this.thresholdDb) + DC_OFFSET
     const coeff = over > this.env ? this.attack : this.release
     this.env = over + coeff * (this.env - over)
     const gr = (this.env - DC_OFFSET) * (this.ratio - 1)
-    return signal * dbToLinear(gr) * this.makeUp
+    return signal * Math.exp(gr / DB_PER_NEPER) * this.makeUp
   }
 }
 
