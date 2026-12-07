@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h } from 'vue'
+import { defineComponent, h, nextTick } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { AxiosError, AxiosHeaders } from 'axios'
-import { useLiveRadio } from '@/composables/useLiveRadio'
+import { AGC_KEY, EFFECTS_KEY, useLiveRadio } from '@/composables/useLiveRadio'
 import type { LiveAudio } from '@/utils/liveRadioAudio'
 
 vi.mock('@/api/radio', () => ({ openLiveRadio: vi.fn() }))
@@ -63,6 +63,9 @@ function fakeAudio() {
     micReady: false,
     play: vi.fn(),
     setRadio: vi.fn(),
+    setBand: vi.fn(),
+    setEffects: vi.fn(),
+    setAgc: vi.fn(),
     startMic: vi.fn(async (cb: (opus: Uint8Array) => void) => {
       onFrame = cb
       audio.micReady = true
@@ -87,6 +90,7 @@ function voice(mask: number, speaker: number): ArrayBuffer {
 let socket: FakeSocket
 let audio: ReturnType<typeof fakeAudio>
 let clock = 0
+const store = new Map<string, string>()
 
 function setup() {
   let live!: ReturnType<typeof useLiveRadio>
@@ -122,6 +126,12 @@ function deferred<T>() {
 describe('useLiveRadio', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    store.clear()
+    // Node's own (empty) `localStorage` global shadows the DOM one here: a plain in-memory one instead
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+    })
     vi.stubGlobal('WebSocket', FakeSocket)
     vi.mocked(openLiveRadio).mockResolvedValue({ ...TICKET })
     clock = 0
@@ -142,6 +152,34 @@ describe('useLiveRadio', () => {
       { type: 'tune', coalition: 0, radios: [{ freq_mhz: 251, modulation: 'AM' }] },
     ])
     expect(audio.setRadio).toHaveBeenCalledWith(0, 0.8, 0)
+    // Noise and NATO tone follow the band
+    expect(audio.setBand).toHaveBeenCalledWith(0, 251, 'AM')
+  })
+
+  it('turns effects and automatic gain on by default, like SRS', async () => {
+    await connected()
+
+    expect(audio.setEffects).toHaveBeenCalledWith(true)
+    expect(audio.setAgc).toHaveBeenCalledWith(true)
+  })
+
+  it('keeps the effects and gain choices in the browser and applies them live', async () => {
+    // GIVEN a listener who turned the effects off last time
+    localStorage.setItem(EFFECTS_KEY, 'off')
+    const { live } = await connected()
+    expect(live.effects.value).toBe(false)
+    expect(audio.setEffects).toHaveBeenCalledWith(false)
+
+    // WHEN they switch the gain off and the effects back on
+    live.agc.value = false
+    live.effects.value = true
+    await nextTick()
+
+    // THEN the audio follows and the browser remembers
+    expect(audio.setAgc).toHaveBeenLastCalledWith(false)
+    expect(audio.setEffects).toHaveBeenLastCalledWith(true)
+    expect(localStorage.getItem(AGC_KEY)).toBe('off')
+    expect(localStorage.getItem(EFFECTS_KEY)).toBe('on')
   })
 
   it("shows the backend's refusal and stays offline", async () => {
@@ -203,8 +241,9 @@ describe('useLiveRadio', () => {
     await live.stopTx()
     audio.encoded(new Uint8Array([0x0b, 6]))
 
-    expect(audio.setTransmitting).toHaveBeenNthCalledWith(1, true)
-    expect(audio.setTransmitting).toHaveBeenNthCalledWith(2, false)
+    // The radio index: SRS's transmit clicks play on it
+    expect(audio.setTransmitting).toHaveBeenNthCalledWith(1, true, 0)
+    expect(audio.setTransmitting).toHaveBeenNthCalledWith(2, false, 0)
     const binary = socket.sent.filter((s) => s instanceof Uint8Array) as Uint8Array[]
     expect(binary.map((b) => [...b])).toEqual([[1, 0, 0x0b, 5]])
     expect(live.txRadio.value).toBeNull()

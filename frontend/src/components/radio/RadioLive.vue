@@ -20,6 +20,8 @@ const {
   txDenied,
   tunedCoalition,
   server: liveServer,
+  effects,
+  agc,
 } = live
 
 const coalitions = [
@@ -130,6 +132,23 @@ onUnmounted(() => {
         Écoutez les fréquences du serveur SRS et parlez-y depuis le navigateur, en alternat. Les pilotes vous
         entendent sous votre indicatif.
       </p>
+
+      <div class="flex flex-wrap gap-4 text-sm">
+        <label
+          class="inline-flex items-center gap-1"
+          title="Filtres, souffle, tonalité FM et clics de début et de fin d'émission, comme dans le client SRS"
+        >
+          <input v-model="effects" type="checkbox" data-test="live-effects" />
+          Effets radio
+        </label>
+        <label
+          class="inline-flex items-center gap-1"
+          title="Ramène chaque voix à un niveau régulier, comme le client SRS"
+        >
+          <input v-model="agc" type="checkbox" data-test="live-agc" />
+          Gain automatique
+        </label>
+      </div>
 
       <div v-if="error" class="text-sm text-red-700 bg-red-50 p-2 rounded" data-test="live-error">{{ error }}</div>
       <div v-if="isLive && !srsConnected" class="text-sm text-amber-800 bg-amber-50 p-2 rounded" data-test="srs-down">

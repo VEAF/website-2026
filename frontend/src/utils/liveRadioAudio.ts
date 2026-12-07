@@ -1,17 +1,27 @@
-// Browser audio of the live radio: Opus decoding per speaker (WebCodecs), one volume and one stereo position per
-// radio (Web Audio), microphone capture and Opus encoding for push-to-talk.
+// Browser audio of the live radio: Opus decoding per speaker (WebCodecs), automatic gain per speaker (speexAgc.ts),
+// radio effects per radio (radioDsp.ts in an AudioWorklet), one volume and one stereo position per radio
+// (Web Audio), microphone capture and Opus encoding for push-to-talk.
 import { FRAME_SAMPLES, Framer, Resampler, SAMPLE_RATE } from '@/utils/liveRadio'
+import type { FxAssets, FxModulation } from '@/utils/radioDsp'
+import type { FxMessage } from '@/utils/radioFxWorklet'
+import { SpeexAgc } from '@/utils/speexAgc'
+import fxWorkletUrl from '@/utils/radioFxWorklet?worker&url'
 
 export interface LiveAudio {
   // One Opus frame from `speaker`, heard on these radios
   play(speaker: number, opus: Uint8Array, radios: number[]): void
   // volume 0..1 (0 = muted), pan -1 (left) .. 1 (right)
   setRadio(index: number, volume: number, pan: number): void
+  // Frequency and modulation of a radio: they set its noise and its NATO tone
+  setBand(index: number, freqMhz: number, modulation: FxModulation): void
+  // Radio effects (filters, noise, tone, clicks) and automatic gain, both on by default like SRS
+  setEffects(on: boolean): void
+  setAgc(on: boolean): void
   // Asks for the microphone once; `onFrame` gets each 40 ms Opus frame while transmitting
   startMic(onFrame: (opus: Uint8Array) => void): Promise<void>
   readonly micReady: boolean
-  // Resolves once the last frame of a transmission went out
-  setTransmitting(on: boolean): Promise<void>
+  // Resolves once the last frame of a transmission went out; `radio` gets SRS's transmit clicks
+  setTransmitting(on: boolean, radio?: number): Promise<void>
   close(): void
 }
 
@@ -21,6 +31,8 @@ const JITTER_S = 0.08
 const MAX_BACKLOG_S = 0.4
 const SPEAKER_IDLE_MS = 30_000
 const FRAME_US = 40_000
+// Start and end clicks and NATO tone of the SRS client (public/audio/srs, GPL-3.0: see the README there)
+const ASSET_DIR = '/audio/srs/'
 
 // Microphone tap: posts each input block to the page while transmitting
 const MIC_WORKLET = `
@@ -41,6 +53,8 @@ registerProcessor('veaf-mic', VeafMic)
 
 interface Speaker {
   decoder: AudioDecoder
+  // Created at the first decoded frame, at its rate
+  agc: SpeexAgc | null
   // Decoded frames come out in order: the radios of each frame, keyed by its timestamp
   radios: Map<number, number[]>
   seq: number
@@ -48,10 +62,24 @@ interface Speaker {
   lastAt: number
 }
 
+interface RadioOutput {
+  // Voice (channel 0) and gate (channel 1) of every speaker heard on this radio
+  input: GainNode
+  // Effects worklet once loaded; before that, channel 0 goes straight to the volume
+  fx: AudioWorkletNode | null
+  split: ChannelSplitterNode
+  gain: GainNode
+  pan: StereoPannerNode
+  band: { freqHz: number; modulation: FxModulation }
+}
+
 export class WebAudioRadio implements LiveAudio {
   private readonly ctx: AudioContext
-  private readonly outputs: { gain: GainNode; pan: StereoPannerNode }[] = []
+  private readonly outputs: RadioOutput[] = []
   private readonly speakers = new Map<number, Speaker>()
+  private effects = true
+  private agc = true
+  private assets: FxAssets | null = null
   private stream: MediaStream | null = null
   private mic: AudioWorkletNode | null = null
   private encoder: AudioEncoder | null = null
@@ -65,19 +93,74 @@ export class WebAudioRadio implements LiveAudio {
     this.ctx = new AudioContext({ latencyHint: 'interactive' })
     // Created on a click: allowed to play
     void this.ctx.resume()
+    void this.loadEffects()
   }
 
   get micReady(): boolean {
     return this.encoder !== null
   }
 
-  private output(index: number) {
+  // Without the worklet or the files, the radio still plays, without effects
+  private async loadEffects() {
+    try {
+      const [, start, end, natoTone] = await Promise.all([
+        this.ctx.audioWorklet.addModule(fxWorkletUrl),
+        this.loadAsset('RADIO_TRANS_START.wav'),
+        this.loadAsset('RADIO_TRANS_END.wav'),
+        this.loadAsset('NATO_TONE.wav'),
+      ])
+      if (this.closed) return
+      this.assets = { start, end, natoTone }
+      this.outputs.forEach((out) => this.attachFx(out))
+    } catch (e) {
+      console.warn('Radio en direct : effets radio indisponibles', e)
+    }
+  }
+
+  private async loadAsset(name: string): Promise<Float32Array> {
+    const res = await fetch(ASSET_DIR + name)
+    if (!res.ok) throw new Error(`${name} : ${res.status}`)
+    // Resampled to the context's rate
+    const buffer = await this.ctx.decodeAudioData(await res.arrayBuffer())
+    return buffer.getChannelData(0)
+  }
+
+  private post(out: RadioOutput, m: FxMessage) {
+    out.fx?.port.postMessage(m)
+  }
+
+  private attachFx(out: RadioOutput) {
+    if (out.fx || !this.assets || this.closed) return
+    const fx = new AudioWorkletNode(this.ctx, 'veaf-radio-fx', {
+      numberOfInputs: 1,
+      numberOfOutputs: 1,
+      channelCount: 2,
+      channelCountMode: 'explicit',
+      channelInterpretation: 'discrete',
+      outputChannelCount: [1],
+    })
+    out.fx = fx
+    this.post(out, { type: 'assets', assets: this.assets })
+    this.post(out, { type: 'radio', ...out.band })
+    this.post(out, { type: 'enabled', on: this.effects })
+    out.input.disconnect()
+    out.input.connect(fx).connect(out.gain)
+  }
+
+  private output(index: number): RadioOutput {
     let out = this.outputs[index]
     if (!out) {
+      const input = this.ctx.createGain()
+      input.channelCount = 2
+      input.channelCountMode = 'explicit'
+      input.channelInterpretation = 'discrete'
+      const split = this.ctx.createChannelSplitter(2)
       const gain = this.ctx.createGain()
       const pan = this.ctx.createStereoPanner()
+      input.connect(split).connect(gain, 0)
       gain.connect(pan).connect(this.ctx.destination)
-      out = this.outputs[index] = { gain, pan }
+      out = this.outputs[index] = { input, fx: null, split, gain, pan, band: { freqHz: 251e6, modulation: 'AM' } }
+      this.attachFx(out)
     }
     return out
   }
@@ -86,6 +169,21 @@ export class WebAudioRadio implements LiveAudio {
     const out = this.output(index)
     out.gain.gain.value = Math.max(0, Math.min(1, volume))
     out.pan.pan.value = Math.max(-1, Math.min(1, pan))
+  }
+
+  setBand(index: number, freqMhz: number, modulation: FxModulation) {
+    const out = this.output(index)
+    out.band = { freqHz: freqMhz * 1e6, modulation }
+    this.post(out, { type: 'radio', ...out.band })
+  }
+
+  setEffects(on: boolean) {
+    this.effects = on
+    for (const out of this.outputs) if (out) this.post(out, { type: 'enabled', on })
+  }
+
+  setAgc(on: boolean) {
+    this.agc = on
   }
 
   private speaker(id: number): Speaker {
@@ -97,6 +195,7 @@ export class WebAudioRadio implements LiveAudio {
         // A broken stream: start again with a fresh decoder on the next frame
         error: () => this.dropSpeaker(id),
       }),
+      agc: null,
       radios: new Map(),
       seq: 0,
       playhead: 0,
@@ -134,11 +233,18 @@ export class WebAudioRadio implements LiveAudio {
       // Chrome hands out 48 kHz whatever the configured rate: read it on every frame
       const samples = new Float32Array(data.numberOfFrames)
       data.copyTo(samples, { planeIndex: 0, format: 'f32-planar' })
-      const buffer = this.ctx.createBuffer(1, samples.length, data.sampleRate)
+      // Per speaker, before the radios, like SRS (one Speex preprocessor per sender)
+      if (this.agc) {
+        if (!s.agc || s.agc.sampleRate !== data.sampleRate) s.agc = new SpeexAgc(data.sampleRate)
+        s.agc.process(samples)
+      }
+      // Channel 1 tells the effects that a transmission is playing (start and end clicks, noise)
+      const buffer = this.ctx.createBuffer(2, samples.length, data.sampleRate)
       buffer.copyToChannel(samples, 0)
+      buffer.getChannelData(1).fill(1)
       const source = this.ctx.createBufferSource()
       source.buffer = buffer
-      for (const r of radios) source.connect(this.output(r).gain)
+      for (const r of radios) source.connect(this.output(r).input)
       source.start(s.playhead)
       s.playhead += buffer.duration
     } finally {
@@ -149,7 +255,9 @@ export class WebAudioRadio implements LiveAudio {
   async startMic(onFrame: (opus: Uint8Array) => void) {
     if (this.encoder) return
     const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      // Like the SRS client's microphone: noise suppression on (Speex denoise, -30 dB), automatic gain off
+      // (SpeexProcessor turns it off), no echo cancellation (SRS has none)
+      audio: { channelCount: 1, echoCancellation: false, noiseSuppression: true, autoGainControl: false },
     })
     this.stream = stream
     this.releaseIfClosed()
@@ -212,8 +320,10 @@ export class WebAudioRadio implements LiveAudio {
     }
   }
 
-  async setTransmitting(on: boolean) {
+  async setTransmitting(on: boolean, radio?: number) {
     this.mic?.port.postMessage(on)
+    const out = radio === undefined ? undefined : this.outputs[radio]
+    if (out) this.post(out, { type: 'transmit', on })
     if (on) return
     this.framer.reset()
     this.resampler?.reset()

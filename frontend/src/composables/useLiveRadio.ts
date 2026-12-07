@@ -2,7 +2,7 @@
 // The site's backend hands out a single-use ticket; the browser opens `ws_path` on the site's origin and sends
 // the ticket as its first message
 // (nginx forwards it to the gateway). Protocol: gateway API.md, "client web".
-import { onUnmounted, reactive, ref } from 'vue'
+import { onUnmounted, reactive, ref, watch } from 'vue'
 import axios from 'axios'
 import { openLiveRadio } from '@/api/radio'
 import type { LiveRadioSetting, Modulation } from '@/types/radio'
@@ -40,6 +40,26 @@ export interface LiveRadioDeps {
 
 // How long a radio shows its speaker after the last frame
 const SPEAKING_MS = 400
+// The listener's choices, kept in the browser
+export const EFFECTS_KEY = 'veaf.liveRadio.effects'
+export const AGC_KEY = 'veaf.liveRadio.agc'
+
+// On unless the listener turned it off (SRS has both on by default)
+function stored(key: string): boolean {
+  try {
+    return localStorage.getItem(key) !== 'off'
+  } catch {
+    return true
+  }
+}
+
+function store(key: string, on: boolean) {
+  try {
+    localStorage.setItem(key, on ? 'on' : 'off')
+  } catch {
+    // Private browsing or storage full: the choice lasts for the page only
+  }
+}
 
 export function useLiveRadio(deps: LiveRadioDeps = {}) {
   const createSocket = deps.createSocket ?? ((url: string) => new WebSocket(url))
@@ -60,6 +80,17 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
   const txDenied = ref<string | null>(null)
   // DCS server of the open (or opening) session
   const server = ref<string | null>(null)
+  // Radio effects (filters, noise, NATO tone, clicks) and automatic gain of the voices heard
+  const effects = ref(stored(EFFECTS_KEY))
+  const agc = ref(stored(AGC_KEY))
+  watch(effects, (on) => {
+    store(EFFECTS_KEY, on)
+    audio?.setEffects(on)
+  })
+  watch(agc, (on) => {
+    store(AGC_KEY, on)
+    audio?.setAgc(on)
+  })
 
   const speakers = new Map<number, string>()
   const speakingUntil: number[] = []
@@ -96,6 +127,13 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
     radios.forEach((r, i) => audio?.setRadio(i, r.volume, r.pan))
   }
 
+  // Frequency and modulation as sent to the gateway: the effects' noise and NATO tone follow them
+  function applyBands() {
+    radios.forEach((r, i) => {
+      if (r.freq_mhz !== null) audio?.setBand(i, r.freq_mhz, r.modulation)
+    })
+  }
+
   function validFrequency(freq: number | null): boolean {
     return typeof freq === 'number' && freq > 0 && freq <= 10000
   }
@@ -116,6 +154,7 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
       }),
     )
     applyOutputs()
+    applyBands()
     return true
   }
 
@@ -141,6 +180,8 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
     if (gen !== generation) return
     closing = false
     audio = createAudio()
+    audio.setEffects(effects.value)
+    audio.setAgc(agc.value)
     const scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
     // The ticket goes in the first message, never in the URL: proxies log URLs
     const ws = createSocket(`${scheme}//${window.location.host}${ticket.ws_path}`)
@@ -274,13 +315,15 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
     // Released while the browser asked for the microphone
     if (txRadio.value !== index || audio !== current) return
     sendingRadio = index
-    await current.setTransmitting(true)
+    await current.setTransmitting(true, index)
   }
 
   async function stopTx() {
     if (txRadio.value === null) return
+    const radio = txRadio.value
     txRadio.value = null
-    const pending = audio?.setTransmitting(false)
+    // The start click only played if the microphone was ready
+    const pending = audio?.setTransmitting(false, sendingRadio === radio ? radio : undefined)
     await pending
     if (txRadio.value === null) sendingRadio = null
   }
@@ -299,6 +342,8 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
     txRadio,
     txDenied,
     server,
+    effects,
+    agc,
     connect,
     disconnect,
     tune,
