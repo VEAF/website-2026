@@ -47,6 +47,8 @@ class UserMe(UserPublic):
     need_presentation: bool
     cadet_flights: int
     modules: list[UserModuleOut] = Field(default_factory=list)
+    # ROLE_RADIO (or admin) and no active radio ban: the site shows the radio page and its link
+    can_send_radio: bool = False
 
 
 class UserUpdate(BaseModel):

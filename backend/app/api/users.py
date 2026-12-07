@@ -9,6 +9,7 @@ from sqlalchemy.orm import selectinload
 from app.api.dcsbot import parse_bot_block
 from app.api.dependencies import resolve_user, resolve_user_by_nickname
 from app.auth.dependencies import get_current_user, get_optional_user
+from app.auth.permissions import can_send_radio
 from app.database import get_db
 from app.models.module import Module
 from app.models.user import User, UserModule
@@ -32,6 +33,7 @@ from app.schemas.user import (
     UserUpdate,
 )
 from app.services import dcsbot as dcsbot_service
+from app.services import radio_rules
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -78,6 +80,9 @@ async def get_me(user: User = Depends(get_current_user), db: AsyncSession = Depe
         need_presentation=user.need_presentation,
         cadet_flights=user.cadet_flights,
         modules=[_build_user_module_out(um) for um in user.modules],
+        can_send_radio=can_send_radio(
+            user, banned=not user.is_admin and await radio_rules.active_ban(db, user.id) is not None
+        ),
     )
 
 

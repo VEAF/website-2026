@@ -19,6 +19,8 @@ class RadioMessageIn(BaseModel):
     coalition: Literal[0, 1, 2] = 0
     text: str = Field(min_length=1, max_length=MAX_TEXT_CHARS)
     voice: str | None = Field(default=None, max_length=64)
+    # "Émettre aussi sur la garde" (admins only): 243.0 AM (uhf), 121.5 AM (vhf) or both, added by the backend
+    guard: Literal["uhf", "vhf", "both"] | None = None
 
     @field_validator("text")
     @classmethod
@@ -58,16 +60,53 @@ class RadioMessageOut(BaseModel):
     server_name: str
     srs_port: int
     frequencies: str
+    on_guard: bool = False
     coalition: int
     text: str
     voice: str | None
     status_code: int | None
     gateway_id: str | None
     error: str | None
+    # About the author today, for the "Bannir" button: no button for an admin or someone already banned
+    author_is_admin: bool = False
+    author_banned: bool = False
 
     model_config = {"from_attributes": True}
 
 
 class RadioMessageListOut(BaseModel):
     items: list[RadioMessageOut] = Field(default_factory=list)
+    total: int
+
+
+class RadioBanIn(BaseModel):
+    user_id: int
+    reason: str = Field(min_length=1, max_length=1000)
+    # Empty = for good; otherwise must be in the future
+    ends_at: datetime | None = None
+
+    @field_validator("reason")
+    @classmethod
+    def _reason_not_blank(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("reason is empty")
+        return v
+
+
+class RadioBanOut(BaseModel):
+    id: int
+    user_id: int
+    user_nickname: str
+    reason: str
+    created_at: datetime
+    created_by_nickname: str
+    ends_at: datetime | None
+    lifted_at: datetime | None
+    lifted_by_nickname: str | None
+    active: bool
+
+
+class RadioBanListOut(BaseModel):
+    items: list[RadioBanOut] = Field(default_factory=list)
     total: int
