@@ -127,6 +127,7 @@ class MenuItem(Base):
     TYPE_TEAMSPEAK = 11  # retired: VEAF no longer uses TeamSpeak; value kept so it is never reused
     TYPE_DISCORD_VOICE = 12
     TYPE_LEADERBOARD = 13
+    TYPE_RADIO = 14  # shown only to users who may send radio messages, whatever the restriction level
 
     # Types whose feature was removed: existing rows stay in the database but are no longer shown
     RETIRED_TYPES = frozenset({TYPE_TEAMSPEAK})
@@ -144,6 +145,7 @@ class MenuItem(Base):
         TYPE_MISSION_MAKER: "Mission Maker",
         TYPE_DISCORD_VOICE: "Discord (vocal)",
         TYPE_LEADERBOARD: "Classements",
+        TYPE_RADIO: "Message radio",
     }
 
     # Restriction levels

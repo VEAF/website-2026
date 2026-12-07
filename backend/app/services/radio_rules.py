@@ -5,7 +5,9 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.permissions import can_send_radio
 from app.models.radio import RadioBan, RadioMessage
+from app.models.user import User
 
 # Guard frequencies (AM): every SRS radio that watches the guard hears them, in red
 GUARD_FREQUENCIES: dict[str, float] = {"uhf": 243.0, "vhf": 121.5}
@@ -61,6 +63,13 @@ async def active_ban(db: AsyncSession, user_id: int) -> RadioBan | None:
         .limit(1)
     )
     return (await db.execute(query)).scalar_one_or_none()
+
+
+async def may_send_radio(db: AsyncSession, user: User | None) -> bool:
+    """Whether the user may send radio messages now: role and active ban (an admin is never looked up)."""
+    if user is None:
+        return False
+    return can_send_radio(user, banned=not user.is_admin and await active_ban(db, user.id) is not None)
 
 
 async def banned_user_ids(db: AsyncSession, user_ids: set[int]) -> set[int]:
