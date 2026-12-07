@@ -3,6 +3,7 @@ import { ref, onMounted } from 'vue'
 import { RouterLink } from 'vue-router'
 import { getDcsBotServers } from '@/api/servers'
 import { useServerCampaigns } from '@/composables/useServerCampaigns'
+import { useAuthStore } from '@/stores/auth'
 import { formatMissionName, shortMissionName } from '@/utils/format'
 import type { DcsBotPage } from '@/types/api'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
@@ -13,6 +14,7 @@ const loading = ref(true)
 const refreshing = ref(false)
 const error = ref(false)
 const { loadCampaigns, mapLink } = useServerCampaigns()
+const auth = useAuthStore()
 
 // the campaign list is only needed to point a map icon at the right campaign
 function loadCampaignsIfAny() {
@@ -152,6 +154,17 @@ function formatAvgPlaytime(seconds: number): string {
                 >
                   <i class="fa-solid fa-map-location-dot"></i>
                 </ServerMapLink>
+                <!-- Radio message on this server's SRS: only for users who may send (role, not banned) -->
+                <RouterLink
+                  v-if="auth.canSendRadio"
+                  :to="{ name: 'radio', query: { server: server.name } }"
+                  class="ml-2 text-gray-500 hover:text-veaf-600"
+                  title="Message radio"
+                  aria-label="Message radio"
+                  data-test="radio-link"
+                >
+                  <i class="fa-solid fa-tower-broadcast"></i>
+                </RouterLink>
               </td>
               <td class="py-2 px-3">
                 <span

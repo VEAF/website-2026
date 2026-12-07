@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import axios from 'axios'
 import { getRadioServers, sendRadioMessage } from '@/api/radio'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
@@ -9,6 +10,7 @@ import type { GuardChoice, Modulation, RadioServer, RadioVoice } from '@/types/r
 
 const toast = useToast()
 const auth = useAuthStore()
+const route = useRoute()
 
 // Same bounds as the backend and the SRS gateway
 const MAX_TEXT = 1000
@@ -100,7 +102,10 @@ onMounted(async () => {
     const found = await getRadioServers()
     servers.value = found.servers
     voices.value = found.voices
-    if (servers.value.length === 1) serverName.value = servers.value[0].name
+    // `?server=<DCS server name>` (the servers page's radio button) picks it; an unknown name is ignored
+    const asked = route.query.server
+    if (typeof asked === 'string' && servers.value.some((s) => s.name === asked)) serverName.value = asked
+    else if (servers.value.length === 1) serverName.value = servers.value[0].name
   } catch (e) {
     unavailable.value = detailOf(e, 'La radio est indisponible pour le moment.')
   } finally {
