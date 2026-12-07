@@ -17,6 +17,7 @@ from app.config import settings
 from app.models.discord_role_mapping import DiscordRoleMapping
 from app.models.radio import RadioBan, RadioMessage
 from app.services import dcsbot as dcsbot_service
+from app.api import radio as radio_api
 from app.services import discord_role_sync, srs_gateway
 from tests.factories import AdminFactory, ServerFactory, UserFactory
 
@@ -58,9 +59,12 @@ def bot():
         yield
 
 
-@pytest.fixture
+@pytest.fixture(autouse=True)
 def gateway():
-    """A fake gateway: records the requests, answers `answer` (status, json body; status None = network error)."""
+    """A fake gateway: records the requests, answers `answer` (status, json body; status None = network error).
+
+    Autouse: a radio ban also tells the gateway (live radio), and no test may reach the network.
+    """
     state = {"answer": (202, {"id": "abc123", "queued": 1}), "requests": []}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -715,3 +719,178 @@ async def test_a_voice_outside_the_list_is_refused(client: AsyncClient, db_sessi
     assert "Voix inconnue" in resp.json()["detail"]
     assert gateway["requests"] == []
     assert await _log(db_session) == []
+
+
+# --------------------------------------------------------------------------- live radio (gateway's web client)
+
+LIVE = {"server_name": PRIVATE_1}
+TICKET = {"ticket": "t" * 43, "expires_in": 60, "callsign": "WEB Zip"}
+
+
+@pytest.fixture(autouse=True)
+def fresh_live_limit():
+    radio_api._live_tickets.clear()
+    yield
+    radio_api._live_tickets.clear()
+
+
+async def test_radio_role_gets_a_live_ticket_for_the_server_srs(client: AsyncClient, db_session: AsyncSession, gateway):
+    # GIVEN
+    user = await _radio_user(db_session)
+    gateway["answer"] = (201, TICKET)
+
+    # WHEN
+    resp = await client.post("/api/radio/live", json=LIVE, headers=_auth(user))
+
+    # THEN
+    assert resp.status_code == 201
+    assert resp.json() == {
+        "ticket": "t" * 43,
+        "expires_in": 60,
+        "ws_path": "/srs/ws",
+        "callsign": "WEB Zip",
+        "srs_port": 5102,
+        "transmit": True,
+        "guard": False,
+        "tx_per_minute": 5,
+    }
+    sent = gateway["requests"][0]
+    assert str(sent.url) == "http://srs-gateway:8080/web/tickets"
+    assert sent.headers["X-API-Key"] == "gateway-key"
+    assert json.loads(sent.content) == {
+        "user": str(user.id),
+        "nickname": user.nickname,
+        "srs_port": 5102,
+        "transmit": True,
+        "guard": False,
+        "tx_per_minute": 5,
+    }
+
+
+async def test_admin_live_ticket_has_the_guard_and_no_limit(client: AsyncClient, db_session: AsyncSession, gateway):
+    # GIVEN
+    admin = await _save(db_session, AdminFactory.build())
+    gateway["answer"] = (201, TICKET)
+
+    # WHEN
+    resp = await client.post("/api/radio/live", json=LIVE, headers=_auth(admin))
+
+    # THEN
+    assert resp.status_code == 201
+    assert resp.json()["guard"] is True
+    assert resp.json()["tx_per_minute"] == 0
+    sent = json.loads(gateway["requests"][0].content)
+    assert sent["guard"] is True and sent["tx_per_minute"] == 0
+
+
+async def test_live_radio_needs_the_radio_right(client: AsyncClient, db_session: AsyncSession, gateway):
+    # GIVEN
+    member = await _radio_user(db_session, roles="ROLE_USER")
+    banned = await _radio_user(db_session)
+    db_session.add(RadioBan(user_id=banned.id, reason="Spam", created_at=datetime.now(UTC), created_by_nickname="x"))
+    await db_session.commit()
+
+    # WHEN
+    no_role = await client.post("/api/radio/live", json=LIVE, headers=_auth(member))
+    ban = await client.post("/api/radio/live", json=LIVE, headers=_auth(banned))
+    anonymous = await client.post("/api/radio/live", json=LIVE)
+
+    # THEN
+    assert no_role.status_code == 403
+    assert ban.status_code == 403
+    assert ban.json()["detail"] == "Vous n'avez pas accès à la radio."
+    assert anonymous.status_code == 401
+    assert gateway["requests"] == []
+
+
+async def test_live_radio_refuses_an_unknown_server_before_the_gateway(
+    client: AsyncClient, db_session: AsyncSession, gateway
+):
+    # GIVEN
+    user = await _radio_user(db_session)
+
+    # WHEN
+    resp = await client.post(
+        "/api/radio/live", json={"server_name": "VEAF (www.veaf.org) [fr] - Public Foothold 1"}, headers=_auth(user)
+    )
+
+    # THEN
+    assert resp.status_code == 400
+    assert gateway["requests"] == []
+
+
+@pytest.mark.parametrize(
+    ("answer", "code", "words"),
+    [
+        ((None, None), 502, "ne répond pas"),
+        ((401, {"detail": "clé absente ou fausse"}), 502, "clé du site"),
+        ((403, {"detail": "le client site ne peut pas demander de ticket"}), 502, "n'autorise pas le site"),
+        ((404, {"detail": "srs_port inconnu : 5102"}), 502, "ne connaît pas"),
+        ((429, {"detail": "trop d'utilisateurs web"}), 429, "Trop d'auditeurs"),
+        ((503, {"detail": "réception coupée"}), 503, "pas disponible"),
+        ((201, {"pas": "de ticket"}), 502, "ne répond pas"),
+        ((500, {"detail": "boum"}), 502, "code 500"),
+    ],
+)
+async def test_live_radio_gateway_refusals_become_clear_messages(
+    client: AsyncClient, db_session: AsyncSession, gateway, answer, code, words
+):
+    # GIVEN
+    user = await _radio_user(db_session)
+    gateway["answer"] = answer
+
+    # WHEN
+    resp = await client.post("/api/radio/live", json=LIVE, headers=_auth(user))
+
+    # THEN
+    assert resp.status_code == code
+    assert words in resp.json()["detail"]
+
+
+async def test_live_tickets_are_limited_per_user_except_admins(client: AsyncClient, db_session: AsyncSession, gateway):
+    # GIVEN
+    user = await _radio_user(db_session)
+    admin = await _save(db_session, AdminFactory.build())
+    gateway["answer"] = (201, TICKET)
+
+    # WHEN
+    users = [(await client.post("/api/radio/live", json=LIVE, headers=_auth(user))).status_code for _ in range(11)]
+    admins = [(await client.post("/api/radio/live", json=LIVE, headers=_auth(admin))).status_code for _ in range(11)]
+
+    # THEN
+    assert users == [201] * 10 + [429]
+    assert admins == [201] * 11
+
+
+async def test_live_radio_disabled_without_the_gateway(
+    client: AsyncClient, db_session: AsyncSession, gateway, monkeypatch
+):
+    # GIVEN
+    user = await _radio_user(db_session)
+    monkeypatch.setattr(settings, "SRS_GATEWAY_KEY", SecretStr(""))
+
+    # WHEN
+    resp = await client.post("/api/radio/live", json=LIVE, headers=_auth(user))
+
+    # THEN
+    assert resp.status_code == 503
+    assert gateway["requests"] == []
+
+
+@pytest.mark.parametrize("answer", [(200, {"closed": 1}), (200, {"closed": 0}), (None, None), (403, {"detail": "x"})])
+async def test_a_ban_closes_the_live_radio_whatever_the_gateway_says(
+    client: AsyncClient, db_session: AsyncSession, gateway, answer
+):
+    # GIVEN
+    admin = await _save(db_session, AdminFactory.build())
+    user = await _radio_user(db_session)
+    gateway["answer"] = answer
+
+    # WHEN
+    resp = await client.post("/api/admin/radio-bans", json={"user_id": user.id, "reason": "Spam"}, headers=_auth(admin))
+
+    # THEN
+    assert resp.status_code == 201
+    [kick] = gateway["requests"]
+    assert str(kick.url) == "http://srs-gateway:8080/web/kick"
+    assert json.loads(kick.content) == {"user": str(user.id)}

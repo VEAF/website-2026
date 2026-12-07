@@ -6,6 +6,8 @@ is logged, whatever it answered.
 """
 
 import logging
+import time
+from collections import defaultdict, deque
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -23,6 +25,8 @@ from app.schemas.radio import (
     RadioBanIn,
     RadioBanListOut,
     RadioBanOut,
+    RadioLiveIn,
+    RadioLiveTicketOut,
     RadioMessageIn,
     RadioMessageListOut,
     RadioMessageOut,
@@ -78,6 +82,35 @@ def _gateway_error(result: srs_gateway.SayResult) -> HTTPException:
     elif result.status_code == 400:
         message = f"{message}."
     return HTTPException(status_code=code, detail=message)
+
+
+# Live radio (listen and talk from the browser through the gateway's web client): tickets a user may ask a minute.
+# A ticket is cheap but each one reaches the gateway; ten covers reconnections and server changes.
+LIVE_TICKETS_PER_MINUTE = 10
+TOO_MANY_TICKETS = "Trop de connexions à la radio en direct, réessayez dans une minute."
+_live_tickets: dict[int, deque[float]] = defaultdict(deque)
+
+LIVE_ERRORS: dict[int | None, tuple[int, str]] = {
+    None: (502, "La passerelle SRS ne répond pas : réessayez dans un moment, puis prévenez un administrateur."),
+    400: (502, "La passerelle SRS a refusé la demande du site : prévenez un administrateur."),
+    401: (502, "La passerelle SRS refuse la clé du site : prévenez un administrateur."),
+    403: (502, "La passerelle SRS n'autorise pas le site à ouvrir la radio en direct : prévenez un administrateur."),
+    404: (502, "La passerelle SRS ne connaît pas le serveur SRS de ce serveur DCS : prévenez un administrateur."),
+    429: (429, "Trop d'auditeurs sur la radio en direct : réessayez plus tard."),
+    503: (503, "La radio en direct n'est pas disponible sur ce serveur pour le moment."),
+}
+
+
+def _take_live_ticket(user_id: int) -> bool:
+    """In memory (one uvicorn worker): at most LIVE_TICKETS_PER_MINUTE tickets per user over the last 60 s."""
+    now = time.monotonic()
+    stamps = _live_tickets[user_id]
+    while stamps and now - stamps[0] > 60:
+        stamps.popleft()
+    if len(stamps) >= LIVE_TICKETS_PER_MINUTE:
+        return False
+    stamps.append(now)
+    return True
 
 
 @router.get("/servers", response_model=RadioServerListOut)
@@ -173,6 +206,51 @@ async def send_radio_message(
     return RadioSentOut(id=entry.id, gateway_id=result.gateway_id, queued=result.queued)
 
 
+@router.post("/live", response_model=RadioLiveTicketOut, status_code=status.HTTP_201_CREATED)
+async def open_live_radio(data: RadioLiveIn, user: User = Depends(_require_radio)):
+    """A ticket for the gateway's web client: listen and talk on SRS from the browser.
+
+    Same right as radio messages (ROLE_RADIO, not banned). The gateway enforces what the ticket says: guard
+    frequencies for admins only, RADIO_RATE_LIMIT_PER_MINUTE transmissions a minute for non-admins.
+    """
+    if not srs_gateway.is_enabled():
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=DISABLED)
+    if not user.is_admin and not _take_live_ticket(user.id):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=TOO_MANY_TICKETS)
+    found = await srs_gateway.srs_servers()
+    if found is None:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=BOT_DOWN)
+    port = next((s["srs_port"] for s in found if s["name"] == data.server_name), None)
+    if port is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=UNKNOWN_SERVER)
+    tx_per_minute = 0 if user.is_admin else max(settings.RADIO_RATE_LIMIT_PER_MINUTE, 0)
+    payload = {
+        "user": str(user.id),
+        "nickname": user.nickname,
+        "srs_port": port,
+        "transmit": True,
+        "guard": user.is_admin,
+        "tx_per_minute": tx_per_minute,
+    }
+    result = await srs_gateway.live_ticket(payload)
+    if result.status_code != 201 or result.ticket is None:
+        code, message = LIVE_ERRORS.get(
+            result.status_code, (502, f"Réponse inattendue de la passerelle SRS (code {result.status_code}).")
+        )
+        raise HTTPException(status_code=code, detail=message)
+    logger.info("Live radio ticket for user %s on %s (SRS %s)", user.id, data.server_name, port)
+    return RadioLiveTicketOut(
+        ticket=result.ticket,
+        expires_in=result.expires_in or 60,
+        ws_path=srs_gateway.LIVE_WS_PATH,
+        callsign=result.callsign or f"WEB {user.nickname}",
+        srs_port=port,
+        transmit=True,
+        guard=user.is_admin,
+        tx_per_minute=tx_per_minute,
+    )
+
+
 @admin_router.get("", response_model=RadioMessageListOut)
 async def list_radio_messages(
     skip: int = Query(0, ge=0),
@@ -264,6 +342,9 @@ async def create_radio_ban(data: RadioBanIn, admin: User = Depends(require_admin
     await db.commit()
     await db.refresh(ban)
     logger.info("Radio ban %s: user %s banned by admin %s until %s", ban.id, target.id, admin.id, ends_at or "ever")
+    # A live radio session already open would outlive the ban: the gateway closes it
+    if srs_gateway.is_enabled():
+        await srs_gateway.live_kick(target.id)
     return _ban_out(ban, target.nickname, now)
 
 

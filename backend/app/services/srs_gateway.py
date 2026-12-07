@@ -113,3 +113,71 @@ async def say(payload: dict) -> SayResult:
     if resp.status_code != 202:
         logger.warning("SRS gateway refused a message: %s %s", resp.status_code, detail)
     return SayResult(status_code=resp.status_code, detail=str(detail)[:255] if detail is not None else None)
+
+
+# --------------------------------------------------------------------------- live radio (gateway's web client)
+
+# Path of the gateway's WebSocket on the site's own origin: deploy/nginx.conf proxies it to the gateway (`/web/ws`)
+LIVE_WS_PATH = "/srs/ws"
+
+
+@dataclass
+class TicketResult:
+    # None: the gateway could not be reached (or answered something unreadable)
+    status_code: int | None
+    ticket: str | None = None
+    expires_in: int | None = None
+    callsign: str | None = None
+    detail: str | None = None
+
+
+async def live_ticket(payload: dict) -> TicketResult:
+    """POST /web/tickets: a one-time ticket the browser opens the gateway's WebSocket with. Never raises.
+
+    The ticket is never logged: it opens a session as the user until it is used or expires (about 60 s).
+    """
+    url = f"{settings.SRS_GATEWAY_URL.rstrip('/')}/web/tickets"
+    headers = {"X-API-Key": settings.SRS_GATEWAY_KEY.get_secret_value()}
+    try:
+        async with _client() as client:
+            resp = await client.post(url, json=payload, headers=headers)
+    except httpx.HTTPError as exc:
+        logger.warning("SRS gateway unreachable: %s", exc)
+        return TicketResult(status_code=None, detail=type(exc).__name__)
+    try:
+        body = resp.json()
+    except ValueError:
+        body = None
+    if resp.status_code == 201 and isinstance(body, dict) and isinstance(body.get("ticket"), str):
+        expires_in = body.get("expires_in")
+        callsign = body.get("callsign")
+        return TicketResult(
+            status_code=201,
+            ticket=body["ticket"],
+            expires_in=expires_in if isinstance(expires_in, int) else None,
+            callsign=callsign if isinstance(callsign, str) else None,
+        )
+    detail = body.get("detail") if isinstance(body, dict) else None
+    status_code = resp.status_code if resp.status_code != 201 else None
+    logger.warning("SRS gateway refused a live radio ticket: %s %s", resp.status_code, detail)
+    return TicketResult(status_code=status_code, detail=str(detail)[:255] if detail is not None else None)
+
+
+async def live_kick(user_id: int) -> int | None:
+    """POST /web/kick: closes the user's live radio session, if any (after a radio ban). Never raises.
+
+    Returns the number of sessions closed, None when the gateway could not be told.
+    """
+    url = f"{settings.SRS_GATEWAY_URL.rstrip('/')}/web/kick"
+    headers = {"X-API-Key": settings.SRS_GATEWAY_KEY.get_secret_value()}
+    try:
+        async with _client() as client:
+            resp = await client.post(url, json={"user": str(user_id)}, headers=headers)
+        closed = resp.json().get("closed") if resp.status_code == 200 else None
+    except (httpx.HTTPError, ValueError, AttributeError) as exc:
+        logger.warning("SRS gateway could not close the live radio of user %s: %s", user_id, exc)
+        return None
+    if not isinstance(closed, int):
+        logger.warning("SRS gateway refused to close the live radio of user %s: %s", user_id, resp.status_code)
+        return None
+    return closed

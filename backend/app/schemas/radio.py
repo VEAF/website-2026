@@ -53,6 +53,27 @@ class RadioServerListOut(BaseModel):
     voices: list[RadioVoiceOut] = Field(default_factory=list)
 
 
+class RadioLiveIn(BaseModel):
+    """Live radio: the DCS server whose SRS the browser joins."""
+
+    server_name: str = Field(min_length=1, max_length=255)
+
+
+class RadioLiveTicketOut(BaseModel):
+    # One-time ticket for the gateway's WebSocket, valid about a minute: the browser opens `ws_path?ticket=...`
+    ticket: str
+    expires_in: int
+    ws_path: str
+    # How the pilots see the user in SRS, e.g. "WEB Zip"
+    callsign: str
+    srs_port: int
+    transmit: bool
+    # May transmit on the guard (243.0 and 121.5 AM): admins only
+    guard: bool
+    # Transmissions a minute (0 = no limit): RADIO_RATE_LIMIT_PER_MINUTE for non-admins
+    tx_per_minute: int
+
+
 class RadioSentOut(BaseModel):
     id: int
     gateway_id: str | None = None
