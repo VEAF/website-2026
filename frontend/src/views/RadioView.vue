@@ -5,7 +5,7 @@ import { getRadioServers, sendRadioMessage } from '@/api/radio'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
-import type { GuardChoice, Modulation, RadioServer } from '@/types/radio'
+import type { GuardChoice, Modulation, RadioServer, RadioVoice } from '@/types/radio'
 
 const toast = useToast()
 const auth = useAuthStore()
@@ -31,6 +31,8 @@ const guardChoices: { value: GuardChoice; label: string }[] = [
 const NO_ACCESS = "Vous n'avez pas accès à la radio."
 
 const servers = ref<RadioServer[]>([])
+// The backend's list; '' = the gateway's default voice (French)
+const voices = ref<RadioVoice[]>([])
 const loading = ref(true)
 // Set when the page cannot offer the form: feature not configured, bot down...
 const unavailable = ref<string | null>(null)
@@ -74,7 +76,7 @@ async function send() {
       frequencies: frequencies.value.map((f) => ({ mhz: f.mhz as number, modulation: f.modulation })),
       coalition: coalition.value,
       text: text.value.trim(),
-      voice: voice.value.trim() || null,
+      voice: voice.value || null,
       guard: auth.isAdmin && guardOn.value ? guard.value : null,
     })
     const ahead = sent.queued ? ` (${sent.queued} message(s) avant lui sur ces fréquences)` : ''
@@ -95,7 +97,9 @@ onMounted(async () => {
     return
   }
   try {
-    servers.value = await getRadioServers()
+    const found = await getRadioServers()
+    servers.value = found.servers
+    voices.value = found.voices
     if (servers.value.length === 1) serverName.value = servers.value[0].name
   } catch (e) {
     unavailable.value = detailOf(e, 'La radio est indisponible pour le moment.')
@@ -197,9 +201,11 @@ onMounted(async () => {
       </div>
 
       <div>
-        <label class="block text-sm font-medium text-gray-700 mb-1" for="radio-voice">Voix (facultatif)</label>
-        <input id="radio-voice" v-model="voice" class="input" maxlength="64" placeholder="voix par défaut de la passerelle" />
-        <p class="text-xs text-gray-500 mt-1">Nom d'une voix Piper installée sur la passerelle, par exemple fr_FR-siwis-medium.</p>
+        <label class="block text-sm font-medium text-gray-700 mb-1" for="radio-voice">Voix</label>
+        <select id="radio-voice" v-model="voice" class="input w-72">
+          <option value="">Voix par défaut (française)</option>
+          <option v-for="v in voices" :key="v.id" :value="v.id">{{ v.label }}</option>
+        </select>
       </div>
 
       <div class="flex justify-end">

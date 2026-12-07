@@ -12,6 +12,12 @@ export interface RadioServer {
   srs_port: number
 }
 
+export interface RadioVoice {
+  // Piper voice name on the gateway
+  id: string
+  label: string
+}
+
 export interface RadioMessageIn {
   server_name: string
   frequencies: RadioFrequency[]

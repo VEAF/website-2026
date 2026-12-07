@@ -1,9 +1,9 @@
 import apiClient from './client'
-import type { RadioBan, RadioBanIn, RadioMessageIn, RadioMessageLog, RadioSent, RadioServer } from '@/types/radio'
+import type { RadioBan, RadioBanIn, RadioMessageIn, RadioMessageLog, RadioSent, RadioServer, RadioVoice } from '@/types/radio'
 
-export async function getRadioServers(): Promise<RadioServer[]> {
-  const { data } = await apiClient.get<{ servers: RadioServer[] }>('/radio/servers')
-  return data.servers
+export async function getRadioServers(): Promise<{ servers: RadioServer[]; voices: RadioVoice[] }> {
+  const { data } = await apiClient.get<{ servers: RadioServer[]; voices: RadioVoice[] }>('/radio/servers')
+  return data
 }
 
 export async function sendRadioMessage(message: RadioMessageIn): Promise<RadioSent> {

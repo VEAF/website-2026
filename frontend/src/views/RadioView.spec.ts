@@ -12,6 +12,13 @@ vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
 import { getRadioServers, sendRadioMessage } from '@/api/radio'
 
 const PRIVATE_1 = 'VEAF (www.veaf.org) [fr] - Privé 1'
+const SERVERS = {
+  servers: [{ name: PRIVATE_1, label: 'Privé 1', srs_port: 5102 }],
+  voices: [
+    { id: 'fr_FR-siwis-medium', label: 'Française, femme' },
+    { id: 'en_GB-cori-medium', label: 'Anglaise (britannique), femme' },
+  ],
+}
 
 function httpError(status: number, detail: string): AxiosError {
   const config = { headers: new AxiosHeaders() }
@@ -51,7 +58,7 @@ describe('RadioView', () => {
   })
 
   it('hides the guard from a non-admin', async () => {
-    vi.mocked(getRadioServers).mockResolvedValue([{ name: PRIVATE_1, label: 'Privé 1', srs_port: 5102 }])
+    vi.mocked(getRadioServers).mockResolvedValue(SERVERS)
 
     const wrapper = await page()
 
@@ -61,7 +68,7 @@ describe('RadioView', () => {
 
   it('lets an admin send on the guard too', async () => {
     auth.isAdmin = true
-    vi.mocked(getRadioServers).mockResolvedValue([{ name: PRIVATE_1, label: 'Privé 1', srs_port: 5102 }])
+    vi.mocked(getRadioServers).mockResolvedValue(SERVERS)
     vi.mocked(sendRadioMessage).mockResolvedValue({ id: 1, gateway_id: 'abc', queued: 0 })
     const wrapper = await page()
 
@@ -85,7 +92,7 @@ describe('RadioView', () => {
   })
 
   it('sends the server name, every frequency with its modulation, the coalition, the trimmed text and no empty voice', async () => {
-    vi.mocked(getRadioServers).mockResolvedValue([{ name: PRIVATE_1, label: 'Privé 1', srs_port: 5102 }])
+    vi.mocked(getRadioServers).mockResolvedValue(SERVERS)
     vi.mocked(sendRadioMessage).mockResolvedValue({ id: 1, gateway_id: 'abc', queued: 2 })
     const wrapper = await page()
 
@@ -112,7 +119,7 @@ describe('RadioView', () => {
   })
 
   it("shows the backend's clear message when the gateway refuses, and keeps the text", async () => {
-    vi.mocked(getRadioServers).mockResolvedValue([{ name: PRIVATE_1, label: 'Privé 1', srs_port: 5102 }])
+    vi.mocked(getRadioServers).mockResolvedValue(SERVERS)
     vi.mocked(sendRadioMessage).mockRejectedValue(
       httpError(429, "La file d'attente de la radio est pleine sur ce serveur : réessayez dans un moment."),
     )
@@ -127,8 +134,24 @@ describe('RadioView', () => {
     expect((wrapper.find('#radio-text').element as HTMLTextAreaElement).value).toBe('Bonjour')
   })
 
+  it("offers the backend's voices after the default one, and sends the chosen voice", async () => {
+    vi.mocked(getRadioServers).mockResolvedValue(SERVERS)
+    vi.mocked(sendRadioMessage).mockResolvedValue({ id: 1, gateway_id: 'abc', queued: 0 })
+    const wrapper = await page()
+
+    const options = wrapper.findAll('#radio-voice option').map((o) => o.text())
+    await wrapper.find('[data-test="frequency"] input').setValue('251')
+    await wrapper.find('#radio-text').setValue('Hello')
+    await wrapper.find('#radio-voice').setValue('en_GB-cori-medium')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(options).toEqual(['Voix par défaut (française)', 'Française, femme', 'Anglaise (britannique), femme'])
+    expect(sendRadioMessage).toHaveBeenCalledWith(expect.objectContaining({ voice: 'en_GB-cori-medium' }))
+  })
+
   it('cannot send without a frequency', async () => {
-    vi.mocked(getRadioServers).mockResolvedValue([{ name: PRIVATE_1, label: 'Privé 1', srs_port: 5102 }])
+    vi.mocked(getRadioServers).mockResolvedValue(SERVERS)
     const wrapper = await page()
 
     await wrapper.find('#radio-text').setValue('Bonjour')

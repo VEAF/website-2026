@@ -213,6 +213,10 @@ async def test_servers_list_the_running_servers_with_their_srs_port_and_site_lab
         {"name": PRIVATE_1, "label": "Privé 1", "srs_port": 5102},
         {"name": PUBLIC_1, "label": PUBLIC_1, "srs_port": 5002},
     ]
+    assert resp.json()["voices"] == [
+        {"id": "fr_FR-siwis-medium", "label": "Française, femme"},
+        {"id": "en_GB-cori-medium", "label": "Anglaise (britannique), femme"},
+    ]
 
 
 async def test_stopped_or_unknown_server_is_refused_before_the_gateway(
@@ -679,3 +683,35 @@ async def test_the_guard_may_not_push_the_list_beyond_the_gateway_maximum(
     assert resp.status_code == 400
     assert "10 au plus" in resp.json()["detail"]
     assert gateway["requests"] == []
+
+
+# --- Voices -----------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("voice", ["fr_FR-siwis-medium", "en_GB-cori-medium"])
+async def test_a_voice_of_the_list_is_sent(client: AsyncClient, db_session: AsyncSession, gateway, voice):
+    # GIVEN
+    user = await _radio_user(db_session)
+
+    # WHEN
+    resp = await client.post("/api/radio/messages", json={**MESSAGE, "voice": voice}, headers=_auth(user))
+
+    # THEN
+    assert resp.status_code == 202
+    assert json.loads(gateway["requests"][0].content)["voice"] == voice
+
+
+async def test_a_voice_outside_the_list_is_refused(client: AsyncClient, db_session: AsyncSession, gateway):
+    # GIVEN
+    user = await _radio_user(db_session)
+
+    # WHEN
+    resp = await client.post(
+        "/api/radio/messages", json={**MESSAGE, "voice": "de_DE-thorsten-medium"}, headers=_auth(user)
+    )
+
+    # THEN
+    assert resp.status_code == 400
+    assert "Voix inconnue" in resp.json()["detail"]
+    assert gateway["requests"] == []
+    assert await _log(db_session) == []

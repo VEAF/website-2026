@@ -42,8 +42,15 @@ class RadioServerOut(BaseModel):
     srs_port: int
 
 
+class RadioVoiceOut(BaseModel):
+    id: str
+    label: str
+
+
 class RadioServerListOut(BaseModel):
     servers: list[RadioServerOut] = Field(default_factory=list)
+    # Voices the page may offer besides the gateway's default
+    voices: list[RadioVoiceOut] = Field(default_factory=list)
 
 
 class RadioSentOut(BaseModel):

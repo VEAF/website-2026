@@ -30,6 +30,7 @@ from app.schemas.radio import (
     RadioSentOut,
     RadioServerListOut,
     RadioServerOut,
+    RadioVoiceOut,
 )
 from app.services import radio_rules, srs_gateway
 
@@ -43,6 +44,7 @@ ban_router = APIRouter(prefix="/admin/radio-bans", tags=["admin-radio"])
 NO_ACCESS = "Vous n'avez pas accès à la radio."
 GUARD_ADMIN_ONLY = "La garde (243.000 et 121.500 MHz) est réservée aux administrateurs."
 TOO_MANY_MESSAGES = "Trop de messages, réessayez dans une minute."
+UNKNOWN_VOICE = "Voix inconnue : choisissez une voix de la liste."
 TOO_MANY_FREQUENCIES = f"Trop de fréquences : {MAX_FREQUENCIES} au plus, garde comprise."
 
 DISABLED = "L'envoi de messages radio n'est pas configuré sur ce site."
@@ -94,7 +96,10 @@ async def list_radio_servers(user: User = Depends(_require_radio), db: AsyncSess
     servers = [
         RadioServerOut(name=s["name"], label=labels.get(s["name"]) or s["name"], srs_port=s["srs_port"]) for s in found
     ]
-    return RadioServerListOut(servers=sorted(servers, key=lambda s: s.label))
+    return RadioServerListOut(
+        servers=sorted(servers, key=lambda s: s.label),
+        voices=[RadioVoiceOut(id=voice_id, label=label) for voice_id, label in srs_gateway.VOICES.items()],
+    )
 
 
 @router.post("/messages", response_model=RadioSentOut, status_code=status.HTTP_202_ACCEPTED)
@@ -103,6 +108,8 @@ async def send_radio_message(
 ):
     if not srs_gateway.is_enabled():
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=DISABLED)
+    if data.voice is not None and data.voice not in srs_gateway.VOICES:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=UNKNOWN_VOICE)
     # The guard reaches every radio that watches it: admins only, whether typed by hand or ticked
     if not user.is_admin and (data.guard or any(radio_rules.is_guard(f.mhz) for f in data.frequencies)):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=GUARD_ADMIN_ONLY)

@@ -138,6 +138,8 @@ The "Message radio" page sends typed messages to the VEAF SRS gateway, which spe
 
 To stop someone who abuses the radio, do not just remove `ROLE_RADIO`: a role given by Discord comes back within the hour. Use "Bannir" in Administration > Messages radio; Administration > Bannis radio lists the bans and lifts them. The guard frequencies (243.0 and 121.5 AM) are reserved to admins.
 
+The voices offered on the page are the `VOICES` table of `backend/app/services/srs_gateway.py`: a voice newly installed on the gateway must be added there (and be in the gateway's `allowed_voices`), any other is refused.
+
 The key is only sent over `https`, to a private or loopback address, or to a container name (one-label host, e.g. `http://srs-gateway:8080` when the backend shares a Docker network with the gateway). With either variable empty, or a plain `http` URL to a public host, the feature is off (the page says so, the API answers `503`). The SRS port of each DCS server is read from DCSServerBot (`API_DCSSERVERBOT_URL`), so nothing else needs configuring.
 
 ### Rate limiting
