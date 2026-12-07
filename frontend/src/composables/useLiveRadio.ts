@@ -118,9 +118,13 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
   })
   // Microphone echo cancellation, for a listener on loudspeakers: off by default, as SRS has none
   const echo = ref(stored(ECHO_KEY, false))
+  // Switching reopens the microphone: if the browser refuses, the open one keeps its old setting
+  function switchEcho(on: boolean) {
+    audio?.setEchoCancellation(on).catch((e) => console.warn("Radio en direct : annulation d'écho non appliquée", e))
+  }
   watch(echo, (on) => {
     store(ECHO_KEY, on)
-    void audio?.setEchoCancellation(on)
+    switchEcho(on)
   })
 
   const speakers = new Map<number, string>()
@@ -283,7 +287,7 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
     audio = createAudio()
     audio.setEffects(effects.value)
     audio.setAgc(agc.value)
-    void audio.setEchoCancellation(echo.value)
+    switchEcho(echo.value)
     const scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
     // The ticket goes in the first message, never in the URL: proxies log URLs
     const ws = createSocket(`${scheme}//${window.location.host}${ticket.ws_path}`)
