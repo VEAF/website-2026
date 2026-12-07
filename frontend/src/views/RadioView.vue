@@ -4,9 +4,11 @@ import axios from 'axios'
 import { getRadioServers, sendRadioMessage } from '@/api/radio'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
 import { useToast } from '@/composables/useToast'
-import type { Modulation, RadioServer } from '@/types/radio'
+import { useAuthStore } from '@/stores/auth'
+import type { GuardChoice, Modulation, RadioServer } from '@/types/radio'
 
 const toast = useToast()
+const auth = useAuthStore()
 
 // Same bounds as the backend and the SRS gateway
 const MAX_TEXT = 1000
@@ -17,6 +19,16 @@ const coalitions = [
   { value: 1, label: 'Rouge' },
   { value: 2, label: 'Bleu' },
 ] as const
+
+// Guard frequencies (AM), heard by every radio that watches the guard: admins only, the backend checks the same
+const guardChoices: { value: GuardChoice; label: string }[] = [
+  { value: 'uhf', label: 'UHF (243.000 AM)' },
+  { value: 'vhf', label: 'VHF (121.500 AM)' },
+  { value: 'both', label: 'UHF et VHF' },
+]
+
+// Same words as the backend's 403: a banned user is not told why
+const NO_ACCESS = "Vous n'avez pas accès à la radio."
 
 const servers = ref<RadioServer[]>([])
 const loading = ref(true)
@@ -29,6 +41,8 @@ const frequencies = ref<{ mhz: number | null; modulation: Modulation }[]>([{ mhz
 const coalition = ref<0 | 1 | 2>(0)
 const text = ref('')
 const voice = ref('')
+const guardOn = ref(false)
+const guard = ref<GuardChoice>('uhf')
 
 const canSend = computed(
   () =>
@@ -61,6 +75,7 @@ async function send() {
       coalition: coalition.value,
       text: text.value.trim(),
       voice: voice.value.trim() || null,
+      guard: auth.isAdmin && guardOn.value ? guard.value : null,
     })
     const ahead = sent.queued ? ` (${sent.queued} message(s) avant lui sur ces fréquences)` : ''
     toast.success(`Message envoyé à la passerelle SRS${ahead}`)
@@ -73,6 +88,12 @@ async function send() {
 }
 
 onMounted(async () => {
+  // No role, or banned: the backend would answer the same 403
+  if (auth.user && !auth.canSendRadio) {
+    unavailable.value = NO_ACCESS
+    loading.value = false
+    return
+  }
   try {
     servers.value = await getRadioServers()
     if (servers.value.length === 1) serverName.value = servers.value[0].name
@@ -144,6 +165,22 @@ onMounted(async () => {
         >
           <i class="fa-solid fa-plus mr-1"></i>Ajouter une fréquence
         </button>
+      </div>
+
+      <div v-if="auth.isAdmin" data-test="guard">
+        <label class="inline-flex items-center gap-2 text-sm font-medium text-gray-700">
+          <input v-model="guardOn" type="checkbox" data-test="guard-on" />
+          Émettre aussi sur la garde
+        </label>
+        <div v-if="guardOn" class="mt-2 flex flex-wrap gap-4 text-sm">
+          <label v-for="g in guardChoices" :key="g.value" class="inline-flex items-center gap-1">
+            <input v-model="guard" type="radio" name="radio-guard" :value="g.value" :data-test="`guard-${g.value}`" />
+            {{ g.label }}
+          </label>
+        </div>
+        <p class="text-xs text-gray-500 mt-1">
+          Tout récepteur qui veille la garde entend le message (en rouge dans SRS). Réservé aux administrateurs.
+        </p>
       </div>
 
       <div>

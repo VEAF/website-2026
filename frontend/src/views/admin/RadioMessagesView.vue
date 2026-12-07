@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { getRadioMessages } from '@/api/radio'
+import { createRadioBan, getRadioMessages } from '@/api/radio'
+import RadioBanModal from '@/components/radio/RadioBanModal.vue'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
 import { useToast } from '@/composables/useToast'
 import type { RadioMessageLog } from '@/types/radio'
@@ -40,6 +41,33 @@ async function load() {
   }
 }
 
+// Author of the message being banned, null when the form is closed
+const banTarget = ref<{ user_id: number; nickname: string } | null>(null)
+const banning = ref(false)
+
+function canBan(m: RadioMessageLog): boolean {
+  return m.user_id !== null && !m.author_is_admin && !m.author_banned
+}
+
+function openBan(m: RadioMessageLog) {
+  if (m.user_id !== null) banTarget.value = { user_id: m.user_id, nickname: m.author_nickname }
+}
+
+async function ban(reason: string, endsAt: string | null) {
+  if (!banTarget.value) return
+  banning.value = true
+  try {
+    await createRadioBan({ user_id: banTarget.value.user_id, reason, ends_at: endsAt })
+    toast.success(`${banTarget.value.nickname} est banni de la radio`)
+    banTarget.value = null
+    await load()
+  } catch (e) {
+    toast.error(e)
+  } finally {
+    banning.value = false
+  }
+}
+
 function goToPage(page: number) {
   currentPage.value = page
   load()
@@ -55,7 +83,8 @@ onMounted(load)
     <p class="text-gray-600 mb-4 text-sm">
       Journal des messages envoyés sur SRS depuis le site (page « Message radio »), avec la réponse de la passerelle.
       Le droit d'émettre est le rôle « Radio » (ROLE_RADIO), donné à la main ou par un rôle Discord ; les administrateurs
-      l'ont d'office.
+      l'ont d'office. « Bannir » retire ce droit à l'auteur, même si Discord lui redonne le rôle ; la liste des bans est
+      dans <RouterLink :to="{ name: 'admin-radio-bans' }" class="text-veaf-600 hover:underline">Bannis radio</RouterLink>.
     </p>
 
     <div class="card overflow-x-auto">
@@ -77,9 +106,26 @@ onMounted(load)
           </tr>
           <tr v-for="m in messages" :key="m.id" class="border-b hover:bg-gray-50 align-top">
             <td class="p-2 whitespace-nowrap">{{ formatDate(m.created_at) }}</td>
-            <td class="p-2">{{ m.author_nickname }}</td>
+            <td class="p-2">
+              {{ m.author_nickname }}
+              <div v-if="m.author_banned" class="text-xs text-red-700"><i class="fa-solid fa-ban mr-1"></i>Banni</div>
+              <button
+                v-else-if="canBan(m)"
+                type="button"
+                class="block text-xs text-red-600 hover:text-red-800"
+                data-test="ban"
+                @click="openBan(m)"
+              >
+                <i class="fa-solid fa-ban mr-1"></i>Bannir
+              </button>
+            </td>
             <td class="p-2">{{ m.server_name }} <span class="text-xs text-gray-500">(SRS {{ m.srs_port }})</span></td>
-            <td class="p-2 whitespace-nowrap">{{ m.frequencies }}</td>
+            <td class="p-2 whitespace-nowrap">
+              {{ m.frequencies }}
+              <div v-if="m.on_guard" class="text-xs font-semibold text-red-700" data-test="on-guard">
+                <i class="fa-solid fa-triangle-exclamation mr-1"></i>Garde
+              </div>
+            </td>
             <td class="p-2">{{ COALITIONS[m.coalition] ?? m.coalition }}</td>
             <td class="p-2 max-w-md break-words">
               {{ m.text }}
@@ -107,5 +153,13 @@ onMounted(load)
         </div>
       </div>
     </div>
+
+    <RadioBanModal
+      :visible="banTarget !== null"
+      :nickname="banTarget?.nickname ?? ''"
+      :saving="banning"
+      @submit="ban"
+      @close="banTarget = null"
+    />
   </div>
 </template>

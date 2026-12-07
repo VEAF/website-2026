@@ -38,6 +38,8 @@ export interface UserMe extends UserPublic {
   cadet_flights: number
   modules: UserModule[]
   discord_linked: boolean
+  // ROLE_RADIO (or admin) and no active radio ban
+  can_send_radio?: boolean
 }
 
 export interface UserModuleUpdateResponse {
