@@ -124,6 +124,8 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
   let generation = 0
   // Radios the encoder's frames go to: kept until the end of a transmission is flushed
   let sending: { radio: number; mask: number; guardMask: number } | null = null
+  // Bumped by every press: a press that waited for the microphone checks it is still the current one
+  let press = 0
   let timer: ReturnType<typeof setInterval> | null = null
 
   function newChannel(freq: number | null): LiveRadioChannel {
@@ -147,7 +149,8 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
     if (radios.length <= 1 || txRadio.value !== null) return
     radios.splice(index, 1)
     speakingUntil.splice(index, 1)
-    if (selected.value >= radios.length) selected.value = radios.length - 1
+    // The selected radio keeps its place: the ones after the removed radio move up by one
+    if (index < selected.value || selected.value >= radios.length) selected.value--
     tune()
   }
 
@@ -402,6 +405,7 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
     if (plan.problem !== null) return
     if (!onGuard) selected.value = index
     txDenied.value = null
+    const mine = ++press
     txRadio.value = index
     txOnGuard.value = onGuard
     txMask.value = plan.mask | plan.guardMask
@@ -416,8 +420,8 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
       error.value = "Le micro n'est pas accessible : autorisez-le dans le navigateur."
       return
     }
-    // Released while the browser asked for the microphone
-    if (txRadio.value !== index || audio !== current) return
+    // Released (or pressed again, maybe on the guard) while the browser asked for the microphone
+    if (press !== mine || txRadio.value === null || audio !== current) return
     sending = { radio: index, mask: plan.mask, guardMask: plan.guardMask }
     // SRS plays its transmit clicks on the radio that talks only
     await current.setTransmitting(true, index)

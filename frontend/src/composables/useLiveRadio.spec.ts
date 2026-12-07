@@ -510,6 +510,44 @@ describe('useLiveRadio: AWACS-style watch and transmission', () => {
     expect(binary(socket)).toEqual([[2, 0, 0, 1, 0, 0x0b]])
   })
 
+  it('keeps the selected radio when a radio before it is removed', async () => {
+    const { live } = await connected()
+    tuneRadios(live, [{ freq_mhz: 251 }, { freq_mhz: 124 }, { freq_mhz: 30 }])
+    live.selected.value = 1
+
+    live.removeRadio(0)
+
+    expect(live.selected.value).toBe(0)
+    expect(live.radios[live.selected.value].freq_mhz).toBe(124)
+  })
+
+  it('drops a press that was released and replaced while the browser asked for the microphone', async () => {
+    vi.mocked(openLiveRadio).mockResolvedValue({ ...TICKET, guard: true })
+    const ctx = setup()
+    await ctx.live.connect('Privé 1')
+    socket.onopen?.()
+    socket.receive({ ...HELLO, guard: true })
+    tuneRadios(ctx.live, [{ freq_mhz: 251, guard: true }])
+    const mic = deferred<void>()
+    audio.startMic.mockImplementation(async (cb: (opus: Uint8Array) => void) => {
+      await mic.promise
+      audio.micReady = true
+      audio.encoded = (opus: Uint8Array) => cb(opus)
+    })
+
+    // GIVEN "Parler" pressed, released, then "Garde" pressed before the microphone answers
+    const first = ctx.live.startTx(0)
+    await ctx.live.stopTx()
+    const second = ctx.live.startTx(0, true)
+    mic.resolve()
+    await Promise.all([first, second])
+    audio.encoded(new Uint8Array([0x0b]))
+
+    // THEN the frames go out on the guard only, after a single start click
+    expect(binary(socket)).toEqual([[2, 0, 0, 1, 0, 0x0b]])
+    expect(audio.setTransmitting.mock.calls.filter(([on]) => on)).toHaveLength(1)
+  })
+
   it('bounds the frequencies of one transmission with the limit of the gateway', async () => {
     const { live } = await connected()
     socket.receive({ ...HELLO, max_tx_frequencies: 2 })
