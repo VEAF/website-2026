@@ -95,4 +95,6 @@ export interface RadioLiveTicket {
 export interface LiveRadioSetting {
   freq_mhz: number
   modulation: Modulation
+  // Guard watch as the gateway applied it (missing from older gateways)
+  guard_mhz?: number | null
 }

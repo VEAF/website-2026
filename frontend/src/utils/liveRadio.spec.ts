@@ -31,16 +31,33 @@ describe('live radio wire format', () => {
     expect([...frame!.opus]).toEqual([0x0b, 1, 2])
   })
 
+  it('reads a frame heard on a guard watch (type 2, `<BHHII`)', () => {
+    const buffer = new ArrayBuffer(13 + 2)
+    const view = new DataView(buffer)
+    view.setUint8(0, 2)
+    view.setUint16(1, 0b11, true)
+    view.setUint16(3, 0b10, true)
+    view.setUint32(5, 4, true)
+    view.setUint32(9, 99, true)
+    new Uint8Array(buffer, 13).set([0x0b, 5])
+
+    const frame = parseDownFrame(buffer)
+
+    expect(frame).toEqual({ mask: 3, guardMask: 2, speaker: 4, number: 99, opus: new Uint8Array([0x0b, 5]) })
+    expect(parseDownFrame(downFrame(1, 1, 1, [1]))!.guardMask).toBe(0)
+  })
+
   it('ignores a frame of another type or without audio', () => {
     const other = downFrame(1, 1, 1, [1])
-    new DataView(other).setUint8(0, 2)
+    new DataView(other).setUint8(0, 3)
 
     expect(parseDownFrame(other)).toBeNull()
     expect(parseDownFrame(new ArrayBuffer(11))).toBeNull()
+    expect(parseDownFrame(new ArrayBuffer(0))).toBeNull()
   })
 
-  it('builds an uplink frame: type, radio index, Opus', () => {
-    expect([...buildUpFrame(3, new Uint8Array([9, 8]))]).toEqual([1, 3, 9, 8])
+  it('builds an uplink frame: type 2, radio mask, guard mask, Opus', () => {
+    expect([...buildUpFrame(0x0103, 0x0200, new Uint8Array([9, 8]))]).toEqual([2, 3, 1, 0, 2, 9, 8])
   })
 
   it('lists the radios of a mask, within the radios the page has', () => {
