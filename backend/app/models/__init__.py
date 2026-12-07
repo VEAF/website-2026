@@ -5,6 +5,7 @@ from app.models.content import Page, PageBlock, MenuItem, Url, File
 from app.models.dcs import Server, Player, DcsBotSyncState
 from app.models.recruitment import RecruitmentEvent
 from app.models.discord_role_mapping import DiscordRoleMapping
+from app.models.radio import RadioMessage
 
 __all__ = [
     "User",
@@ -31,4 +32,5 @@ __all__ = [
     "DcsBotSyncState",
     "RecruitmentEvent",
     "DiscordRoleMapping",
+    "RadioMessage",
 ]

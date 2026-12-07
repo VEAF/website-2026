@@ -6,6 +6,7 @@ from app.auth.permissions import (
     can_add_event,
     can_control_server,
     can_edit_event,
+    can_send_radio,
     can_vote_event,
     is_granted_to_level,
 )
@@ -115,3 +116,20 @@ def test_is_granted_level_member():
 
     guest = UserFactory.build(status=User.STATUS_UNKNOWN)
     assert is_granted_to_level(guest, 3) is False
+
+
+@pytest.mark.parametrize(
+    "roles,allowed",
+    [
+        ("ROLE_USER", False),
+        ("ROLE_USER,ROLE_CAMPAIGN_GAMEMASTER", False),
+        ("ROLE_USER,ROLE_RADIO", True),
+        ("ROLE_USER,ROLE_ADMIN", True),
+    ],
+)
+def test_can_send_radio(roles, allowed):
+    # GIVEN
+    user = UserFactory.build(roles=roles)
+
+    # WHEN / THEN
+    assert can_send_radio(user) is allowed

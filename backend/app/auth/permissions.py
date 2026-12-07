@@ -83,3 +83,12 @@ def is_granted_to_level(user: User | None, level: int) -> bool:
     if level == LEVEL_MEMBER:
         return user.is_member or user.is_admin
     return False
+
+
+# Send typed radio messages on SRS through the VEAF SRS gateway; ROLE_ADMIN includes it
+ROLE_RADIO = "ROLE_RADIO"
+
+
+def can_send_radio(user: User) -> bool:
+    """Radio messages on SRS: ROLE_RADIO, which ROLE_ADMIN includes."""
+    return user.has_role(ROLE_RADIO) or user.is_admin
