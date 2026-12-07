@@ -64,7 +64,7 @@ function refreshNow() {
 }
 
 function formatDate(iso: string | null): string {
-  return iso ? new Date(iso).toLocaleString(locale) : ''
+  return iso ? new Date(iso).toLocaleString(locale.value) : ''
 }
 
 function formatAge(seconds: number | null): string {

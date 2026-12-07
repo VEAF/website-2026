@@ -2,7 +2,7 @@
 // A panel the view's data cannot fill is not offered at all (no empty shell for a visitor).
 import type { CampaignSitac, CampaignView } from '@/types/campaign'
 
-export const PANELS = ['objectives', 'missions', 'pilots', 'ejected', 'supply', 'tables'] as const
+export const PANELS = ['objectives', 'missions', 'pilots', 'ejected', 'supply', 'markpoints', 'tables'] as const
 export type PanelId = (typeof PANELS)[number]
 
 export const PANEL_ICONS: Record<PanelId, string> = {
@@ -11,6 +11,7 @@ export const PANEL_ICONS: Record<PanelId, string> = {
   pilots: 'fa-trophy',
   ejected: 'fa-parachute-box',
   supply: 'fa-truck-ramp-box',
+  markpoints: 'fa-location-pin',
   tables: 'fa-table',
 }
 
@@ -25,7 +26,7 @@ export function panelsFor(view: CampaignView | string | null | undefined, sitac:
 
 // The kill columns of `playerStats`, in the order the old SITAC showed them; any other numeric key the bot
 // adds goes after them, as written
-export const STAT_COLUMNS = ['Air', 'Helo', 'SAM', 'Ground Units', 'Infantry', 'Ship', 'Structure'] as const
+export const STAT_COLUMNS = ['Air', 'Helo', 'SAM', 'Ground Units', 'Infantry', 'Ship', 'Structure', 'Warehouse delivery'] as const
 
 export interface RankedPlayer {
   rank: number
@@ -36,7 +37,10 @@ export interface RankedPlayer {
   stats: Record<string, number>
 }
 
-/** Players of `playerStats` ranked by points (then by kills, then by name); ranks are shared on a tie. */
+/**
+ * Players of `playerStats` ranked by points, as VMCT ranks them (equal points share a rank); within a rank, by
+ * kills then by name.
+ */
 export function rankPlayers(stats: CampaignSitac['playerStats']): RankedPlayer[] {
   if (!stats || typeof stats !== 'object' || Array.isArray(stats)) return []
   const rows = Object.entries(stats)
@@ -52,7 +56,7 @@ export function rankPlayers(stats: CampaignSitac['playerStats']): RankedPlayer[]
     .sort((a, b) => b.points - a.points || b.kills - a.kills || a.name.localeCompare(b.name))
   rows.forEach((row, i) => {
     const previous = rows[i - 1]
-    row.rank = previous && previous.points === row.points && previous.kills === row.kills ? previous.rank : i + 1
+    row.rank = previous && previous.points === row.points ? previous.rank : i + 1
   })
   return rows
 }
@@ -65,4 +69,41 @@ export function statColumns(rows: RankedPlayer[]): string[] {
   const known = STAT_COLUMNS.filter((c) => present.has(c))
   const others = [...present].filter((c) => !(STAT_COLUMNS as readonly string[]).includes(c)).sort()
   return [...known, ...others]
+}
+
+// The success board of the old SITAC, for the figures VMCT writes (`EARNINGS_STATS`): its other categories
+// (CAS, CAP, recon, runway, flight time...) are Foothold's and never in a VMCT campaign's `playerStats`
+export const AWARDS: { key: string; stat: string; icon: string }[] = [
+  { key: 'points', stat: 'Points', icon: 'fa-star' },
+  { key: 'air', stat: 'Air', icon: 'fa-jet-fighter' },
+  { key: 'helo', stat: 'Helo', icon: 'fa-helicopter' },
+  { key: 'SAM', stat: 'SAM', icon: 'fa-explosion' },
+  { key: 'ground', stat: 'Ground Units', icon: 'fa-crosshairs' },
+  { key: 'infantry', stat: 'Infantry', icon: 'fa-person-rifle' },
+  { key: 'structure', stat: 'Structure', icon: 'fa-building' },
+  { key: 'warehouse', stat: 'Warehouse delivery', icon: 'fa-warehouse' },
+]
+
+export interface Award {
+  key: string
+  icon: string
+  player: string
+  value: number
+}
+
+/**
+ * The best pilot of each category (the first in ranking order on a tie), a category nobody scored in left out;
+ * then the survivor: the fewest deaths among the pilots who scored a point, as the old SITAC.
+ */
+export function awards(ranked: RankedPlayer[]): Award[] {
+  const board: Award[] = []
+  for (const { key, stat, icon } of AWARDS) {
+    const value = (r: RankedPlayer) => (stat === 'Points' ? r.points : (r.stats[stat] ?? 0))
+    const best = ranked.reduce<RankedPlayer | null>((top, r) => (!top || value(r) > value(top) ? r : top), null)
+    if (best && value(best) > 0) board.push({ key, icon, player: best.name, value: value(best) })
+  }
+  const active = ranked.filter((r) => r.points >= 1)
+  const survivor = active.reduce<RankedPlayer | null>((top, r) => (!top || r.deaths < top.deaths ? r : top), null)
+  if (survivor) board.push({ key: 'deaths', icon: 'fa-heart', player: survivor.name, value: survivor.deaths })
+  return board
 }

@@ -1,3 +1,6 @@
+import { computed, ref } from 'vue'
+import { readPrefs, writePrefs } from '@/utils/campaignPrefs'
+
 // Strings of the campaign map (no i18n library). The site speaks French: `fr` is the table shown;
 // `en` holds the same keys (the type makes a missing one a build error) for an English page.
 
@@ -336,12 +339,25 @@ const messages = { fr, en }
 export type CampaignLocale = keyof typeof messages
 export const CAMPAIGN_LOCALES = Object.keys(messages) as CampaignLocale[]
 
-/** `t('garrison', { alive: 5, total: 6 })`; an unknown key (a bot reason we have no text for) gives `fallback`. */
-export function useCampaignMessages(locale: CampaignLocale = 'fr') {
+// The language of the campaign pages (the selector of the full-screen page): French unless the browser
+// remembers another choice. The rest of the site has no language setting to follow.
+export const campaignLocale = ref<CampaignLocale>(readPrefs().locale ?? 'fr')
+
+export function setCampaignLocale(locale: CampaignLocale): void {
+  campaignLocale.value = locale
+  writePrefs({ locale })
+}
+
+/**
+ * `t('garrison', { alive: 5, total: 6 })`; an unknown key (a bot reason we have no text for) gives `fallback`.
+ * Without `locale`, the texts follow the page language (reactive: a template re-renders when it changes).
+ */
+export function useCampaignMessages(locale?: CampaignLocale) {
+  const current = computed(() => locale ?? campaignLocale.value)
   function t(key: string, params: Record<string, string | number> = {}, fallback?: string): string {
-    const table = messages[locale] as Record<string, string>
+    const table = messages[current.value] as Record<string, string>
     const text = table[key] ?? fallback ?? key
     return text.replace(/\{(\w+)\}/g, (_, name) => String(params[name] ?? ''))
   }
-  return { t, locale }
+  return { t, locale: current }
 }

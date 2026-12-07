@@ -35,6 +35,7 @@ export interface CampaignConvoy {
   from: string
   to: string
   units?: number
+  group?: string // the group its vehicles name in `units` (when VMCT writes it)
 }
 
 export interface CampaignTerritoryCell {
