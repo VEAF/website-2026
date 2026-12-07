@@ -69,6 +69,7 @@ const availableRoles = [
   { value: 'ROLE_CAMPAIGN_MAP', label: 'Carte de campagne : visiteur' },
   { value: 'ROLE_CAMPAIGN_ADVANCED', label: 'Carte de campagne : pilote avancé' },
   { value: 'ROLE_CAMPAIGN_GAMEMASTER', label: 'Carte de campagne : maître de jeu' },
+  { value: 'ROLE_RADIO', label: 'Radio : envoyer des messages sur SRS' },
   { value: 'ROLE_ADMIN', label: 'Administrateur' },
 ]
 

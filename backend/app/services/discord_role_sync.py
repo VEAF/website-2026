@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.permissions import ROLE_RADIO
 from app.models.discord_role_mapping import DiscordRoleMapping
 from app.models.user import User
 from app.services.discord_roles import DiscordUnavailableError, get_member_role_ids
@@ -23,7 +24,7 @@ ROLE_CAMPAIGN_MAP = "ROLE_CAMPAIGN_MAP"
 ROLE_CAMPAIGN_ADVANCED = "ROLE_CAMPAIGN_ADVANCED"
 ROLE_CAMPAIGN_GAMEMASTER = "ROLE_CAMPAIGN_GAMEMASTER"
 CAMPAIGN_ROLES = (ROLE_CAMPAIGN_MAP, ROLE_CAMPAIGN_ADVANCED, ROLE_CAMPAIGN_GAMEMASTER)
-MAPPABLE_ROLES = CAMPAIGN_ROLES
+MAPPABLE_ROLES = (*CAMPAIGN_ROLES, ROLE_RADIO)
 
 
 def _split(roles: str) -> list[str]:

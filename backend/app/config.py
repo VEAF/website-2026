@@ -28,6 +28,10 @@ class Settings(BaseSettings):
     # API key accepted (X-API-Key header) on the pages admin endpoints only. Empty = disabled.
     API_PAGES_KEY: SecretStr = ""
 
+    # VEAF SRS gateway (radio messages typed on the site, spoken on SRS). Both empty = feature disabled.
+    SRS_GATEWAY_URL: str = ""
+    SRS_GATEWAY_KEY: SecretStr = ""
+
     # Discord OAuth2
     DISCORD_CLIENT_ID: str = ""
     DISCORD_CLIENT_SECRET: SecretStr = ""

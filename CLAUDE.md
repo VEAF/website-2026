@@ -49,7 +49,8 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 │   │   │   ├── calendar.py           # CalendarEvent, Flight, Slot, Choice, Vote, Notification
 │   │   │   ├── content.py            # Page, PageBlock, MenuItem, Url, File
 │   │   │   ├── dcs.py                # Server, Player, DcsBotSyncState
-│   │   │   └── recruitment.py        # RecruitmentEvent
+│   │   │   ├── recruitment.py        # RecruitmentEvent
+│   │   │   └── radio.py              # RadioMessage (log of radio messages sent to the SRS gateway)
 │   │   ├── schemas/                   # Pydantic v2 DTOs
 │   │   │   ├── auth.py, user.py, calendar.py, content.py, dcs.py, ...
 │   │   │   └── header.py, module.py, roster.py
@@ -57,6 +58,7 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 │   │   │   ├── dcsbot.py             # DCS bot integration
 │   │   │   ├── player_link.py        # Link site accounts to DCS players through Discord
 │   │   │   ├── discord_voice.py      # Discord voice channels (Gateway bot)
+│   │   │   ├── srs_gateway.py        # VEAF SRS gateway client (radio messages, SRS port from the bot)
 │   │   │   └── sun_position.py       # Sun position calculations
 │   │   ├── commands/                  # CLI commands (Typer)
 │   │   │   ├── database.py           # create, fixtures
@@ -271,5 +273,6 @@ Original Symfony entities mapped to Python models:
 - `Page`/`PageBlock`/`MenuItem`/`Url`/`File` → `models/content.py`
 - `Server`/`Player`/`DcsBotSyncState` → `models/dcs.py`
 - `RecruitmentEvent` → `models/recruitment.py`
+- `RadioMessage` (new, no Symfony equivalent) → `models/radio.py`
 
 Original Symfony source for reference: [VEAF website](https://github.com/VEAF/website)

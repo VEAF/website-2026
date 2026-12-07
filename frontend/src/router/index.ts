@@ -124,6 +124,16 @@ const router = createRouter({
     },
     ...campaignRoutes,
     {
+      path: '/radio',
+      name: 'radio',
+      component: () => import('@/views/RadioView.vue'),
+      meta: {
+        requiresAuth: true,
+        requiresRadio: true,
+        breadcrumb: [{ label: 'Message radio', icon: 'fa-solid fa-tower-broadcast' }],
+      },
+    },
+    {
       path: '/map/:server',
       name: 'map',
       component: () => import('@/views/MapView.vue'),
@@ -291,6 +301,19 @@ const router = createRouter({
       },
     },
     {
+      path: '/admin/radio-messages',
+      name: 'admin-radio-messages',
+      component: () => import('@/views/admin/RadioMessagesView.vue'),
+      meta: {
+        requiresAuth: true,
+        requiresAdmin: true,
+        breadcrumb: [
+          { label: 'Administration', to: 'admin', icon: 'fa-solid fa-screwdriver-wrench' },
+          { label: 'Messages radio' },
+        ],
+      },
+    },
+    {
       path: '/admin/players',
       name: 'admin-players',
       component: () => import('@/views/admin/PlayersView.vue'),
@@ -401,6 +424,10 @@ router.beforeEach(async (to) => {
   }
 
   if (to.meta.requiresAdmin && !auth.isAdmin) {
+    return { name: 'error-403' }
+  }
+
+  if (to.meta.requiresRadio && !auth.canSendRadio) {
     return { name: 'error-403' }
   }
 })

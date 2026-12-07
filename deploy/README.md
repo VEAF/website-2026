@@ -79,6 +79,8 @@ All backend configuration is in `backend.env`. See `backend.env.dist` for the fu
 | `DISCORD_BOT_TOKEN` | No | Discord bot token — enables voice channel display (see below) |
 | `DISCORD_GUILD_ID` | No | Discord server (guild) ID — required with `DISCORD_BOT_TOKEN` |
 | `API_PAGES_KEY` | No | API key for the pages admin endpoints, sent as `X-API-Key` (see below); empty = disabled |
+| `SRS_GATEWAY_URL` | No | VEAF SRS gateway base URL, for radio messages (see below); empty = disabled |
+| `SRS_GATEWAY_KEY` | No | VEAF SRS gateway API key, sent as `X-API-Key`; empty = disabled |
 
 ### Compose Variables
 
@@ -122,6 +124,17 @@ Role names must match exactly (case included). A name carried by more than one r
 The roles are read by the Discord bot above (`DISCORD_BOT_TOKEN`, `DISCORD_GUILD_ID`), through the Discord REST API, with a cache of 3 minutes for a member's roles and 5 minutes for the role names.
 The bot only needs to be on the VEAF server: reading one member and the role list needs no intent and no permission (the Server Members Intent only gates member lists).
 If the bot is not configured or Discord does not answer, the pages restricted to Discord roles are refused (and hidden from the menu), and the backend logs `Discord role lookup failed`.
+
+### Radio messages (SRS gateway)
+
+The "Message radio" page sends typed messages to the VEAF SRS gateway, which speaks them on SRS (channel `web`).
+
+1. Set in `backend.env` the gateway URL and its key: `SRS_GATEWAY_URL=<url>` and `SRS_GATEWAY_KEY=<key>`. The key is one of the gateway's API keys; the gateway's configuration must declare the `web` channel, or every message gets a `400`.
+2. Restart the backend.
+3. Give the right to send: role "Radio" (`ROLE_RADIO`) in Administration > Utilisateurs, or map Discord roles to it in Administration > Rôles Discord. Admins can always send.
+4. Check Administration > Messages radio after a first message: the "Résultat" column shows the gateway's answer.
+
+The key is only sent over `https`, to a private or loopback address, or to a container name (one-label host, e.g. `http://srs-gateway:8080` when the backend shares a Docker network with the gateway). With either variable empty, or a plain `http` URL to a public host, the feature is off (the page says so, the API answers `503`). The SRS port of each DCS server is read from DCSServerBot (`API_DCSSERVERBOT_URL`), so nothing else needs configuring.
 
 ### Rate limiting
 

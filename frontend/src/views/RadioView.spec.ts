@@ -1,0 +1,89 @@
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { AxiosError, AxiosHeaders } from 'axios'
+import RadioView from '@/views/RadioView.vue'
+
+vi.mock('@/api/radio', () => ({ getRadioServers: vi.fn(), sendRadioMessage: vi.fn() }))
+const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }
+vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
+import { getRadioServers, sendRadioMessage } from '@/api/radio'
+
+const PRIVATE_1 = 'VEAF (www.veaf.org) [fr] - Privé 1'
+
+function httpError(status: number, detail: string): AxiosError {
+  const config = { headers: new AxiosHeaders() }
+  return new AxiosError('failed', String(status), config, null, {
+    status, statusText: '', headers: {}, config, data: { detail },
+  })
+}
+
+async function page() {
+  const wrapper = mount(RadioView, { global: { stubs: { AppBreadcrumb: true } } })
+  await flushPromises()
+  return wrapper
+}
+
+describe('RadioView', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('hides the form and says why when the feature is not configured', async () => {
+    vi.mocked(getRadioServers).mockRejectedValue(httpError(503, "L'envoi de messages radio n'est pas configuré sur ce site."))
+
+    const wrapper = await page()
+
+    expect(wrapper.find('[data-test="radio-form"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="unavailable"]').text()).toContain('pas configuré')
+  })
+
+  it('sends the server name, every frequency with its modulation, the coalition, the trimmed text and no empty voice', async () => {
+    vi.mocked(getRadioServers).mockResolvedValue([{ name: PRIVATE_1, label: 'Privé 1', srs_port: 5102 }])
+    vi.mocked(sendRadioMessage).mockResolvedValue({ id: 1, gateway_id: 'abc', queued: 2 })
+    const wrapper = await page()
+
+    await wrapper.find('[data-test="add-frequency"]').trigger('click')
+    const rows = wrapper.findAll('[data-test="frequency"]')
+    await rows[0].find('input').setValue('251')
+    await rows[1].find('input').setValue('30.5')
+    await rows[1].find('select').setValue('FM')
+    await wrapper.find('#radio-coalition').setValue('2')
+    await wrapper.find('#radio-text').setValue('  Piste 07 en service  ')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(sendRadioMessage).toHaveBeenCalledWith({
+      server_name: PRIVATE_1, // the only server is picked for the user
+      frequencies: [{ mhz: 251, modulation: 'AM' }, { mhz: 30.5, modulation: 'FM' }],
+      coalition: 2,
+      text: 'Piste 07 en service',
+      voice: null,
+    })
+    expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('2 message(s) avant lui'))
+    expect((wrapper.find('#radio-text').element as HTMLTextAreaElement).value).toBe('')
+  })
+
+  it("shows the backend's clear message when the gateway refuses, and keeps the text", async () => {
+    vi.mocked(getRadioServers).mockResolvedValue([{ name: PRIVATE_1, label: 'Privé 1', srs_port: 5102 }])
+    vi.mocked(sendRadioMessage).mockRejectedValue(
+      httpError(429, "La file d'attente de la radio est pleine sur ce serveur : réessayez dans un moment."),
+    )
+    const wrapper = await page()
+
+    await wrapper.find('[data-test="frequency"] input').setValue('251')
+    await wrapper.find('#radio-text').setValue('Bonjour')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('réessayez'))
+    expect((wrapper.find('#radio-text').element as HTMLTextAreaElement).value).toBe('Bonjour')
+  })
+
+  it('cannot send without a frequency', async () => {
+    vi.mocked(getRadioServers).mockResolvedValue([{ name: PRIVATE_1, label: 'Privé 1', srs_port: 5102 }])
+    const wrapper = await page()
+
+    await wrapper.find('#radio-text').setValue('Bonjour')
+
+    expect(wrapper.find('[data-test="send"]').attributes('disabled')).toBeDefined()
+  })
+})
