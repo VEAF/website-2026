@@ -52,9 +52,8 @@ registerProcessor('veaf-mic', VeafMic)
 `
 
 interface Speaker {
+  id: number
   decoder: AudioDecoder
-  // Created at the first decoded frame, at its rate
-  agc: SpeexAgc | null
   // Decoded frames come out in order: the radios of each frame, keyed by its timestamp
   radios: Map<number, number[]>
   seq: number
@@ -77,6 +76,8 @@ export class WebAudioRadio implements LiveAudio {
   private readonly ctx: AudioContext
   private readonly outputs: RadioOutput[] = []
   private readonly speakers = new Map<number, Speaker>()
+  // Gain state per speaker, kept when an idle speaker's decoder goes: SRS keeps it as long as the sender is connected
+  private readonly agcs = new Map<number, SpeexAgc>()
   private effects = true
   private agc = true
   private assets: FxAssets | null = null
@@ -190,12 +191,12 @@ export class WebAudioRadio implements LiveAudio {
     let s = this.speakers.get(id)
     if (s) return s
     const speaker: Speaker = {
+      id,
       decoder: new AudioDecoder({
         output: (data) => this.schedule(speaker, data),
         // A broken stream: start again with a fresh decoder on the next frame
         error: () => this.dropSpeaker(id),
       }),
-      agc: null,
       radios: new Map(),
       seq: 0,
       playhead: 0,
@@ -235,8 +236,9 @@ export class WebAudioRadio implements LiveAudio {
       data.copyTo(samples, { planeIndex: 0, format: 'f32-planar' })
       // Per speaker, before the radios, like SRS (one Speex preprocessor per sender)
       if (this.agc) {
-        if (!s.agc || s.agc.sampleRate !== data.sampleRate) s.agc = new SpeexAgc(data.sampleRate)
-        s.agc.process(samples)
+        let agc = this.agcs.get(s.id)
+        if (!agc || agc.sampleRate !== data.sampleRate) this.agcs.set(s.id, (agc = new SpeexAgc(data.sampleRate)))
+        agc.process(samples)
       }
       // Channel 1 tells the effects that a transmission is playing (start and end clicks, noise)
       const buffer = this.ctx.createBuffer(2, samples.length, data.sampleRate)
