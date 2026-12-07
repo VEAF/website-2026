@@ -106,9 +106,6 @@ async def send_radio_message(
     # The guard reaches every radio that watches it: admins only, whether typed by hand or ticked
     if not user.is_admin and (data.guard or any(radio_rules.is_guard(f.mhz) for f in data.frequencies)):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=GUARD_ADMIN_ONLY)
-    limit = settings.RADIO_RATE_LIMIT_PER_MINUTE
-    if not user.is_admin and limit > 0 and await radio_rules.sent_in_last_minute(db, user.id) >= limit:
-        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=TOO_MANY_MESSAGES)
     frequencies = radio_rules.with_guard([(f.mhz, f.modulation) for f in data.frequencies], data.guard)
     if len(frequencies) > MAX_FREQUENCIES:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=TOO_MANY_FREQUENCIES)
@@ -119,6 +116,27 @@ async def send_radio_message(
     port = next((s["srs_port"] for s in found if s["name"] == data.server_name), None)
     if port is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=UNKNOWN_SERVER)
+
+    # The log entry is written before the count and before the gateway call, so that messages sent at the same time
+    # see each other: counting first and logging after the gateway's answer (up to TIMEOUT seconds) let them all pass
+    entry = RadioMessage(
+        user_id=user.id,
+        author_nickname=user.nickname,
+        server_name=data.server_name,
+        srs_port=port,
+        frequencies=", ".join(f"{mhz:.3f} {mod}" for mhz, mod in frequencies),
+        on_guard=any(radio_rules.is_guard(mhz) for mhz, _ in frequencies),
+        coalition=data.coalition,
+        text=data.text,
+        voice=data.voice,
+    )
+    db.add(entry)
+    await db.commit()
+    limit = settings.RADIO_RATE_LIMIT_PER_MINUTE
+    if not user.is_admin and limit > 0 and await radio_rules.sent_in_last_minute(db, user.id) > limit:
+        await db.delete(entry)
+        await db.commit()
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=TOO_MANY_MESSAGES)
 
     payload = {
         "srs_port": port,
@@ -131,21 +149,9 @@ async def send_radio_message(
     }
     result = await srs_gateway.say(payload)
 
-    entry = RadioMessage(
-        user_id=user.id,
-        author_nickname=user.nickname,
-        server_name=data.server_name,
-        srs_port=port,
-        frequencies=", ".join(f"{mhz:.3f} {mod}" for mhz, mod in frequencies),
-        on_guard=any(radio_rules.is_guard(mhz) for mhz, _ in frequencies),
-        coalition=data.coalition,
-        text=data.text,
-        voice=data.voice,
-        status_code=result.status_code,
-        gateway_id=result.gateway_id,
-        error=result.detail,
-    )
-    db.add(entry)
+    entry.status_code = result.status_code
+    entry.gateway_id = result.gateway_id
+    entry.error = result.detail
     await db.commit()
     await db.refresh(entry)
     logger.info(

@@ -71,7 +71,8 @@ async def banned_user_ids(db: AsyncSession, user_ids: set[int]) -> set[int]:
 
 
 async def sent_in_last_minute(db: AsyncSession, user_id: int) -> int:
-    """Messages of the user in the log over the last 60 seconds, whatever the gateway answered.
+    """Messages of the user in the log over the last 60 seconds, whatever the gateway answered (the message being sent
+    included: it is logged before the count).
 
     Read from the database, not from memory: the count survives a backend restart.
     """
