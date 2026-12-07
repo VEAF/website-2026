@@ -77,3 +77,22 @@ export interface RadioBan {
   lifted_by_nickname: string | null
   active: boolean
 }
+
+// Live radio (listen and talk from the browser through the SRS gateway)
+export interface RadioLiveTicket {
+  // Single use, about 60 s: open the WebSocket right away
+  ticket: string
+  expires_in: number
+  // Path of the WebSocket on the site's origin
+  ws_path: string
+  callsign: string
+  srs_port: number
+  transmit: boolean
+  guard: boolean
+  tx_per_minute: number
+}
+
+export interface LiveRadioSetting {
+  freq_mhz: number
+  modulation: Modulation
+}

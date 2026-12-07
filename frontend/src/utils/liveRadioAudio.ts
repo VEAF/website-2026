@@ -1,0 +1,218 @@
+// Browser audio of the live radio: Opus decoding per speaker (WebCodecs), one volume and one stereo position per
+// radio (Web Audio), microphone capture and Opus encoding for push-to-talk.
+import { FRAME_SAMPLES, Framer, Resampler, SAMPLE_RATE } from '@/utils/liveRadio'
+
+export interface LiveAudio {
+  // One Opus frame from `speaker`, heard on these radios
+  play(speaker: number, opus: Uint8Array, radios: number[]): void
+  // volume 0..1 (0 = muted), pan -1 (left) .. 1 (right)
+  setRadio(index: number, volume: number, pan: number): void
+  // Asks for the microphone once; `onFrame` gets each 40 ms Opus frame while transmitting
+  startMic(onFrame: (opus: Uint8Array) => void): Promise<void>
+  readonly micReady: boolean
+  // Resolves once the last frame of a transmission went out
+  setTransmitting(on: boolean): Promise<void>
+  close(): void
+}
+
+// Playout delay that absorbs network jitter; frames later than this restart the speaker's playout
+const JITTER_S = 0.08
+// Beyond this backlog a speaker's frames are dropped: latency stays bounded
+const MAX_BACKLOG_S = 0.4
+const SPEAKER_IDLE_MS = 30_000
+const FRAME_US = 40_000
+
+// Microphone tap: posts each input block to the page while transmitting
+const MIC_WORKLET = `
+class VeafMic extends AudioWorkletProcessor {
+  constructor() {
+    super()
+    this.on = false
+    this.port.onmessage = (e) => { this.on = e.data }
+  }
+  process(inputs) {
+    const ch = inputs[0] && inputs[0][0]
+    if (this.on && ch) this.port.postMessage(ch.slice(0))
+    return true
+  }
+}
+registerProcessor('veaf-mic', VeafMic)
+`
+
+interface Speaker {
+  decoder: AudioDecoder
+  // Decoded frames come out in order: the radios of each frame, keyed by its timestamp
+  radios: Map<number, number[]>
+  seq: number
+  playhead: number
+  lastAt: number
+}
+
+export class WebAudioRadio implements LiveAudio {
+  private readonly ctx: AudioContext
+  private readonly outputs: { gain: GainNode; pan: StereoPannerNode }[] = []
+  private readonly speakers = new Map<number, Speaker>()
+  private stream: MediaStream | null = null
+  private mic: AudioWorkletNode | null = null
+  private encoder: AudioEncoder | null = null
+  private resampler: Resampler | null = null
+  private readonly framer = new Framer()
+  private encodedAt = 0
+
+  constructor() {
+    this.ctx = new AudioContext({ latencyHint: 'interactive' })
+    // Created on a click: allowed to play
+    void this.ctx.resume()
+  }
+
+  get micReady(): boolean {
+    return this.encoder !== null
+  }
+
+  private output(index: number) {
+    let out = this.outputs[index]
+    if (!out) {
+      const gain = this.ctx.createGain()
+      const pan = this.ctx.createStereoPanner()
+      gain.connect(pan).connect(this.ctx.destination)
+      out = this.outputs[index] = { gain, pan }
+    }
+    return out
+  }
+
+  setRadio(index: number, volume: number, pan: number) {
+    const out = this.output(index)
+    out.gain.gain.value = Math.max(0, Math.min(1, volume))
+    out.pan.pan.value = Math.max(-1, Math.min(1, pan))
+  }
+
+  private speaker(id: number): Speaker {
+    let s = this.speakers.get(id)
+    if (s) return s
+    const speaker: Speaker = {
+      decoder: new AudioDecoder({
+        output: (data) => this.schedule(speaker, data),
+        // A broken stream: start again with a fresh decoder on the next frame
+        error: () => this.dropSpeaker(id),
+      }),
+      radios: new Map(),
+      seq: 0,
+      playhead: 0,
+      lastAt: 0,
+    }
+    speaker.decoder.configure({ codec: 'opus', sampleRate: SAMPLE_RATE, numberOfChannels: 1 })
+    this.speakers.set(id, speaker)
+    s = speaker
+    return s
+  }
+
+  private dropSpeaker(id: number) {
+    const s = this.speakers.get(id)
+    this.speakers.delete(id)
+    if (s && s.decoder.state !== 'closed') s.decoder.close()
+  }
+
+  play(speakerId: number, opus: Uint8Array, radios: number[]) {
+    const now = performance.now()
+    for (const [id, s] of this.speakers) if (now - s.lastAt > SPEAKER_IDLE_MS) this.dropSpeaker(id)
+    const s = this.speaker(speakerId)
+    s.lastAt = now
+    const timestamp = s.seq++ * FRAME_US
+    s.radios.set(timestamp, radios)
+    s.decoder.decode(new EncodedAudioChunk({ type: 'key', timestamp, data: opus }))
+  }
+
+  private schedule(s: Speaker, data: AudioData) {
+    const radios = s.radios.get(data.timestamp) ?? []
+    s.radios.delete(data.timestamp)
+    try {
+      const now = this.ctx.currentTime
+      if (s.playhead < now + 0.01) s.playhead = now + JITTER_S
+      if (s.playhead > now + MAX_BACKLOG_S || radios.length === 0) return
+      // Chrome hands out 48 kHz whatever the configured rate: read it on every frame
+      const samples = new Float32Array(data.numberOfFrames)
+      data.copyTo(samples, { planeIndex: 0, format: 'f32-planar' })
+      const buffer = this.ctx.createBuffer(1, samples.length, data.sampleRate)
+      buffer.copyToChannel(samples, 0)
+      const source = this.ctx.createBufferSource()
+      source.buffer = buffer
+      for (const r of radios) source.connect(this.output(r).gain)
+      source.start(s.playhead)
+      s.playhead += buffer.duration
+    } finally {
+      data.close()
+    }
+  }
+
+  async startMic(onFrame: (opus: Uint8Array) => void) {
+    if (this.encoder) return
+    this.stream = await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    })
+    const url = URL.createObjectURL(new Blob([MIC_WORKLET], { type: 'application/javascript' }))
+    try {
+      await this.ctx.audioWorklet.addModule(url)
+    } finally {
+      URL.revokeObjectURL(url)
+    }
+    // The context runs at the device's rate (Firefox refuses a 16 kHz context on a microphone): resample here
+    this.resampler = new Resampler(this.ctx.sampleRate, SAMPLE_RATE)
+    const encoder = new AudioEncoder({
+      output: (chunk) => {
+        const bytes = new Uint8Array(chunk.byteLength)
+        chunk.copyTo(bytes)
+        onFrame(bytes)
+      },
+      error: (e) => console.warn('Radio en direct : encodeur Opus', e),
+    })
+    // 24 kbit/s: the default (about 64) makes frames SRS clients handle badly; 40 ms frames like SRS
+    encoder.configure({
+      codec: 'opus',
+      sampleRate: SAMPLE_RATE,
+      numberOfChannels: 1,
+      bitrate: 24000,
+      opus: { frameDuration: FRAME_US, application: 'voip' },
+    } as AudioEncoderConfig)
+    const mic = new AudioWorkletNode(this.ctx, 'veaf-mic')
+    mic.port.onmessage = (e: MessageEvent<Float32Array>) => this.encode(e.data)
+    this.ctx.createMediaStreamSource(this.stream).connect(mic)
+    // Silent output: keeps the node running in every browser
+    mic.connect(this.ctx.destination)
+    this.mic = mic
+    this.encoder = encoder
+  }
+
+  private encode(block: Float32Array) {
+    if (!this.encoder || !this.resampler || this.encoder.state !== 'configured') return
+    for (const frame of this.framer.push(this.resampler.push(block))) {
+      const data = new AudioData({
+        format: 'f32',
+        sampleRate: SAMPLE_RATE,
+        numberOfFrames: FRAME_SAMPLES,
+        numberOfChannels: 1,
+        timestamp: this.encodedAt,
+        data: frame,
+      })
+      this.encodedAt += FRAME_US
+      this.encoder.encode(data)
+      data.close()
+    }
+  }
+
+  async setTransmitting(on: boolean) {
+    this.mic?.port.postMessage(on)
+    if (on) return
+    this.framer.reset()
+    this.resampler?.reset()
+    if (this.encoder?.state === 'configured') await this.encoder.flush().catch(() => undefined)
+  }
+
+  close() {
+    for (const id of [...this.speakers.keys()]) this.dropSpeaker(id)
+    this.mic?.disconnect()
+    this.stream?.getTracks().forEach((t) => t.stop())
+    if (this.encoder && this.encoder.state !== 'closed') this.encoder.close()
+    this.encoder = null
+    void this.ctx.close()
+  }
+}

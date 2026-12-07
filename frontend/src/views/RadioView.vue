@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import axios from 'axios'
 import { getRadioServers, sendRadioMessage } from '@/api/radio'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
+import RadioLive from '@/components/radio/RadioLive.vue'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
 import type { GuardChoice, Modulation, RadioServer, RadioVoice } from '@/types/radio'
@@ -219,5 +220,7 @@ onMounted(async () => {
         </button>
       </div>
     </form>
+
+    <RadioLive v-if="!loading && !unavailable && servers.length > 0" :servers="servers" :server-name="serverName" />
   </div>
 </template>
