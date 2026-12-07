@@ -147,7 +147,7 @@ The key is only sent over `https`, to a private or loopback address, or to a con
 
 The "Radio en direct" block of the radio page needs, on top of the radio messages setup above:
 
-1. The gateway attached to the site's default Docker network (`website_default` on docker2), so that nginx reaches it as `srs-gateway:8080`. The gateway is not exposed on the Internet for this: the browser connects to the site, and `nginx.conf` forwards `/srs/ws` (WebSocket, 1 h timeout, no access log since the URL carries a ticket).
+1. The gateway attached to the site's default Docker network (`website_default` on docker2), so that nginx reaches it as `srs-gateway:8080`. The gateway is not exposed on the Internet for this: the browser connects to the site, and `nginx.conf` forwards `/srs/ws` (WebSocket, 1 h timeout). The single-use ticket travels in the first WebSocket message, never in the URL, so neither nginx nor `nginx-proxy` logs it.
 2. The site's key declared on the gateway as the client `site` (`[[clients]]`), which is in its `[web] ticket_clients` (the default). `SRS_GATEWAY_KEY` must be that key.
 3. Nothing to change on the external reverse proxy: `nginx-proxy` forwards WebSocket upgrades by default.
 

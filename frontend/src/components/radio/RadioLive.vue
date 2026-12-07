@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted } from 'vue'
+import { computed, onMounted, onUnmounted, watch } from 'vue'
 import { useLiveRadio } from '@/composables/useLiveRadio'
 import { liveRadioSupported } from '@/utils/liveRadio'
 import type { RadioServer } from '@/types/radio'
@@ -19,6 +19,7 @@ const {
   txRadio,
   txDenied,
   tunedCoalition,
+  server: liveServer,
 } = live
 
 const coalitions = [
@@ -31,6 +32,8 @@ const coalitions = [
 let keyRadio = 0
 
 const server = computed(() => props.servers.find((s) => s.name === props.serverName))
+// The server the open session listens to (the form may now show another)
+const listened = computed(() => props.servers.find((s) => s.name === liveServer.value))
 const isLive = computed(() => state.value === 'live')
 // The page's settings differ from what the gateway applied
 const dirty = computed(
@@ -64,9 +67,24 @@ function release() {
   void live.stopTx()
 }
 
+// Typing in a field keeps the space bar; a slider or a list keeps push-to-talk
 function typing(target: EventTarget | null): boolean {
-  return target instanceof HTMLElement && !!target.closest('input, select, textarea, [contenteditable]')
+  return (
+    target instanceof HTMLElement &&
+    !!target.closest('input:not([type="range"]):not([type="checkbox"]):not([type="radio"]), textarea, [contenteditable]')
+  )
 }
+
+// Another server picked in the form: the session does not follow, it closes
+watch(
+  () => props.serverName,
+  (name) => {
+    if (liveServer.value !== null && name !== liveServer.value) {
+      live.disconnect()
+      error.value = 'Serveur changé : connectez-vous pour écouter le nouveau.'
+    }
+  },
+)
 
 function onKeyDown(e: KeyboardEvent) {
   if (e.code !== 'Space' || e.repeat || typing(e.target) || !isLive.value) return
@@ -98,7 +116,8 @@ onUnmounted(() => {
     <div class="flex items-center justify-between gap-2">
       <h2 class="text-xl font-bold"><i class="fa-solid fa-headset mr-1"></i>Radio en direct</h2>
       <span v-if="isLive" class="text-sm text-gray-600" data-test="callsign">
-        Indicatif dans SRS : <strong>{{ hello?.callsign }}</strong>
+        <template v-if="listened">{{ listened.label }} (SRS {{ listened.srs_port }}) · </template>
+        Indicatif : <strong>{{ hello?.callsign }}</strong>
       </span>
     </div>
 

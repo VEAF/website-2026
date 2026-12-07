@@ -108,6 +108,7 @@ export class Framer {
 // Why the gateway refused a transmission
 export const TX_DENIED: Record<string, string> = {
   no_right: "Vous n'avez pas le droit d'émettre.",
+  expired: 'Session radio expirée : reconnexion en cours.',
   not_tuned: "Cette radio n'est pas réglée.",
   frame_too_big: 'Trame audio trop grosse.',
   guard: 'La garde est réservée aux administrateurs.',
@@ -116,10 +117,14 @@ export const TX_DENIED: Record<string, string> = {
   too_long: 'Émission coupée : trop longue.',
 }
 
+// The gateway closes a session after `max_session_s` (2 h): the page asks for a new ticket and reconnects
+export const CLOSE_EXPIRED = 4408
+
 // Why the gateway closed the connection
 export const CLOSE_REASONS: Record<number, string> = {
   4400: 'La passerelle a refusé une trame : connexion fermée.',
   4401: 'Ticket refusé ou expiré : reconnectez-vous.',
+  4408: 'Session radio expirée : reconnectez-vous.',
   4409: 'La radio a été ouverte dans un autre onglet.',
   4410: 'Votre accès à la radio a été coupé.',
   4429: "Trop d'auditeurs pour le moment, réessayez plus tard.",

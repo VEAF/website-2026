@@ -39,6 +39,7 @@ class FakeSocket {
   binaryType = ''
   sent: unknown[] = []
   closed: number | null = null
+  onopen: (() => void) | null = null
   onmessage: ((ev: { data: unknown }) => void) | null = null
   onclose: ((ev: { code: number }) => void) | null = null
   constructor(public url: string) {}
@@ -107,8 +108,15 @@ function setup() {
 async function connected() {
   const ctx = setup()
   await ctx.live.connect('Privé 1')
+  socket.onopen?.()
   socket.receive(HELLO)
   return ctx
+}
+
+function deferred<T>() {
+  let resolve!: (v: T) => void
+  const promise = new Promise<T>((r) => (resolve = r))
+  return { promise, resolve }
 }
 
 describe('useLiveRadio', () => {
@@ -119,15 +127,20 @@ describe('useLiveRadio', () => {
     clock = 0
   })
 
-  it("opens the gateway's WebSocket on the site's origin with the ticket, then tunes", async () => {
+  it("opens the gateway's WebSocket on the site's origin, sends the ticket first, then tunes", async () => {
     const { live } = await connected()
 
     expect(openLiveRadio).toHaveBeenCalledWith('Privé 1')
-    expect(socket.url).toBe(`ws://${window.location.host}/srs/ws?ticket=jeton-secret`)
+    // Never in the URL: proxies log URLs
+    expect(socket.url).toBe(`ws://${window.location.host}/srs/ws`)
     expect(socket.binaryType).toBe('arraybuffer')
     expect(live.state.value).toBe('live')
+    expect(live.server.value).toBe('Privé 1')
     expect(live.hello.value?.callsign).toBe('WEB Zip')
-    expect(socket.json()).toEqual([{ type: 'tune', coalition: 0, radios: [{ freq_mhz: 251, modulation: 'AM' }] }])
+    expect(socket.json()).toEqual([
+      { type: 'auth', ticket: 'jeton-secret' },
+      { type: 'tune', coalition: 0, radios: [{ freq_mhz: 251, modulation: 'AM' }] },
+    ])
     expect(audio.setRadio).toHaveBeenCalledWith(0, 0.8, 0)
   })
 
@@ -152,7 +165,7 @@ describe('useLiveRadio', () => {
 
     expect(live.tune()).toBe(false)
     expect(live.error.value).toContain('fréquence')
-    expect(socket.json()).toHaveLength(1)
+    expect(socket.json()).toHaveLength(2)
   })
 
   it('plays a frame on the radios of its mask and shows who talks', async () => {
@@ -238,5 +251,103 @@ describe('useLiveRadio', () => {
     wrapper.unmount()
     await flushPromises()
     expect(socket.closed).toBe(1000)
+  })
+})
+
+describe('useLiveRadio: races and expiry', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.stubGlobal('WebSocket', FakeSocket)
+    clock = 0
+  })
+
+  it('opens nothing when the user disconnects while the ticket is on its way', async () => {
+    const pending = deferred<typeof TICKET>()
+    vi.mocked(openLiveRadio).mockReturnValue(pending.promise)
+    const created = vi.fn()
+    let live!: ReturnType<typeof useLiveRadio>
+    mount(
+      defineComponent({
+        setup() {
+          live = useLiveRadio({
+            createSocket: (url) => {
+              created(url)
+              return new FakeSocket(url) as unknown as WebSocket
+            },
+            createAudio: () => fakeAudio() as unknown as LiveAudio,
+          })
+          return () => h('div')
+        },
+      }),
+    )
+
+    const opening = live.connect('Privé 1')
+    live.disconnect()
+    pending.resolve({ ...TICKET })
+    await opening
+
+    expect(created).not.toHaveBeenCalled()
+    expect(live.state.value).toBe('idle')
+  })
+
+  it('opens nothing when the page is left while the ticket is on its way', async () => {
+    const pending = deferred<typeof TICKET>()
+    vi.mocked(openLiveRadio).mockReturnValue(pending.promise)
+    const created = vi.fn()
+    let live!: ReturnType<typeof useLiveRadio>
+    const wrapper = mount(
+      defineComponent({
+        setup() {
+          live = useLiveRadio({
+            createSocket: (url) => {
+              created(url)
+              return new FakeSocket(url) as unknown as WebSocket
+            },
+            createAudio: () => fakeAudio() as unknown as LiveAudio,
+          })
+          return () => h('div')
+        },
+      }),
+    )
+
+    const opening = live.connect('Privé 1')
+    wrapper.unmount()
+    pending.resolve({ ...TICKET })
+    await opening
+
+    expect(created).not.toHaveBeenCalled()
+  })
+
+  it('asks for a new ticket and reconnects with the same radios when the session expires', async () => {
+    vi.mocked(openLiveRadio).mockResolvedValue({ ...TICKET })
+    const { live } = await connected()
+    live.radios[0].freq_mhz = 124
+    const first = socket
+
+    first.onclose?.({ code: 4408 })
+    await flushPromises()
+
+    expect(openLiveRadio).toHaveBeenCalledTimes(2)
+    expect(socket).not.toBe(first)
+    socket.onopen?.()
+    socket.receive(HELLO)
+    expect(live.state.value).toBe('live')
+    expect(live.error.value).toBeNull()
+    expect(socket.json()[1]).toEqual({ type: 'tune', coalition: 0, radios: [{ freq_mhz: 124, modulation: 'AM' }] })
+  })
+
+  it('ignores the close of an old socket after a reconnection', async () => {
+    vi.mocked(openLiveRadio).mockResolvedValue({ ...TICKET })
+    const { live } = await connected()
+    const old = socket
+    live.disconnect()
+    await live.connect('Privé 1')
+    socket.onopen?.()
+    socket.receive(HELLO)
+
+    old.onclose?.({ code: 4410 })
+
+    expect(live.state.value).toBe('live')
+    expect(live.error.value).toBeNull()
   })
 })

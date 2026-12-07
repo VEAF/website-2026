@@ -58,6 +58,8 @@ export class WebAudioRadio implements LiveAudio {
   private resampler: Resampler | null = null
   private readonly framer = new Framer()
   private encodedAt = 0
+  // close() may come while the browser asks for the microphone: checked after every await
+  private closed = false
 
   constructor() {
     this.ctx = new AudioContext({ latencyHint: 'interactive' })
@@ -146,15 +148,18 @@ export class WebAudioRadio implements LiveAudio {
 
   async startMic(onFrame: (opus: Uint8Array) => void) {
     if (this.encoder) return
-    this.stream = await navigator.mediaDevices.getUserMedia({
+    const stream = await navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     })
+    this.stream = stream
+    this.releaseIfClosed()
     const url = URL.createObjectURL(new Blob([MIC_WORKLET], { type: 'application/javascript' }))
     try {
       await this.ctx.audioWorklet.addModule(url)
     } finally {
       URL.revokeObjectURL(url)
     }
+    this.releaseIfClosed()
     // The context runs at the device's rate (Firefox refuses a 16 kHz context on a microphone): resample here
     this.resampler = new Resampler(this.ctx.sampleRate, SAMPLE_RATE)
     const encoder = new AudioEncoder({
@@ -180,6 +185,14 @@ export class WebAudioRadio implements LiveAudio {
     mic.connect(this.ctx.destination)
     this.mic = mic
     this.encoder = encoder
+  }
+
+  // The radio was closed during an await: free the microphone (its indicator goes off) and stop there
+  private releaseIfClosed() {
+    if (!this.closed) return
+    this.stream?.getTracks().forEach((t) => t.stop())
+    this.stream = null
+    throw new Error('radio fermée')
   }
 
   private encode(block: Float32Array) {
@@ -208,6 +221,7 @@ export class WebAudioRadio implements LiveAudio {
   }
 
   close() {
+    this.closed = true
     for (const id of [...this.speakers.keys()]) this.dropSpeaker(id)
     this.mic?.disconnect()
     this.stream?.getTracks().forEach((t) => t.stop())

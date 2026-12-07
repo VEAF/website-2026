@@ -1,11 +1,12 @@
 // Live radio: listen and talk on SRS frequencies from the browser, through the SRS gateway's WebSocket.
-// The site's backend hands out a single-use ticket; the browser opens `ws_path?ticket=...` on the site's origin
+// The site's backend hands out a single-use ticket; the browser opens `ws_path` on the site's origin and sends
+// the ticket as its first message
 // (nginx forwards it to the gateway). Protocol: gateway API.md, "client web".
 import { onUnmounted, reactive, ref } from 'vue'
 import axios from 'axios'
 import { openLiveRadio } from '@/api/radio'
 import type { LiveRadioSetting, Modulation } from '@/types/radio'
-import { CLOSE_REASONS, TX_DENIED, buildUpFrame, parseDownFrame, radiosInMask } from '@/utils/liveRadio'
+import { CLOSE_EXPIRED, CLOSE_REASONS, TX_DENIED, buildUpFrame, parseDownFrame, radiosInMask } from '@/utils/liveRadio'
 import { WebAudioRadio, type LiveAudio } from '@/utils/liveRadioAudio'
 
 export type LiveState = 'idle' | 'connecting' | 'live' | 'closed'
@@ -57,12 +58,16 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
   const tunedCoalition = ref<number | null>(null)
   const txRadio = ref<number | null>(null)
   const txDenied = ref<string | null>(null)
+  // DCS server of the open (or opening) session
+  const server = ref<string | null>(null)
 
   const speakers = new Map<number, string>()
   const speakingUntil: number[] = []
   let socket: WebSocket | null = null
   let audio: LiveAudio | null = null
   let closing = false
+  // Bumped by every connect and disconnect: an answer that arrives for an older one is dropped
+  let generation = 0
   // Radio the encoder's frames go to: kept until the end of a transmission is flushed
   let sendingRadio: number | null = null
   let timer: ReturnType<typeof setInterval> | null = null
@@ -116,27 +121,38 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
 
   async function connect(serverName: string) {
     if (state.value === 'connecting' || state.value === 'live') return
+    const gen = ++generation
     state.value = 'connecting'
+    server.value = serverName
     error.value = null
     txDenied.value = null
     let ticket
     try {
       ticket = await openLiveRadio(serverName)
     } catch (e) {
+      if (gen !== generation) return
       const detail = axios.isAxiosError(e) ? e.response?.data?.detail : null
       error.value = typeof detail === 'string' ? detail : "La radio en direct n'a pas pu s'ouvrir."
       state.value = 'idle'
+      server.value = null
       return
     }
+    // Disconnected (or the page left) while the ticket was on its way: open nothing
+    if (gen !== generation) return
     closing = false
     audio = createAudio()
     const scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-    const ws = createSocket(
-      `${scheme}//${window.location.host}${ticket.ws_path}?ticket=${encodeURIComponent(ticket.ticket)}`,
-    )
+    // The ticket goes in the first message, never in the URL: proxies log URLs
+    const ws = createSocket(`${scheme}//${window.location.host}${ticket.ws_path}`)
+    const token = ticket.ticket
     ws.binaryType = 'arraybuffer'
-    ws.onmessage = (ev: MessageEvent) => onMessage(ev.data)
-    ws.onclose = (ev: CloseEvent) => onClose(ev.code)
+    ws.onopen = () => ws.send(JSON.stringify({ type: 'auth', ticket: token }))
+    ws.onmessage = (ev: MessageEvent) => {
+      if (gen === generation) onMessage(ev.data)
+    }
+    ws.onclose = (ev: CloseEvent) => {
+      if (gen === generation) onClose(ev.code)
+    }
     socket = ws
     timer = setInterval(clearSpeaking, 100)
   }
@@ -211,19 +227,28 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
   }
 
   function onClose(code: number) {
+    const reopen = !closing && code === CLOSE_EXPIRED ? server.value : null
     if (!closing) {
       error.value = CLOSE_REASONS[code] ?? error.value ?? 'La connexion à la radio a été perdue.'
       state.value = 'closed'
     }
     cleanup()
+    // Session too old: a new ticket (the site checks the right again), same radios, no click needed
+    if (reopen) {
+      state.value = 'idle'
+      error.value = null
+      void connect(reopen)
+    }
   }
 
   function disconnect() {
+    generation++
     closing = true
     socket?.close(1000)
     cleanup()
     state.value = 'idle'
     hello.value = null
+    server.value = null
   }
 
   function sendVoice(opus: Uint8Array) {
@@ -236,17 +261,20 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
     if (index >= tuned.value.length) return
     txDenied.value = null
     txRadio.value = index
+    const current = audio
     try {
-      if (!audio.micReady) await audio.startMic(sendVoice)
+      if (!current.micReady) await current.startMic(sendVoice)
     } catch {
+      // Disconnected while the browser asked for the microphone: nothing to report
+      if (audio !== current) return
       txRadio.value = null
       error.value = "Le micro n'est pas accessible : autorisez-le dans le navigateur."
       return
     }
     // Released while the browser asked for the microphone
-    if (txRadio.value !== index) return
+    if (txRadio.value !== index || audio !== current) return
     sendingRadio = index
-    await audio.setTransmitting(true)
+    await current.setTransmitting(true)
   }
 
   async function stopTx() {
@@ -270,6 +298,7 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
     tunedCoalition,
     txRadio,
     txDenied,
+    server,
     connect,
     disconnect,
     tune,
