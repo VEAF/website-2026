@@ -257,3 +257,55 @@ describe('CampaignMap radio button', () => {
     wrapper.unmount()
   })
 })
+
+describe('CampaignMap sleeping zones (FEAT-CAMPAIGN-SITAC-PARITY 05)', () => {
+  const ZONES = {
+    zones: [
+      { name: 'Minakh', lat: 36.5, lon: 36.9, owner: 'blue', awake: false },
+      { name: 'Afrin', lat: 36.6, lon: 36.8, owner: 'blue', awake: true, wake_reason: 'player' },
+    ],
+  }
+
+  it('shows a sleeping zone without a click: a moon on its icon, a dashed border, a legend', async () => {
+    const wrapper = mount(CampaignMap, { props: { sitac: ZONES }, attachTo: document.body })
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.findAll('[data-asleep="true"]')).toHaveLength(1)
+    const dashed = wrapper.findAll('path').filter((p) => p.attributes('stroke-dasharray') === '6, 6')
+    expect(dashed).toHaveLength(1)
+    expect(wrapper.find('[data-testid="legend-asleep"]').text()).toContain('Zone endormie')
+    wrapper.unmount()
+  })
+
+  it('has no legend when every zone is awake', async () => {
+    const wrapper = mount(CampaignMap, {
+      props: { sitac: { zones: [{ name: 'Afrin', lat: 36.6, lon: 36.8, awake: true }] } },
+      attachTo: document.body,
+    })
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.find('[data-testid="legend-asleep"]').exists()).toBe(false)
+    expect(wrapper.find('[data-asleep="true"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('says on hover why a zone is awake when the block carries the reason (the game master), asleep otherwise', async () => {
+    const wrapper = mount(CampaignMap, { props: { sitac: ZONES }, attachTo: document.body })
+    const icons = wrapper.findAll('.leaflet-marker-icon.campaign-icon')
+    const hover = async (name: string) => {
+      const marker = icons.find((i) => i.text().includes(name))!
+      marker.element.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      await wrapper.vm.$nextTick()
+      return document.querySelector('.leaflet-tooltip')?.textContent ?? ''
+    }
+
+    expect(await hover('Afrin')).toBe('Afrin · éveillée : un joueur ennemi approche')
+    marker_out(icons, 'Afrin')
+    expect(await hover('Minakh')).toBe('Minakh · Zone endormie')
+    wrapper.unmount()
+  })
+})
+
+function marker_out(icons: ReturnType<ReturnType<typeof mount>['findAll']>, name: string) {
+  icons.find((i) => i.text().includes(name))!.element.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
+}

@@ -552,6 +552,7 @@ export function defaultProfile(_view?: string | null): Profile {
 /**
  * The block as the profile shows it, its unticked capabilities (`disabled`) taken out. Own = the players' side.
  * Public: no `units`, no `supply`, only the players' entry of `sides`. A capability the profile lacks is ignored.
+ * Below Maître de jeu, a zone loses `wake_reason`, as the bot's lower views drop it.
  */
 export function applyProfile(
   sitac: CampaignSitac,
@@ -561,6 +562,13 @@ export function applyProfile(
   const has = new Set(profileCapabilities(profile).filter((c) => !disabled.has(c)))
   const own = playerSide(sitac)
   const out: CampaignSitac = { ...sitac }
+
+  if (profile !== 'full' && Array.isArray(sitac.zones))
+    out.zones = sitac.zones.map((z) => {
+      if (!z || typeof z !== 'object' || !('wake_reason' in z)) return z
+      const { wake_reason: _dropped, ...rest } = z
+      return rest
+    })
 
   if (profile === 'public') delete out.units
   else if (Array.isArray(sitac.units))

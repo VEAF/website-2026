@@ -40,7 +40,8 @@ def restrict_sitac(sitac: dict, view: str) -> dict:
     """A copy of the block holding only what *view* allows (the input, which may be cached, is not changed).
 
     `full` keeps everything; `advanced` keeps `units` and the players' `supply`; anything else (the public view,
-    or an unknown name) drops `units` and `supply` altogether; below `full`, `sides` keeps only the players' side.
+    or an unknown name) drops `units` and `supply` altogether; below `full`, `sides` keeps only the players' side
+    and a zone loses `wake_reason` (why the dormancy keeps it awake: the game master's information).
     """
     if view == "full":
         return sitac
@@ -51,4 +52,7 @@ def restrict_sitac(sitac: dict, view: str) -> dict:
         value = out.get(key)
         if isinstance(value, dict):
             out[key] = {side: v for side, v in value.items() if side == own}
+    zones = out.get("zones")
+    if isinstance(zones, list):
+        out["zones"] = [{k: v for k, v in z.items() if k != "wake_reason"} if isinstance(z, dict) else z for z in zones]
     return out

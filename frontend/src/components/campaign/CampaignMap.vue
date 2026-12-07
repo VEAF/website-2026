@@ -110,6 +110,8 @@ interface Selection {
   radio: MapRadioTarget | null
 }
 const selected = ref<Selection | null>(null)
+// a zone of the map is asleep: the legend says what its dashed border and its moon mean
+const sleeping = ref(false)
 const copiedField = ref<'coords' | 'mgrs' | null>(null)
 let copiedTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -167,14 +169,16 @@ function escapeHtml(value: unknown): string {
 
 // `label` shows from the middle zoom on, `detail` (a player's aircraft) up close only: see `labelLevel`.
 // `faClass` is a Font Awesome class, or an inline `<svg>` for a glyph Font Awesome has not (`unitGlyph`).
-function icon(faClass: string, color: string, label = '', detail = ''): L.DivIcon {
+function icon(faClass: string, color: string, label = '', detail = '', asleep = false): L.DivIcon {
   const more = detail ? `<span class="campaign-label-detail"> · ${escapeHtml(detail)}</span>` : ''
   const text = label ? `<span class="campaign-label">${escapeHtml(label)}${more}</span>` : ''
+  // a sleeping zone wears a small moon on its icon, seen without a click (FEAT-CAMPAIGN-SITAC-PARITY 05)
+  const moon = asleep ? '<i class="fa-solid fa-moon campaign-sleep-badge" data-asleep="true"></i>' : ''
   return L.divIcon({
     className: 'campaign-icon',
     html: faClass.startsWith('<svg')
-      ? `<span style="color:${color}">${faClass}</span>${text}`
-      : `<i class="fa-solid ${faClass}" style="color:${color}"></i>${text}`,
+      ? `<span style="color:${color}">${faClass}</span>${moon}${text}`
+      : `<i class="fa-solid ${faClass}" style="color:${color}"></i>${moon}${text}`,
     iconSize: [28, 28],
     iconAnchor: [14, 14],
   })
@@ -184,9 +188,17 @@ function feet(meters?: number): string {
   return meters == null ? '' : `${Math.round((meters * 3.28084) / 100) * 100} ft`
 }
 
+/** The line a zone shows on hover: asleep, or why the dormancy keeps it awake; empty when neither is known. */
+function zoneHover(zone: { name: string; awake?: boolean; wake_reason?: string }): string {
+  if (zone.awake === false) return `${zone.name} · ${t('asleep')}`
+  if (zone.wake_reason) return `${zone.name} · ${t(`wake.${zone.wake_reason}`, {}, t('wakeOther', { reason: zone.wake_reason }))}`
+  return ''
+}
+
 function draw() {
   if (!map || !control) return
   const model = buildMapModel(props.sitac)
+  sleeping.value = model.zones.some((z) => z.awake === false)
 
   for (const group of Object.values(groups)) group.clearLayers()
 
@@ -232,6 +244,7 @@ function draw() {
       weight: 2,
       fillColor: color,
       fillOpacity: asleep ? 0.12 : 0.3,
+      dashArray: asleep ? '6, 6' : undefined,
     })
       .on('click', pick)
       .addTo(groups.zones)
@@ -265,12 +278,15 @@ function draw() {
         ),
       )
     if (asleep) rows.push(escapeHtml(t('asleep')))
-    L.marker([zone.lat, zone.lon], {
-      icon: icon(KIND_ICONS[zone.kind ?? ''] ?? 'fa-circle', color, zone.name),
+    const marker = L.marker([zone.lat, zone.lon], {
+      icon: icon(KIND_ICONS[zone.kind ?? ''] ?? 'fa-circle', color, zone.name, '', asleep),
     })
       .bindPopup(rows.join('<br>'))
       .on('click', pick)
       .addTo(groups.zones)
+    // on hover: asleep, or why it is awake (the reason reaches the game master's view only)
+    const hover = zoneHover(zone)
+    if (hover) marker.bindTooltip(escapeHtml(hover), { direction: 'top', offset: [0, -12] })
   })
 
   model.convoys.forEach((c) => {
@@ -617,6 +633,13 @@ onBeforeUnmount(() => {
   >
     <div ref="container" class="campaign-map" :data-label-level="level"></div>
     <div
+      v-if="sleeping"
+      class="pointer-events-none absolute bottom-7 right-3 z-[1000] rounded bg-white/90 px-2 py-1 text-xs text-gray-700 shadow"
+      data-testid="legend-asleep"
+    >
+      <i class="fa-solid fa-moon mr-1 text-indigo-500"></i>{{ t('legendAsleep') }}
+    </div>
+    <div
       v-if="selected"
       class="absolute left-3 bottom-3 z-[1000] w-72 rounded-lg bg-white shadow-lg p-3 text-sm"
       data-testid="coordinate-panel"
@@ -675,6 +698,17 @@ onBeforeUnmount(() => {
 /* beats Leaflet's `.leaflet-grab` (the hand) on the container */
 .campaign-map-tool > .campaign-map {
   cursor: crosshair;
+}
+.campaign-sleep-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  font-size: 10px;
+  color: #6366f1;
+  background: #fff;
+  border-radius: 9999px;
+  padding: 2px;
+  box-shadow: 0 0 2px rgb(0 0 0 / 0.5);
 }
 /* while a tool is on, a click on an icon or a zone goes through to the map: it drops the point there instead of
    opening a popup (a marker's click never reaches the map otherwise) */
