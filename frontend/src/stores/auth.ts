@@ -10,6 +10,8 @@ export const useAuthStore = defineStore('auth', () => {
 
   const isAuthenticated = computed(() => !!token.value)
   const isAdmin = computed(() => user.value?.roles.includes('ROLE_ADMIN') ?? false)
+  // Radio messages on SRS: ROLE_RADIO, which ROLE_ADMIN includes (the backend checks the same)
+  const canSendRadio = computed(() => isAdmin.value || (user.value?.roles.includes('ROLE_RADIO') ?? false))
   const isMember = computed(() => {
     if (!user.value) return false
     const memberStatuses = [2, 3, 4, 5, 6, 7, 8]
@@ -59,5 +61,5 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  return { token, user, isAuthenticated, isAdmin, isMember, login, register, completeDiscord, logout, fetchUser }
+  return { token, user, isAuthenticated, isAdmin, canSendRadio, isMember, login, register, completeDiscord, logout, fetchUser }
 })
