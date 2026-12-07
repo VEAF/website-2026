@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     # VEAF SRS gateway (radio messages typed on the site, spoken on SRS). Both empty = feature disabled.
     SRS_GATEWAY_URL: str = ""
     SRS_GATEWAY_KEY: SecretStr = ""
+    # Radio messages a non-admin may send per minute (counted on the radio_message log); 0 = no limit
+    RADIO_RATE_LIMIT_PER_MINUTE: int = 5
 
     # Discord OAuth2
     DISCORD_CLIENT_ID: str = ""

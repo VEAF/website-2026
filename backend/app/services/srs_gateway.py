@@ -18,6 +18,13 @@ logger = logging.getLogger(__name__)
 TIMEOUT = 10.0  # seconds
 CHANNEL = "web"
 
+# Voices offered on the radio page: Piper voice name on the gateway -> label. No voice = the gateway's default
+# (French). A voice newly installed on the gateway is added here; any other name is refused.
+VOICES: dict[str, str] = {
+    "fr_FR-siwis-medium": "Française, femme",
+    "en_GB-cori-medium": "Anglaise (britannique), femme",
+}
+
 
 def can_send_key(url: str) -> bool:
     """The key travels like the bot's (`can_send_api_key`): https, or a loopback or private address; and also to a

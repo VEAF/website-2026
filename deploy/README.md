@@ -81,6 +81,7 @@ All backend configuration is in `backend.env`. See `backend.env.dist` for the fu
 | `API_PAGES_KEY` | No | API key for the pages admin endpoints, sent as `X-API-Key` (see below); empty = disabled |
 | `SRS_GATEWAY_URL` | No | VEAF SRS gateway base URL, for radio messages (see below); empty = disabled |
 | `SRS_GATEWAY_KEY` | No | VEAF SRS gateway API key, sent as `X-API-Key`; empty = disabled |
+| `RADIO_RATE_LIMIT_PER_MINUTE` | No | Radio messages a non-admin may send per minute; default `5`, `0` = no limit |
 
 ### Compose Variables
 
@@ -133,6 +134,11 @@ The "Message radio" page sends typed messages to the VEAF SRS gateway, which spe
 2. Restart the backend.
 3. Give the right to send: role "Radio" (`ROLE_RADIO`) in Administration > Utilisateurs, or map Discord roles to it in Administration > Rôles Discord. Admins can always send.
 4. Check Administration > Messages radio after a first message: the "Résultat" column shows the gateway's answer.
+5. Optional: change the send limit with `RADIO_RATE_LIMIT_PER_MINUTE` (default 5 messages a minute per user, admins exempt; `0` = no limit).
+
+To stop someone who abuses the radio, do not just remove `ROLE_RADIO`: a role given by Discord comes back within the hour. Use "Bannir" in Administration > Messages radio; Administration > Bannis radio lists the bans and lifts them. The guard frequencies (243.0 and 121.5 AM) are reserved to admins.
+
+The voices offered on the page are the `VOICES` table of `backend/app/services/srs_gateway.py`: a voice newly installed on the gateway must be added there (and be in the gateway's `allowed_voices`), any other is refused.
 
 The key is only sent over `https`, to a private or loopback address, or to a container name (one-label host, e.g. `http://srs-gateway:8080` when the backend shares a Docker network with the gateway). With either variable empty, or a plain `http` URL to a public host, the feature is off (the page says so, the API answers `503`). The SRS port of each DCS server is read from DCSServerBot (`API_DCSSERVERBOT_URL`), so nothing else needs configuring.
 

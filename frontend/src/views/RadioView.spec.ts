@@ -7,9 +7,18 @@ import RadioView from '@/views/RadioView.vue'
 vi.mock('@/api/radio', () => ({ getRadioServers: vi.fn(), sendRadioMessage: vi.fn() }))
 const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }
 vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
+const auth = { user: { id: 1 } as object | null, canSendRadio: true, isAdmin: false }
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
 import { getRadioServers, sendRadioMessage } from '@/api/radio'
 
 const PRIVATE_1 = 'VEAF (www.veaf.org) [fr] - Privé 1'
+const SERVERS = {
+  servers: [{ name: PRIVATE_1, label: 'Privé 1', srs_port: 5102 }],
+  voices: [
+    { id: 'fr_FR-siwis-medium', label: 'Française, femme' },
+    { id: 'en_GB-cori-medium', label: 'Anglaise (britannique), femme' },
+  ],
+}
 
 function httpError(status: number, detail: string): AxiosError {
   const config = { headers: new AxiosHeaders() }
@@ -25,7 +34,53 @@ async function page() {
 }
 
 describe('RadioView', () => {
-  beforeEach(() => vi.clearAllMocks())
+  beforeEach(() => {
+    vi.clearAllMocks()
+    Object.assign(auth, { user: { id: 1 }, canSendRadio: true, isAdmin: false })
+  })
+
+  it('says "no access" to a banned user (or one without the role), without asking the backend', async () => {
+    auth.canSendRadio = false
+
+    const wrapper = await page()
+
+    expect(getRadioServers).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-test="radio-form"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="unavailable"]').text()).toBe("Vous n'avez pas accès à la radio.")
+  })
+
+  it("shows the backend's refusal when the user was banned after the page loaded", async () => {
+    vi.mocked(getRadioServers).mockRejectedValue(httpError(403, "Vous n'avez pas accès à la radio."))
+
+    const wrapper = await page()
+
+    expect(wrapper.find('[data-test="unavailable"]').text()).toBe("Vous n'avez pas accès à la radio.")
+  })
+
+  it('hides the guard from a non-admin', async () => {
+    vi.mocked(getRadioServers).mockResolvedValue(SERVERS)
+
+    const wrapper = await page()
+
+    expect(wrapper.find('[data-test="radio-form"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="guard"]').exists()).toBe(false)
+  })
+
+  it('lets an admin send on the guard too', async () => {
+    auth.isAdmin = true
+    vi.mocked(getRadioServers).mockResolvedValue(SERVERS)
+    vi.mocked(sendRadioMessage).mockResolvedValue({ id: 1, gateway_id: 'abc', queued: 0 })
+    const wrapper = await page()
+
+    await wrapper.find('[data-test="frequency"] input').setValue('251')
+    await wrapper.find('#radio-text').setValue('Bonjour')
+    await wrapper.find('[data-test="guard-on"]').setValue(true)
+    await wrapper.find('[data-test="guard-both"]').setValue(true)
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(sendRadioMessage).toHaveBeenCalledWith(expect.objectContaining({ guard: 'both' }))
+  })
 
   it('hides the form and says why when the feature is not configured', async () => {
     vi.mocked(getRadioServers).mockRejectedValue(httpError(503, "L'envoi de messages radio n'est pas configuré sur ce site."))
@@ -37,7 +92,7 @@ describe('RadioView', () => {
   })
 
   it('sends the server name, every frequency with its modulation, the coalition, the trimmed text and no empty voice', async () => {
-    vi.mocked(getRadioServers).mockResolvedValue([{ name: PRIVATE_1, label: 'Privé 1', srs_port: 5102 }])
+    vi.mocked(getRadioServers).mockResolvedValue(SERVERS)
     vi.mocked(sendRadioMessage).mockResolvedValue({ id: 1, gateway_id: 'abc', queued: 2 })
     const wrapper = await page()
 
@@ -57,13 +112,14 @@ describe('RadioView', () => {
       coalition: 2,
       text: 'Piste 07 en service',
       voice: null,
+      guard: null,
     })
     expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('2 message(s) avant lui'))
     expect((wrapper.find('#radio-text').element as HTMLTextAreaElement).value).toBe('')
   })
 
   it("shows the backend's clear message when the gateway refuses, and keeps the text", async () => {
-    vi.mocked(getRadioServers).mockResolvedValue([{ name: PRIVATE_1, label: 'Privé 1', srs_port: 5102 }])
+    vi.mocked(getRadioServers).mockResolvedValue(SERVERS)
     vi.mocked(sendRadioMessage).mockRejectedValue(
       httpError(429, "La file d'attente de la radio est pleine sur ce serveur : réessayez dans un moment."),
     )
@@ -78,8 +134,24 @@ describe('RadioView', () => {
     expect((wrapper.find('#radio-text').element as HTMLTextAreaElement).value).toBe('Bonjour')
   })
 
+  it("offers the backend's voices after the default one, and sends the chosen voice", async () => {
+    vi.mocked(getRadioServers).mockResolvedValue(SERVERS)
+    vi.mocked(sendRadioMessage).mockResolvedValue({ id: 1, gateway_id: 'abc', queued: 0 })
+    const wrapper = await page()
+
+    const options = wrapper.findAll('#radio-voice option').map((o) => o.text())
+    await wrapper.find('[data-test="frequency"] input').setValue('251')
+    await wrapper.find('#radio-text').setValue('Hello')
+    await wrapper.find('#radio-voice').setValue('en_GB-cori-medium')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(options).toEqual(['Voix par défaut (française)', 'Française, femme', 'Anglaise (britannique), femme'])
+    expect(sendRadioMessage).toHaveBeenCalledWith(expect.objectContaining({ voice: 'en_GB-cori-medium' }))
+  })
+
   it('cannot send without a frequency', async () => {
-    vi.mocked(getRadioServers).mockResolvedValue([{ name: PRIVATE_1, label: 'Privé 1', srs_port: 5102 }])
+    vi.mocked(getRadioServers).mockResolvedValue(SERVERS)
     const wrapper = await page()
 
     await wrapper.find('#radio-text').setValue('Bonjour')

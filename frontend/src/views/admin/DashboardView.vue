@@ -80,6 +80,10 @@ onMounted(async () => {
         <div class="text-veaf-400 mb-2"><i class="fa-solid fa-tower-broadcast text-2xl"></i></div>
         <div class="text-sm text-gray-900 mt-4">Messages radio</div>
       </RouterLink>
+      <RouterLink to="/admin/radio-bans" class="card text-center hover:shadow-md transition-shadow">
+        <div class="text-veaf-400 mb-2"><i class="fa-solid fa-ban text-2xl"></i></div>
+        <div class="text-sm text-gray-900 mt-4">Bannis radio</div>
+      </RouterLink>
       <RouterLink to="/admin/players" class="card text-center hover:shadow-md transition-shadow">
         <div class="text-veaf-400 mb-2"><i class="fa-solid fa-id-card text-2xl"></i></div>
         <div class="text-3xl font-bold text-veaf-500 mb-2">{{ stats?.players ?? '-' }}</div>

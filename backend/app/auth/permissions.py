@@ -89,6 +89,12 @@ def is_granted_to_level(user: User | None, level: int) -> bool:
 ROLE_RADIO = "ROLE_RADIO"
 
 
-def can_send_radio(user: User) -> bool:
-    """Radio messages on SRS: ROLE_RADIO, which ROLE_ADMIN includes."""
-    return user.has_role(ROLE_RADIO) or user.is_admin
+def can_send_radio(user: User, *, banned: bool) -> bool:
+    """Radio messages on SRS: ROLE_RADIO, which ROLE_ADMIN includes, unless the user is banned from the radio.
+
+    `banned` is whether the user has an active radio ban (`services.radio_rules.active_ban`). The ban wins over the
+    role, which Discord may give back at every login. An admin cannot be banned, so an admin always may send.
+    """
+    if user.is_admin:
+        return True
+    return user.has_role(ROLE_RADIO) and not banned

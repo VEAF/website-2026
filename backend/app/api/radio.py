@@ -1,9 +1,12 @@
 """Radio messages typed on the site and spoken on SRS by the VEAF SRS gateway (`web` channel).
 
-Sending needs ROLE_RADIO (ROLE_ADMIN includes it). Every message handed to the gateway is logged, whatever it answered.
+Sending needs ROLE_RADIO (ROLE_ADMIN includes it) and no active radio ban. Non-admins are limited to
+RADIO_RATE_LIMIT_PER_MINUTE messages a minute and may not use the guard frequencies. Every message handed to the gateway
+is logged, whatever it answered.
 """
 
 import logging
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
@@ -11,24 +14,38 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user, require_admin
 from app.auth.permissions import can_send_radio
+from app.config import settings
 from app.database import get_db
 from app.models.dcs import Server
-from app.models.radio import RadioMessage
+from app.models.radio import RadioBan, RadioMessage
 from app.models.user import User
 from app.schemas.radio import (
+    MAX_FREQUENCIES,
+    RadioBanIn,
+    RadioBanListOut,
+    RadioBanOut,
     RadioMessageIn,
     RadioMessageListOut,
     RadioMessageOut,
     RadioSentOut,
     RadioServerListOut,
     RadioServerOut,
+    RadioVoiceOut,
 )
-from app.services import srs_gateway
+from app.services import radio_rules, srs_gateway
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/radio", tags=["radio"])
 admin_router = APIRouter(prefix="/admin/radio-messages", tags=["admin-radio"])
+ban_router = APIRouter(prefix="/admin/radio-bans", tags=["admin-radio"])
+
+# Same answer with or without the role, banned or not: a banned user is not told why
+NO_ACCESS = "Vous n'avez pas accès à la radio."
+GUARD_ADMIN_ONLY = "La garde (243.000 et 121.500 MHz) est réservée aux administrateurs."
+TOO_MANY_MESSAGES = "Trop de messages, réessayez dans une minute."
+UNKNOWN_VOICE = "Voix inconnue : choisissez une voix de la liste."
+TOO_MANY_FREQUENCIES = f"Trop de fréquences : {MAX_FREQUENCIES} au plus, garde comprise."
 
 DISABLED = "L'envoi de messages radio n'est pas configuré sur ce site."
 BOT_DOWN = "La liste des serveurs DCS est indisponible (DCSServerBot ne répond pas) : réessayez dans un moment."
@@ -47,9 +64,10 @@ GATEWAY_ERRORS: dict[int | None, tuple[int, str]] = {
 }
 
 
-def _require_radio(user: User = Depends(get_current_user)) -> User:
-    if not can_send_radio(user):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Rôle radio requis")
+async def _require_radio(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> User:
+    banned = not user.is_admin and await radio_rules.active_ban(db, user.id) is not None
+    if not can_send_radio(user, banned=banned):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=NO_ACCESS)
     return user
 
 
@@ -78,7 +96,10 @@ async def list_radio_servers(user: User = Depends(_require_radio), db: AsyncSess
     servers = [
         RadioServerOut(name=s["name"], label=labels.get(s["name"]) or s["name"], srs_port=s["srs_port"]) for s in found
     ]
-    return RadioServerListOut(servers=sorted(servers, key=lambda s: s.label))
+    return RadioServerListOut(
+        servers=sorted(servers, key=lambda s: s.label),
+        voices=[RadioVoiceOut(id=voice_id, label=label) for voice_id, label in srs_gateway.VOICES.items()],
+    )
 
 
 @router.post("/messages", response_model=RadioSentOut, status_code=status.HTTP_202_ACCEPTED)
@@ -87,6 +108,14 @@ async def send_radio_message(
 ):
     if not srs_gateway.is_enabled():
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=DISABLED)
+    if data.voice is not None and data.voice not in srs_gateway.VOICES:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=UNKNOWN_VOICE)
+    # The guard reaches every radio that watches it: admins only, whether typed by hand or ticked
+    if not user.is_admin and (data.guard or any(radio_rules.is_guard(f.mhz) for f in data.frequencies)):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=GUARD_ADMIN_ONLY)
+    frequencies = radio_rules.with_guard([(f.mhz, f.modulation) for f in data.frequencies], data.guard)
+    if len(frequencies) > MAX_FREQUENCIES:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=TOO_MANY_FREQUENCIES)
     # The port is read again here: the page names a server, never a port
     found = await srs_gateway.srs_servers()
     if found is None:
@@ -95,10 +124,31 @@ async def send_radio_message(
     if port is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=UNKNOWN_SERVER)
 
+    # The log entry is written before the count and before the gateway call, so that messages sent at the same time
+    # see each other: counting first and logging after the gateway's answer (up to TIMEOUT seconds) let them all pass
+    entry = RadioMessage(
+        user_id=user.id,
+        author_nickname=user.nickname,
+        server_name=data.server_name,
+        srs_port=port,
+        frequencies=", ".join(f"{mhz:.3f} {mod}" for mhz, mod in frequencies),
+        on_guard=any(radio_rules.is_guard(mhz) for mhz, _ in frequencies),
+        coalition=data.coalition,
+        text=data.text,
+        voice=data.voice,
+    )
+    db.add(entry)
+    await db.commit()
+    limit = settings.RADIO_RATE_LIMIT_PER_MINUTE
+    if not user.is_admin and limit > 0 and await radio_rules.sent_in_last_minute(db, user.id) > limit:
+        await db.delete(entry)
+        await db.commit()
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=TOO_MANY_MESSAGES)
+
     payload = {
         "srs_port": port,
-        "frequencies": [f.mhz for f in data.frequencies],
-        "modulations": [f.modulation for f in data.frequencies],
+        "frequencies": [mhz for mhz, _ in frequencies],
+        "modulations": [mod for _, mod in frequencies],
         "coalition": data.coalition,
         "name": f"Site VEAF - {user.nickname}"[:64],
         "text": data.text,
@@ -106,20 +156,9 @@ async def send_radio_message(
     }
     result = await srs_gateway.say(payload)
 
-    entry = RadioMessage(
-        user_id=user.id,
-        author_nickname=user.nickname,
-        server_name=data.server_name,
-        srs_port=port,
-        frequencies=", ".join(f"{f.mhz:.3f} {f.modulation}" for f in data.frequencies),
-        coalition=data.coalition,
-        text=data.text,
-        voice=data.voice,
-        status_code=result.status_code,
-        gateway_id=result.gateway_id,
-        error=result.detail,
-    )
-    db.add(entry)
+    entry.status_code = result.status_code
+    entry.gateway_id = result.gateway_id
+    entry.error = result.detail
     await db.commit()
     await db.refresh(entry)
     logger.info(
@@ -148,4 +187,100 @@ async def list_radio_messages(
     rows = await db.execute(
         query.order_by(RadioMessage.created_at.desc(), RadioMessage.id.desc()).offset(skip).limit(limit)
     )
-    return RadioMessageListOut(items=[RadioMessageOut.model_validate(m) for m in rows.scalars()], total=total)
+    messages = list(rows.scalars())
+    author_ids = {m.user_id for m in messages if m.user_id is not None}
+    admins = (
+        {u.id for u in (await db.execute(select(User).where(User.id.in_(author_ids)))).scalars() if u.is_admin}
+        if author_ids
+        else set()
+    )
+    banned = await radio_rules.banned_user_ids(db, author_ids)
+    items = [
+        RadioMessageOut.model_validate(m).model_copy(
+            update={"author_is_admin": m.user_id in admins, "author_banned": m.user_id in banned}
+        )
+        for m in messages
+    ]
+    return RadioMessageListOut(items=items, total=total)
+
+
+def _ban_out(ban: RadioBan, nickname: str, now: datetime) -> RadioBanOut:
+    return RadioBanOut(
+        id=ban.id,
+        user_id=ban.user_id,
+        user_nickname=nickname,
+        reason=ban.reason,
+        created_at=radio_rules.as_utc(ban.created_at),
+        created_by_nickname=ban.created_by_nickname,
+        ends_at=radio_rules.as_utc(ban.ends_at),
+        lifted_at=radio_rules.as_utc(ban.lifted_at),
+        lifted_by_nickname=ban.lifted_by_nickname,
+        active=radio_rules.ban_is_active(ban, now),
+    )
+
+
+@ban_router.get("", response_model=RadioBanListOut)
+async def list_radio_bans(
+    active: bool | None = Query(None, description="true: active bans only; false: past bans (expired or lifted) only"),
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=100),
+    user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    now = datetime.now(UTC)
+    query = select(RadioBan, User.nickname).join(User, User.id == RadioBan.user_id)
+    if active is True:
+        query = query.where(radio_rules.active_ban_clause(now))
+    elif active is False:
+        query = query.where(~radio_rules.active_ban_clause(now))
+    total = (await db.execute(select(func.count()).select_from(query.subquery()))).scalar_one()
+    rows = await db.execute(query.order_by(RadioBan.created_at.desc(), RadioBan.id.desc()).offset(skip).limit(limit))
+    return RadioBanListOut(items=[_ban_out(ban, nickname, now) for ban, nickname in rows.all()], total=total)
+
+
+@ban_router.post("", response_model=RadioBanOut, status_code=status.HTTP_201_CREATED)
+async def create_radio_ban(data: RadioBanIn, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
+    target = await db.get(User, data.user_id)
+    if target is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Utilisateur introuvable.")
+    if target.is_admin:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="On ne peut pas bannir un administrateur.")
+    now = datetime.now(UTC)
+    ends_at = radio_rules.as_utc(data.ends_at)
+    if ends_at is not None and ends_at <= now:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="La date de fin du ban est déjà passée.")
+    if await radio_rules.active_ban(db, target.id) is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"{target.nickname} est déjà banni de la radio : levez le ban en cours pour en poser un autre.",
+        )
+    ban = RadioBan(
+        user_id=target.id,
+        reason=data.reason,
+        created_at=now,
+        created_by_id=admin.id,
+        created_by_nickname=admin.nickname,
+        ends_at=ends_at,
+    )
+    db.add(ban)
+    await db.commit()
+    await db.refresh(ban)
+    logger.info("Radio ban %s: user %s banned by admin %s until %s", ban.id, target.id, admin.id, ends_at or "ever")
+    return _ban_out(ban, target.nickname, now)
+
+
+@ban_router.post("/{ban_id}/lift", response_model=RadioBanOut)
+async def lift_radio_ban(ban_id: int, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
+    ban = await db.get(RadioBan, ban_id)
+    if ban is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ban introuvable.")
+    now = datetime.now(UTC)
+    if not radio_rules.ban_is_active(ban, now):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Ce ban n'est plus en cours.")
+    ban.lifted_at = now
+    ban.lifted_by_nickname = admin.nickname
+    await db.commit()
+    await db.refresh(ban)
+    target = await db.get(User, ban.user_id)
+    logger.info("Radio ban %s lifted by admin %s", ban.id, admin.id)
+    return _ban_out(ban, target.nickname if target else "?", now)

@@ -1,6 +1,8 @@
-"""Radio messages: ROLE_RADIO (or admin) sends, the port comes from the bot, the gateway's answers become clear messages, every send is logged."""
+"""Radio messages: ROLE_RADIO (or admin) sends unless banned, the port comes from the bot, the gateway's answers
+become clear messages, every send is logged; send limit and guard frequencies for non-admins."""
 
 import json
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 import httpx
@@ -13,9 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.jwt import create_access_token
 from app.config import settings
 from app.models.discord_role_mapping import DiscordRoleMapping
-from app.models.radio import RadioMessage
+from app.models.radio import RadioBan, RadioMessage
 from app.services import dcsbot as dcsbot_service
-from app.services import srs_gateway
+from app.services import discord_role_sync, srs_gateway
 from tests.factories import AdminFactory, ServerFactory, UserFactory
 
 PRIVATE_1 = "VEAF (www.veaf.org) [fr] - Privé 1"
@@ -211,6 +213,10 @@ async def test_servers_list_the_running_servers_with_their_srs_port_and_site_lab
         {"name": PRIVATE_1, "label": "Privé 1", "srs_port": 5102},
         {"name": PUBLIC_1, "label": PUBLIC_1, "srs_port": 5002},
     ]
+    assert resp.json()["voices"] == [
+        {"id": "fr_FR-siwis-medium", "label": "Française, femme"},
+        {"id": "en_GB-cori-medium", "label": "Anglaise (britannique), femme"},
+    ]
 
 
 async def test_stopped_or_unknown_server_is_refused_before_the_gateway(
@@ -358,3 +364,354 @@ async def test_radio_role_can_be_mapped_from_discord(client: AsyncClient, db_ses
 def test_the_key_only_travels_over_https_or_inside_the_host(url, allowed):
     # WHEN / THEN
     assert srs_gateway.can_send_key(url) is allowed
+
+
+# --- Radio bans --------------------------------------------------------------------------------------------------
+
+
+async def _ban(db: AsyncSession, user, **fields) -> RadioBan:
+    ban = RadioBan(user_id=user.id, reason="Spam radio", created_by_nickname="admin", **fields)
+    db.add(ban)
+    await db.commit()
+    return ban
+
+
+async def test_banned_user_is_refused_without_the_reason(client: AsyncClient, db_session: AsyncSession, gateway):
+    # GIVEN
+    user = await _radio_user(db_session)
+    await _ban(db_session, user)
+
+    # WHEN
+    send = await client.post("/api/radio/messages", json=MESSAGE, headers=_auth(user))
+    servers = await client.get("/api/radio/servers", headers=_auth(user))
+    me = await client.get("/api/users/me", headers=_auth(user))
+
+    # THEN
+    assert send.status_code == 403
+    assert send.json()["detail"] == "Vous n'avez pas accès à la radio."
+    assert "Spam" not in send.text
+    assert servers.status_code == 403
+    assert me.json()["can_send_radio"] is False
+    assert gateway["requests"] == []
+    assert await _log(db_session) == []
+
+
+async def test_expired_or_lifted_ban_no_longer_counts(client: AsyncClient, db_session: AsyncSession, gateway):
+    # GIVEN
+    user = await _radio_user(db_session)
+    await _ban(db_session, user, ends_at=datetime.now(UTC) - timedelta(minutes=1))
+    await _ban(db_session, user, lifted_at=datetime.now(UTC), lifted_by_nickname="admin")
+
+    # WHEN
+    send = await client.post("/api/radio/messages", json=MESSAGE, headers=_auth(user))
+    me = await client.get("/api/users/me", headers=_auth(user))
+
+    # THEN
+    assert send.status_code == 202
+    assert me.json()["can_send_radio"] is True
+
+
+async def test_ban_until_a_future_date_counts(client: AsyncClient, db_session: AsyncSession, gateway):
+    # GIVEN
+    user = await _radio_user(db_session)
+    await _ban(db_session, user, ends_at=datetime.now(UTC) + timedelta(days=3))
+
+    # WHEN
+    resp = await client.post("/api/radio/messages", json=MESSAGE, headers=_auth(user))
+
+    # THEN
+    assert resp.status_code == 403
+
+
+async def test_discord_giving_the_role_back_does_not_lift_the_ban(
+    client: AsyncClient, db_session: AsyncSession, gateway, monkeypatch
+):
+    # GIVEN a banned user without ROLE_RADIO, who holds the Discord role mapped to it
+    user = await _save(db_session, UserFactory.build(roles="ROLE_USER", discord_id="42"))
+    db_session.add(DiscordRoleMapping(discord_role_id="777", label="Contrôleurs", role="ROLE_RADIO"))
+    await db_session.commit()
+    await _ban(db_session, user)
+
+    async def held(discord_id):
+        return {"777"}
+
+    monkeypatch.setattr(discord_role_sync, "get_member_role_ids", held)
+
+    # WHEN the hourly sync gives the role back
+    changed = await discord_role_sync.sync_user_roles(db_session, user)
+    await db_session.commit()
+    resp = await client.post("/api/radio/messages", json=MESSAGE, headers=_auth(user))
+
+    # THEN
+    assert changed is True
+    assert user.has_role("ROLE_RADIO")
+    assert resp.status_code == 403
+    assert gateway["requests"] == []
+
+
+async def test_admin_bans_a_user_for_good_or_until_a_date_and_lifts_it(
+    client: AsyncClient, db_session: AsyncSession, gateway
+):
+    # GIVEN
+    admin = await _save(db_session, AdminFactory.build())
+    user = await _radio_user(db_session)
+    other = await _radio_user(db_session)
+    until = (datetime.now(UTC) + timedelta(days=7)).replace(microsecond=0)
+
+    # WHEN
+    for_good = await client.post(
+        "/api/admin/radio-bans", json={"user_id": user.id, "reason": "  Spam  "}, headers=_auth(admin)
+    )
+    dated = await client.post(
+        "/api/admin/radio-bans",
+        json={"user_id": other.id, "reason": "Insultes", "ends_at": until.isoformat()},
+        headers=_auth(admin),
+    )
+    twice = await client.post("/api/admin/radio-bans", json={"user_id": user.id, "reason": "x"}, headers=_auth(admin))
+    refused = await client.post("/api/radio/messages", json=MESSAGE, headers=_auth(user))
+    lifted = await client.post(f"/api/admin/radio-bans/{for_good.json()['id']}/lift", headers=_auth(admin))
+    lifted_twice = await client.post(f"/api/admin/radio-bans/{for_good.json()['id']}/lift", headers=_auth(admin))
+    allowed = await client.post("/api/radio/messages", json=MESSAGE, headers=_auth(user))
+    active = await client.get("/api/admin/radio-bans", params={"active": True}, headers=_auth(admin))
+    past = await client.get("/api/admin/radio-bans", params={"active": False}, headers=_auth(admin))
+    every = await client.get("/api/admin/radio-bans", headers=_auth(admin))
+
+    # THEN
+    assert for_good.status_code == 201
+    assert for_good.json()["reason"] == "Spam"
+    assert for_good.json()["ends_at"] is None
+    assert for_good.json()["created_by_nickname"] == admin.nickname
+    assert for_good.json()["active"] is True
+    assert dated.status_code == 201
+    assert datetime.fromisoformat(dated.json()["ends_at"]) == until
+    assert twice.status_code == 409
+    assert refused.status_code == 403
+    assert lifted.status_code == 200
+    assert lifted.json()["active"] is False
+    assert lifted.json()["lifted_by_nickname"] == admin.nickname
+    assert lifted_twice.status_code == 409
+    assert allowed.status_code == 202
+    assert [b["user_nickname"] for b in active.json()["items"]] == [other.nickname]
+    assert [b["user_nickname"] for b in past.json()["items"]] == [user.nickname]
+    assert every.json()["total"] == 2
+
+
+async def test_an_admin_cannot_be_banned(client: AsyncClient, db_session: AsyncSession):
+    # GIVEN
+    admin = await _save(db_session, AdminFactory.build())
+    other_admin = await _save(db_session, AdminFactory.build())
+
+    # WHEN
+    resp = await client.post(
+        "/api/admin/radio-bans", json={"user_id": other_admin.id, "reason": "Spam"}, headers=_auth(admin)
+    )
+
+    # THEN
+    assert resp.status_code == 400
+    assert "administrateur" in resp.json()["detail"]
+    assert (await db_session.execute(select(RadioBan))).scalars().all() == []
+
+
+async def test_a_ban_ending_in_the_past_or_by_a_non_admin_is_refused(client: AsyncClient, db_session: AsyncSession):
+    # GIVEN
+    admin = await _save(db_session, AdminFactory.build())
+    user = await _radio_user(db_session)
+    past = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
+
+    # WHEN
+    in_the_past = await client.post(
+        "/api/admin/radio-bans", json={"user_id": user.id, "reason": "Spam", "ends_at": past}, headers=_auth(admin)
+    )
+    by_a_user = await client.post(
+        "/api/admin/radio-bans", json={"user_id": admin.id, "reason": "x"}, headers=_auth(user)
+    )
+
+    # THEN
+    assert in_the_past.status_code == 400
+    assert by_a_user.status_code == 403
+
+
+async def test_admin_log_says_who_can_be_banned_and_what_went_on_the_guard(
+    client: AsyncClient, db_session: AsyncSession, gateway
+):
+    # GIVEN
+    admin = await _save(db_session, AdminFactory.build())
+    user = await _radio_user(db_session)
+    await client.post("/api/radio/messages", json=MESSAGE, headers=_auth(user))
+    await client.post("/api/radio/messages", json={**MESSAGE, "guard": "uhf"}, headers=_auth(admin))
+    await _ban(db_session, user)
+
+    # WHEN
+    resp = await client.get("/api/admin/radio-messages", headers=_auth(admin))
+
+    # THEN
+    by_author = {m["author_nickname"]: m for m in resp.json()["items"]}
+    assert by_author[user.nickname]["author_banned"] is True
+    assert by_author[user.nickname]["author_is_admin"] is False
+    assert by_author[user.nickname]["on_guard"] is False
+    assert by_author[admin.nickname]["author_is_admin"] is True
+    assert by_author[admin.nickname]["on_guard"] is True
+    assert by_author[admin.nickname]["frequencies"] == "251.000 AM, 30.000 FM, 243.000 AM"
+
+
+# --- Send limit -------------------------------------------------------------------------------------------------
+
+
+async def test_a_user_may_send_five_messages_a_minute(client: AsyncClient, db_session: AsyncSession, gateway):
+    # GIVEN
+    user = await _radio_user(db_session)
+    for _ in range(5):
+        assert (await client.post("/api/radio/messages", json=MESSAGE, headers=_auth(user))).status_code == 202
+
+    # WHEN
+    resp = await client.post("/api/radio/messages", json=MESSAGE, headers=_auth(user))
+
+    # THEN
+    assert resp.status_code == 429
+    assert resp.json()["detail"] == "Trop de messages, réessayez dans une minute."
+    assert len(gateway["requests"]) == 5
+    assert len(await _log(db_session)) == 5
+
+
+async def test_the_limit_counts_the_last_minute_of_the_log_only(client: AsyncClient, db_session: AsyncSession, gateway):
+    # GIVEN five messages logged two minutes ago (the count is read from the database, not from memory)
+    user = await _radio_user(db_session)
+    for _ in range(5):
+        await client.post("/api/radio/messages", json=MESSAGE, headers=_auth(user))
+    for entry in await _log(db_session):
+        entry.created_at = datetime.now(UTC) - timedelta(minutes=2)
+    await db_session.commit()
+
+    # WHEN
+    resp = await client.post("/api/radio/messages", json=MESSAGE, headers=_auth(user))
+
+    # THEN
+    assert resp.status_code == 202
+
+
+async def test_the_limit_is_set_by_environment_and_admins_are_exempt(
+    client: AsyncClient, db_session: AsyncSession, gateway, monkeypatch
+):
+    # GIVEN
+    monkeypatch.setattr(settings, "RADIO_RATE_LIMIT_PER_MINUTE", 2)
+    user = await _radio_user(db_session)
+    admin = await _save(db_session, AdminFactory.build())
+
+    # WHEN
+    user_codes = [
+        (await client.post("/api/radio/messages", json=MESSAGE, headers=_auth(user))).status_code for _ in range(3)
+    ]
+    admin_codes = [
+        (await client.post("/api/radio/messages", json=MESSAGE, headers=_auth(admin))).status_code for _ in range(6)
+    ]
+
+    # THEN
+    assert user_codes == [202, 202, 429]
+    assert admin_codes == [202] * 6
+
+
+# --- Guard ------------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"guard": "uhf"},
+        {"guard": "both"},
+        {"frequencies": [{"mhz": 243.0, "modulation": "AM"}]},
+        {"frequencies": [{"mhz": 251.0, "modulation": "AM"}, {"mhz": 121.501, "modulation": "AM"}]},
+    ],
+)
+async def test_the_guard_is_refused_to_a_non_admin(client: AsyncClient, db_session: AsyncSession, gateway, change):
+    # GIVEN
+    user = await _radio_user(db_session)
+
+    # WHEN
+    resp = await client.post("/api/radio/messages", json={**MESSAGE, **change}, headers=_auth(user))
+
+    # THEN
+    assert resp.status_code == 403
+    assert "garde" in resp.json()["detail"]
+    assert gateway["requests"] == []
+    assert await _log(db_session) == []
+
+
+async def test_a_frequency_next_to_the_guard_is_allowed(client: AsyncClient, db_session: AsyncSession, gateway):
+    # GIVEN
+    user = await _radio_user(db_session)
+    message = {**MESSAGE, "frequencies": [{"mhz": 243.002, "modulation": "AM"}]}
+
+    # WHEN
+    resp = await client.post("/api/radio/messages", json=message, headers=_auth(user))
+
+    # THEN
+    assert resp.status_code == 202
+
+
+async def test_the_guard_choice_adds_its_frequencies_without_duplicates(
+    client: AsyncClient, db_session: AsyncSession, gateway
+):
+    # GIVEN
+    admin = await _save(db_session, AdminFactory.build())
+    message = {**MESSAGE, "frequencies": [{"mhz": 251.0, "modulation": "AM"}, {"mhz": 243.0, "modulation": "AM"}]}
+
+    # WHEN
+    resp = await client.post("/api/radio/messages", json={**message, "guard": "both"}, headers=_auth(admin))
+
+    # THEN
+    assert resp.status_code == 202
+    sent = json.loads(gateway["requests"][0].content)
+    assert sent["frequencies"] == [251.0, 243.0, 121.5]
+    assert sent["modulations"] == ["AM", "AM", "AM"]
+    [entry] = await _log(db_session)
+    assert entry.on_guard is True
+
+
+async def test_the_guard_may_not_push_the_list_beyond_the_gateway_maximum(
+    client: AsyncClient, db_session: AsyncSession, gateway
+):
+    # GIVEN
+    admin = await _save(db_session, AdminFactory.build())
+    ten = [{"mhz": 250.0 + i, "modulation": "AM"} for i in range(10)]
+
+    # WHEN
+    resp = await client.post(
+        "/api/radio/messages", json={**MESSAGE, "frequencies": ten, "guard": "vhf"}, headers=_auth(admin)
+    )
+
+    # THEN
+    assert resp.status_code == 400
+    assert "10 au plus" in resp.json()["detail"]
+    assert gateway["requests"] == []
+
+
+# --- Voices -----------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("voice", ["fr_FR-siwis-medium", "en_GB-cori-medium"])
+async def test_a_voice_of_the_list_is_sent(client: AsyncClient, db_session: AsyncSession, gateway, voice):
+    # GIVEN
+    user = await _radio_user(db_session)
+
+    # WHEN
+    resp = await client.post("/api/radio/messages", json={**MESSAGE, "voice": voice}, headers=_auth(user))
+
+    # THEN
+    assert resp.status_code == 202
+    assert json.loads(gateway["requests"][0].content)["voice"] == voice
+
+
+async def test_a_voice_outside_the_list_is_refused(client: AsyncClient, db_session: AsyncSession, gateway):
+    # GIVEN
+    user = await _radio_user(db_session)
+
+    # WHEN
+    resp = await client.post(
+        "/api/radio/messages", json={**MESSAGE, "voice": "de_DE-thorsten-medium"}, headers=_auth(user)
+    )
+
+    # THEN
+    assert resp.status_code == 400
+    assert "Voix inconnue" in resp.json()["detail"]
+    assert gateway["requests"] == []
+    assert await _log(db_session) == []

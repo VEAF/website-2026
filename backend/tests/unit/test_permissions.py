@@ -78,7 +78,9 @@ def test_can_vote_finished():
 def test_can_vote_restrictions_allow_any_listed_group(restrictions, status: int, expected: bool):
     # GIVEN
     user = UserFactory.build(status=status, sim_dcs=True, sim_bms=True)
-    event = EventFactory.build(registration=True, restrictions=restrictions, end_date=datetime.now(UTC) + timedelta(days=1))
+    event = EventFactory.build(
+        registration=True, restrictions=restrictions, end_date=datetime.now(UTC) + timedelta(days=1)
+    )
 
     # WHEN
     result = can_vote_event(user, event)
@@ -132,4 +134,21 @@ def test_can_send_radio(roles, allowed):
     user = UserFactory.build(roles=roles)
 
     # WHEN / THEN
-    assert can_send_radio(user) is allowed
+    assert can_send_radio(user, banned=False) is allowed
+
+
+@pytest.mark.parametrize(
+    "roles,allowed",
+    [
+        # the ban wins over the role, wherever it comes from
+        ("ROLE_USER,ROLE_RADIO", False),
+        # an admin cannot be banned
+        ("ROLE_USER,ROLE_ADMIN", True),
+    ],
+)
+def test_can_send_radio_when_banned(roles, allowed):
+    # GIVEN
+    user = UserFactory.build(roles=roles)
+
+    # WHEN / THEN
+    assert can_send_radio(user, banned=True) is allowed

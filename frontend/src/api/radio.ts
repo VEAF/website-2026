@@ -1,9 +1,9 @@
 import apiClient from './client'
-import type { RadioMessageIn, RadioMessageLog, RadioSent, RadioServer } from '@/types/radio'
+import type { RadioBan, RadioBanIn, RadioMessageIn, RadioMessageLog, RadioSent, RadioServer, RadioVoice } from '@/types/radio'
 
-export async function getRadioServers(): Promise<RadioServer[]> {
-  const { data } = await apiClient.get<{ servers: RadioServer[] }>('/radio/servers')
-  return data.servers
+export async function getRadioServers(): Promise<{ servers: RadioServer[]; voices: RadioVoice[] }> {
+  const { data } = await apiClient.get<{ servers: RadioServer[]; voices: RadioVoice[] }>('/radio/servers')
+  return data
 }
 
 export async function sendRadioMessage(message: RadioMessageIn): Promise<RadioSent> {
@@ -13,5 +13,24 @@ export async function sendRadioMessage(message: RadioMessageIn): Promise<RadioSe
 
 export async function getRadioMessages(params: { skip: number; limit: number }): Promise<{ items: RadioMessageLog[]; total: number }> {
   const { data } = await apiClient.get<{ items: RadioMessageLog[]; total: number }>('/admin/radio-messages', { params })
+  return data
+}
+
+export async function getRadioBans(params: {
+  active?: boolean
+  skip: number
+  limit: number
+}): Promise<{ items: RadioBan[]; total: number }> {
+  const { data } = await apiClient.get<{ items: RadioBan[]; total: number }>('/admin/radio-bans', { params })
+  return data
+}
+
+export async function createRadioBan(ban: RadioBanIn): Promise<RadioBan> {
+  const { data } = await apiClient.post<RadioBan>('/admin/radio-bans', ban)
+  return data
+}
+
+export async function liftRadioBan(id: number): Promise<RadioBan> {
+  const { data } = await apiClient.post<RadioBan>(`/admin/radio-bans/${id}/lift`)
   return data
 }
