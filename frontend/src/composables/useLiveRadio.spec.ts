@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { AxiosError, AxiosHeaders } from 'axios'
-import { AGC_KEY, EFFECTS_KEY, useLiveRadio } from '@/composables/useLiveRadio'
+import { AGC_KEY, ECHO_KEY, EFFECTS_KEY, useLiveRadio } from '@/composables/useLiveRadio'
 import type { LiveAudio } from '@/utils/liveRadioAudio'
 
 vi.mock('@/api/radio', () => ({ openLiveRadio: vi.fn() }))
@@ -66,6 +66,7 @@ function fakeAudio() {
     setBand: vi.fn(),
     setEffects: vi.fn(),
     setAgc: vi.fn(),
+    setEchoCancellation: vi.fn(async () => undefined),
     startMic: vi.fn(async (cb: (opus: Uint8Array) => void) => {
       onFrame = cb
       audio.micReady = true
@@ -203,6 +204,18 @@ describe('useLiveRadio', () => {
     expect(audio.setEffects).toHaveBeenLastCalledWith(true)
     expect(localStorage.getItem(AGC_KEY)).toBe('off')
     expect(localStorage.getItem(EFFECTS_KEY)).toBe('on')
+  })
+
+  it('leaves echo cancellation off by default, like SRS, and remembers the choice', async () => {
+    const { live } = await connected()
+    expect(live.echo.value).toBe(false)
+    expect(audio.setEchoCancellation).toHaveBeenCalledWith(false)
+
+    live.echo.value = true
+    await nextTick()
+
+    expect(audio.setEchoCancellation).toHaveBeenLastCalledWith(true)
+    expect(localStorage.getItem(ECHO_KEY)).toBe('on')
   })
 
   it("shows the backend's refusal and stays offline", async () => {

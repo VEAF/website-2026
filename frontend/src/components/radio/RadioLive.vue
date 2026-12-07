@@ -25,6 +25,7 @@ const {
   server: liveServer,
   effects,
   agc,
+  echo,
 } = live
 
 const coalitions = [
@@ -181,6 +182,13 @@ onUnmounted(() => {
         >
           <input v-model="agc" type="checkbox" data-test="live-agc" />
           Gain automatique
+        </label>
+        <label
+          class="inline-flex items-center gap-1"
+          title="Retire du micro le son des haut-parleurs. Inutile au casque ; coupée par défaut, comme dans SRS"
+        >
+          <input v-model="echo" type="checkbox" data-test="live-echo" />
+          Annulation d'écho (haut-parleurs)
         </label>
       </div>
 

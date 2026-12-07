@@ -28,4 +28,35 @@ describe('WebAudioRadio', () => {
     expect(track.stop).toHaveBeenCalled()
     expect(radio.micReady).toBe(false)
   })
+
+  it('opens the microphone again, same encoder, when echo cancellation is switched', async () => {
+    const connected: unknown[] = []
+    class Ctx extends FakeContext {
+      destination = {}
+      createMediaStreamSource = vi.fn((stream: unknown) => ({
+        connect: (node: unknown) => connected.push([stream, node]),
+        disconnect: vi.fn(),
+      }))
+    }
+    vi.stubGlobal('AudioContext', Ctx)
+    vi.stubGlobal('AudioWorkletNode', class { port = {}; connect = vi.fn() })
+    vi.stubGlobal('AudioEncoder', class { configure = vi.fn() })
+    const oldTrack = { stop: vi.fn() }
+    const first = { getTracks: () => [oldTrack] }
+    const second = { getTracks: () => [{ stop: vi.fn() }] }
+    const getUserMedia = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(second)
+    vi.stubGlobal('navigator', { ...navigator, mediaDevices: { getUserMedia } })
+    vi.stubGlobal('URL', { ...URL, createObjectURL: () => 'blob:x', revokeObjectURL: () => undefined })
+    const radio = new WebAudioRadio()
+
+    await radio.startMic(() => undefined)
+    await radio.setEchoCancellation(true)
+
+    expect(getUserMedia.mock.calls.map((c) => c[0].audio.echoCancellation)).toEqual([false, true])
+    expect(oldTrack.stop).toHaveBeenCalled()
+    expect(connected.map((c) => (c as unknown[])[0])).toEqual([first, second])
+    // Same setting again: nothing reopened
+    await radio.setEchoCancellation(true)
+    expect(getUserMedia).toHaveBeenCalledTimes(2)
+  })
 })

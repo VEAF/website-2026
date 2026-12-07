@@ -17,6 +17,8 @@ export interface LiveAudio {
   // Radio effects (filters, noise, tone, clicks) and automatic gain, both on by default like SRS
   setEffects(on: boolean): void
   setAgc(on: boolean): void
+  // Echo cancellation of the microphone, off by default like SRS: for a listener on loudspeakers
+  setEchoCancellation(on: boolean): Promise<void>
   // Asks for the microphone once; `onFrame` gets each 40 ms Opus frame while transmitting
   startMic(onFrame: (opus: Uint8Array) => void): Promise<void>
   readonly micReady: boolean
@@ -83,6 +85,10 @@ export class WebAudioRadio implements LiveAudio {
   private assets: FxAssets | null = null
   private stream: MediaStream | null = null
   private mic: AudioWorkletNode | null = null
+  private micSource: MediaStreamAudioSourceNode | null = null
+  // Echo cancellation wanted, and the one the open microphone was opened with
+  private echo = false
+  private streamEcho = false
   private encoder: AudioEncoder | null = null
   private resampler: Resampler | null = null
   private readonly framer = new Framer()
@@ -256,12 +262,10 @@ export class WebAudioRadio implements LiveAudio {
 
   async startMic(onFrame: (opus: Uint8Array) => void) {
     if (this.encoder) return
-    const stream = await navigator.mediaDevices.getUserMedia({
-      // Like the SRS client's microphone: noise suppression on (Speex denoise, -30 dB), automatic gain off
-      // (SpeexProcessor turns it off), no echo cancellation (SRS has none)
-      audio: { channelCount: 1, echoCancellation: false, noiseSuppression: true, autoGainControl: false },
-    })
+    const echo = this.echo
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: this.micConstraints(echo) })
     this.stream = stream
+    this.streamEcho = echo
     this.releaseIfClosed()
     const url = URL.createObjectURL(new Blob([MIC_WORKLET], { type: 'application/javascript' }))
     try {
@@ -290,11 +294,42 @@ export class WebAudioRadio implements LiveAudio {
     } as AudioEncoderConfig)
     const mic = new AudioWorkletNode(this.ctx, 'veaf-mic')
     mic.port.onmessage = (e: MessageEvent<Float32Array>) => this.encode(e.data)
-    this.ctx.createMediaStreamSource(this.stream).connect(mic)
+    this.micSource = this.ctx.createMediaStreamSource(this.stream)
+    this.micSource.connect(mic)
     // Silent output: keeps the node running in every browser
     mic.connect(this.ctx.destination)
     this.mic = mic
     this.encoder = encoder
+    // Switched while the browser asked for the microphone
+    if (this.echo !== this.streamEcho) await this.reopenMic()
+  }
+
+  // Like the SRS client's microphone: noise suppression on (Speex denoise, -30 dB), automatic gain off
+  // (SpeexProcessor turns it off), no echo cancellation unless the listener asks for it (SRS has none)
+  private micConstraints(echo: boolean): MediaTrackConstraints {
+    return { channelCount: 1, echoCancellation: echo, noiseSuppression: true, autoGainControl: false }
+  }
+
+  async setEchoCancellation(on: boolean) {
+    this.echo = on
+    if (this.mic && this.stream && on !== this.streamEcho) await this.reopenMic()
+  }
+
+  // Browsers do not reliably switch echo cancellation on a live track: open the microphone again with the
+  // new setting and feed the same encoder from it
+  private async reopenMic() {
+    const echo = this.echo
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: this.micConstraints(echo) })
+    if (this.closed || !this.mic || this.echo !== echo) {
+      stream.getTracks().forEach((t) => t.stop())
+      return
+    }
+    this.micSource?.disconnect()
+    this.stream?.getTracks().forEach((t) => t.stop())
+    this.stream = stream
+    this.streamEcho = echo
+    this.micSource = this.ctx.createMediaStreamSource(stream)
+    this.micSource.connect(this.mic)
   }
 
   // The radio was closed during an await: free the microphone (its indicator goes off) and stop there

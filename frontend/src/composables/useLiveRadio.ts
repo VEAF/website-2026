@@ -61,13 +61,15 @@ const GUARD_RESERVED = 'La garde est réservée aux administrateurs'
 // The listener's choices, kept in the browser
 export const EFFECTS_KEY = 'veaf.liveRadio.effects'
 export const AGC_KEY = 'veaf.liveRadio.agc'
+export const ECHO_KEY = 'veaf.liveRadio.echo'
 
 // On unless the listener turned it off (SRS has both on by default)
-function stored(key: string): boolean {
+function stored(key: string, byDefault = true): boolean {
   try {
-    return localStorage.getItem(key) !== 'off'
+    const value = localStorage.getItem(key)
+    return value === null ? byDefault : value !== 'off'
   } catch {
-    return true
+    return byDefault
   }
 }
 
@@ -113,6 +115,12 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
   watch(agc, (on) => {
     store(AGC_KEY, on)
     audio?.setAgc(on)
+  })
+  // Microphone echo cancellation, for a listener on loudspeakers: off by default, as SRS has none
+  const echo = ref(stored(ECHO_KEY, false))
+  watch(echo, (on) => {
+    store(ECHO_KEY, on)
+    void audio?.setEchoCancellation(on)
   })
 
   const speakers = new Map<number, string>()
@@ -275,6 +283,7 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
     audio = createAudio()
     audio.setEffects(effects.value)
     audio.setAgc(agc.value)
+    void audio.setEchoCancellation(echo.value)
     const scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
     // The ticket goes in the first message, never in the URL: proxies log URLs
     const ws = createSocket(`${scheme}//${window.location.host}${ticket.ws_path}`)
@@ -457,6 +466,7 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
     server,
     effects,
     agc,
+    echo,
     connect,
     disconnect,
     tune,
