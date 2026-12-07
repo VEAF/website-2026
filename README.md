@@ -190,6 +190,18 @@ There is no microphone and no SRS client in the browser: the site only calls the
 - **Log**: every message handed to the gateway is stored in `radio_message` (author and nickname, date, DCS server, SRS port, frequencies, coalition, text, voice, gateway code and id, gateway reason), whatever the answer. Administration > Messages radio lists it, newest first.
 - **Configuration**: `SRS_GATEWAY_URL` and `SRS_GATEWAY_KEY` (sent as `X-API-Key`). The key is only sent over `https`, to a loopback or private address, or to a one-label host name (a container name on the Docker network shared with the gateway). If either variable is empty, or the URL is plain `http` to a public host, the feature is off (a warning is logged): `/api/radio/*` answers `503` and the page shows that radio is not configured instead of the form.
 
+### Live radio (listen and talk from the browser)
+
+Below the form, the `/radio` page has a "Radio en direct" block: the user listens to SRS frequencies and talks on them from the browser, through the same gateway (its "client web", contract in the gateway's `docs/API.md`, "Ajout du 2026-12-07 (quinquies)").
+
+- **Who**: the same rule as the messages, `ROLE_RADIO` (or admin) and not banned, for listening as well as talking. Pilots see the user in SRS as `WEB <nickname>`.
+- **Ticket**: "Se connecter" calls `POST /api/radio/live` (`server_name`). The backend checks the right, reads the server's SRS port from DCSServerBot and asks the gateway for a single-use ticket (`POST /web/tickets`, valid about 60 s, never logged), with `guard` for admins only and the user's per-minute limit (`RADIO_RATE_LIMIT_PER_MINUTE` transmissions a minute, admins unlimited). Non-admins may ask 10 tickets a minute (`429` beyond, kept in memory). The gateway's `429` becomes "Trop d'auditeurs sur la radio en direct" (its `[web] max_sessions` limit), its `503` "La radio en direct n'est pas disponible sur ce serveur"; other refusals and an unreachable gateway become a `502` "prévenez un administrateur".
+- **WebSocket**: the browser opens `/srs/ws?ticket=...` on the site's own origin; the site's nginx forwards it to `srs-gateway:8080/web/ws` on the Docker network. The gateway is never reached from the Internet.
+- **In the page**: up to ten radios (frequency, AM/FM), a coalition, a volume and a left-right position per radio, "Appliquer" to send the settings, a "Parler" button per radio (hold to talk; the space bar talks on the last radio used, except while typing in a field), the name of who is talking on each radio, and the gateway's refusals in words (guard, too many transmissions, transmission too long...). Guard frequencies (243.0 and 121.5) can only be transmitted on by admins; anyone may listen to them.
+- **Audio**: Opus 16 kHz, 40 ms frames, decoded and encoded in the browser by WebCodecs (`AudioDecoder`, `AudioEncoder` at 24 kbit/s); the microphone goes through an `AudioWorklet` and is resampled to 16 kHz. About 80 ms of playout buffer. A browser without WebCodecs (old Firefox or Safari) gets "Ce navigateur ne sait pas lire la radio en direct".
+- **Ban**: banning someone from the radio also closes their live session at once (`POST /web/kick` on the gateway).
+- **Code**: `frontend/src/components/radio/RadioLive.vue`, `composables/useLiveRadio.ts`, `utils/liveRadio.ts` (wire format) and `utils/liveRadioAudio.ts` (Web Audio, WebCodecs); backend `POST /api/radio/live` in `backend/app/api/radio.py`.
+
 ---
 
 ## Environment variables

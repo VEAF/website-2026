@@ -143,6 +143,17 @@ The voices offered on the page are the `VOICES` table of `backend/app/services/s
 
 The key is only sent over `https`, to a private or loopback address, or to a container name (one-label host, e.g. `http://srs-gateway:8080` when the backend shares a Docker network with the gateway). With either variable empty, or a plain `http` URL to a public host, the feature is off (the page says so, the API answers `503`). The SRS port of each DCS server is read from DCSServerBot (`API_DCSSERVERBOT_URL`), so nothing else needs configuring.
 
+### Live radio (SRS gateway WebSocket)
+
+The "Radio en direct" block of the radio page needs, on top of the radio messages setup above:
+
+1. The gateway attached to the site's default Docker network (`website_default` on docker2), so that nginx reaches it as `srs-gateway:8080`. The gateway is not exposed on the Internet for this: the browser connects to the site, and `nginx.conf` forwards `/srs/ws` (WebSocket, 1 h timeout, no access log since the URL carries a ticket).
+2. The site's key declared on the gateway as the client `site` (`[[clients]]`), which is in its `[web] ticket_clients` (the default). `SRS_GATEWAY_KEY` must be that key.
+3. Nothing to change on the external reverse proxy: `nginx-proxy` forwards WebSocket upgrades by default.
+
+nginx resolves `srs-gateway` at request time (Docker DNS `127.0.0.11`), so it starts even when the gateway is down; the live radio then fails to connect and the rest of the site is unaffected.
+The number of simultaneous listeners is limited on the gateway (`[web] max_sessions`, 20 by default); beyond, users see "Trop d'auditeurs sur la radio en direct".
+
 ### Rate limiting
 
 `nginx.conf` limits `POST /api/auth/register` and `POST /api/auth/reset-password` per client IP (a burst of 6, then 1 per minute; beyond that, `429`).
@@ -170,6 +181,7 @@ graph TD
     subgraph net_default ["default network"]
         nginx -->|"/api/*"| backend["backend<br/>FastAPI"]
         nginx -->|"/*"| frontend["frontend<br/>Vue 3 + nginx"]
+        nginx -->|"/srs/ws (WebSocket)"| gateway["srs-gateway<br/>(VEAF SRS gateway, external)"]
     end
 
     subgraph net_database ["database network"]
