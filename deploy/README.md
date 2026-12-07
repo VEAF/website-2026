@@ -134,7 +134,7 @@ The "Message radio" page sends typed messages to the VEAF SRS gateway, which spe
 3. Give the right to send: role "Radio" (`ROLE_RADIO`) in Administration > Utilisateurs, or map Discord roles to it in Administration > Rôles Discord. Admins can always send.
 4. Check Administration > Messages radio after a first message: the "Résultat" column shows the gateway's answer.
 
-With either variable empty, the feature is off (the page says so, the API answers `503`). The SRS port of each DCS server is read from DCSServerBot (`API_DCSSERVERBOT_URL`), so nothing else needs configuring.
+The key is only sent over `https`, to a private or loopback address, or to a container name (one-label host, e.g. `http://srs-gateway:8080` when the backend shares a Docker network with the gateway). With either variable empty, or a plain `http` URL to a public host, the feature is off (the page says so, the API answers `503`). The SRS port of each DCS server is read from DCSServerBot (`API_DCSSERVERBOT_URL`), so nothing else needs configuring.
 
 ### Rate limiting
 

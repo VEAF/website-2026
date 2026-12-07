@@ -6,6 +6,7 @@ DCSServerBot: each running server lists its SRS extension as `host:port`.
 
 import logging
 from dataclasses import dataclass
+from urllib.parse import urlparse
 
 import httpx
 
@@ -18,9 +19,24 @@ TIMEOUT = 10.0  # seconds
 CHANNEL = "web"
 
 
+def can_send_key(url: str) -> bool:
+    """The key travels like the bot's (`can_send_api_key`): https, or a loopback or private address; and also to a
+    one-label host name, a container name on the Docker network the site shares with the gateway."""
+    if dcsbot_service.can_send_api_key(url):
+        return True
+    parsed = urlparse(url)
+    return parsed.scheme == "http" and bool(parsed.hostname) and "." not in parsed.hostname
+
+
 def is_enabled() -> bool:
-    """The feature exists only when both the gateway URL and its key are configured."""
-    return bool(settings.SRS_GATEWAY_URL.strip() and settings.SRS_GATEWAY_KEY.get_secret_value())
+    """The feature exists only when the gateway URL and its key are configured, and the key may travel to that URL."""
+    url = settings.SRS_GATEWAY_URL.strip()
+    if not (url and settings.SRS_GATEWAY_KEY.get_secret_value()):
+        return False
+    if not can_send_key(url):
+        logger.warning("SRS_GATEWAY_URL is not https, private or a container name: radio messages disabled")
+        return False
+    return True
 
 
 def srs_port_of(server: dict) -> int | None:

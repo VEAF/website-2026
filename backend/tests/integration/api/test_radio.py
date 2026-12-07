@@ -166,7 +166,15 @@ async def test_anonymous_is_refused(client: AsyncClient, gateway):
     assert gateway["requests"] == []
 
 
-@pytest.mark.parametrize("url,key", [("", "gateway-key"), ("http://srs-gateway:8080", "")])
+@pytest.mark.parametrize(
+    "url,key",
+    [
+        ("", "gateway-key"),
+        ("http://srs-gateway:8080", ""),
+        # the key would cross the internet in clear text
+        ("http://srs.veaf.org:8080", "gateway-key"),
+    ],
+)
 async def test_unconfigured_gateway_disables_the_feature(
     client: AsyncClient, db_session: AsyncSession, gateway, monkeypatch, url, key
 ):
@@ -334,3 +342,19 @@ async def test_radio_role_can_be_mapped_from_discord(client: AsyncClient, db_ses
     assert resp.status_code == 201
     [mapping] = (await db_session.execute(select(DiscordRoleMapping))).scalars()
     assert mapping.role == "ROLE_RADIO"
+
+
+@pytest.mark.parametrize(
+    "url,allowed",
+    [
+        ("https://srs.veaf.org", True),
+        ("http://srs-gateway:8080", True),
+        ("http://127.0.0.1:8080", True),
+        ("http://172.18.0.5:8080", True),
+        ("http://srs.veaf.org:8080", False),
+        ("http://116.202.81.42:8080", False),
+    ],
+)
+def test_the_key_only_travels_over_https_or_inside_the_host(url, allowed):
+    # WHEN / THEN
+    assert srs_gateway.can_send_key(url) is allowed
