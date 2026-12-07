@@ -9,23 +9,28 @@ from app.database import get_db
 from app.models.content import MenuItem
 from app.models.user import User
 from app.schemas.content import MenuItemOut
+from app.services import radio_rules
 from app.services.discord_roles import PageAccessChecker
 
 router = APIRouter(prefix="/menu", tags=["menu"])
 
 
-async def build_menu_tree(items: list[MenuItem], user: User | None, checker: PageAccessChecker) -> list[MenuItemOut]:
+async def build_menu_tree(
+    items: list[MenuItem], user: User | None, checker: PageAccessChecker, *, radio: bool
+) -> list[MenuItemOut]:
+    """`radio`: whether the user may send radio messages. The Radio item depends on it alone, not on its level."""
     result = []
     for item in items:
         if not item.enabled or item.type in MenuItem.RETIRED_TYPES:
             continue
-        if not is_granted_to_level(user, item.restriction):
+        allowed = radio if item.type == MenuItem.TYPE_RADIO else is_granted_to_level(user, item.restriction)
+        if not allowed:
             continue
         # Never show a link to a page the user cannot open (disabled, level or Discord role)
         if item.page is not None and not (item.page.enabled and await checker.can_open(item.page)):
             continue
 
-        children = await build_menu_tree(item.items, user, checker) if item.items else []
+        children = await build_menu_tree(item.items, user, checker, radio=radio) if item.items else []
         result.append(
             MenuItemOut(
                 id=item.id,
@@ -61,4 +66,5 @@ async def get_menu(user: User | None = Depends(get_optional_user), db: AsyncSess
         .order_by(MenuItem.position)
     )
     root_items = result.scalars().all()
-    return await build_menu_tree(list(root_items), user, PageAccessChecker(user))
+    radio = await radio_rules.may_send_radio(db, user)
+    return await build_menu_tree(list(root_items), user, PageAccessChecker(user), radio=radio)

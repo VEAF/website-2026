@@ -74,6 +74,8 @@ function getItemLink(item: MenuItem): string | null {
       return '/discord'
     case 13: // TYPE_LEADERBOARD
       return '/leaderboard'
+    case 14: // TYPE_RADIO (the backend only sends it to users who may send radio messages)
+      return '/radio'
     default:
       return null
   }

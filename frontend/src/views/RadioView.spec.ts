@@ -9,6 +9,8 @@ const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn(
 vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
 const auth = { user: { id: 1 } as object | null, canSendRadio: true, isAdmin: false }
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
+const route = { query: {} as Record<string, string> }
+vi.mock('vue-router', () => ({ useRoute: () => route }))
 import { getRadioServers, sendRadioMessage } from '@/api/radio'
 
 const PRIVATE_1 = 'VEAF (www.veaf.org) [fr] - Privé 1'
@@ -37,6 +39,7 @@ describe('RadioView', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     Object.assign(auth, { user: { id: 1 }, canSendRadio: true, isAdmin: false })
+    route.query = {}
   })
 
   it('says "no access" to a banned user (or one without the role), without asking the backend', async () => {
@@ -157,5 +160,42 @@ describe('RadioView', () => {
     await wrapper.find('#radio-text').setValue('Bonjour')
 
     expect(wrapper.find('[data-test="send"]').attributes('disabled')).toBeDefined()
+  })
+
+  describe('server picked by the address (?server=, from the servers page)', () => {
+    const TWO = {
+      ...SERVERS,
+      servers: [
+        { name: PRIVATE_1, label: 'Privé 1', srs_port: 5102 },
+        { name: 'VEAF - Public', label: 'Public', srs_port: 5002 },
+      ],
+    }
+    const picked = (wrapper: Awaited<ReturnType<typeof page>>) =>
+      (wrapper.find('#radio-server').element as HTMLSelectElement).value
+
+    it('selects the server named in the address', async () => {
+      vi.mocked(getRadioServers).mockResolvedValue(TWO)
+      route.query = { server: 'VEAF - Public' }
+
+      expect(picked(await page())).toBe('VEAF - Public')
+    })
+
+    it('ignores an unknown server without an error', async () => {
+      vi.mocked(getRadioServers).mockResolvedValue(TWO)
+      route.query = { server: 'Inconnu' }
+
+      const wrapper = await page()
+
+      expect(picked(wrapper)).toBe('')
+      expect(toast.error).not.toHaveBeenCalled()
+      expect(wrapper.find('[data-test="radio-form"]').exists()).toBe(true)
+    })
+
+    it('still picks the only server when the name is unknown', async () => {
+      vi.mocked(getRadioServers).mockResolvedValue(SERVERS)
+      route.query = { server: 'Inconnu' }
+
+      expect(picked(await page())).toBe(PRIVATE_1)
+    })
   })
 })

@@ -8,6 +8,8 @@ import type { CampaignListItem } from '@/types/campaign'
 
 vi.mock('@/api/servers', () => ({ getDcsBotServers: vi.fn() }))
 vi.mock('@/api/campaign', () => ({ getCampaigns: vi.fn() }))
+const auth = { canSendRadio: false }
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
 import { getDcsBotServers } from '@/api/servers'
 import { getCampaigns } from '@/api/campaign'
 
@@ -61,5 +63,42 @@ describe('ServersView campaign map icon', () => {
       expect(icon.attributes('target')).toBe('_blank')
       expect(icon.attributes('rel')).toBe('noopener noreferrer')
     }
+  })
+})
+
+describe('ServersView radio button', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(getDcsBotServers).mockResolvedValue({
+      servers: [server('VEAF - Privé 1', null), server('VEAF - Public', null)], stats: null,
+    } as never)
+  })
+
+  async function radioLinks(canSendRadio: boolean) {
+    auth.canSendRadio = canSendRadio
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', component: { template: '<div />' } },
+        { path: '/radio', name: 'radio', component: { template: '<div />' } },
+        { path: '/servers/:serverName', name: 'server-detail', component: { template: '<div />' } },
+      ],
+    })
+    const wrapper = mount(ServersView, { global: { plugins: [router], stubs: { AppBreadcrumb: true } } })
+    await flushPromises()
+    return wrapper.findAll('[data-test="radio-link"]')
+  }
+
+  it('opens the radio page with each server already picked', async () => {
+    const links = await radioLinks(true)
+
+    expect(links.map((l) => l.attributes('href'))).toEqual([
+      '/radio?server=VEAF+-+Priv%C3%A9+1',
+      '/radio?server=VEAF+-+Public',
+    ])
+  })
+
+  it('is hidden from a user who may not send (no role, or banned)', async () => {
+    expect(await radioLinks(false)).toHaveLength(0)
   })
 })

@@ -13,7 +13,6 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user, require_admin
-from app.auth.permissions import can_send_radio
 from app.config import settings
 from app.database import get_db
 from app.models.dcs import Server
@@ -65,8 +64,7 @@ GATEWAY_ERRORS: dict[int | None, tuple[int, str]] = {
 
 
 async def _require_radio(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> User:
-    banned = not user.is_admin and await radio_rules.active_ban(db, user.id) is not None
-    if not can_send_radio(user, banned=banned):
+    if not await radio_rules.may_send_radio(db, user):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=NO_ACCESS)
     return user
 

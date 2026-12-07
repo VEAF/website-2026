@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted } from 'vue'
+import { onMounted, onUnmounted, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useMenuStore } from '@/stores/menu'
 import { useHeaderStore } from '@/stores/header'
@@ -15,11 +15,22 @@ const menu = useMenuStore()
 const headerStore = useHeaderStore()
 const { startVersionCheck, stopVersionCheck } = useVersionCheck()
 
+// The backend filters the menu by user (level, radio right): reload it on login, logout or a change of right.
+// Declared here, not after an await in onMounted, so that it stops with the component; the first load is onMounted's.
+let menuLoaded = false
+watch(
+  () => [auth.user?.id ?? null, auth.canSendRadio] as const,
+  () => {
+    if (menuLoaded) void menu.fetchMenu()
+  },
+)
+
 onMounted(async () => {
   if (auth.isAuthenticated) {
     await auth.fetchUser()
   }
   await menu.fetchMenu()
+  menuLoaded = true
   headerStore.startPolling()
   startVersionCheck()
 })

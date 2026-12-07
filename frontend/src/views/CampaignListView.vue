@@ -2,12 +2,10 @@
 import { onMounted, ref } from 'vue'
 import { getCampaigns } from '@/api/campaign'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
-import { useAuthStore } from '@/stores/auth'
 import type { CampaignListItem } from '@/types/campaign'
 import axios from 'axios'
 
 const { t, locale } = useCampaignMessages()
-const auth = useAuthStore()
 
 const campaigns = ref<CampaignListItem[]>([])
 const loading = ref(true)
@@ -37,10 +35,6 @@ onMounted(async () => {
   <div>
     <h1 class="text-2xl font-bold mb-2">{{ t('listTitle') }}</h1>
     <p class="text-gray-600 mb-6">{{ t('listIntro') }}</p>
-    <!-- Radio messages on SRS: only for the holders of the radio role -->
-    <RouterLink v-if="auth.canSendRadio" :to="{ name: 'radio' }" class="btn-secondary inline-block mb-6" data-test="radio-link">
-      <i class="fa-solid fa-tower-broadcast mr-1"></i>Message radio
-    </RouterLink>
 
     <div v-if="loading" class="text-gray-500">{{ t('loading') }}</div>
     <div v-else-if="error" class="card text-red-700 bg-red-50">{{ error }}</div>

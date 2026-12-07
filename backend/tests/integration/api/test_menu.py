@@ -2,8 +2,11 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.jwt import create_access_token
 from app.models.content import MenuItem
-from tests.factories import MenuItemFactory
+from app.models.radio import RadioBan
+from app.models.user import User
+from tests.factories import AdminFactory, MenuItemFactory, UserFactory
 
 
 async def _create_menu_item(db: AsyncSession, **overrides) -> MenuItem:
@@ -49,3 +52,88 @@ async def test_menu_hides_retired_child_item(client: AsyncClient, db_session: As
 def test_teamspeak_type_not_offered_in_admin():
     # GIVEN / WHEN / THEN
     assert MenuItem.TYPE_TEAMSPEAK not in MenuItem.TYPES
+
+
+async def _user(db: AsyncSession, factory=UserFactory, **fields):
+    user = factory.build(**fields)
+    db.add(user)
+    await db.commit()
+    return user
+
+
+def _auth(user) -> dict:
+    return {"Authorization": f"Bearer {create_access_token(user.id, user.get_roles_list())}"}
+
+
+async def _labels(client: AsyncClient, user=None) -> list[str]:
+    response = await client.get("/api/menu", headers=_auth(user) if user else None)
+    assert response.status_code == 200
+    return [item["label"] for item in response.json()]
+
+
+async def _radio_menu(db: AsyncSession) -> None:
+    await _create_menu_item(db, label="Serveurs", type=MenuItem.TYPE_SERVERS, link=None)
+    await _create_menu_item(db, label="Radio", type=MenuItem.TYPE_RADIO, link=None, restriction=MenuItem.LEVEL_ALL)
+
+
+@pytest.mark.asyncio
+async def test_radio_item_is_shown_to_the_radio_role_and_to_admins(client: AsyncClient, db_session: AsyncSession):
+    # GIVEN
+    await _radio_menu(db_session)
+    radio_user = await _user(db_session, roles="ROLE_USER,ROLE_RADIO")
+    admin = await _user(db_session, AdminFactory)
+
+    # WHEN / THEN
+    assert await _labels(client, radio_user) == ["Serveurs", "Radio"]
+    assert await _labels(client, admin) == ["Serveurs", "Radio"]
+
+
+@pytest.mark.asyncio
+async def test_radio_item_is_hidden_from_everyone_else_even_at_level_all(client: AsyncClient, db_session: AsyncSession):
+    # GIVEN
+    await _radio_menu(db_session)
+    member = await _user(db_session)
+    banned = await _user(db_session, roles="ROLE_USER,ROLE_RADIO")
+    db_session.add(RadioBan(user_id=banned.id, reason="Spam radio", created_by_nickname="admin"))
+    await db_session.commit()
+
+    # WHEN / THEN
+    assert await _labels(client) == ["Serveurs"]
+    assert await _labels(client, member) == ["Serveurs"]
+    assert await _labels(client, banned) == ["Serveurs"]
+
+
+@pytest.mark.asyncio
+async def test_radio_item_ignores_the_restriction_level(client: AsyncClient, db_session: AsyncSession):
+    # GIVEN a radio item restricted to members, and a guest holding the radio role
+    await _create_menu_item(
+        db_session, label="Radio", type=MenuItem.TYPE_RADIO, link=None, restriction=MenuItem.LEVEL_MEMBER
+    )
+    guest = await _user(db_session, roles="ROLE_USER,ROLE_RADIO", status=User.STATUS_GUEST)
+
+    # WHEN / THEN
+    assert await _labels(client, guest) == ["Radio"]
+
+
+@pytest.mark.asyncio
+async def test_radio_child_item_follows_the_same_rule(client: AsyncClient, db_session: AsyncSession):
+    # GIVEN
+    parent = await _create_menu_item(db_session, label="Serveurs", type=MenuItem.TYPE_MENU, link=None)
+    await _create_menu_item(db_session, label="Radio", type=MenuItem.TYPE_RADIO, link=None, menu_id=parent.id)
+    radio_user = await _user(db_session, roles="ROLE_USER,ROLE_RADIO")
+    member = await _user(db_session)
+
+    # WHEN
+    shown = (await client.get("/api/menu", headers=_auth(radio_user))).json()
+    hidden = (await client.get("/api/menu", headers=_auth(member))).json()
+
+    # THEN
+    assert [child["label"] for child in shown[0]["items"]] == ["Radio"]
+    assert hidden[0]["items"] == []
+
+
+def test_radio_type_is_offered_in_admin():
+    # GIVEN / WHEN / THEN
+    assert MenuItem.TYPE_RADIO == 14
+    assert MenuItem.TYPES[MenuItem.TYPE_RADIO] == "Message radio"
+    assert MenuItem.TYPE_RADIO not in MenuItem.RETIRED_TYPES
