@@ -512,6 +512,7 @@ describe('convoy truck at the convoy progress (PRD point 13)', () => {
     for (const units of [undefined, [], [{ ...vehicle(0.1), side: 'blue' }], [{ ...vehicle(0.1), zone: 'Idlib' }]]) {
       const c = buildMapModel({ ...full, units }).convoys[0]
       expect(c.placed).toBe(false)
+      expect(c.ambiguous).toBe(false) // nothing to tell apart: no "estimated" note on a public map
       expect(share(c.pos)).toBeCloseTo(2 / 3, 6)
     }
   })
@@ -520,6 +521,7 @@ describe('convoy truck at the convoy progress (PRD point 13)', () => {
     const two = [...full.convoys!, { ...full.convoys![0] }]
     const ambiguous = buildMapModel({ ...full, convoys: two, units: [vehicle(0.1)] })
     expect(ambiguous.convoys.map((c) => c.placed)).toEqual([false, false])
+    expect(ambiguous.convoys.map((c) => c.ambiguous)).toEqual([true, true])
 
     const named = two.map((c, i) => ({ ...c, group: `g${i}` }))
     const units = [vehicle(0.1, 'g0'), vehicle(0.5, 'g1')]

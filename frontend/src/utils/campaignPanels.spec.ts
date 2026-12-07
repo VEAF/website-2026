@@ -84,6 +84,10 @@ describe('panelsFor', () => {
     expect(panelsFor('full', {} as CampaignSitac)).not.toContain('supply')
   })
 
+  it('offers no supply panel for an empty block (an advanced pilot who unticked his own supply)', () => {
+    expect(panelsFor('advanced', { supply: {} } as CampaignSitac)).not.toContain('supply')
+  })
+
   it('always gives the panels every view can fill', () => {
     expect(panelsFor('public', {})).toEqual(['objectives', 'missions', 'pilots', 'ejected', 'markpoints', 'tables'])
   })

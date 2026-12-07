@@ -63,7 +63,8 @@ function ddmAxis(value: number, signs: [string, string], degreeDigits: number): 
   const tenThousandths = Math.round(Math.abs(value) * 60 * 10000)
   const degrees = Math.floor(tenThousandths / 600000)
   const minutes = (tenThousandths % 600000) / 10000
-  return `${hemisphere(value, signs)} ${String(degrees).padStart(degreeDigits, '0')}°${minutes.toFixed(4).padStart(7, '0')}'`
+  // a tiny negative that rounds to zero is N or E, as in `coordinates.ts`
+  return `${hemisphere(tenThousandths === 0 ? 0 : value, signs)} ${String(degrees).padStart(degreeDigits, '0')}°${minutes.toFixed(4).padStart(7, '0')}'`
 }
 
 /** `N 36°11.3880' E 037°09.7680'`. */
@@ -74,7 +75,7 @@ export function formatDdm(lat: number, lon: number): string {
 /** `N 36.189800° E 037.162800°`. */
 export function formatDecimal(lat: number, lon: number): string {
   const axis = (v: number, signs: [string, string], digits: number) =>
-    `${hemisphere(v, signs)} ${Math.abs(v).toFixed(6).padStart(digits + 7, '0')}°`
+    `${hemisphere(Number(Math.abs(v).toFixed(6)) === 0 ? 0 : v, signs)} ${Math.abs(v).toFixed(6).padStart(digits + 7, '0')}°`
   return `${axis(lat, ['N', 'S'], 2)} ${axis(lon, ['E', 'W'], 3)}`
 }
 

@@ -117,6 +117,14 @@ describe('CampaignWorkspace', () => {
     expect(map(wrapper).props('tool')).toBeNull()
     expect(wrapper.find('[data-testid="ruler-readout"]').exists()).toBe(true)
 
+    // the ruler taken again starts a new measure
+    await wrapper.find('[data-testid="tool-ruler"]').trigger('click')
+    expect(map(wrapper).props('rulerPoints')).toEqual([])
+    await click(wrapper, [35.0, 36.0])
+    expect(map(wrapper).props('rulerPoints')).toEqual([[35.0, 36.0]])
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
     await wrapper.find('[data-testid="ruler-clear"]').trigger('click')
     expect(wrapper.find('[data-testid="ruler-readout"]').exists()).toBe(false)
   })
@@ -143,6 +151,20 @@ describe('CampaignWorkspace', () => {
     wrapper.unmount()
     wrapper = await mountWorkspace()
     expect(map(wrapper).props('markpoints')).toHaveLength(1)
+  })
+
+  it('drops the highlight when a markpoint is removed, so it never lands on another one', async () => {
+    wrapper = await mountWorkspace()
+    for (const pos of [[36.0, 37.0], [36.1, 37.1]] as LatLon[]) {
+      await wrapper.find('[data-testid="tool-markpoint"]').trigger('click')
+      await click(wrapper, pos)
+    }
+    expect(wrapper.findAll('[data-testid="markpoint-item"]')).toHaveLength(2)
+    expect(wrapper.findAll('[data-testid="markpoint-item"]')[1].classes()).toContain('border-purple-400')
+
+    await wrapper.findAll('[data-testid="markpoint-remove"]')[0].trigger('click')
+    expect(wrapper.findAll('[data-testid="markpoint-item"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-testid="markpoint-item"]')[0].classes()).not.toContain('border-purple-400')
   })
 
   it('keeps the settings in the browser and hands the format and unit to the map', async () => {

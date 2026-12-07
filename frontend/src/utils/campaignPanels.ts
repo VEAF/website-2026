@@ -20,7 +20,10 @@ export const PANEL_ICONS: Record<PanelId, string> = {
  * backend sends to advanced pilots and game masters only: a visitor never gets it, whatever the profile.
  */
 export function panelsFor(view: CampaignView | string | null | undefined, sitac: CampaignSitac | null): PanelId[] {
-  const hasSupply = view !== 'public' && !!sitac?.supply && !Array.isArray(sitac.supply)
+  // an empty block (an advanced pilot who unticked his own supply) has nothing to fill the panel with
+  const supply = sitac?.supply
+  const hasSupply =
+    view !== 'public' && !!supply && typeof supply === 'object' && !Array.isArray(supply) && Object.keys(supply).length > 0
   return PANELS.filter((p) => p !== 'supply' || hasSupply)
 }
 

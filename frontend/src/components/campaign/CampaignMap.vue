@@ -238,7 +238,7 @@ function draw() {
     // the way, and its tooltip then says that place is a stand-in
     const lines = [
       t('convoy', { side: t(`side.${c.side}`, {}, c.side), from: c.fromName, to: c.toName, n: c.units }),
-      c.placed ? '' : t('convoyPlaceUnknown'),
+      c.ambiguous ? t('convoyPlaceUnknown') : '',
     ]
     L.marker(c.pos, { icon: icon('fa-truck-moving', sideColor(c.side)) })
       .bindTooltip(lines.filter(Boolean).map(escapeHtml).join('<br>'))
@@ -608,8 +608,15 @@ onBeforeUnmount(() => {
 .campaign-map-tool {
   cursor: crosshair;
 }
-/* labels that follow the zoom (`labelLevel`): icons alone from afar, details up close */
-.campaign-labels-icon .campaign-label,
+/* while a tool is on, a click on an icon or a zone goes through to the map: it drops the point there instead of
+   opening a popup (a marker's click never reaches the map otherwise) */
+.campaign-map-tool .leaflet-marker-icon.leaflet-interactive,
+.campaign-map-tool .leaflet-pane > svg path.leaflet-interactive {
+  pointer-events: none;
+}
+/* labels that follow the zoom (`labelLevel`): icons alone from afar, details up close
+   (as specific as needed to beat `.campaign-icon .campaign-label`, declared below) */
+.campaign-labels-icon .campaign-icon .campaign-label,
 .campaign-labels-icon .campaign-mission span,
 .campaign-labels-name .campaign-label-detail {
   display: none;

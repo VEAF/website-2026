@@ -187,6 +187,7 @@ export interface MapConvoy {
   group?: string
   pos: LatLon // where its truck is drawn
   placed: boolean // `pos` comes from its vehicles; false: two thirds of the line, a stand-in
+  ambiguous: boolean // another convoy of its side heads for the same zone and neither names its group
 }
 
 export interface MapSupply {
@@ -351,10 +352,10 @@ export function buildMapModel(sitac: CampaignSitac | null | undefined): MapModel
  * public view, an undetected enemy convoy) or no telling them apart: two thirds of the line, a stand-in.
  */
 function convoyTruck(
-  convoy: Omit<MapConvoy, 'pos' | 'placed'>,
-  all: Omit<MapConvoy, 'pos' | 'placed'>[],
+  convoy: Omit<MapConvoy, 'pos' | 'placed' | 'ambiguous'>,
+  all: Omit<MapConvoy, 'pos' | 'placed' | 'ambiguous'>[],
   units: MapUnit[],
-): { pos: LatLon; placed: boolean } {
+): { pos: LatLon; placed: boolean; ambiguous: boolean } {
   const { from, to } = convoy
   const along = (t: number): LatLon => [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t]
   const sameTarget = all.filter((c) => c.side === convoy.side && c.toName === convoy.toName)
@@ -364,7 +365,8 @@ function convoyTruck(
       u.side === convoy.side &&
       (convoy.group ? u.group === convoy.group : sameTarget.length === 1 && u.zone === convoy.toName),
   )
-  if (vehicles.length === 0) return { pos: along(2 / 3), placed: false }
+  const ambiguous = !convoy.group && sameTarget.length > 1
+  if (vehicles.length === 0) return { pos: along(2 / 3), placed: false, ambiguous }
   // a local flat projection (longitude shrunk by the cosine of the latitude): the lines are tens of kilometres
   const k = Math.cos((((from[0] + to[0]) / 2) * Math.PI) / 180)
   const flat = (p: LatLon) => [(p[1] - from[1]) * k, p[0] - from[0]]
@@ -374,7 +376,7 @@ function convoyTruck(
   const [px, py] = flat(lead.pos)
   const length = dx * dx + dy * dy
   const t = length > 0 ? Math.min(1, Math.max(0, (px * dx + py * dy) / length)) : 0
-  return { pos: along(t), placed: true }
+  return { pos: along(t), placed: true, ambiguous }
 }
 
 /**

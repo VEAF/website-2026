@@ -69,6 +69,8 @@ function changeSettings(patch: Partial<ToolSettings>) {
 }
 function pickTool(name: 'ruler' | 'markpoint') {
   tool.value = tool.value === name ? null : name
+  // the ruler taken again starts a new measure
+  if (tool.value === 'ruler') rulerPoints.value = []
   settingsOpen.value = false
 }
 
@@ -80,6 +82,8 @@ function closeRuler() {
 const markpoints = ref<Markpoint[]>(readMarkpoints(props.data.key))
 const highlighted = ref<number | null>(null)
 function setMarkpoints(list: Markpoint[]) {
+  // the highlight is a place in the list: a removal shifts the places after it
+  if (list.length < markpoints.value.length) highlighted.value = null
   markpoints.value = list
   writeMarkpoints(props.data.key, list)
 }

@@ -63,6 +63,12 @@ describe('coordinate formats', () => {
     expect(formatDdm(-33.865, -151.2094)).toBe(`S 33°51.9000' W 151°12.5640'`)
   })
 
+  it('writes a tiny negative that rounds to zero as N or E, as the DMS does', () => {
+    expect(formatDdm(-1e-9, -1e-9)).toBe(`N 00°00.0000' E 000°00.0000'`)
+    expect(formatDecimal(-1e-9, -1e-9)).toBe('N 00.000000° E 000.000000°')
+    expect(formatDecimal(0, -0.0000006)).toBe('N 00.000000° W 000.000001°')
+  })
+
   it('carries a minute that rounds up to 60 into the degree', () => {
     expect(formatDdm(36.99999999, 37)).toBe(`N 37°00.0000' E 037°00.0000'`)
   })
