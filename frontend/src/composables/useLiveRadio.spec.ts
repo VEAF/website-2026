@@ -545,7 +545,8 @@ describe('useLiveRadio: AWACS-style watch and transmission', () => {
 
     // THEN the frames go out on the guard only, after a single start click
     expect(binary(socket)).toEqual([[2, 0, 0, 1, 0, 0x0b]])
-    expect(audio.setTransmitting.mock.calls.filter(([on]) => on)).toHaveLength(1)
+    const starts = (audio.setTransmitting.mock.calls as unknown as [boolean, number?][]).filter(([on]) => on)
+    expect(starts).toHaveLength(1)
   })
 
   it('bounds the frequencies of one transmission with the limit of the gateway', async () => {
