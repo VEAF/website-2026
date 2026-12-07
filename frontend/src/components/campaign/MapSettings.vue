@@ -16,7 +16,7 @@ function speed(event: Event) {
 </script>
 
 <template>
-  <div class="w-72 rounded-lg bg-white p-4 text-sm text-gray-800 shadow-xl" data-testid="map-settings">
+  <div class="w-96 rounded-lg bg-white p-4 text-sm text-gray-800 shadow-xl" data-testid="map-settings">
     <div class="mb-3 flex items-center">
       <span class="font-semibold"><i class="fa-solid fa-gear mr-1 text-gray-400"></i>{{ t('tool.settings') }}</span>
       <button class="ml-auto text-gray-400 hover:text-gray-700" :title="t('closePanel')" @click="emit('close')">
@@ -36,7 +36,7 @@ function speed(event: Event) {
           @change="emit('change', { coordFormat: f })"
         />
         {{ t(`coordFormat.${f}`) }}
-        <span class="ml-auto font-mono text-[11px] text-gray-400">{{ t(`coordFormatExample.${f}`) }}</span>
+        <span class="ml-auto whitespace-nowrap font-mono text-[11px] text-gray-400">{{ t(`coordFormatExample.${f}`) }}</span>
       </label>
     </fieldset>
 
