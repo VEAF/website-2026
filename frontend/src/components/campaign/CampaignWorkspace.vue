@@ -1,0 +1,405 @@
+<script setup lang="ts">
+// The full-screen campaign page: a top bar (campaign, resources, tools, freshness, language, profile), the map
+// over the rest of the window, and a rail of side panels on the right, one open at a time over the map.
+// The tools (ruler, markpoints, settings) and their settings live here; the map only draws them.
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import CampaignMap from './CampaignMap.vue'
+import MapSettings from './MapSettings.vue'
+import RulerReadout from './RulerReadout.vue'
+import PilotsPanel from './panels/PilotsPanel.vue'
+import ObjectivesPanel from './panels/ObjectivesPanel.vue'
+import MissionsPanel from './panels/MissionsPanel.vue'
+import EjectedPanel from './panels/EjectedPanel.vue'
+import SupplyPanel from './panels/SupplyPanel.vue'
+import MarkpointsPanel from './panels/MarkpointsPanel.vue'
+import TablesPanel from './panels/TablesPanel.vue'
+import { CAMPAIGN_LOCALES, setCampaignLocale, useCampaignMessages } from '@/composables/useCampaignMessages'
+import type { CampaignLocale } from '@/composables/useCampaignMessages'
+import { useNow } from '@/composables/useNow'
+import { freshnessLevel, sideColor, type MapModel } from '@/utils/campaign'
+import { PANEL_ICONS, panelsFor, type PanelId } from '@/utils/campaignPanels'
+import {
+  readMarkpoints,
+  readPrefs,
+  toolSettings,
+  writeMarkpoints,
+  writePrefs,
+  type Markpoint,
+  type ToolSettings,
+} from '@/utils/campaignPrefs'
+import { formatCoordinates } from '@/utils/mapTools'
+import type { CampaignData, CampaignSitac, LatLon } from '@/types/campaign'
+
+const props = defineProps<{
+  data: CampaignData
+  sitac: CampaignSitac
+  model: MapModel
+  fetchedAt: number // when `data` arrived (ms), to age it between two refreshes
+  nextRefreshAt: number // when the next automatic refresh runs (ms)
+  refreshing?: boolean
+}>()
+const emit = defineEmits<{ refresh: [] }>()
+const { t, locale } = useCampaignMessages()
+
+// --- panels
+const panels = computed(() => panelsFor(props.data.view, props.sitac))
+// the panels holding a wide table get more room
+const WIDE_PANELS: PanelId[] = ['pilots', 'tables']
+const open = ref<PanelId | null>(null)
+function toggle(panel: PanelId) {
+  open.value = open.value === panel ? null : panel
+}
+// a panel the view no longer offers (the profile went down to Public) closes
+const shown = computed(() => (open.value && panels.value.includes(open.value) ? open.value : null))
+
+const map = ref<InstanceType<typeof CampaignMap> | null>(null)
+function focus(pos: LatLon) {
+  map.value?.focus(pos)
+}
+
+const cursor = ref<LatLon | null>(null)
+
+// --- tools: one at a time; the settings are kept in the browser
+const tool = ref<'ruler' | 'markpoint' | null>(null)
+const settingsOpen = ref(false)
+const settings = ref<ToolSettings>(toolSettings(readPrefs()))
+function changeSettings(patch: Partial<ToolSettings>) {
+  settings.value = { ...settings.value, ...patch }
+  writePrefs(patch)
+}
+function pickTool(name: 'ruler' | 'markpoint') {
+  tool.value = tool.value === name ? null : name
+  // the ruler taken again starts a new measure
+  if (tool.value === 'ruler') rulerPoints.value = []
+  settingsOpen.value = false
+}
+
+const rulerPoints = ref<LatLon[]>([])
+function closeRuler() {
+  rulerPoints.value = []
+  tool.value = null
+}
+const markpoints = ref<Markpoint[]>(readMarkpoints(props.data.key))
+const highlighted = ref<number | null>(null)
+function setMarkpoints(list: Markpoint[]) {
+  // the highlight is a place in the list: a removal shifts the places after it
+  if (list.length < markpoints.value.length) highlighted.value = null
+  markpoints.value = list
+  writeMarkpoints(props.data.key, list)
+}
+
+function onMapClick(pos: LatLon) {
+  if (tool.value === 'ruler') rulerPoints.value = [...rulerPoints.value, pos]
+  else if (tool.value === 'markpoint') {
+    setMarkpoints([...markpoints.value, { lat: pos[0], lon: pos[1], label: t('markpointDefault', { n: markpoints.value.length + 1 }) }])
+    highlighted.value = markpoints.value.length - 1
+    open.value = 'markpoints'
+    // one click, one markpoint: the tool lets go so the next click explores the map again
+    tool.value = null
+  }
+}
+function onMarkpointClick(index: number) {
+  highlighted.value = index
+  open.value = 'markpoints'
+}
+
+// Escape leaves the tool (the ruler keeps its measure until it is cleared or the tool taken again)
+function onKey(event: KeyboardEvent) {
+  if (event.key !== 'Escape') return
+  if (tool.value) tool.value = null
+  else settingsOpen.value = false
+}
+onMounted(() => window.addEventListener('keydown', onKey))
+onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
+
+// --- header
+// the players' side first, then the enemy when the view carries it
+const sides = computed(() =>
+  Object.entries(props.sitac.sides ?? {}).sort(([a], [b]) =>
+    a === props.model.playerSide ? -1 : b === props.model.playerSide ? 1 : a.localeCompare(b),
+  ),
+)
+
+const now = useNow(1000)
+const age = computed(() => Math.max(0, (props.data.age_seconds ?? 0) + (now.value - props.fetchedAt) / 1000))
+const level = computed(() => freshnessLevel(age.value))
+const countdown = computed(() => Math.max(0, Math.ceil((props.nextRefreshAt - now.value) / 1000)))
+function ago(seconds: number): string {
+  const s = Math.round(seconds)
+  if (s < 60) return t('agoSeconds', { n: s })
+  const m = Math.floor(s / 60)
+  return m < 60 ? t('agoMinutes', { n: m }) : t('agoHours', { n: Math.floor(m / 60) })
+}
+</script>
+
+<template>
+  <div class="flex h-screen w-screen flex-col overflow-hidden bg-gray-100" data-testid="campaign-workspace">
+    <!-- top bar: the site's header colours -->
+    <header
+      class="relative z-[1100] flex h-12 shrink-0 items-center gap-3 px-3 text-white shadow-md"
+      style="background: linear-gradient(#04519b, #033c73 60%, #02325f)"
+    >
+      <RouterLink
+        :to="{ name: 'campaign', params: { campaignKey: data.key } }"
+        class="flex h-8 w-8 items-center justify-center rounded-md text-white/80 hover:bg-white/10 hover:text-white"
+        :title="t('backToPage')"
+        data-testid="back-to-page"
+      >
+        <i class="fa-solid fa-arrow-left"></i>
+      </RouterLink>
+      <div class="min-w-0 leading-tight">
+        <div class="truncate text-sm font-bold">{{ data.campaign || t('title') }}</div>
+        <div class="truncate text-[11px] text-white/60">
+          {{ data.theatre }}<template v-if="data.server_name"> · {{ data.server_name }}</template>
+        </div>
+      </div>
+      <span
+        class="hidden rounded-full bg-white/15 px-2 py-0.5 text-[11px] font-medium lg:inline"
+        data-testid="view-level"
+      >
+        <i class="fa-solid fa-lock mr-1 text-[10px]"></i>{{ t(`level.${data.view}`, {}, data.view) }}
+      </span>
+
+      <div class="hidden items-center gap-2 md:flex">
+        <span
+          v-for="[side, values] in sides"
+          :key="side"
+          class="inline-flex items-center gap-1.5 rounded-md bg-black/20 px-2 py-1 text-xs"
+          data-testid="side-stock"
+        >
+          <span class="inline-block h-2.5 w-2.5 rounded-full" :style="{ background: sideColor(side) }"></span>
+          <span class="font-semibold">{{ t(side === model.playerSide ? 'ownSide' : 'enemySide') }}</span>
+          <span v-if="values.credits != null" :title="t('credits')"
+            ><i class="fa-solid fa-coins ml-1 mr-0.5 text-amber-300"></i>{{ Math.round(values.credits) }}</span
+          >
+          <span v-if="values.resources != null" :title="t('stock')"
+            ><i class="fa-solid fa-boxes-stacked ml-1 mr-0.5 text-white/60"></i>{{ Math.round(values.resources) }}</span
+          >
+        </span>
+      </div>
+
+      <div class="ml-auto flex items-center gap-1">
+        <!-- map tools -->
+        <div class="relative flex items-center rounded-md bg-black/20 p-0.5" role="toolbar" :aria-label="t('tools')">
+          <button
+            class="tool-button"
+            :class="{ 'tool-button-active': tool === 'ruler' }"
+            :title="t('tool.ruler')"
+            :aria-pressed="tool === 'ruler'"
+            data-testid="tool-ruler"
+            @click="pickTool('ruler')"
+          >
+            <i class="fa-solid fa-ruler"></i>
+          </button>
+          <button
+            class="tool-button"
+            :class="{ 'tool-button-active': tool === 'markpoint' }"
+            :title="t('tool.markpoint')"
+            :aria-pressed="tool === 'markpoint'"
+            data-testid="tool-markpoint"
+            @click="pickTool('markpoint')"
+          >
+            <i class="fa-solid fa-location-pin"></i>
+          </button>
+          <button
+            class="tool-button"
+            :class="{ 'tool-button-active': settingsOpen }"
+            :title="t('tool.settings')"
+            :aria-expanded="settingsOpen"
+            data-testid="tool-settings"
+            @click="settingsOpen = !settingsOpen"
+          >
+            <i class="fa-solid fa-gear"></i>
+          </button>
+          <MapSettings
+            v-if="settingsOpen"
+            class="absolute right-0 top-10"
+            :settings="settings"
+            @change="changeSettings"
+            @close="settingsOpen = false"
+          />
+        </div>
+        <!-- reserved: the real-time switch of FEAT-CAMPAIGN-SITAC-REALTIME goes here -->
+        <div class="flex items-center" data-testid="toolbar-realtime-slot"><slot name="realtime" /></div>
+
+        <button
+          class="ml-1 flex items-center gap-2 rounded-md px-2 py-1 text-xs hover:bg-white/10"
+          :title="t('refreshNow')"
+          :data-level="level"
+          data-testid="freshness-widget"
+          @click="emit('refresh')"
+        >
+          <span :class="['inline-block h-2 w-2 rounded-full', `freshness-${level}`]"></span>
+          <span>{{ ago(age) }}</span>
+          <span class="text-white/50" data-testid="freshness-countdown">
+            <i :class="['fa-solid fa-rotate mr-0.5', { 'fa-spin': refreshing }]"></i>{{ countdown }} s
+          </span>
+        </button>
+
+        <select
+          class="rounded-md border-0 bg-black/20 py-1 pl-2 pr-7 text-xs text-white focus:ring-1 focus:ring-white/50"
+          :aria-label="t('language')"
+          :value="locale"
+          data-testid="language-select"
+          @change="setCampaignLocale(($event.target as HTMLSelectElement).value as CampaignLocale)"
+        >
+          <option v-for="l in CAMPAIGN_LOCALES" :key="l" :value="l" class="text-gray-900">{{ l.toUpperCase() }}</option>
+        </select>
+
+        <div class="ml-1 rounded-md bg-white px-2 py-1 text-gray-800"><slot name="profile" /></div>
+      </div>
+    </header>
+
+    <div class="relative flex min-h-0 flex-1">
+      <div class="relative min-w-0 flex-1">
+        <CampaignMap
+          ref="map"
+          :sitac="sitac"
+          fullscreen
+          :tool="tool"
+          :ruler-points="rulerPoints"
+          :markpoints="markpoints"
+          :coord-format="settings.coordFormat"
+          :unit="settings.unit"
+          @cursor="cursor = $event"
+          @map-click="onMapClick"
+          @markpoint-click="onMarkpointClick"
+        />
+
+        <!-- banners of today (stopped, paused, failed refresh), over the map -->
+        <div
+          class="pointer-events-none absolute left-1/2 top-3 z-[1000] flex -translate-x-1/2 flex-col items-center gap-1 text-sm"
+        >
+          <span
+            v-if="tool"
+            class="rounded bg-gray-900/80 px-3 py-1 text-xs text-white shadow"
+            data-testid="tool-hint"
+          >{{ t(tool === 'ruler' ? 'rulerHint' : 'markpointHint') }}</span>
+          <slot name="banners" />
+        </div>
+
+        <!-- the ruler's measure -->
+        <RulerReadout
+          v-if="tool === 'ruler' || rulerPoints.length"
+          class="absolute bottom-12 left-3 z-[1000]"
+          :points="rulerPoints"
+          :speed="settings.speed"
+          :unit="settings.unit"
+          @undo="rulerPoints = rulerPoints.slice(0, -1)"
+          @clear="rulerPoints = []"
+          @close="closeRuler"
+        />
+
+        <!-- status bar: the point under the cursor, in the format of the settings -->
+        <div
+          class="pointer-events-none absolute bottom-3 left-1/2 z-[1000] -translate-x-1/2 rounded-md bg-gray-900/75 px-3 py-1 font-mono text-xs text-white shadow"
+          data-testid="cursor-coordinates"
+        >
+          <i class="fa-solid fa-crosshairs mr-1.5 text-white/60"></i
+          >{{ cursor ? formatCoordinates(cursor[0], cursor[1], settings.coordFormat) : '—' }}
+        </div>
+
+        <!-- the open panel, over the map, against the rail -->
+        <Transition
+          enter-active-class="transition duration-150 ease-out"
+          enter-from-class="translate-x-4 opacity-0"
+          leave-active-class="transition duration-100 ease-in"
+          leave-to-class="translate-x-4 opacity-0"
+        >
+          <aside
+            v-if="shown"
+            class="absolute bottom-0 right-0 top-0 z-[1050] flex max-w-[calc(100vw-4rem)] flex-col bg-white shadow-2xl"
+            :class="WIDE_PANELS.includes(shown) ? 'w-[42rem]' : 'w-[28rem]'"
+            :data-testid="`drawer-${shown}`"
+          >
+            <div class="flex items-center gap-2 border-b border-gray-200 px-4 py-3">
+              <i :class="['fa-solid text-veaf-600', PANEL_ICONS[shown]]"></i>
+              <h2 class="font-semibold text-gray-900">{{ t(`panel.${shown}`) }}</h2>
+              <button class="ml-auto text-gray-400 hover:text-gray-700" :title="t('closePanel')" @click="open = null">
+                <i class="fa-solid fa-xmark"></i>
+              </button>
+            </div>
+            <div class="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+              <ObjectivesPanel v-if="shown === 'objectives'" :model="model" @focus="focus" />
+              <MissionsPanel v-else-if="shown === 'missions'" :sitac="sitac" :model="model" @focus="focus" />
+              <PilotsPanel v-else-if="shown === 'pilots'" :sitac="sitac" :model="model" @focus="focus" />
+              <EjectedPanel v-else-if="shown === 'ejected'" :model="model" :coord-format="settings.coordFormat" @focus="focus" />
+              <SupplyPanel v-else-if="shown === 'supply'" :model="model" />
+              <MarkpointsPanel
+                v-else-if="shown === 'markpoints'"
+                :markpoints="markpoints"
+                :coord-format="settings.coordFormat"
+                :highlight="highlighted"
+                @update="setMarkpoints"
+                @focus="focus"
+                @add-tool="pickTool('markpoint')"
+              />
+              <TablesPanel v-else-if="shown === 'tables'" :sitac="sitac" :model="model" @focus="focus" />
+            </div>
+          </aside>
+        </Transition>
+      </div>
+
+      <!-- panel rail -->
+      <nav
+        class="z-[1100] flex w-16 shrink-0 flex-col items-center gap-1 border-l border-gray-200 bg-white py-2"
+        :aria-label="t('panels')"
+      >
+        <button
+          v-for="p in panels"
+          :key="p"
+          class="rail-button"
+          :class="{ 'rail-button-active': shown === p }"
+          :aria-pressed="shown === p"
+          :data-testid="`rail-${p}`"
+          @click="toggle(p)"
+        >
+          <i :class="['fa-solid text-base', PANEL_ICONS[p]]"></i>
+          <span class="mt-0.5 text-[10px] leading-tight">{{ t(`panelShort.${p}`) }}</span>
+        </button>
+      </nav>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.tool-button {
+  @apply flex h-8 w-8 items-center justify-center rounded text-sm text-white/80 hover:bg-white/15 hover:text-white;
+}
+.tool-button-active {
+  @apply bg-white text-veaf-900 hover:bg-white hover:text-veaf-900;
+}
+.rail-button {
+  @apply flex w-14 flex-col items-center rounded-md px-1 py-2 text-gray-500 hover:bg-veaf-50 hover:text-veaf-700;
+}
+.rail-button-active {
+  @apply bg-veaf-100 text-veaf-800 hover:bg-veaf-100;
+}
+.freshness-fresh {
+  @apply bg-green-400;
+}
+.freshness-ageing {
+  @apply bg-amber-400;
+}
+.freshness-stale {
+  @apply bg-red-500;
+}
+</style>
+
+<style>
+.panel-subtitle {
+  @apply mb-1.5 mt-1 text-xs font-semibold uppercase tracking-wide text-gray-500;
+}
+.rank-medal {
+  @apply inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold text-white;
+}
+.rank-1 {
+  background: #d4a017;
+}
+.rank-2 {
+  background: #9ca3af;
+}
+.rank-3 {
+  background: #b87333;
+}
+</style>

@@ -5,29 +5,60 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import type { CampaignSitac } from '@/types/campaign'
+import type { CampaignSitac, LatLon } from '@/types/campaign'
 import {
   DELIVERY_ICONS,
   KIND_ICONS,
+  MISSION_ICONS,
   UNIT_ICONS,
   buildMapModel,
+  labelLevel,
+  missionsOnMap,
   olympusBasemap,
   sideColor,
   zoneRadius,
 } from '@/utils/campaign'
-import { formatDms, mgrsAsWritten } from '@/utils/coordinates'
-import { readPrefs, writePrefs } from '@/utils/campaignPrefs'
+import { mgrsAsWritten } from '@/utils/coordinates'
+import {
+  distanceMeters,
+  formatCoordinates,
+  formatDistance,
+  type CoordFormat,
+  type DistanceUnit,
+} from '@/utils/mapTools'
+import { readPrefs, writePrefs, type Markpoint } from '@/utils/campaignPrefs'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 
 // `fullscreen`: the map fills its parent (the full-screen tab); `fullscreenHref`: where the button on the map
-// opens that tab (no button without it)
-const props = defineProps<{ sitac: CampaignSitac; fullscreen?: boolean; fullscreenHref?: string }>()
+// opens that tab (no button without it). The tools (full-screen page only): `tool` turns a click on the map into a
+// ruler point or a markpoint (`mapClick`), `rulerPoints` and `markpoints` are drawn, `coordFormat` and `unit`
+// write coordinates and distances.
+const props = withDefaults(
+  defineProps<{
+    sitac: CampaignSitac
+    fullscreen?: boolean
+    fullscreenHref?: string
+    tool?: 'ruler' | 'markpoint' | null
+    rulerPoints?: LatLon[]
+    markpoints?: Markpoint[]
+    coordFormat?: CoordFormat
+    unit?: DistanceUnit
+  }>(),
+  { tool: null, rulerPoints: () => [], markpoints: () => [], coordFormat: 'dms', unit: 'nm' },
+)
 
-const { t } = useCampaignMessages()
+const emit = defineEmits<{
+  cursor: [pos: LatLon | null]
+  mapClick: [pos: LatLon]
+  markpointClick: [index: number]
+}>()
+
+const { t, locale } = useCampaignMessages()
 const container = ref<HTMLDivElement | null>(null)
 
 let map: L.Map | null = null
 let control: L.Control.Layers | null = null
+let buildControl: () => void = () => {}
 let groups: Record<string, L.LayerGroup> = {}
 let fitted = false
 
@@ -42,6 +73,7 @@ const LAYERS = [
   'support',
   'players',
   'ejected',
+  'missions',
   'bullseye',
 ]
 
@@ -49,19 +81,37 @@ const LAYERS = [
 interface Selection {
   title: string
   subtitle: string
-  dms: string
+  lat: number
+  lon: number
+  coords: string // in the format of the settings
   mgrs: string | null
 }
 const selected = ref<Selection | null>(null)
-const copiedField = ref<'dms' | 'mgrs' | null>(null)
+const copiedField = ref<'coords' | 'mgrs' | null>(null)
 let copiedTimer: ReturnType<typeof setTimeout> | null = null
 
 function select(title: string, subtitle: string, lat: number, lon: number, mgrs?: unknown) {
-  selected.value = { title, subtitle, dms: formatDms(lat, lon), mgrs: mgrsAsWritten(mgrs) }
+  // a click meant for a tool is not a selection
+  if (props.tool) return
+  selected.value = {
+    title,
+    subtitle,
+    lat,
+    lon,
+    coords: formatCoordinates(lat, lon, props.coordFormat),
+    mgrs: mgrsAsWritten(mgrs),
+  }
   copiedField.value = null
 }
 
-async function copy(field: 'dms' | 'mgrs') {
+watch(
+  () => props.coordFormat,
+  (format) => {
+    if (selected.value) selected.value.coords = formatCoordinates(selected.value.lat, selected.value.lon, format)
+  },
+)
+
+async function copy(field: 'coords' | 'mgrs') {
   const text = selected.value?.[field]
   if (!text) return
   try {
@@ -84,8 +134,10 @@ function escapeHtml(value: unknown): string {
   return String(value ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 }
 
-function icon(faClass: string, color: string, label = ''): L.DivIcon {
-  const text = label ? `<span class="campaign-label">${escapeHtml(label)}</span>` : ''
+// `label` shows from the middle zoom on, `detail` (a player's aircraft) up close only: see `labelLevel`
+function icon(faClass: string, color: string, label = '', detail = ''): L.DivIcon {
+  const more = detail ? `<span class="campaign-label-detail"> · ${escapeHtml(detail)}</span>` : ''
+  const text = label ? `<span class="campaign-label">${escapeHtml(label)}${more}</span>` : ''
   return L.divIcon({
     className: 'campaign-icon',
     html: `<i class="fa-solid ${faClass}" style="color:${color}"></i>${text}`,
@@ -182,22 +234,14 @@ function draw() {
 
   model.convoys.forEach((c) => {
     L.polyline([c.from, c.to], { color: sideColor(c.side), weight: 4, opacity: 0.9 }).addTo(groups.convoys)
-    // the convoy's true position is not saved: its truck is drawn two thirds of the way to its target
-    const pos: [number, number] = [
-      c.from[0] + ((c.to[0] - c.from[0]) * 2) / 3,
-      c.from[1] + ((c.to[1] - c.from[1]) * 2) / 3,
+    // the truck sits at the convoy's progress when the view carries its vehicles (`units`), else two thirds of
+    // the way, and its tooltip then says that place is a stand-in
+    const lines = [
+      t('convoy', { side: t(`side.${c.side}`, {}, c.side), from: c.fromName, to: c.toName, n: c.units }),
+      c.ambiguous ? t('convoyPlaceUnknown') : '',
     ]
-    L.marker(pos, { icon: icon('fa-truck-moving', sideColor(c.side)) })
-      .bindTooltip(
-        escapeHtml(
-          t('convoy', {
-            side: t(`side.${c.side}`, {}, c.side),
-            from: c.fromName,
-            to: c.toName,
-            n: c.units,
-          }),
-        ),
-      )
+    L.marker(c.pos, { icon: icon('fa-truck-moving', sideColor(c.side)) })
+      .bindTooltip(lines.filter(Boolean).map(escapeHtml).join('<br>'))
       .addTo(groups.convoys)
   })
 
@@ -283,7 +327,7 @@ function draw() {
   })
 
   model.players.forEach((p) =>
-    L.marker(p.pos, { icon: icon('fa-plane', p.color, p.name) })
+    L.marker(p.pos, { icon: icon('fa-plane', p.color, p.name, p.unit) })
       .bindTooltip([escapeHtml(p.name), escapeHtml(p.unit), escapeHtml(feet(p.altitude))].filter(Boolean).join('<br>'))
       .addTo(groups.players),
   )
@@ -295,6 +339,24 @@ function draw() {
       )
       .addTo(groups.ejected),
   )
+
+  // missions on their zone: the kind's icon and the reward, offset so the zone's own marker stays readable
+  missionsOnMap(props.sitac, model).forEach((m) => {
+    if (!m.pos) return
+    const reward = m.reward ? `<span>${escapeHtml(t('reward', { n: m.reward }))}</span>` : ''
+    L.marker(m.pos, {
+      icon: L.divIcon({
+        className: 'campaign-mission',
+        html: `<i class="fa-solid ${MISSION_ICONS[m.kind] ?? 'fa-crosshairs'}"></i>${reward}`,
+        iconSize: [0, 0],
+        iconAnchor: [-14, 30],
+      }),
+    })
+      .bindTooltip(
+        [m.title, m.kind ? t(`mission.${m.kind}`, {}, m.kind) : ''].filter(Boolean).map(escapeHtml).join('<br>'),
+      )
+      .addTo(groups.missions)
+  })
 
   model.bullseyes.forEach((b) =>
     L.marker(b.pos, { icon: icon('fa-bullseye', sideColor(b.side)) })
@@ -312,11 +374,56 @@ function draw() {
     if (has && !map.hasLayer(group) && !hidden.has(name)) map.addLayer(group)
   }
 
+  drawTools()
+
   if (!fitted && model.zones.length) {
     map.fitBounds(L.latLngBounds(model.zones.map((z) => [z.lat, z.lon] as [number, number])).pad(0.15))
     fitted = true
   }
 }
+
+// The user's own drawings (ruler, markpoints): a layer of their own, outside the layer control
+let tools: L.LayerGroup | null = null
+
+function drawTools() {
+  const layer = tools
+  if (!layer) return
+  layer.clearLayers()
+  props.markpoints.forEach((m, index) =>
+    L.marker([m.lat, m.lon], { icon: icon('fa-location-pin', '#a855f7', m.label) })
+      .bindTooltip(escapeHtml(formatCoordinates(m.lat, m.lon, props.coordFormat)))
+      .on('click', () => emit('markpointClick', index))
+      .addTo(layer),
+  )
+  const points = props.rulerPoints
+  if (points.length >= 2) {
+    L.polyline(points, { color: '#ffffff', weight: 6, opacity: 0.8, interactive: false }).addTo(layer)
+    L.polyline(points, { color: '#f59e0b', weight: 3, dashArray: '10, 6', interactive: false }).addTo(layer)
+  }
+  points.forEach((p, i) => {
+    L.circleMarker(p, {
+      radius: 5,
+      color: '#ffffff',
+      weight: 2,
+      fillColor: '#f59e0b',
+      fillOpacity: 1,
+      interactive: false,
+    }).addTo(layer)
+    if (i === 0) return
+    // the leg's length, in the unit chosen first, at its middle
+    const mid: LatLon = [(points[i - 1][0] + p[0]) / 2, (points[i - 1][1] + p[1]) / 2]
+    const length = formatDistance(distanceMeters(points[i - 1], p), props.unit).split(' · ')[0]
+    L.marker(mid, {
+      interactive: false,
+      icon: L.divIcon({ className: 'campaign-ruler-label', html: `<span>${escapeHtml(length)}</span>`, iconSize: [0, 0] }),
+    }).addTo(layer)
+  })
+}
+
+watch(() => [props.rulerPoints, props.markpoints, props.coordFormat, props.unit], drawTools, { deep: true })
+
+// The zoom decides how much a marker says (`labelLevel`): a class on the map, read by the label styles
+const level = ref<'icon' | 'name' | 'detail'>('name')
 
 // layers the user switched off stay off across refreshes and reloads (browser `localStorage`, every campaign)
 const hidden = new Set<string>((readPrefs().hidden ?? []).filter((name) => LAYERS.includes(name)))
@@ -350,11 +457,17 @@ onMounted(() => {
       attribution: olympus.attribution,
     })
   }
-  const bases = Object.fromEntries(Object.entries(baseLayers).map(([key, layer]) => [t(`layer.${key}`), layer]))
   // the remembered base map, unless it does not exist here (Olympus of another theatre, a removed one)
   const remembered = readPrefs().base
   ;(remembered && baseLayers[remembered] ? baseLayers[remembered] : imagery).addTo(map)
-  control = L.control.layers(bases, {}).addTo(map)
+  // the control names its layers in the page language: rebuilt (empty) when it changes, `draw` refills it
+  buildControl = () => {
+    if (!map) return
+    control?.remove()
+    const bases = Object.fromEntries(Object.entries(baseLayers).map(([key, layer]) => [t(`layer.${key}`), layer]))
+    control = L.control.layers(bases, {}).addTo(map)
+  }
+  buildControl()
 
   map.createPane('territoryPane').style.zIndex = '350'
   map.createPane('frontPane').style.zIndex = '450'
@@ -375,10 +488,37 @@ onMounted(() => {
     const key = Object.keys(baseLayers).find((k) => baseLayers[k] === e.layer)
     if (key && !closing) writePrefs({ base: key })
   })
+  map.on('mousemove', (e: L.LeafletMouseEvent) => emit('cursor', [e.latlng.lat, e.latlng.lng]))
+  map.on('mouseout', () => emit('cursor', null))
+  map.on('click', (e: L.LeafletMouseEvent) => {
+    if (props.tool) emit('mapClick', [e.latlng.lat, e.latlng.lng])
+  })
+  tools = L.layerGroup().addTo(map)
+  level.value = labelLevel(map.getZoom())
+  map.on('zoomend', () => {
+    if (map) level.value = labelLevel(map.getZoom())
+  })
   draw()
 })
 
 watch(() => props.sitac, draw)
+watch(locale, () => {
+  buildControl()
+  draw()
+})
+// a tool takes the clicks: no selection panel stays open under it
+watch(
+  () => props.tool,
+  (tool) => {
+    if (tool) selected.value = null
+  },
+)
+
+/** Centres the map on `pos`, zooming in to at least `minZoom` (a panel's click on a zone, a mission, a pilot). */
+function focus(pos: [number, number], minZoom = 10) {
+  map?.setView(pos, Math.max(map.getZoom(), minZoom))
+}
+defineExpose({ focus })
 
 onBeforeUnmount(() => {
   if (copiedTimer) clearTimeout(copiedTimer)
@@ -390,7 +530,12 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="relative" :class="{ 'h-full': fullscreen }">
-    <div ref="container" class="campaign-map" :class="{ 'campaign-map-fullscreen': fullscreen }"></div>
+    <div
+      ref="container"
+      class="campaign-map"
+      :class="[`campaign-labels-${level}`, { 'campaign-map-fullscreen': fullscreen, 'campaign-map-tool': tool }]"
+      :data-label-level="level"
+    ></div>
     <a
       v-if="fullscreenHref && !fullscreen"
       :href="fullscreenHref"
@@ -413,9 +558,9 @@ onBeforeUnmount(() => {
       </button>
       <div class="font-semibold pr-5">{{ selected.title }}</div>
       <div v-if="selected.subtitle" class="text-xs text-gray-500 mb-2">{{ selected.subtitle }}</div>
-      <button class="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left hover:bg-gray-100" :title="t('copy')" @click="copy('dms')">
-        <span><span class="text-xs text-gray-500 mr-1">{{ t('coordDms') }}</span><span class="font-mono text-xs">{{ selected.dms }}</span></span>
-        <i :class="['fa-solid text-xs', copiedField === 'dms' ? 'fa-check text-green-600' : 'fa-copy text-gray-400']"></i>
+      <button class="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left hover:bg-gray-100" :title="t('copy')" @click="copy('coords')">
+        <span><span class="text-xs text-gray-500 mr-1">{{ t(`coordFormat.${coordFormat}`) }}</span><span class="font-mono text-xs">{{ selected.coords }}</span></span>
+        <i :class="['fa-solid text-xs', copiedField === 'coords' ? 'fa-check text-green-600' : 'fa-copy text-gray-400']"></i>
       </button>
       <button v-if="selected.mgrs" class="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left hover:bg-gray-100" :title="t('copy')" @click="copy('mgrs')">
         <span><span class="text-xs text-gray-500 mr-1">{{ t('coordMgrs') }}</span><span class="font-mono text-xs">{{ selected.mgrs }}</span></span>
@@ -459,6 +604,52 @@ onBeforeUnmount(() => {
   text-align: center;
   font-size: 18px;
   text-shadow: 0 0 3px #000, 0 0 3px #000;
+}
+.campaign-map-tool {
+  cursor: crosshair;
+}
+/* while a tool is on, a click on an icon or a zone goes through to the map: it drops the point there instead of
+   opening a popup (a marker's click never reaches the map otherwise) */
+.campaign-map-tool .leaflet-marker-icon.leaflet-interactive,
+.campaign-map-tool .leaflet-pane > svg path.leaflet-interactive {
+  pointer-events: none;
+}
+/* labels that follow the zoom (`labelLevel`): icons alone from afar, details up close
+   (as specific as needed to beat `.campaign-icon .campaign-label`, declared below) */
+.campaign-labels-icon .campaign-icon .campaign-label,
+.campaign-labels-icon .campaign-mission span,
+.campaign-labels-name .campaign-label-detail {
+  display: none;
+}
+.campaign-mission {
+  white-space: nowrap;
+  font-size: 12px;
+  color: #fff;
+}
+.campaign-mission i {
+  background: #b45309;
+  border: 2px solid #fff;
+  border-radius: 9999px;
+  padding: 3px;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.5);
+}
+.campaign-mission span {
+  margin-left: 3px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgb(180 83 9 / 0.9);
+  font-weight: 600;
+}
+.campaign-ruler-label {
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff;
+  text-shadow: 0 0 3px #000, 0 0 3px #000;
+}
+.campaign-ruler-label > span {
+  display: inline-block;
+  transform: translate(-50%, -150%);
 }
 .campaign-icon .campaign-label {
   display: block;

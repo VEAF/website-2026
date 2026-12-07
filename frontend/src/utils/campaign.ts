@@ -52,6 +52,42 @@ export const DELIVERY_ICONS: Record<string, string> = {
   timer: 'fa-hourglass-half',
 }
 
+// The task kinds VMCT offers (`veafCampaignEconomy` candidates); an unknown kind gets a generic icon
+export const MISSION_ICONS: Record<string, string> = {
+  attack: 'fa-crosshairs',
+  capture: 'fa-flag',
+  intercept: 'fa-jet-fighter',
+  resupply: 'fa-truck-ramp-box',
+  air: 'fa-jet-fighter-up',
+}
+
+export interface MapMission {
+  title: string
+  kind: string
+  zone?: string
+  reward?: number
+  description?: string
+  pos: LatLon | null // the zone's centre; null for a mission with no zone (air superiority) or an unknown one
+}
+
+/** The `missions` of the block, each placed on its `zone` when the map knows that zone. */
+export function missionsOnMap(sitac: CampaignSitac | null | undefined, model: Pick<MapModel, 'zones'>): MapMission[] {
+  const byName = new Map(model.zones.map((z) => [z.name, z]))
+  return list<NonNullable<CampaignSitac['missions']>[number]>(sitac?.missions)
+    .filter((m) => m && typeof m === 'object')
+    .map((m) => {
+      const zone = m.zone ? byName.get(m.zone) : undefined
+      return {
+        title: m.title ?? '',
+        kind: m.kind ?? '',
+        zone: m.zone,
+        reward: m.reward,
+        description: m.description || undefined,
+        pos: zone ? ([zone.lat, zone.lon] as LatLon) : null,
+      }
+    })
+}
+
 /** A road convoy's `eta` is a straight line from its lead vehicle to the zone: an estimate, said "about". */
 export function etaIsEstimate(delivery: Pick<CampaignSupplyDelivery, 'how'>): boolean {
   return delivery.how === 'convoy'
@@ -116,7 +152,7 @@ function list<T>(value: unknown): T[] {
 export interface MapModel {
   zones: CampaignZone[]
   connections: { from: LatLon; to: LatLon }[]
-  convoys: { from: LatLon; to: LatLon; side: string; fromName: string; toName: string; units: number }[]
+  convoys: MapConvoy[]
   front: LatLon[][]
   territory: { color: string; polygon: LatLon[] }[]
   players: { name: string; unit: string; color: string; pos: LatLon; altitude?: number }[]
@@ -139,6 +175,19 @@ export interface MapModel {
   supply: MapSupply[]
   playerSide: string
   center: LatLon | null
+}
+
+export interface MapConvoy {
+  from: LatLon
+  to: LatLon
+  side: string
+  fromName: string
+  toName: string
+  units: number
+  group?: string
+  pos: LatLon // where its truck is drawn
+  placed: boolean // `pos` comes from its vehicles; false: two thirds of the line, a stand-in
+  ambiguous: boolean // another convoy of its side heads for the same zone and neither names its group
 }
 
 export interface MapSupply {
@@ -180,11 +229,11 @@ export function buildMapModel(sitac: CampaignSitac | null | undefined): MapModel
     return from && to ? [{ from, to }] : []
   })
 
-  const convoys = list<NonNullable<CampaignSitac['convoys']>[number]>(block.convoys).flatMap((c) => {
+  const rawConvoys = list<NonNullable<CampaignSitac['convoys']>[number]>(block.convoys).flatMap((c) => {
     const from = at(c?.from)
     const to = at(c?.to)
     return from && to
-      ? [{ from, to, side: c.side ?? 'neutral', fromName: c.from, toName: c.to, units: c.units ?? 0 }]
+      ? [{ from, to, side: c.side ?? 'neutral', fromName: c.from, toName: c.to, units: c.units ?? 0, group: c.group }]
       : []
   })
 
@@ -254,6 +303,8 @@ export function buildMapModel(sitac: CampaignSitac | null | undefined): MapModel
       route: toPoints(u.route),
     }))
 
+  const convoys = rawConvoys.map((c) => ({ ...c, ...convoyTruck(c, rawConvoys, units) }))
+
   // Supply per side, the players' side first; an empty Lua table comes as `[]`, so only an object is read
   const rawSupply = block.supply && !Array.isArray(block.supply) ? block.supply : {}
   const supply = Object.entries(rawSupply)
@@ -294,6 +345,41 @@ export function buildMapModel(sitac: CampaignSitac | null | undefined): MapModel
 }
 
 /**
+ * Where a convoy's truck goes on its line (PRD point 13): the projection of its lead vehicle (the one nearest the
+ * target) onto the segment from origin to target, clamped to it. Its vehicles are the `units` of kind `convoy` of
+ * its side and its `group` when the convoy names one; otherwise those heading for its zone, but only when no other
+ * convoy of that side heads there too (VMCT's convoy entries carried no group until then). No vehicle known (the
+ * public view, an undetected enemy convoy) or no telling them apart: two thirds of the line, a stand-in.
+ */
+function convoyTruck(
+  convoy: Omit<MapConvoy, 'pos' | 'placed' | 'ambiguous'>,
+  all: Omit<MapConvoy, 'pos' | 'placed' | 'ambiguous'>[],
+  units: MapUnit[],
+): { pos: LatLon; placed: boolean; ambiguous: boolean } {
+  const { from, to } = convoy
+  const along = (t: number): LatLon => [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t]
+  const sameTarget = all.filter((c) => c.side === convoy.side && c.toName === convoy.toName)
+  const vehicles = units.filter(
+    (u) =>
+      u.kind === 'convoy' &&
+      u.side === convoy.side &&
+      (convoy.group ? u.group === convoy.group : sameTarget.length === 1 && u.zone === convoy.toName),
+  )
+  const ambiguous = !convoy.group && sameTarget.length > 1
+  if (vehicles.length === 0) return { pos: along(2 / 3), placed: false, ambiguous }
+  // a local flat projection (longitude shrunk by the cosine of the latitude): the lines are tens of kilometres
+  const k = Math.cos((((from[0] + to[0]) / 2) * Math.PI) / 180)
+  const flat = (p: LatLon) => [(p[1] - from[1]) * k, p[0] - from[0]]
+  const gap = (p: LatLon) => Math.hypot(p[0] - to[0], (p[1] - to[1]) * k)
+  const lead = vehicles.reduce((best, u) => (gap(u.pos) < gap(best.pos) ? u : best))
+  const [dx, dy] = flat(to)
+  const [px, py] = flat(lead.pos)
+  const length = dx * dx + dy * dy
+  const t = length > 0 ? Math.min(1, Math.max(0, (px * dx + py * dy) / length)) : 0
+  return { pos: along(t), placed: true, ambiguous }
+}
+
+/**
  * The line to show above the map, or null when the data is fresh and the server runs. A paused server (the
  * bot's `Paused` status, as on the servers pages) saves nothing since time stands still: its old save is told
  * as a pause, not as frozen data.
@@ -305,6 +391,24 @@ export function freshnessState(
   if (data.server_status && !running) return 'stopped'
   if (!data.stale) return null
   return data.server_status === 'Paused' ? 'paused' : 'stale'
+}
+
+/**
+ * How much a marker says at a zoom level: its icon alone from afar (the whole theatre), its name closer, its
+ * name and details (a player's aircraft) up close.
+ */
+export function labelLevel(zoom: number): 'icon' | 'name' | 'detail' {
+  if (zoom < 8) return 'icon'
+  return zoom < 10 ? 'name' : 'detail'
+}
+
+/**
+ * How old the data looks in the toolbar: fresh while the bot's one-minute save and the backend's 30 s cache can
+ * explain the age, ageing up to five minutes, stale beyond.
+ */
+export function freshnessLevel(ageSeconds: number): 'fresh' | 'ageing' | 'stale' {
+  if (ageSeconds < 120) return 'fresh'
+  return ageSeconds < 300 ? 'ageing' : 'stale'
 }
 
 /** A duration the bot gives in seconds, as `45 s`, `12 min` or `1 h 05`; anything else is shown as written. */

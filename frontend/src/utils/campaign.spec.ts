@@ -16,6 +16,9 @@ import {
   applyProfile,
   defaultProfile,
   profileCapabilities,
+  freshnessLevel,
+  labelLevel,
+  missionsOnMap,
 } from '@/utils/campaign'
 import type { CampaignSitac } from '@/types/campaign'
 import realPublic from './fixtures/northern-syria-public.json'
@@ -468,5 +471,103 @@ describe('serverMapLink', () => {
     for (const url of [null, undefined, '']) {
       expect(serverMapLink('Syria', url, [])).toMatchObject({ kind: 'campaign', to: { name: 'campaigns' } })
     }
+  })
+})
+
+describe('convoy truck at the convoy progress (PRD point 13)', () => {
+  const full = realFull.sitac as unknown as CampaignSitac
+  const zone = (name: string) => full.zones!.find((z) => z.name === name)!
+  const from = zone('Bassel Al-Assad')
+  const to = zone('Jisr al-Shughur')
+  // vehicles of the fixture convoy just out of Bassel, as VMCT writes them (`kind = convoy`, group, zone = target)
+  const vehicle = (share: number, group = 'red-convoy-1') => ({
+    side: 'red',
+    kind: 'convoy',
+    type: 'Ural-375',
+    group,
+    zone: 'Jisr al-Shughur',
+    lat: from.lat + (to.lat - from.lat) * share,
+    lon: from.lon + (to.lon - from.lon) * share,
+  })
+  const share = (pos: [number, number]) => (pos[0] - from.lat) / (to.lat - from.lat)
+
+  it('puts the truck near the origin for a convoy just leaving, not at two thirds', () => {
+    const model = buildMapModel({ ...full, units: [vehicle(0.05), vehicle(0.1), vehicle(0.08)] })
+    expect(model.convoys[0].placed).toBe(true)
+    expect(share(model.convoys[0].pos)).toBeCloseTo(0.1, 6) // the lead vehicle, nearest the target
+  })
+
+  it('projects the lead vehicle onto the line and keeps it between both ends', () => {
+    const off = { ...vehicle(0.5), lon: vehicle(0.5).lon + 0.05 }
+    const at = buildMapModel({ ...full, units: [off] }).convoys[0].pos
+    const t = share(at)
+    expect(t).toBeGreaterThan(0.3)
+    expect(t).toBeLessThan(0.7)
+    const beyond = buildMapModel({ ...full, units: [vehicle(1.3)] }).convoys[0].pos
+    expect(beyond[0]).toBeCloseTo(to.lat, 6)
+    expect(beyond[1]).toBeCloseTo(to.lon, 6)
+  })
+
+  it('keeps the two-thirds place when the view carries no vehicle of that convoy', () => {
+    for (const units of [undefined, [], [{ ...vehicle(0.1), side: 'blue' }], [{ ...vehicle(0.1), zone: 'Idlib' }]]) {
+      const c = buildMapModel({ ...full, units }).convoys[0]
+      expect(c.placed).toBe(false)
+      expect(c.ambiguous).toBe(false) // nothing to tell apart: no "estimated" note on a public map
+      expect(share(c.pos)).toBeCloseTo(2 / 3, 6)
+    }
+  })
+
+  it('does not guess between two convoys of a side to the same zone, unless each names its group', () => {
+    const two = [...full.convoys!, { ...full.convoys![0] }]
+    const ambiguous = buildMapModel({ ...full, convoys: two, units: [vehicle(0.1)] })
+    expect(ambiguous.convoys.map((c) => c.placed)).toEqual([false, false])
+    expect(ambiguous.convoys.map((c) => c.ambiguous)).toEqual([true, true])
+
+    const named = two.map((c, i) => ({ ...c, group: `g${i}` }))
+    const units = [vehicle(0.1, 'g0'), vehicle(0.5, 'g1')]
+    const model = buildMapModel({ ...full, convoys: named, units })
+    expect(model.convoys.map((c) => c.placed)).toEqual([true, true])
+    expect(share(model.convoys[0].pos)).toBeCloseTo(0.1, 6)
+    expect(share(model.convoys[1].pos)).toBeCloseTo(0.5, 6)
+  })
+})
+
+describe('labelLevel (labels that follow the zoom)', () => {
+  it('shows icons alone from afar, names closer, names with details up close', () => {
+    expect(labelLevel(6)).toBe('icon')
+    expect(labelLevel(7)).toBe('icon')
+    expect(labelLevel(8)).toBe('name')
+    expect(labelLevel(9)).toBe('name')
+    expect(labelLevel(10)).toBe('detail')
+    expect(labelLevel(14)).toBe('detail')
+  })
+})
+
+describe('freshnessLevel', () => {
+  it('is fresh while the one-minute save and the 30 s cache explain the age, then ageing, then stale', () => {
+    expect(freshnessLevel(0)).toBe('fresh')
+    expect(freshnessLevel(119)).toBe('fresh')
+    expect(freshnessLevel(120)).toBe('ageing')
+    expect(freshnessLevel(299)).toBe('ageing')
+    expect(freshnessLevel(300)).toBe('stale')
+  })
+})
+
+describe('missionsOnMap', () => {
+  it('places each mission of the fixture on its zone, none for air superiority', () => {
+    const full = realFull.sitac as unknown as CampaignSitac
+    const missions = missionsOnMap(full, buildMapModel(full))
+    const kuweires = full.zones!.find((z) => z.name === 'Kuweires')!
+    expect(missions.map((m) => [m.kind, m.reward])).toEqual([
+      ['attack', 300],
+      ['air', 200],
+    ])
+    expect(missions[0].pos).toEqual([kuweires.lat, kuweires.lon])
+    expect(missions[1].pos).toBeNull()
+  })
+
+  it('reads a missing or malformed list as none', () => {
+    expect(missionsOnMap({ missions: {} as never }, { zones: [] })).toEqual([])
+    expect(missionsOnMap(null, { zones: [] })).toEqual([])
   })
 })

@@ -1,28 +1,57 @@
-// What the campaign map remembers in the browser (never on the account): one `localStorage` key, one JSON value,
-// for every campaign, read by the page and by the full-screen tab alike: the base map and the data layers.
+// What the campaign map remembers in the browser (never on the account), read by the page and by the full-screen
+// tab alike. One `localStorage` key, one JSON value, for every campaign: the base map, the data layers switched
+// off, the tool settings (coordinate format, cruise speed, distance unit) and the language. The markpoints have a
+// key of their own, by campaign.
 // The profile and the unticked capabilities are NOT kept: every page load starts on Public.
 // Anything unreadable gives the default.
+import { COORD_FORMATS, DISTANCE_UNITS, type CoordFormat, type DistanceUnit } from '@/utils/mapTools'
+
 export const PREFS_KEY = 'campaign-map-prefs'
+export const MARKPOINTS_KEY = 'campaign-map-markpoints'
+
+export type PrefsLocale = 'fr' | 'en'
+const LOCALES: PrefsLocale[] = ['fr', 'en']
 
 export interface MapPrefs {
   base?: string // the base map (key, not label)
   hidden?: string[] // data layers switched off
+  coordFormat?: CoordFormat
+  speed?: number // cruise speed of the ruler, knots
+  unit?: DistanceUnit // the distance unit shown first
+  locale?: PrefsLocale
 }
 
 const strings = (value: unknown): string[] | undefined =>
   Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : undefined
 
-export function readPrefs(): MapPrefs {
+const oneOf = <T extends string>(value: unknown, allowed: readonly T[]): T | undefined =>
+  allowed.includes(value as T) ? (value as T) : undefined
+
+function readJson(key: string): unknown {
   try {
-    const raw = JSON.parse(localStorage.getItem(PREFS_KEY) ?? 'null')
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
-    const out: MapPrefs = {}
-    if (typeof raw.base === 'string') out.base = raw.base
-    if (strings(raw.hidden)) out.hidden = strings(raw.hidden)
-    return out
+    return JSON.parse(localStorage.getItem(key) ?? 'null')
   } catch {
-    return {}
+    return null
   }
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value)
+
+export function readPrefs(): MapPrefs {
+  const raw = readJson(PREFS_KEY)
+  if (!isObject(raw)) return {}
+  const out: MapPrefs = {}
+  if (typeof raw.base === 'string') out.base = raw.base
+  if (strings(raw.hidden)) out.hidden = strings(raw.hidden)
+  const format = oneOf(raw.coordFormat, COORD_FORMATS)
+  if (format) out.coordFormat = format
+  if (typeof raw.speed === 'number' && Number.isFinite(raw.speed) && raw.speed > 0) out.speed = raw.speed
+  const unit = oneOf(raw.unit, DISTANCE_UNITS)
+  if (unit) out.unit = unit
+  const locale = oneOf(raw.locale, LOCALES)
+  if (locale) out.locale = locale
+  return out
 }
 
 /** Merges `patch` into what is stored; a storage that refuses (private mode) is ignored. */
@@ -31,5 +60,49 @@ export function writePrefs(patch: MapPrefs): void {
     localStorage.setItem(PREFS_KEY, JSON.stringify({ ...readPrefs(), ...patch }))
   } catch {
     // the choice lasts for this page only
+  }
+}
+
+export interface ToolSettings {
+  coordFormat: CoordFormat
+  speed: number
+  unit: DistanceUnit
+}
+
+/** The tool settings of `prefs`, with the old SITAC's defaults: DMS, 250 kt, nautical miles. */
+export function toolSettings(prefs: MapPrefs): ToolSettings {
+  return { coordFormat: prefs.coordFormat ?? 'dms', speed: prefs.speed ?? 250, unit: prefs.unit ?? 'nm' }
+}
+
+export interface Markpoint {
+  lat: number
+  lon: number
+  label: string
+}
+
+const isMarkpoint = (m: unknown): m is Markpoint =>
+  isObject(m) &&
+  typeof m.lat === 'number' &&
+  Number.isFinite(m.lat) &&
+  typeof m.lon === 'number' &&
+  Number.isFinite(m.lon) &&
+  typeof m.label === 'string'
+
+/** The user's markpoints on one campaign (its key), malformed entries skipped. */
+export function readMarkpoints(campaignKey: string): Markpoint[] {
+  const raw = readJson(MARKPOINTS_KEY)
+  const list = isObject(raw) ? raw[campaignKey] : null
+  return Array.isArray(list) ? list.filter(isMarkpoint).map(({ lat, lon, label }) => ({ lat, lon, label })) : []
+}
+
+export function writeMarkpoints(campaignKey: string, markpoints: Markpoint[]): void {
+  try {
+    const raw = readJson(MARKPOINTS_KEY)
+    const all: Record<string, unknown> = isObject(raw) ? raw : {}
+    if (markpoints.length) all[campaignKey] = markpoints
+    else delete all[campaignKey]
+    localStorage.setItem(MARKPOINTS_KEY, JSON.stringify(all))
+  } catch {
+    // kept for this page only
   }
 }

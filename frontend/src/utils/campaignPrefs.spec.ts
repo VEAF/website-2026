@@ -1,5 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { PREFS_KEY, readPrefs, writePrefs } from '@/utils/campaignPrefs'
+import {
+  MARKPOINTS_KEY,
+  PREFS_KEY,
+  readMarkpoints,
+  readPrefs,
+  toolSettings,
+  writeMarkpoints,
+  writePrefs,
+} from '@/utils/campaignPrefs'
 
 // Node's own (empty) `localStorage` global shadows the DOM one here: a plain in-memory one instead
 const store = new Map<string, string>()
@@ -65,5 +73,51 @@ describe('campaign map preferences (one localStorage key)', () => {
       removeItem: (k: string) => void store.delete(k),
       clear: () => store.clear(),
     })
+  })
+})
+
+describe('tool settings (same key)', () => {
+  beforeEach(() => store.clear())
+
+  it('keeps the coordinate format, the cruise speed, the distance unit and the language', () => {
+    writePrefs({ coordFormat: 'ddm', speed: 420, unit: 'km', locale: 'en' })
+    expect(readPrefs()).toEqual({ coordFormat: 'ddm', speed: 420, unit: 'km', locale: 'en' })
+  })
+
+  it('drops a value it does not know, and a speed that is not a positive number', () => {
+    store.set(PREFS_KEY, JSON.stringify({ coordFormat: 'utm', speed: -5, unit: 'mi', locale: 'de' }))
+    expect(readPrefs()).toEqual({})
+    store.set(PREFS_KEY, JSON.stringify({ speed: '300' }))
+    expect(readPrefs()).toEqual({})
+  })
+
+  it('gives the defaults of the old SITAC: DMS, 250 kt, nautical miles', () => {
+    expect(toolSettings({})).toEqual({ coordFormat: 'dms', speed: 250, unit: 'nm' })
+    expect(toolSettings({ speed: 480, unit: 'km' })).toEqual({ coordFormat: 'dms', speed: 480, unit: 'km' })
+  })
+})
+
+describe('markpoints (one key, by campaign)', () => {
+  beforeEach(() => store.clear())
+
+  it('keeps each campaign its own markpoints', () => {
+    writeMarkpoints('a@x', [{ lat: 36, lon: 37, label: 'IP' }])
+    writeMarkpoints('b@y', [{ lat: 35, lon: 36, label: 'Cible' }])
+    expect(readMarkpoints('a@x')).toEqual([{ lat: 36, lon: 37, label: 'IP' }])
+    expect(readMarkpoints('b@y')).toEqual([{ lat: 35, lon: 36, label: 'Cible' }])
+    expect([...store.keys()]).toEqual([MARKPOINTS_KEY])
+  })
+
+  it('removes the campaign entry when its list is empty', () => {
+    writeMarkpoints('a@x', [{ lat: 36, lon: 37, label: 'IP' }])
+    writeMarkpoints('a@x', [])
+    expect(JSON.parse(store.get(MARKPOINTS_KEY)!)).toEqual({})
+  })
+
+  it('skips a malformed markpoint and reads unreadable JSON as none', () => {
+    store.set(MARKPOINTS_KEY, JSON.stringify({ 'a@x': [{ lat: 36, lon: 37, label: 'ok' }, { lat: 'x' }, null] }))
+    expect(readMarkpoints('a@x')).toEqual([{ lat: 36, lon: 37, label: 'ok' }])
+    store.set(MARKPOINTS_KEY, '{nope')
+    expect(readMarkpoints('a@x')).toEqual([])
   })
 })

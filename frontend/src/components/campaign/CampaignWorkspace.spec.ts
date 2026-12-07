@@ -1,0 +1,210 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { campaignRoutes } from '@/router/campaignRoutes'
+import CampaignWorkspace from '@/components/campaign/CampaignWorkspace.vue'
+import { setCampaignLocale } from '@/composables/useCampaignMessages'
+import { buildMapModel } from '@/utils/campaign'
+import { MARKPOINTS_KEY, PREFS_KEY } from '@/utils/campaignPrefs'
+import type { CampaignData, CampaignSitac, LatLon } from '@/types/campaign'
+import realFull from '@/utils/fixtures/northern-syria-full.json'
+
+// Node's own (empty) `localStorage` global shadows the DOM one here: a plain in-memory one instead
+const store = new Map<string, string>()
+vi.stubGlobal('localStorage', {
+  getItem: (k: string) => store.get(k) ?? null,
+  setItem: (k: string, v: string) => void store.set(k, v),
+  removeItem: (k: string) => void store.delete(k),
+  clear: () => store.clear(),
+})
+
+const DATA = realFull as unknown as CampaignData
+const SITAC = DATA.sitac as CampaignSitac
+
+// the map draws nothing here: it only hands the clicks back, as the real one does
+const MapStub = {
+  name: 'CampaignMap',
+  props: ['sitac', 'fullscreen', 'tool', 'rulerPoints', 'markpoints', 'coordFormat', 'unit'],
+  emits: ['cursor', 'mapClick', 'markpointClick'],
+  methods: { focus: vi.fn() },
+  template: '<div class="map-stub" />',
+}
+
+async function mountWorkspace(data: CampaignData = DATA) {
+  const router = createRouter({ history: createMemoryHistory(), routes: campaignRoutes })
+  await router.push(`/campaign/${encodeURIComponent(data.key)}/fullscreen`)
+  const now = Date.now()
+  const wrapper = mount(CampaignWorkspace, {
+    props: {
+      data,
+      sitac: data.sitac as CampaignSitac,
+      model: buildMapModel(data.sitac),
+      fetchedAt: now,
+      nextRefreshAt: now + 30_000,
+    },
+    global: { plugins: [router], stubs: { CampaignMap: MapStub } },
+    attachTo: document.body,
+  })
+  await flushPromises()
+  return wrapper
+}
+type Wrapper = Awaited<ReturnType<typeof mountWorkspace>>
+const map = (w: Wrapper) => w.findComponent({ name: 'CampaignMap' })
+const click = async (w: Wrapper, pos: LatLon) => {
+  map(w).vm.$emit('mapClick', pos)
+  await flushPromises()
+}
+
+describe('CampaignWorkspace', () => {
+  let wrapper: Wrapper | null = null
+  beforeEach(() => store.clear())
+  afterEach(() => {
+    wrapper?.unmount()
+    wrapper = null
+    setCampaignLocale('fr')
+  })
+
+  it('goes back to the page of the campaign', async () => {
+    wrapper = await mountWorkspace()
+
+    const href = wrapper.find('[data-testid="back-to-page"]').attributes('href')!
+    expect(decodeURIComponent(href)).toBe(`/campaign/${DATA.key}`)
+  })
+
+  it('opens one panel at a time from the rail, and closes it on a second click', async () => {
+    wrapper = await mountWorkspace()
+    expect(wrapper.find('aside').exists()).toBe(false)
+
+    await wrapper.find('[data-testid="rail-pilots"]').trigger('click')
+    expect(wrapper.find('[data-testid="drawer-pilots"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="success-board"]').exists()).toBe(true)
+
+    await wrapper.find('[data-testid="rail-objectives"]').trigger('click')
+    expect(wrapper.find('[data-testid="drawer-pilots"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="drawer-objectives"]').exists()).toBe(true)
+
+    await wrapper.find('[data-testid="rail-objectives"]').trigger('click')
+    expect(wrapper.find('aside').exists()).toBe(false)
+  })
+
+  it('gives a public view no supply panel, and a game master one', async () => {
+    const supply = { blue: { stock: 10, routes: [], deliveries: [] } }
+    wrapper = await mountWorkspace({ ...DATA, view: 'public', sitac: { ...SITAC, supply } } as CampaignData)
+    expect(wrapper.find('[data-testid="rail-supply"]').exists()).toBe(false)
+    wrapper.unmount()
+
+    wrapper = await mountWorkspace({ ...DATA, sitac: { ...SITAC, supply } } as CampaignData)
+    expect(wrapper.find('[data-testid="rail-supply"]').exists()).toBe(true)
+  })
+
+  it('measures with the ruler: each click adds a point, Escape leaves the tool and keeps the measure', async () => {
+    wrapper = await mountWorkspace()
+    await wrapper.find('[data-testid="tool-ruler"]').trigger('click')
+    expect(map(wrapper).props('tool')).toBe('ruler')
+
+    await click(wrapper, [36.0, 37.0])
+    await click(wrapper, [36.5, 37.5])
+    expect(map(wrapper).props('rulerPoints')).toEqual([
+      [36.0, 37.0],
+      [36.5, 37.5],
+    ])
+    expect(wrapper.findAll('[data-testid="ruler-leg"]')).toHaveLength(1)
+    expect(wrapper.find('[data-testid="ruler-total"]').text()).toContain('NM')
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    expect(map(wrapper).props('tool')).toBeNull()
+    expect(wrapper.find('[data-testid="ruler-readout"]').exists()).toBe(true)
+
+    // the ruler taken again starts a new measure
+    await wrapper.find('[data-testid="tool-ruler"]').trigger('click')
+    expect(map(wrapper).props('rulerPoints')).toEqual([])
+    await click(wrapper, [35.0, 36.0])
+    expect(map(wrapper).props('rulerPoints')).toEqual([[35.0, 36.0]])
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    await wrapper.find('[data-testid="ruler-clear"]').trigger('click')
+    expect(wrapper.find('[data-testid="ruler-readout"]').exists()).toBe(false)
+  })
+
+  it('leaves a map click alone when no tool is on', async () => {
+    wrapper = await mountWorkspace()
+
+    await click(wrapper, [36.0, 37.0])
+    expect(map(wrapper).props('rulerPoints')).toEqual([])
+    expect(map(wrapper).props('markpoints')).toEqual([])
+  })
+
+  it('drops a markpoint, keeps it in the browser for this campaign, and opens its panel', async () => {
+    wrapper = await mountWorkspace()
+    await wrapper.find('[data-testid="tool-markpoint"]').trigger('click')
+
+    await click(wrapper, [36.2, 37.1])
+    expect(map(wrapper).props('markpoints')).toEqual([{ lat: 36.2, lon: 37.1, label: 'Repère 1' }])
+    expect(map(wrapper).props('tool')).toBeNull() // one click, one markpoint
+    expect(wrapper.find('[data-testid="drawer-markpoints"]').exists()).toBe(true)
+    expect(JSON.parse(store.get(MARKPOINTS_KEY)!)[DATA.key]).toEqual([{ lat: 36.2, lon: 37.1, label: 'Repère 1' }])
+
+    // a new tab reads them back
+    wrapper.unmount()
+    wrapper = await mountWorkspace()
+    expect(map(wrapper).props('markpoints')).toHaveLength(1)
+  })
+
+  it('drops the highlight when a markpoint is removed, so it never lands on another one', async () => {
+    wrapper = await mountWorkspace()
+    for (const pos of [[36.0, 37.0], [36.1, 37.1]] as LatLon[]) {
+      await wrapper.find('[data-testid="tool-markpoint"]').trigger('click')
+      await click(wrapper, pos)
+    }
+    expect(wrapper.findAll('[data-testid="markpoint-item"]')).toHaveLength(2)
+    expect(wrapper.findAll('[data-testid="markpoint-item"]')[1].classes()).toContain('border-purple-400')
+
+    await wrapper.findAll('[data-testid="markpoint-remove"]')[0].trigger('click')
+    expect(wrapper.findAll('[data-testid="markpoint-item"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-testid="markpoint-item"]')[0].classes()).not.toContain('border-purple-400')
+  })
+
+  it('keeps the settings in the browser and hands the format and unit to the map', async () => {
+    wrapper = await mountWorkspace()
+    await wrapper.find('[data-testid="tool-settings"]').trigger('click')
+
+    await wrapper.find('[data-format="ddm"]').trigger('change')
+    await wrapper.find('[data-unit="km"]').trigger('click')
+    expect(map(wrapper).props('coordFormat')).toBe('ddm')
+    expect(map(wrapper).props('unit')).toBe('km')
+    expect(JSON.parse(store.get(PREFS_KEY)!)).toMatchObject({ coordFormat: 'ddm', unit: 'km' })
+  })
+
+  it('shows the point under the cursor in the chosen format', async () => {
+    wrapper = await mountWorkspace()
+    map(wrapper).vm.$emit('cursor', [36.1898, 37.1628])
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="cursor-coordinates"]').text()).toContain('N 36°11')
+  })
+
+  it('switches the page to English and remembers it', async () => {
+    wrapper = await mountWorkspace()
+    expect(wrapper.find('[data-testid="rail-pilots"]').text()).toBe('Pilotes')
+
+    await wrapper.find('[data-testid="language-select"]').setValue('en')
+    expect(wrapper.find('[data-testid="rail-pilots"]').text()).toBe('Pilots')
+    expect(JSON.parse(store.get(PREFS_KEY)!)).toMatchObject({ locale: 'en' })
+  })
+
+  it('asks for a refresh from the freshness widget', async () => {
+    wrapper = await mountWorkspace()
+
+    await wrapper.find('[data-testid="freshness-widget"]').trigger('click')
+    expect(wrapper.emitted('refresh')).toHaveLength(1)
+  })
+
+  it('keeps a place in the toolbar for the real-time switch', async () => {
+    wrapper = await mountWorkspace()
+
+    expect(wrapper.find('[data-testid="toolbar-realtime-slot"]').exists()).toBe(true)
+  })
+})

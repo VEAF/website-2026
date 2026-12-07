@@ -1,5 +1,19 @@
-import { describe, expect, it } from 'vitest'
-import { CAMPAIGN_LOCALES, useCampaignMessages } from '@/composables/useCampaignMessages'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  CAMPAIGN_LOCALES,
+  campaignLocale,
+  setCampaignLocale,
+  useCampaignMessages,
+} from '@/composables/useCampaignMessages'
+import { readPrefs } from '@/utils/campaignPrefs'
+
+const store = new Map<string, string>()
+vi.stubGlobal('localStorage', {
+  getItem: (k: string) => store.get(k) ?? null,
+  setItem: (k: string, v: string) => void store.set(k, v),
+  removeItem: (k: string) => void store.delete(k),
+  clear: () => store.clear(),
+})
 import { DELIVERY_HOWS, DELIVERY_PHASES } from '@/utils/campaign'
 
 describe('campaign messages', () => {
@@ -40,5 +54,27 @@ describe('campaign messages', () => {
 
   it('shows an unknown phase as written', () => {
     expect(useCampaignMessages().t('phase.new_phase', {}, 'new_phase')).toBe('new_phase')
+  })
+})
+
+describe('the language selector', () => {
+  afterEach(() => setCampaignLocale('fr'))
+
+  it('switches every text that follows the page language, and remembers the choice in the browser', () => {
+    const { t } = useCampaignMessages()
+    expect(t('missions')).toBe('Missions')
+    expect(t('players')).toBe('Joueurs en vol')
+
+    setCampaignLocale('en')
+
+    expect(campaignLocale.value).toBe('en')
+    expect(t('players')).toBe('Players in flight')
+    expect(useCampaignMessages().locale.value).toBe('en')
+    expect(readPrefs().locale).toBe('en')
+  })
+
+  it('keeps an explicit language whatever the selector says', () => {
+    setCampaignLocale('en')
+    expect(useCampaignMessages('fr').t('players')).toBe('Joueurs en vol')
   })
 })

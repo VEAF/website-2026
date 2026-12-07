@@ -17,7 +17,7 @@ function errorMessage(e: unknown): string {
 }
 
 function formatDate(iso: string | null): string {
-  return iso ? new Date(iso).toLocaleString(locale) : ''
+  return iso ? new Date(iso).toLocaleString(locale.value) : ''
 }
 
 onMounted(async () => {
