@@ -86,6 +86,7 @@ export class WebAudioRadio implements LiveAudio {
   private stream: MediaStream | null = null
   private mic: AudioWorkletNode | null = null
   private micSource: MediaStreamAudioSourceNode | null = null
+  private micOpening: Promise<void> | null = null
   // Echo cancellation wanted, and the one the open microphone was opened with
   private echo = false
   private streamEcho = false
@@ -260,8 +261,17 @@ export class WebAudioRadio implements LiveAudio {
     }
   }
 
-  async startMic(onFrame: (opus: Uint8Array) => void) {
-    if (this.encoder) return
+  // One opening at a time: a second press while the browser asks for the microphone waits for the same one
+  startMic(onFrame: (opus: Uint8Array) => void): Promise<void> {
+    if (this.encoder) return Promise.resolve()
+    this.micOpening ??= this.openMic(onFrame).catch((e) => {
+      this.micOpening = null
+      throw e
+    })
+    return this.micOpening
+  }
+
+  private async openMic(onFrame: (opus: Uint8Array) => void) {
     const echo = this.echo
     const stream = await navigator.mediaDevices.getUserMedia({ audio: this.micConstraints(echo) })
     this.stream = stream
@@ -300,8 +310,9 @@ export class WebAudioRadio implements LiveAudio {
     mic.connect(this.ctx.destination)
     this.mic = mic
     this.encoder = encoder
-    // Switched while the browser asked for the microphone
-    if (this.echo !== this.streamEcho) await this.reopenMic()
+    // Switched while the browser asked for the microphone: the open one already works, a failure here only
+    // keeps the old setting
+    if (this.echo !== this.streamEcho) this.reopenMic().catch((e) => console.warn("Radio en direct : annulation d'écho non appliquée", e))
   }
 
   // Like the SRS client's microphone: noise suppression on (Speex denoise, -30 dB), automatic gain off

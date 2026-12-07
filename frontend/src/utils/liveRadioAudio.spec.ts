@@ -59,4 +59,48 @@ describe('WebAudioRadio', () => {
     await radio.setEchoCancellation(true)
     expect(getUserMedia).toHaveBeenCalledTimes(2)
   })
+
+  function micGlobals() {
+    class Ctx extends FakeContext {
+      destination = {}
+      createMediaStreamSource = vi.fn(() => ({ connect: vi.fn(), disconnect: vi.fn() }))
+    }
+    vi.stubGlobal('AudioContext', Ctx)
+    vi.stubGlobal('AudioWorkletNode', class { port = {}; connect = vi.fn() })
+    vi.stubGlobal('AudioEncoder', class { configure = vi.fn() })
+    vi.stubGlobal('URL', { ...URL, createObjectURL: () => 'blob:x', revokeObjectURL: () => undefined })
+  }
+
+  it('opens the microphone once when pressed again while the browser asks for it', async () => {
+    micGlobals()
+    const getUserMedia = vi.fn(async () => ({ getTracks: () => [{ stop: vi.fn() }] }))
+    vi.stubGlobal('navigator', { ...navigator, mediaDevices: { getUserMedia } })
+    const radio = new WebAudioRadio()
+
+    await Promise.all([radio.startMic(() => undefined), radio.startMic(() => undefined)])
+
+    expect(getUserMedia).toHaveBeenCalledTimes(1)
+    expect(radio.micReady).toBe(true)
+  })
+
+  it('keeps a working microphone when echo cancellation, switched during the request, cannot be applied', async () => {
+    micGlobals()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    let grant!: (s: unknown) => void
+    const getUserMedia = vi
+      .fn()
+      .mockReturnValueOnce(new Promise((r) => (grant = r)))
+      .mockRejectedValueOnce(new Error('NotReadableError'))
+    vi.stubGlobal('navigator', { ...navigator, mediaDevices: { getUserMedia } })
+    const radio = new WebAudioRadio()
+
+    const starting = radio.startMic(() => undefined)
+    await radio.setEchoCancellation(true)
+    grant({ getTracks: () => [{ stop: vi.fn() }] })
+
+    await expect(starting).resolves.toBeUndefined()
+    expect(radio.micReady).toBe(true)
+    await vi.waitFor(() => expect(warn).toHaveBeenCalled())
+    warn.mockRestore()
+  })
 })
