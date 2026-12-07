@@ -1,5 +1,14 @@
 import apiClient from './client'
-import type { RadioBan, RadioBanIn, RadioMessageIn, RadioMessageLog, RadioSent, RadioServer, RadioVoice } from '@/types/radio'
+import type {
+  RadioBan,
+  RadioBanIn,
+  RadioLiveTicket,
+  RadioMessageIn,
+  RadioMessageLog,
+  RadioSent,
+  RadioServer,
+  RadioVoice,
+} from '@/types/radio'
 
 export async function getRadioServers(): Promise<{ servers: RadioServer[]; voices: RadioVoice[] }> {
   const { data } = await apiClient.get<{ servers: RadioServer[]; voices: RadioVoice[] }>('/radio/servers')
@@ -32,5 +41,11 @@ export async function createRadioBan(ban: RadioBanIn): Promise<RadioBan> {
 
 export async function liftRadioBan(id: number): Promise<RadioBan> {
   const { data } = await apiClient.post<RadioBan>(`/admin/radio-bans/${id}/lift`)
+  return data
+}
+
+// Ticket for the live radio WebSocket (single use, about 60 s)
+export async function openLiveRadio(serverName: string): Promise<RadioLiveTicket> {
+  const { data } = await apiClient.post<RadioLiveTicket>('/radio/live', { server_name: serverName })
   return data
 }
