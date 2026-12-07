@@ -37,6 +37,17 @@ const DATA: CampaignData = {
   },
 } as CampaignData
 
+type Mounted = Awaited<ReturnType<typeof mountAt>>
+
+// The supply is a side panel of the full-screen page: open it from the rail and read its side titles
+// ([] when the view offers no supply panel).
+async function supplySides(wrapper: Mounted): Promise<string[]> {
+  const rail = wrapper.find('[data-testid="rail-supply"]')
+  if (!rail.exists()) return []
+  if (!wrapper.find('[data-testid="drawer-supply"]').exists()) await rail.trigger('click')
+  return wrapper.findAll('[data-testid="supply-side"] h3').map((h) => h.text())
+}
+
 async function mountAt(path: string) {
   const router = createRouter({ history: createMemoryHistory(), routes: campaignRoutes })
   await router.push(path)
@@ -71,14 +82,20 @@ describe('CampaignMapView', () => {
     vi.mocked(getCampaign).mockReset()
   })
 
-  it('offers the full-screen map of the same campaign in a new tab', async () => {
+  it('offers the full-screen map of the same campaign in a new tab, and keeps the page compact', async () => {
     const wrapper = await mountAt(`/campaign/${encodeURIComponent(KEY)}`)
     await wrapper.find('[data-testid="profile-select"]').setValue('advanced') // every load opens on Public
 
+    const href = '/campaign/foothold2_server@Bouclier%20de%20l_Oronte/fullscreen'
     const map = wrapper.findComponent({ name: 'CampaignMap' })
-    expect(map.props('fullscreenHref')).toBe('/campaign/foothold2_server@Bouclier%20de%20l_Oronte/fullscreen')
+    expect(map.props('fullscreenHref')).toBe(href)
     expect(map.props('fullscreen')).toBeFalsy()
-    expect(wrapper.find('[data-testid="supply-panel"]').exists()).toBe(true)
+    const button = wrapper.find('[data-testid="open-fullscreen"]')
+    expect(button.attributes('href')).toBe(href)
+    expect(button.attributes('target')).toBe('_blank')
+    // the lists moved to the panels of the full-screen page
+    expect(wrapper.find('[data-testid="panel-supply"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="rail-supply"]').exists()).toBe(false)
   })
 
   it('renders the map alone in full screen: no title, no panels, no full-screen button', async () => {
@@ -91,7 +108,9 @@ describe('CampaignMapView', () => {
     expect(map.props('fullscreen')).toBe(true)
     expect(map.props('fullscreenHref')).toBeUndefined()
     expect(wrapper.find('h1').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="supply-panel"]').exists()).toBe(false)
+    // the panels wait closed on the rail
+    expect(wrapper.find('[data-testid="rail-supply"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="panel-supply"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="campaign-fullscreen"]').classes()).toContain('h-screen')
   })
 
@@ -176,12 +195,11 @@ describe('CampaignMapView', () => {
         supply: { blue: { stock: 1 }, red: { stock: 2 } },
       },
     })
-    const wrapper = await mountAt(`/campaign/${encodeURIComponent(KEY)}`)
+    const wrapper = await mountAt(`/campaign/${encodeURIComponent(KEY)}/fullscreen`)
     // the enemy's side only shows once the game master previews with the game master profile
     await wrapper.find('[data-testid="profile-select"]').setValue('full')
 
-    const titles = wrapper.findAll('[data-testid="supply-panel"] h2').map((h) => h.text())
-    expect(titles).toEqual(['Ravitaillement de votre camp (Rouge)', 'Ravitaillement ennemi (Bleu)'])
+    expect(await supplySides(wrapper)).toEqual(['Ravitaillement de votre camp (Rouge)', 'Ravitaillement ennemi (Bleu)'])
     const stock = wrapper.findAll('[data-testid="side-stock"]').map((s) => s.text())
     expect(stock[0]).toContain('Votre camp')
     expect(stock[0]).toContain('20')
@@ -190,10 +208,10 @@ describe('CampaignMapView', () => {
 
   it('reads a block with no player_side as blue', async () => {
     vi.mocked(getCampaign).mockResolvedValue({ ...DATA, sitac: { ...DATA.sitac, sides: { blue: { resources: 10 } } } })
-    const wrapper = await mountAt(`/campaign/${encodeURIComponent(KEY)}`)
+    const wrapper = await mountAt(`/campaign/${encodeURIComponent(KEY)}/fullscreen`)
     await wrapper.find('[data-testid="profile-select"]').setValue('advanced') // every load opens on Public
 
-    expect(wrapper.find('[data-testid="supply-panel"] h2').text()).toBe('Ravitaillement de votre camp (Bleu)')
+    expect(await supplySides(wrapper)).toEqual(['Ravitaillement de votre camp (Bleu)'])
     expect(wrapper.find('[data-testid="side-stock"]').text()).toContain('Votre camp')
   })
 })
@@ -215,7 +233,8 @@ describe('CampaignMapView profile preview', () => {
   }
   const gm = { ...DATA, view: 'full', sitac: FULL_SITAC } as unknown as CampaignData
   const PATH = `/campaign/${encodeURIComponent(KEY)}`
-  type Wrapper = Awaited<ReturnType<typeof mountAt>>
+  const FULLSCREEN = `${PATH}/fullscreen`
+  type Wrapper = Mounted
   const groups = (w: Wrapper) =>
     ((w.findComponent({ name: 'CampaignMap' }).props('sitac') as NonNullable<CampaignData['sitac']>).units ?? []).map(
       (u) => u.group,
@@ -239,7 +258,6 @@ describe('CampaignMapView profile preview', () => {
 
     expect(groups(wrapper)).toEqual([])
     expect(wrapper.findAll('[data-testid="side-stock"]')).toHaveLength(1)
-    expect(wrapper.find('[data-testid="supply-panel"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="view-level"]').text()).toContain('Vue maître de jeu')
     expect(wrapper.find('[data-testid="profile-preview"]').text()).toBe('Aperçu : profil Public')
     expect(options(wrapper)).toEqual(['public', 'advanced', 'full'])
@@ -247,23 +265,23 @@ describe('CampaignMapView profile preview', () => {
   })
 
   it('shows what a standard advanced pilot sees with the Pilote avancé profile', async () => {
-    const wrapper = await mountAt(PATH)
+    const wrapper = await mountAt(FULLSCREEN)
 
     await wrapper.find('[data-testid="profile-select"]').setValue('advanced')
     expect(groups(wrapper)).toEqual(['mine', 'seen'])
     expect(wrapper.findAll('[data-testid="side-stock"]')).toHaveLength(1)
-    expect(wrapper.findAll('[data-testid="supply-panel"] .card')).toHaveLength(1)
+    expect(await supplySides(wrapper)).toHaveLength(1)
     expect(wrapper.find('[data-testid="profile-preview"]').text()).toBe('Aperçu : profil Pilote avancé')
     expect(boxes(wrapper)).toEqual(['ownUnits', 'enemyDetectedUnits', 'ownSupply'])
   })
 
   it('shows everything with the game master profile, whose six capabilities start ticked', async () => {
-    const wrapper = await mountAt(PATH)
+    const wrapper = await mountAt(FULLSCREEN)
 
     await wrapper.find('[data-testid="profile-select"]').setValue('full')
     expect(groups(wrapper)).toEqual(['mine', 'seen', 'hidden'])
     expect(wrapper.findAll('[data-testid="side-stock"]')).toHaveLength(2)
-    expect(wrapper.findAll('[data-testid="supply-panel"] .card')).toHaveLength(2)
+    expect(await supplySides(wrapper)).toHaveLength(2)
     expect(boxes(wrapper)).toHaveLength(6)
     const checked = wrapper
       .findAll('[data-testid="customize"] input[type="checkbox"]')
@@ -274,23 +292,24 @@ describe('CampaignMapView profile preview', () => {
   })
 
   it('shows what a visitor would see with the Public profile', async () => {
-    const wrapper = await mountAt(PATH)
+    const wrapper = await mountAt(FULLSCREEN)
 
     await wrapper.find('[data-testid="profile-select"]').setValue('public')
     expect(groups(wrapper)).toEqual([])
     expect(wrapper.findAll('[data-testid="side-stock"]')).toHaveLength(1)
-    expect(wrapper.find('[data-testid="supply-panel"]').exists()).toBe(false)
+    expect(await supplySides(wrapper)).toEqual([])
+    expect(wrapper.find('[data-testid="rail-supply"]').exists()).toBe(false)
     expect(boxes(wrapper)).toEqual([])
   })
 
   it('removes exactly the capability that is unticked', async () => {
-    const wrapper = await mountAt(PATH)
+    const wrapper = await mountAt(FULLSCREEN)
     await wrapper.find('[data-testid="profile-select"]').setValue('full')
 
     await wrapper.find('[data-capability="enemyResources"]').setValue(false)
     expect(wrapper.findAll('[data-testid="side-stock"]')).toHaveLength(1)
     expect(groups(wrapper)).toEqual(['mine', 'seen', 'hidden'])
-    expect(wrapper.findAll('[data-testid="supply-panel"] .card')).toHaveLength(2)
+    expect(await supplySides(wrapper)).toHaveLength(2)
 
     await wrapper.find('[data-capability="enemyHiddenUnits"]').setValue(false)
     expect(groups(wrapper)).toEqual(['mine', 'seen'])

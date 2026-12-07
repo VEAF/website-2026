@@ -1,27 +1,35 @@
 <script setup lang="ts">
-// Pilots: who is in flight now, and the campaign ranking from `playerStats` (sortable).
-import { computed } from 'vue'
+// Pilots: who is in flight now, the success board, and the campaign ranking from `playerStats` (sortable); a click
+// on a ranked pilot opens his sheet.
+import { computed, ref } from 'vue'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
-import { rankPlayers, statColumns } from '@/utils/campaignPanels'
-import type { CampaignSitac } from '@/types/campaign'
+import { awards, rankPlayers, statColumns } from '@/utils/campaignPanels'
+import type { CampaignSitac, LatLon } from '@/types/campaign'
 import type { MapModel } from '@/utils/campaign'
 import SortableTable, { type Column } from '../SortableTable.vue'
 
 const props = defineProps<{ sitac: CampaignSitac; model: MapModel }>()
-const emit = defineEmits<{ focus: [pos: [number, number]] }>()
+const emit = defineEmits<{ focus: [pos: LatLon] }>()
 const { t } = useCampaignMessages()
 
 const ranked = computed(() => rankPlayers(props.sitac.playerStats))
+const board = computed(() => awards(ranked.value))
 const rows = computed(() =>
   ranked.value.map((r) => ({ ...r.stats, rank: r.rank, name: r.name, points: r.points, kills: r.kills, deaths: r.deaths })),
 )
+const kills = computed(() => statColumns(ranked.value))
 const columns = computed<Column[]>(() => [
   { key: 'rank', label: '#', numeric: true },
   { key: 'name', label: t('col.pilot') },
   { key: 'points', label: t('col.points'), numeric: true },
-  ...statColumns(ranked.value).map((c) => ({ key: c, label: t(`stat.${c}`, {}, c), numeric: true })),
+  ...kills.value.map((c) => ({ key: c, label: t(`stat.${c}`, {}, c), numeric: true })),
   { key: 'deaths', label: t('col.deaths'), numeric: true },
 ])
+
+// the sheet of one pilot (a click on his row), closed when he leaves the ranking
+const picked = ref<string | null>(null)
+const sheet = computed(() => ranked.value.find((r) => r.name === picked.value) ?? null)
+const flying = computed(() => props.model.players.find((p) => p.name === picked.value) ?? null)
 </script>
 
 <template>
@@ -41,10 +49,61 @@ const columns = computed<Column[]>(() => [
       </li>
     </ul>
 
+    <template v-if="board.length">
+      <h3 class="panel-subtitle">{{ t('successBoard') }}</h3>
+      <div class="mb-4 grid grid-cols-3 gap-2" data-testid="success-board">
+        <button
+          v-for="a in board"
+          :key="a.key"
+          class="rounded-lg border border-gray-200 bg-gradient-to-b from-amber-50 to-white p-2 text-center hover:border-amber-300"
+          :title="t(`award.${a.key}.description`)"
+          @click="picked = a.player"
+        >
+          <i :class="['fa-solid text-amber-500', a.icon]"></i>
+          <div class="mt-0.5 text-[11px] font-semibold text-gray-700">{{ t(`award.${a.key}.title`) }}</div>
+          <div class="truncate text-xs text-gray-900">{{ a.player }}</div>
+          <div class="text-[11px] text-gray-500">{{ a.value }}</div>
+        </button>
+      </div>
+    </template>
+
+    <div v-if="sheet" class="mb-4 rounded-lg border border-veaf-200 bg-veaf-50 p-3" data-testid="pilot-sheet">
+      <div class="flex items-center gap-2">
+        <span class="rank-medal" :class="sheet.rank <= 3 ? `rank-${sheet.rank}` : 'bg-veaf-600'">{{ sheet.rank }}</span>
+        <span class="font-semibold text-gray-900">{{ sheet.name }}</span>
+        <button
+          v-if="flying"
+          class="text-xs text-veaf-700 hover:underline"
+          @click="emit('focus', flying.pos)"
+        >
+          <i class="fa-solid fa-plane mr-1"></i>{{ flying.unit || t('inFlight') }}
+        </button>
+        <button class="ml-auto text-gray-400 hover:text-gray-700" :title="t('closePanel')" @click="picked = null">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <dl class="mt-2 grid grid-cols-3 gap-x-3 gap-y-1 text-xs">
+        <div><dt class="text-gray-500">{{ t('col.points') }}</dt><dd class="font-semibold">{{ sheet.points }}</dd></div>
+        <div><dt class="text-gray-500">{{ t('col.kills') }}</dt><dd class="font-semibold">{{ sheet.kills }}</dd></div>
+        <div><dt class="text-gray-500">{{ t('col.deaths') }}</dt><dd class="font-semibold">{{ sheet.deaths }}</dd></div>
+        <div v-for="c in kills" :key="c">
+          <dt class="text-gray-500">{{ t(`stat.${c}`, {}, c) }}</dt>
+          <dd>{{ sheet.stats[c] ?? 0 }}</dd>
+        </div>
+      </dl>
+    </div>
+
     <h3 class="panel-subtitle">{{ t('ranking') }}</h3>
     <p v-if="rows.length === 0" class="text-sm text-gray-500">{{ t('noStats') }}</p>
     <div v-else class="-mx-2 overflow-x-auto">
-      <SortableTable :columns="columns" :rows="rows" initial-sort="points" initial-desc>
+      <SortableTable
+        :columns="columns"
+        :rows="rows"
+        initial-sort="points"
+        initial-desc
+        clickable
+        @row-click="(r) => (picked = String(r.name))"
+      >
         <template #cell="{ column, value }">
           <span
             v-if="column.key === 'rank' && typeof value === 'number' && value <= 3"

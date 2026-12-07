@@ -1,18 +1,33 @@
 <script setup lang="ts">
 // The full-screen campaign page: a top bar (campaign, resources, tools, freshness, language, profile), the map
 // over the rest of the window, and a rail of side panels on the right, one open at a time over the map.
-import { computed, ref } from 'vue'
+// The tools (ruler, markpoints, settings) and their settings live here; the map only draws them.
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import CampaignMap from './CampaignMap.vue'
+import MapSettings from './MapSettings.vue'
+import RulerReadout from './RulerReadout.vue'
 import PilotsPanel from './panels/PilotsPanel.vue'
 import ObjectivesPanel from './panels/ObjectivesPanel.vue'
 import MissionsPanel from './panels/MissionsPanel.vue'
 import EjectedPanel from './panels/EjectedPanel.vue'
 import SupplyPanel from './panels/SupplyPanel.vue'
-import { useCampaignMessages } from '@/composables/useCampaignMessages'
+import MarkpointsPanel from './panels/MarkpointsPanel.vue'
+import TablesPanel from './panels/TablesPanel.vue'
+import { CAMPAIGN_LOCALES, setCampaignLocale, useCampaignMessages } from '@/composables/useCampaignMessages'
+import type { CampaignLocale } from '@/composables/useCampaignMessages'
 import { useNow } from '@/composables/useNow'
 import { freshnessLevel, sideColor, type MapModel } from '@/utils/campaign'
 import { PANEL_ICONS, panelsFor, type PanelId } from '@/utils/campaignPanels'
-import { formatDms } from '@/utils/coordinates'
+import {
+  readMarkpoints,
+  readPrefs,
+  toolSettings,
+  writeMarkpoints,
+  writePrefs,
+  type Markpoint,
+  type ToolSettings,
+} from '@/utils/campaignPrefs'
+import { formatCoordinates } from '@/utils/mapTools'
 import type { CampaignData, CampaignSitac, LatLon } from '@/types/campaign'
 
 const props = defineProps<{
@@ -24,8 +39,9 @@ const props = defineProps<{
   refreshing?: boolean
 }>()
 const emit = defineEmits<{ refresh: [] }>()
-const { t } = useCampaignMessages()
+const { t, locale } = useCampaignMessages()
 
+// --- panels
 const panels = computed(() => panelsFor(props.data.view, props.sitac))
 // the panels holding a wide table get more room
 const WIDE_PANELS: PanelId[] = ['pilots', 'tables']
@@ -33,6 +49,8 @@ const open = ref<PanelId | null>(null)
 function toggle(panel: PanelId) {
   open.value = open.value === panel ? null : panel
 }
+// a panel the view no longer offers (the profile went down to Public) closes
+const shown = computed(() => (open.value && panels.value.includes(open.value) ? open.value : null))
 
 const map = ref<InstanceType<typeof CampaignMap> | null>(null)
 function focus(pos: LatLon) {
@@ -41,6 +59,56 @@ function focus(pos: LatLon) {
 
 const cursor = ref<LatLon | null>(null)
 
+// --- tools: one at a time; the settings are kept in the browser
+const tool = ref<'ruler' | 'markpoint' | null>(null)
+const settingsOpen = ref(false)
+const settings = ref<ToolSettings>(toolSettings(readPrefs()))
+function changeSettings(patch: Partial<ToolSettings>) {
+  settings.value = { ...settings.value, ...patch }
+  writePrefs(patch)
+}
+function pickTool(name: 'ruler' | 'markpoint') {
+  tool.value = tool.value === name ? null : name
+  settingsOpen.value = false
+}
+
+const rulerPoints = ref<LatLon[]>([])
+function closeRuler() {
+  rulerPoints.value = []
+  tool.value = null
+}
+const markpoints = ref<Markpoint[]>(readMarkpoints(props.data.key))
+const highlighted = ref<number | null>(null)
+function setMarkpoints(list: Markpoint[]) {
+  markpoints.value = list
+  writeMarkpoints(props.data.key, list)
+}
+
+function onMapClick(pos: LatLon) {
+  if (tool.value === 'ruler') rulerPoints.value = [...rulerPoints.value, pos]
+  else if (tool.value === 'markpoint') {
+    setMarkpoints([...markpoints.value, { lat: pos[0], lon: pos[1], label: t('markpointDefault', { n: markpoints.value.length + 1 }) }])
+    highlighted.value = markpoints.value.length - 1
+    open.value = 'markpoints'
+    // one click, one markpoint: the tool lets go so the next click explores the map again
+    tool.value = null
+  }
+}
+function onMarkpointClick(index: number) {
+  highlighted.value = index
+  open.value = 'markpoints'
+}
+
+// Escape leaves the tool (the ruler keeps its measure until it is cleared or the tool taken again)
+function onKey(event: KeyboardEvent) {
+  if (event.key !== 'Escape') return
+  if (tool.value) tool.value = null
+  else settingsOpen.value = false
+}
+onMounted(() => window.addEventListener('keydown', onKey))
+onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
+
+// --- header
 // the players' side first, then the enemy when the view carries it
 const sides = computed(() =>
   Object.entries(props.sitac.sides ?? {}).sort(([a], [b]) =>
@@ -64,7 +132,7 @@ function ago(seconds: number): string {
   <div class="flex h-screen w-screen flex-col overflow-hidden bg-gray-100" data-testid="campaign-workspace">
     <!-- top bar: the site's header colours -->
     <header
-      class="z-[1100] flex h-12 shrink-0 items-center gap-3 px-3 text-white shadow-md"
+      class="relative z-[1100] flex h-12 shrink-0 items-center gap-3 px-3 text-white shadow-md"
       style="background: linear-gradient(#04519b, #033c73 60%, #02325f)"
     >
       <RouterLink
@@ -108,16 +176,44 @@ function ago(seconds: number): string {
 
       <div class="ml-auto flex items-center gap-1">
         <!-- map tools -->
-        <div class="flex items-center rounded-md bg-black/20 p-0.5" role="toolbar" :aria-label="t('tools')">
-          <button class="tool-button" :title="t('tool.ruler')" data-testid="tool-ruler">
+        <div class="relative flex items-center rounded-md bg-black/20 p-0.5" role="toolbar" :aria-label="t('tools')">
+          <button
+            class="tool-button"
+            :class="{ 'tool-button-active': tool === 'ruler' }"
+            :title="t('tool.ruler')"
+            :aria-pressed="tool === 'ruler'"
+            data-testid="tool-ruler"
+            @click="pickTool('ruler')"
+          >
             <i class="fa-solid fa-ruler"></i>
           </button>
-          <button class="tool-button" :title="t('tool.markpoint')" data-testid="tool-markpoint">
+          <button
+            class="tool-button"
+            :class="{ 'tool-button-active': tool === 'markpoint' }"
+            :title="t('tool.markpoint')"
+            :aria-pressed="tool === 'markpoint'"
+            data-testid="tool-markpoint"
+            @click="pickTool('markpoint')"
+          >
             <i class="fa-solid fa-location-pin"></i>
           </button>
-          <button class="tool-button" :title="t('tool.settings')" data-testid="tool-settings">
+          <button
+            class="tool-button"
+            :class="{ 'tool-button-active': settingsOpen }"
+            :title="t('tool.settings')"
+            :aria-expanded="settingsOpen"
+            data-testid="tool-settings"
+            @click="settingsOpen = !settingsOpen"
+          >
             <i class="fa-solid fa-gear"></i>
           </button>
+          <MapSettings
+            v-if="settingsOpen"
+            class="absolute right-0 top-10"
+            :settings="settings"
+            @change="changeSettings"
+            @close="settingsOpen = false"
+          />
         </div>
         <!-- reserved: the real-time switch of FEAT-CAMPAIGN-SITAC-REALTIME goes here -->
         <div class="flex items-center" data-testid="toolbar-realtime-slot"><slot name="realtime" /></div>
@@ -125,12 +221,13 @@ function ago(seconds: number): string {
         <button
           class="ml-1 flex items-center gap-2 rounded-md px-2 py-1 text-xs hover:bg-white/10"
           :title="t('refreshNow')"
+          :data-level="level"
           data-testid="freshness-widget"
           @click="emit('refresh')"
         >
           <span :class="['inline-block h-2 w-2 rounded-full', `freshness-${level}`]"></span>
           <span>{{ ago(age) }}</span>
-          <span class="text-white/50">
+          <span class="text-white/50" data-testid="freshness-countdown">
             <i :class="['fa-solid fa-rotate mr-0.5', { 'fa-spin': refreshing }]"></i>{{ countdown }} s
           </span>
         </button>
@@ -138,10 +235,11 @@ function ago(seconds: number): string {
         <select
           class="rounded-md border-0 bg-black/20 py-1 pl-2 pr-7 text-xs text-white focus:ring-1 focus:ring-white/50"
           :aria-label="t('language')"
+          :value="locale"
           data-testid="language-select"
+          @change="setCampaignLocale(($event.target as HTMLSelectElement).value as CampaignLocale)"
         >
-          <option value="fr" class="text-gray-900">FR</option>
-          <option value="en" class="text-gray-900">EN</option>
+          <option v-for="l in CAMPAIGN_LOCALES" :key="l" :value="l" class="text-gray-900">{{ l.toUpperCase() }}</option>
         </select>
 
         <div class="ml-1 rounded-md bg-white px-2 py-1 text-gray-800"><slot name="profile" /></div>
@@ -150,19 +248,51 @@ function ago(seconds: number): string {
 
     <div class="relative flex min-h-0 flex-1">
       <div class="relative min-w-0 flex-1">
-        <CampaignMap ref="map" :sitac="sitac" fullscreen @cursor="cursor = $event" />
+        <CampaignMap
+          ref="map"
+          :sitac="sitac"
+          fullscreen
+          :tool="tool"
+          :ruler-points="rulerPoints"
+          :markpoints="markpoints"
+          :coord-format="settings.coordFormat"
+          :unit="settings.unit"
+          @cursor="cursor = $event"
+          @map-click="onMapClick"
+          @markpoint-click="onMarkpointClick"
+        />
 
         <!-- banners of today (stopped, paused, failed refresh), over the map -->
-        <div class="pointer-events-none absolute left-1/2 top-3 z-[1000] flex -translate-x-1/2 flex-col items-center gap-1 text-sm">
+        <div
+          class="pointer-events-none absolute left-1/2 top-3 z-[1000] flex -translate-x-1/2 flex-col items-center gap-1 text-sm"
+        >
+          <span
+            v-if="tool"
+            class="rounded bg-gray-900/80 px-3 py-1 text-xs text-white shadow"
+            data-testid="tool-hint"
+          >{{ t(tool === 'ruler' ? 'rulerHint' : 'markpointHint') }}</span>
           <slot name="banners" />
         </div>
 
-        <!-- status bar: the point under the cursor -->
+        <!-- the ruler's measure -->
+        <RulerReadout
+          v-if="tool === 'ruler' || rulerPoints.length"
+          class="absolute bottom-12 left-3 z-[1000]"
+          :points="rulerPoints"
+          :speed="settings.speed"
+          :unit="settings.unit"
+          @undo="rulerPoints = rulerPoints.slice(0, -1)"
+          @clear="rulerPoints = []"
+          @close="closeRuler"
+        />
+
+        <!-- status bar: the point under the cursor, in the format of the settings -->
         <div
           class="pointer-events-none absolute bottom-3 left-1/2 z-[1000] -translate-x-1/2 rounded-md bg-gray-900/75 px-3 py-1 font-mono text-xs text-white shadow"
           data-testid="cursor-coordinates"
         >
-          <i class="fa-solid fa-crosshairs mr-1.5 text-white/60"></i>{{ cursor ? formatDms(cursor[0], cursor[1]) : '—' }}
+          <i class="fa-solid fa-crosshairs mr-1.5 text-white/60"></i
+          >{{ cursor ? formatCoordinates(cursor[0], cursor[1], settings.coordFormat) : '—' }}
         </div>
 
         <!-- the open panel, over the map, against the rail -->
@@ -173,38 +303,50 @@ function ago(seconds: number): string {
           leave-to-class="translate-x-4 opacity-0"
         >
           <aside
-            v-if="open"
+            v-if="shown"
             class="absolute bottom-0 right-0 top-0 z-[1050] flex max-w-[calc(100vw-4rem)] flex-col bg-white shadow-2xl"
-            :class="WIDE_PANELS.includes(open) ? 'w-[42rem]' : 'w-[28rem]'"
-            :data-testid="`drawer-${open}`"
+            :class="WIDE_PANELS.includes(shown) ? 'w-[42rem]' : 'w-[28rem]'"
+            :data-testid="`drawer-${shown}`"
           >
             <div class="flex items-center gap-2 border-b border-gray-200 px-4 py-3">
-              <i :class="['fa-solid text-veaf-600', PANEL_ICONS[open]]"></i>
-              <h2 class="font-semibold text-gray-900">{{ t(`panel.${open}`) }}</h2>
+              <i :class="['fa-solid text-veaf-600', PANEL_ICONS[shown]]"></i>
+              <h2 class="font-semibold text-gray-900">{{ t(`panel.${shown}`) }}</h2>
               <button class="ml-auto text-gray-400 hover:text-gray-700" :title="t('closePanel')" @click="open = null">
                 <i class="fa-solid fa-xmark"></i>
               </button>
             </div>
             <div class="min-h-0 flex-1 overflow-y-auto px-4 py-3">
-              <ObjectivesPanel v-if="open === 'objectives'" :model="model" @focus="focus" />
-              <MissionsPanel v-else-if="open === 'missions'" :sitac="sitac" :model="model" @focus="focus" />
-              <PilotsPanel v-else-if="open === 'pilots'" :sitac="sitac" :model="model" @focus="focus" />
-              <EjectedPanel v-else-if="open === 'ejected'" :model="model" @focus="focus" />
-              <SupplyPanel v-else-if="open === 'supply'" :model="model" />
-              <p v-else class="text-sm text-gray-500">{{ t('comingSoon') }}</p>
+              <ObjectivesPanel v-if="shown === 'objectives'" :model="model" @focus="focus" />
+              <MissionsPanel v-else-if="shown === 'missions'" :sitac="sitac" :model="model" @focus="focus" />
+              <PilotsPanel v-else-if="shown === 'pilots'" :sitac="sitac" :model="model" @focus="focus" />
+              <EjectedPanel v-else-if="shown === 'ejected'" :model="model" :coord-format="settings.coordFormat" @focus="focus" />
+              <SupplyPanel v-else-if="shown === 'supply'" :model="model" />
+              <MarkpointsPanel
+                v-else-if="shown === 'markpoints'"
+                :markpoints="markpoints"
+                :coord-format="settings.coordFormat"
+                :highlight="highlighted"
+                @update="setMarkpoints"
+                @focus="focus"
+                @add-tool="pickTool('markpoint')"
+              />
+              <TablesPanel v-else-if="shown === 'tables'" :sitac="sitac" :model="model" @focus="focus" />
             </div>
           </aside>
         </Transition>
       </div>
 
       <!-- panel rail -->
-      <nav class="z-[1100] flex w-16 shrink-0 flex-col items-center gap-1 border-l border-gray-200 bg-white py-2" :aria-label="t('panels')">
+      <nav
+        class="z-[1100] flex w-16 shrink-0 flex-col items-center gap-1 border-l border-gray-200 bg-white py-2"
+        :aria-label="t('panels')"
+      >
         <button
           v-for="p in panels"
           :key="p"
           class="rail-button"
-          :class="{ 'rail-button-active': open === p }"
-          :aria-pressed="open === p"
+          :class="{ 'rail-button-active': shown === p }"
+          :aria-pressed="shown === p"
           :data-testid="`rail-${p}`"
           @click="toggle(p)"
         >

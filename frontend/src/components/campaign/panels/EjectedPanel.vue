@@ -1,10 +1,11 @@
 <script setup lang="ts">
-// Ejected pilots waiting for a rescue: where they are, and the credits at stake (lost if nobody picks them up).
+// Ejected pilots waiting for a rescue: where they are, and the credits their ejection cost (VMCT: lost at the
+// ejection, a rescue does not give them back; the rescuer is paid instead).
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
-import { formatDms } from '@/utils/coordinates'
+import { formatCoordinates, type CoordFormat } from '@/utils/mapTools'
 import type { MapModel } from '@/utils/campaign'
 
-defineProps<{ model: MapModel }>()
+defineProps<{ model: MapModel; coordFormat: CoordFormat }>()
 const emit = defineEmits<{ focus: [pos: [number, number]] }>()
 const { t } = useCampaignMessages()
 </script>
@@ -24,11 +25,11 @@ const { t } = useCampaignMessages()
             <span class="font-medium">{{ p.name }}</span>
             <span
               class="ml-auto rounded px-2 py-0.5 text-xs font-semibold"
-              :class="p.lostCredits > 0 ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'"
-              >{{ p.lostCredits > 0 ? t('ejectedAtStake', { n: p.lostCredits }) : t('ejectedNoStake') }}</span
+              :class="p.lostCredits > 0 ? 'bg-red-100 text-red-700' : 'bg-gray-100 text-gray-600'"
+              >{{ p.lostCredits > 0 ? t('ejectedLost', { n: p.lostCredits }) : t('ejectedNothingLost') }}</span
             >
           </span>
-          <span class="mt-1 block font-mono text-xs text-gray-500">{{ formatDms(p.pos[0], p.pos[1]) }}</span>
+          <span class="mt-1 block font-mono text-xs text-gray-500">{{ formatCoordinates(p.pos[0], p.pos[1], coordFormat) }}</span>
         </button>
       </li>
     </ul>
