@@ -23,6 +23,8 @@ import { useCampaignMessages } from '@/composables/useCampaignMessages'
 // opens that tab (no button without it)
 const props = defineProps<{ sitac: CampaignSitac; fullscreen?: boolean; fullscreenHref?: string }>()
 
+const emit = defineEmits<{ cursor: [pos: [number, number] | null] }>()
+
 const { t } = useCampaignMessages()
 const container = ref<HTMLDivElement | null>(null)
 
@@ -375,10 +377,18 @@ onMounted(() => {
     const key = Object.keys(baseLayers).find((k) => baseLayers[k] === e.layer)
     if (key && !closing) writePrefs({ base: key })
   })
+  map.on('mousemove', (e: L.LeafletMouseEvent) => emit('cursor', [e.latlng.lat, e.latlng.lng]))
+  map.on('mouseout', () => emit('cursor', null))
   draw()
 })
 
 watch(() => props.sitac, draw)
+
+/** Centres the map on `pos`, zooming in to at least `minZoom` (a panel's click on a zone, a mission, a pilot). */
+function focus(pos: [number, number], minZoom = 10) {
+  map?.setView(pos, Math.max(map.getZoom(), minZoom))
+}
+defineExpose({ focus })
 
 onBeforeUnmount(() => {
   if (copiedTimer) clearTimeout(copiedTimer)

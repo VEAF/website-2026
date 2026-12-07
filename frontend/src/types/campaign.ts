@@ -66,6 +66,7 @@ export interface CampaignMission {
   kind?: string
   zone?: string
   reward?: number
+  description?: string // progress of an air superiority task, `kills/needed`
 }
 
 export interface CampaignSupport {

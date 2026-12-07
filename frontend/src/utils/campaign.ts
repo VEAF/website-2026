@@ -52,6 +52,42 @@ export const DELIVERY_ICONS: Record<string, string> = {
   timer: 'fa-hourglass-half',
 }
 
+// The task kinds VMCT offers (`veafCampaignEconomy` candidates); an unknown kind gets a generic icon
+export const MISSION_ICONS: Record<string, string> = {
+  attack: 'fa-crosshairs',
+  capture: 'fa-flag',
+  intercept: 'fa-jet-fighter',
+  resupply: 'fa-truck-ramp-box',
+  air: 'fa-jet-fighter-up',
+}
+
+export interface MapMission {
+  title: string
+  kind: string
+  zone?: string
+  reward?: number
+  description?: string
+  pos: LatLon | null // the zone's centre; null for a mission with no zone (air superiority) or an unknown one
+}
+
+/** The `missions` of the block, each placed on its `zone` when the map knows that zone. */
+export function missionsOnMap(sitac: CampaignSitac | null | undefined, model: Pick<MapModel, 'zones'>): MapMission[] {
+  const byName = new Map(model.zones.map((z) => [z.name, z]))
+  return list<NonNullable<CampaignSitac['missions']>[number]>(sitac?.missions)
+    .filter((m) => m && typeof m === 'object')
+    .map((m) => {
+      const zone = m.zone ? byName.get(m.zone) : undefined
+      return {
+        title: m.title ?? '',
+        kind: m.kind ?? '',
+        zone: m.zone,
+        reward: m.reward,
+        description: m.description || undefined,
+        pos: zone ? ([zone.lat, zone.lon] as LatLon) : null,
+      }
+    })
+}
+
 /** A road convoy's `eta` is a straight line from its lead vehicle to the zone: an estimate, said "about". */
 export function etaIsEstimate(delivery: Pick<CampaignSupplyDelivery, 'how'>): boolean {
   return delivery.how === 'convoy'
@@ -305,6 +341,15 @@ export function freshnessState(
   if (data.server_status && !running) return 'stopped'
   if (!data.stale) return null
   return data.server_status === 'Paused' ? 'paused' : 'stale'
+}
+
+/**
+ * How old the data looks in the toolbar: fresh while the bot's one-minute save and the backend's 30 s cache can
+ * explain the age, ageing up to five minutes, stale beyond.
+ */
+export function freshnessLevel(ageSeconds: number): 'fresh' | 'ageing' | 'stale' {
+  if (ageSeconds < 120) return 'fresh'
+  return ageSeconds < 300 ? 'ageing' : 'stale'
 }
 
 /** A duration the bot gives in seconds, as `45 s`, `12 min` or `1 h 05`; anything else is shown as written. */
