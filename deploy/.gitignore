@@ -1,6 +1,7 @@
 *
 !.env.dist
 !nginx.conf
+!nginx-tiles.conf
 !docker-compose.yml
 !backend.env.dist
 !README.md
