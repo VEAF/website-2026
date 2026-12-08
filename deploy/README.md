@@ -57,7 +57,7 @@ The application is now running. The nginx service is exposed to the `webproxy` n
 |---|---|
 | `./start.sh` | Start all services |
 | `./stop.sh` | Stop all services |
-| `./update.sh` | Pull latest images and restart services |
+| `./update.sh` | Update the deploy files (`git pull`), pull the latest images and restart services (see [Updating](#updating)) |
 | `./console.sh <cmd>` | Run a backend CLI command (e.g. `./console.sh database create`) |
 
 ## Configuration
@@ -166,7 +166,17 @@ If your reverse proxy reaches nginx from a public address, add it with `set_real
 ./update.sh
 ```
 
-This pulls the latest images and restarts services. Migrations run automatically on startup.
+The script runs three steps:
+
+1. `git pull --ff-only` of the cloned repository, so that `nginx.conf`, `docker-compose.yml` and the scripts follow the images. If the pull fails (local changes, a branch that has diverged from `origin`, no network, or a clone not on a branch, e.g. checked out on a tag), the script stops before touching any container and says what to check. When the pull changes `update.sh` itself, the new version runs.
+2. `docker compose pull` and `docker compose up -d --remove-orphans`, as before. Migrations run automatically on startup.
+3. Recreates (`--force-recreate`) the services that mount a single file of this folder (today: `nginx` with `./nginx.conf`), only when that file differs from the one last applied. The mounted files are read from `docker-compose.yml` (and `docker-compose.override.yml` if present); folder mounts such as `./uploads` see changes without that.
+
+Step 3 is needed because a file mounted on its own is bound to its inode: `git pull` replaces the file, and the container keeps the old content, even after `nginx -s reload`.
+
+The fingerprints of the applied files are kept in `.mounts.sha256` (ignored by Git), written only once the services are recreated: a run that failed is retried by the next one, and running the script twice in a row changes nothing. Without this file (first run, or after deleting it), there is no fingerprint to compare with: every service that mounts a file (today `nginx`) is recreated once.
+
+If the deploy files are not a Git clone, `UPDATE_SKIP_PULL=1 ./update.sh` updates the images only.
 
 ## Architecture
 
