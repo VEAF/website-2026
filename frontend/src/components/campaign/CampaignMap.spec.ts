@@ -41,6 +41,7 @@ describe('CampaignMap full-screen button', () => {
 // first zoom or tool change, and Tailwind's `img { max-width: 100% }` then drew every tile 0px wide
 describe('CampaignMap keeps the Leaflet classes on its container', () => {
   it('keeps leaflet-container when the label level and the tool change', async () => {
+    // GIVEN a mounted map, whose container Leaflet has classed
     const wrapper = mount(CampaignMap, { props: { sitac: SITAC }, attachTo: document.body })
     const container = () => wrapper.find('.campaign-map')
     const outer = wrapper.find('[data-testid="campaign-map-wrapper"]')
