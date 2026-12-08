@@ -45,19 +45,35 @@ export const UNIT_ICONS: Record<string, string> = {
 export const UNIT_ROLES = ['sam', 'aaa', 'heavy_armor', 'light_vehicle', 'infantry', 'other'] as const
 
 const ROLE_ICONS: Record<string, string> = {
-  sam: 'fa-rocket',
   light_vehicle: 'fa-truck-pickup',
   infantry: 'fa-person-military-rifle',
   other: 'fa-crosshairs',
 }
 
-// Font Awesome Free has no tank and no gun: two solid pictograms in its style, drawn in the marker's colour
+// Font Awesome Free has no tank, no gun and no missile launcher (its rocket, drawn askew with round fins, read as
+// a fish on the map, David 2026-12-08): solid pictograms in its style, drawn in the marker's colour
 const svg = (viewBox: string, width: number, body: string) =>
   `<svg class="campaign-glyph" xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}" width="${width}em" height="1em" fill="currentColor" fill-rule="evenodd" aria-hidden="true">${body}</svg>`
 const wheel = (cx: number, cy: number, r: number) =>
   `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0z`
 
 const ROLE_SVGS: Record<string, string> = {
+  // a launcher: a long pointed missile with swept fins, raised on its rail above a two-axle carriage
+  sam: svg(
+    '0 0 512 512',
+    1,
+    `<path d="${wheel(128, 456, 48)}${wheel(128, 456, 18)}"/>` +
+      `<path d="${wheel(384, 456, 48)}${wheel(384, 456, 18)}"/>` +
+      '<rect x="24" y="360" width="464" height="56" rx="28"/>' +
+      '<path d="M96 368l48-72h128l48 72z"/>' +
+      '<g transform="translate(240 236) rotate(-40)">' +
+      '<rect x="-150" y="30" width="250" height="20" rx="10"/>' +
+      '<path d="M-200-20h300c40 0 110 10 140 20-30 10-100 20-140 20h-300z"/>' +
+      '<path d="M-200-20l-30-60h40l60 60z"/>' +
+      '<path d="M-200 20l-30 60h40l60-60z"/>' +
+      '<path d="M40-20l-10-36h28l22 36z"/>' +
+      '</g>',
+  ),
   heavy_armor: svg(
     '0 0 640 512',
     1.25,
@@ -507,7 +523,8 @@ export function olympusBasemap(theatre: string | null | undefined): Basemap | nu
   const entry = OLYMPUS_MAPS[(theatre ?? '').toLowerCase().replace(/[\s_-]/g, '')]
   if (!entry) return null
   return {
-    url: `https://maps.dcsolympus.com/maps/${entry.folder}/{z}/{x}/{y}.png`,
+    // through the site's tile cache (deploy/nginx-tiles.conf), which fetches maps.dcsolympus.com/maps/<folder>/...
+    url: `/tiles/olympus/${entry.folder}/{z}/{x}/{y}.png`,
     maxNativeZoom: entry.maxNativeZoom,
     attribution: '&copy; DCS Olympus',
   }

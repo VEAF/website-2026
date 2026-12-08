@@ -24,6 +24,22 @@ export default defineConfig({
         target: 'http://localhost:8000',
         changeOrigin: true,
       },
+      // the map tiles, straight to the providers when Vite runs without the site's nginx (which caches them)
+      '/tiles/osm': {
+        target: 'https://tile.openstreetmap.org',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/tiles\/osm/, ''),
+      },
+      '/tiles/otm': {
+        target: 'https://tile.opentopomap.org',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/tiles\/otm/, ''),
+      },
+      '/tiles/olympus': {
+        target: 'https://maps.dcsolympus.com',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/tiles\/olympus/, '/maps'),
+      },
     },
   },
 })
