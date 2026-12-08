@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   DELIVERY_ICONS,
   SIDE_COLORS,
+  UNIT_ROLES,
+  unitGlyph,
   buildMapModel,
   etaIsEstimate,
   formatDuration,
@@ -153,6 +155,7 @@ describe('units and supply (advanced pilot and above)', () => {
         side: 'blue',
         kind: 'convoy',
         type: 'M-939',
+        role: 'light_vehicle',
         group: 'Convoi 1',
         lat: 36.1,
         lon: 36.2,
@@ -193,6 +196,8 @@ describe('units and supply (advanced pilot and above)', () => {
     expect(model.units[0]).toMatchObject({ side: 'blue', type: 'M-939', mgrs: '37S BA 0001 0002', route: [[36.1, 36.2], [36.2, 36.3]] })
     expect(model.units[1].mgrs).toBeNull()
     expect(model.units[1].detected).toBe(false)
+    expect(model.units[0].role).toBe('light_vehicle')
+    expect(model.units[1].role).toBeUndefined()
     expect(model.zones[0].mgrs).toBe('37S BA 1234 5678')
   })
 
@@ -569,5 +574,30 @@ describe('missionsOnMap', () => {
   it('reads a missing or malformed list as none', () => {
     expect(missionsOnMap({ missions: {} as never }, { zones: [] })).toEqual([])
     expect(missionsOnMap(null, { zones: [] })).toEqual([])
+  })
+})
+
+describe('unitGlyph', () => {
+  it('draws each family the mission writes with its own icon', () => {
+    const glyphs = UNIT_ROLES.map((role) => unitGlyph(role, 'garrison'))
+    expect(new Set(glyphs.map((g) => g.fa ?? g.svg)).size).toBe(UNIT_ROLES.length)
+    expect(unitGlyph('sam', 'garrison')).toEqual({ fa: 'fa-rocket' })
+    expect(unitGlyph('light_vehicle', 'convoy')).toEqual({ fa: 'fa-truck-pickup' })
+    expect(unitGlyph('infantry', 'garrison')).toEqual({ fa: 'fa-person-military-rifle' })
+    expect(unitGlyph('other', 'garrison')).toEqual({ fa: 'fa-crosshairs' })
+  })
+
+  it('draws a tank and a gun, which Font Awesome has not, as inline SVG in the current colour', () => {
+    for (const role of ['heavy_armor', 'aaa']) {
+      const svg = unitGlyph(role, 'garrison').svg ?? ''
+      expect(svg.startsWith('<svg')).toBe(true)
+      expect(svg).toContain('fill="currentColor"')
+    }
+  })
+
+  it('keeps the icon by kind for a unit written before the mission carried its family', () => {
+    expect(unitGlyph(undefined, 'convoy')).toEqual({ fa: 'fa-truck-moving' })
+    expect(unitGlyph(undefined, 'garrison')).toEqual({ fa: 'fa-crosshairs' })
+    expect(unitGlyph('a family not known yet', 'convoy')).toEqual({ fa: 'fa-truck-moving' })
   })
 })

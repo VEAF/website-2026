@@ -98,6 +98,7 @@ export type CampaignBullseye = CampaignPosition
 export interface CampaignUnit {
   side?: string
   kind?: string
+  role?: string // the unit's family (VMCT `unitRole`): sam, aaa, heavy_armor, light_vehicle, infantry, other
   type?: string
   group?: string
   lat: number
