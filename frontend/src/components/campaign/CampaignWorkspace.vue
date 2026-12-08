@@ -80,10 +80,6 @@ const map = ref<InstanceType<typeof CampaignMap> | null>(null)
 function focus(pos: LatLon) {
   map.value?.focus(pos)
 }
-// a pilot of the radio tool's SRS list: his aircraft, centred and ringed
-function locatePlayer(player: MapModel['players'][number]) {
-  map.value?.flash(player.pos, 11)
-}
 
 const cursor = ref<LatLon | null>(null)
 
@@ -248,12 +244,7 @@ const sides = computed(() =>
             @change="changeSettings"
             @close="settingsOpen = false"
           />
-          <RadioTool
-            v-if="auth.canSendRadio"
-            :server-name="data.server_name"
-            :players="model.players"
-            @locate="locatePlayer"
-          />
+          <RadioTool v-if="auth.canSendRadio" :server-name="data.server_name" />
         </div>
         <!-- reserved: the real-time switch of FEAT-CAMPAIGN-SITAC-REALTIME goes here -->
         <div class="flex items-center" data-testid="toolbar-realtime-slot"><slot name="realtime" /></div>

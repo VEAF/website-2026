@@ -1,7 +1,7 @@
 <script setup lang="ts">
-// The settings of the live radio once connected: coalition, the SRS pilots (follow one, find him on the map), the
-// radios (frequency, the mission's channels and the airfields in one list, guard, simultaneous transmission, volume,
-// a text-to-speech message on its frequency), the push-to-talk key. Shown by the radio page and by the campaign
+// The settings of the live radio once connected: coalition, the pilot followed, the radios (frequency, the
+// mission's channels and the airfields in one list, guard, simultaneous transmission, volume, a text-to-speech
+// message on its frequency), the push-to-talk key. Shown by the radio page and by the campaign
 // map's radio tool, on the same shared engine. The radios sit side by side as long as the width allows.
 import { computed, ref, watch } from 'vue'
 import RadioTts from '@/components/radio/RadioTts.vue'
@@ -16,13 +16,9 @@ const props = withDefaults(
     live: LiveRadio
     // The voices of the text-to-speech messages; the "Synthèse" button of each radio needs the server's name only
     voices?: RadioVoice[]
-    // The SRS pilots flying an aircraft of the campaign map (their ids): a plane icon, and the "find him" button.
-    // Null off the map (the radio page).
-    onMap?: Set<string> | null
   }>(),
-  { voices: () => [], onMap: null },
+  { voices: () => [] },
 )
-const emit = defineEmits<{ locate: [pilotId: string] }>()
 
 const coalitions = [
   { value: 0, label: 'Neutre' },
@@ -62,16 +58,20 @@ const {
 const isLive = computed(() => state.value === 'live')
 const ptt = computed(() => keyLabel(pttKey.value))
 
-// The pilots, by side: blue, red, then the others (the gateway sorts them so already within a side)
-const SIDE_ORDER: Record<number, number> = { 2: 0, 1: 1 }
-const sortedPilots = computed(() =>
-  [...pilots.value].sort((a, b) => (SIDE_ORDER[a.coalition] ?? 2) - (SIDE_ORDER[b.coalition] ?? 2)),
-)
-const followedName = computed(() => pilots.value.find((p) => p.id === following.value)?.name ?? 'ce pilote')
+// The pilots, by side: blue, red, then the others (the gateway sorts them so already)
+const pilotGroups = computed(() => {
+  const groups: { label: string; pilots: RadioPilot[] }[] = [
+    { label: 'Bleus', pilots: pilots.value.filter((p) => p.coalition === 2) },
+    { label: 'Rouges', pilots: pilots.value.filter((p) => p.coalition === 1) },
+    { label: 'Autres', pilots: pilots.value.filter((p) => p.coalition !== 1 && p.coalition !== 2) },
+  ]
+  return groups.filter((g) => g.pilots.length)
+})
 
-function coalitionDot(coalition: number): string {
-  return coalition === 2 ? 'bg-blue-500' : coalition === 1 ? 'bg-red-500' : 'bg-gray-400'
-}
+const followed = computed({
+  get: () => following.value ?? '',
+  set: (id: string) => (id ? live.follow(id) : live.unfollow()),
+})
 
 function pilotLabel(p: RadioPilot): string {
   return p.unit && p.unit !== p.name ? `${p.name} (${p.unit})` : p.name
@@ -217,70 +217,31 @@ function pickChannel(i: number, event: Event) {
     <template v-if="isLive">
       <div class="space-y-1" data-test="follow">
         <div class="flex flex-wrap items-center gap-2">
-          <span class="text-sm font-medium text-gray-700">
-            Pilotes dans SRS<template v-if="pilots.length"> ({{ pilots.length }})</template>
-          </span>
+          <label class="text-sm font-medium text-gray-700" for="live-follow">Suivre un pilote</label>
+          <select data-1p-ignore autocomplete="off"
+            id="live-follow"
+            v-model="followed"
+            class="input w-60"
+            :disabled="!pilots.length"
+            data-test="follow-select"
+          >
+            <option value="">{{ pilots.length ? 'Personne' : 'Aucun pilote dans SRS' }}</option>
+            <optgroup v-for="g in pilotGroups" :key="g.label" :label="g.label">
+              <option v-for="p in g.pilots" :key="p.id" :value="p.id">{{ pilotLabel(p) }}</option>
+            </optgroup>
+          </select>
           <button
             v-if="following !== null"
             type="button"
-            class="btn-secondary py-0.5 text-xs"
+            class="btn-secondary text-sm"
             data-test="unfollow"
             @click="live.unfollow()"
           >
             <i class="fa-solid fa-link-slash mr-1"></i>Ne plus suivre
           </button>
         </div>
-        <p v-if="!pilots.length" class="text-xs text-gray-500" data-test="no-pilot">Aucun pilote dans SRS.</p>
-        <ul
-          v-else
-          class="max-h-36 overflow-y-auto rounded border border-gray-200 text-sm"
-          :class="{ 'sm:columns-2 sm:gap-0': pilots.length > 6 }"
-          data-test="pilot-list"
-        >
-          <li
-            v-for="p in sortedPilots"
-            :key="p.id"
-            class="flex break-inside-avoid items-center gap-1.5 px-2 py-0.5"
-            :class="following === p.id ? 'bg-veaf-50' : 'hover:bg-gray-50'"
-            :data-test="`pilot-${p.id}`"
-          >
-            <span class="h-2 w-2 shrink-0 rounded-full" :class="coalitionDot(p.coalition)"></span>
-            <span class="truncate font-medium" :title="pilotLabel(p)">{{ p.name }}</span>
-            <i
-              v-if="onMap?.has(p.id)"
-              class="fa-solid fa-plane text-xs text-veaf-600"
-              title="En vol sur la carte"
-              :data-test="`on-map-${p.id}`"
-            ></i>
-            <span class="truncate text-xs text-gray-500">{{ p.unit }}</span>
-            <span class="ml-auto flex shrink-0 items-center gap-0.5">
-              <button
-                v-if="onMap?.has(p.id)"
-                type="button"
-                class="pilot-action"
-                title="Le retrouver sur la carte"
-                :data-test="`locate-${p.id}`"
-                @click="emit('locate', p.id)"
-              >
-                <i class="fa-solid fa-location-crosshairs"></i>
-              </button>
-              <button
-                type="button"
-                class="pilot-action"
-                :class="{ '!text-veaf-700': following === p.id }"
-                :title="following === p.id ? 'Ne plus suivre' : 'Suivre : les radios prennent ses fréquences'"
-                :aria-pressed="following === p.id"
-                :data-test="`follow-${p.id}`"
-                @click="following === p.id ? live.unfollow() : live.follow(p.id)"
-              >
-                <i class="fa-solid" :class="following === p.id ? 'fa-link' : 'fa-headset'"></i>
-              </button>
-            </span>
-          </li>
-        </ul>
         <p v-if="following !== null" class="text-xs text-gray-500" data-test="following-hint">
-          Les radios prennent les fréquences de {{ followedName }} et suivent ses changements. Changer une radio à la
-          main arrête le suivi.
+          Les radios prennent ses fréquences et suivent ses changements. Changer une radio à la main arrête le suivi.
         </p>
         <p v-if="followLost" class="text-xs text-amber-800" data-test="follow-lost">{{ followLost }}</p>
       </div>
@@ -540,8 +501,5 @@ function pickChannel(i: number, event: Event) {
   display: grid;
   gap: 0.5rem;
   grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
-}
-.pilot-action {
-  @apply flex h-6 w-6 items-center justify-center rounded text-xs text-gray-400 hover:bg-gray-200 hover:text-gray-800;
 }
 </style>

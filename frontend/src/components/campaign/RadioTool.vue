@@ -13,15 +13,9 @@ import { useSharedLiveRadio } from '@/composables/useSharedLiveRadio'
 import { useToast } from '@/composables/useToast'
 import { liveRadioSupported } from '@/utils/liveRadio'
 import type { RadioServer, RadioVoice } from '@/types/radio'
-import { pilotNamed } from '@/utils/radioChannels'
-import type { MapModel } from '@/utils/campaign'
 
-type MapPlayer = MapModel['players'][number]
-
-// The campaign's DCS server, as the bot names it; `players`: the aircraft of the map flown by players
-const props = withDefaults(defineProps<{ serverName: string | null; players?: MapPlayer[] }>(), { players: () => [] })
-// A pilot of the SRS list to find on the map: his aircraft
-const emit = defineEmits<{ locate: [player: MapPlayer] }>()
+// The campaign's DCS server, as the bot names it
+const props = defineProps<{ serverName: string | null }>()
 
 const { t } = useCampaignMessages()
 const toast = useToast()
@@ -66,22 +60,6 @@ const server = computed(() => servers.value.find((s) => s.name === props.serverN
 const isLive = computed(() => state.value === 'live')
 // The radio is open on another server (picked on the radio page)
 const elsewhere = computed(() => liveServer.value !== null && liveServer.value !== props.serverName)
-
-// The SRS pilot of each aircraft of the map, by the player's name (neither SRS nor the map carries the unit's id)
-const aircraftOf = computed(() => {
-  const found = new Map<string, MapPlayer>()
-  if (!isLive.value || elsewhere.value) return found
-  for (const player of props.players) {
-    const pilot = pilotNamed(live.pilots.value, player.name, player.side)
-    if (pilot) found.set(pilot.id, player)
-  }
-  return found
-})
-const onMap = computed(() => new Set(aircraftOf.value.keys()))
-function locate(pilotId: string) {
-  const player = aircraftOf.value.get(pilotId)
-  if (player) emit('locate', player)
-}
 
 async function load() {
   if (loaded.value || loading.value) return
@@ -190,7 +168,7 @@ function connect() {
           <span class="text-gray-500">{{ server.label }} (SRS {{ server.srs_port }})</span>
         </div>
 
-        <RadioTuning :live="live" :voices="voices" :on-map="onMap" @locate="locate" />
+        <RadioTuning :live="live" :voices="voices" />
       </template>
     </div>
   </div>

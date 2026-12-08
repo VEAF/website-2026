@@ -33,7 +33,7 @@ const MapStub = {
   name: 'CampaignMap',
   props: ['sitac', 'fullscreen', 'tool', 'rulerPoints', 'markpoints', 'coordFormat', 'unit', 'radioReady'],
   emits: ['cursor', 'mapClick', 'markpointClick', 'radioTarget'],
-  methods: { focus: vi.fn(), flash: vi.fn() },
+  methods: { focus: vi.fn() },
   template: '<div class="map-stub" />',
 }
 
@@ -89,20 +89,6 @@ describe('CampaignWorkspace radio shortcuts', () => {
     expect(live.setRadio).toHaveBeenCalledWith(0, 118.05, 'AM')
     expect(toast.success).toHaveBeenCalledWith('Radio 1 : Hama (VHF), 118.050 AM.')
     expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining('Incirlik'))
-    wrapper.unmount()
-  })
-
-  it('centres the map on the aircraft of a pilot picked in the radio tool, and rings it', async () => {
-    // GIVEN
-    const wrapper = await mountWorkspace()
-    const player = { name: 'Zip', unit: 'F-16C_50', color: '#00f', pos: [36.5, 36.9], side: 'blue', unitName: null }
-
-    // WHEN the radio tool asks for a pilot's aircraft
-    wrapper.findComponent({ name: 'RadioTool' }).vm.$emit('locate', player)
-    await flushPromises()
-
-    // THEN
-    expect(MapStub.methods.flash).toHaveBeenCalledWith([36.5, 36.9], 11)
     wrapper.unmount()
   })
 })

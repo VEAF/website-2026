@@ -39,7 +39,7 @@ const live = {
   pttKey: ref('Space'),
   pttCapture: ref(false),
   setPttKey: vi.fn(() => null),
-  pilots: ref<Record<string, unknown>[]>([]),
+  pilots: ref([]),
   following: ref<string | null>(null),
   followLost: ref<string | null>(null),
   follow: vi.fn(),
@@ -77,17 +77,14 @@ function supportedBrowser() {
   vi.stubGlobal('navigator', { ...navigator, mediaDevices: { getUserMedia: vi.fn() } })
 }
 
-// An aircraft of the map flown by a player
-const ZIP = { name: 'Zip', unit: 'F-16C_50', color: '#00f', pos: [36.5, 36.9] as [number, number], side: 'blue', unitName: 'Viper 1-1' }
-
-async function tool(serverName: string | null = FOOTHOLD, players: (typeof ZIP)[] = []) {
-  const wrapper = mount(RadioTool, { props: { serverName, players }, attachTo: document.body })
+async function tool(serverName: string | null = FOOTHOLD) {
+  const wrapper = mount(RadioTool, { props: { serverName }, attachTo: document.body })
   await flushPromises()
   return wrapper
 }
 
-async function opened(serverName: string | null = FOOTHOLD, players: (typeof ZIP)[] = []) {
-  const wrapper = await tool(serverName, players)
+async function opened(serverName: string | null = FOOTHOLD) {
+  const wrapper = await tool(serverName)
   await wrapper.find('[data-testid="tool-radio"]').trigger('click')
   await flushPromises()
   return wrapper
@@ -103,7 +100,6 @@ describe('RadioTool', () => {
     live.hello.value = null
     live.txRadio.value = null
     live.pttKey.value = 'Space'
-    live.pilots.value = []
     live.coalition.value = 0
     live.radios.splice(1)
   })
@@ -199,37 +195,6 @@ describe('RadioTool', () => {
       voice: null,
     })
     expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('124.000 FM'))
-  })
-
-  it('marks the SRS pilots flying on the map, and finds one on the map', async () => {
-    // GIVEN Zip in SRS and on the map, Ivan in SRS only
-    live.state.value = 'live'
-    live.server.value = FOOTHOLD
-    live.pilots.value = [
-      { id: 'z', name: 'Zip', coalition: 2, unit: 'F-16C_50', radios: [] },
-      { id: 'i', name: 'Ivan', coalition: 1, unit: 'Su-27', radios: [] },
-    ]
-    const wrapper = await opened(FOOTHOLD, [ZIP])
-
-    // THEN only Zip has the plane and the button
-    expect(wrapper.find('[data-test="on-map-z"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="on-map-i"]').exists()).toBe(false)
-    expect(wrapper.find('[data-test="locate-i"]').exists()).toBe(false)
-
-    // WHEN his button is clicked
-    await wrapper.find('[data-test="locate-z"]').trigger('click')
-
-    // THEN the tool asks for his aircraft
-    expect(wrapper.emitted('locate')).toEqual([[ZIP]])
-  })
-
-  it('marks no pilot on the map while the radio listens to another server', async () => {
-    live.state.value = 'live'
-    live.server.value = 'VEAF - Privé 1'
-    live.pilots.value = [{ id: 'z', name: 'Zip', coalition: 2, unit: 'F-16C_50', radios: [] }]
-    const wrapper = await opened(FOOTHOLD, [ZIP])
-
-    expect(wrapper.find('[data-test="on-map-z"]').exists()).toBe(false)
   })
 
   it('grows wider with the radios, up to the window', async () => {

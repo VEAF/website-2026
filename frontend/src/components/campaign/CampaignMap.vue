@@ -611,36 +611,9 @@ watch(
 function focus(pos: [number, number], minZoom = 10) {
   map?.setView(pos, Math.max(map.getZoom(), minZoom))
 }
-
-// The ring that points out an aircraft for a few seconds (the radio tool's "find him on the map"); one at a time
-const FLASH_MS = 4000
-let flashRing: L.CircleMarker | null = null
-let flashTimer: ReturnType<typeof setTimeout> | null = null
-function clearFlash() {
-  if (flashTimer) clearTimeout(flashTimer)
-  flashTimer = null
-  flashRing?.remove()
-  flashRing = null
-}
-/** Centres the map on `pos` like `focus`, and rings it for a few seconds. */
-function flash(pos: [number, number], minZoom = 10) {
-  if (!map) return
-  focus(pos, minZoom)
-  clearFlash()
-  flashRing = L.circleMarker(pos, {
-    radius: 24,
-    color: '#facc15',
-    weight: 4,
-    fill: false,
-    interactive: false,
-    className: 'map-flash',
-  }).addTo(map)
-  flashTimer = setTimeout(clearFlash, FLASH_MS)
-}
-defineExpose({ focus, flash })
+defineExpose({ focus })
 
 onBeforeUnmount(() => {
-  clearFlash()
   resizeObserver?.disconnect()
   if (copiedTimer) clearTimeout(copiedTimer)
   closing = true
@@ -698,15 +671,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style>
-/* the ring of `flash`: it blinks, then goes */
-.map-flash {
-  animation: map-flash 0.8s ease-in-out 5;
-}
-@keyframes map-flash {
-  50% {
-    stroke-opacity: 0.15;
-  }
-}
 .campaign-map {
   height: 70vh;
   min-height: 420px;

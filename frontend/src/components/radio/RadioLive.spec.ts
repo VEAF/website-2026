@@ -282,29 +282,23 @@ describe('RadioLive while live', () => {
     expect(live.pttCapture.value).toBe(false)
   })
 
-  it('lists the pilots by side, and follows the one picked', async () => {
+  it('offers the pilots by side, and follows the one picked', async () => {
     const wrapper = livePage()
     live.pilots.value = [
-      { id: 'r', name: 'Ivan', coalition: 1, unit: 'Su-27', radios: [] },
       { id: 'b', name: 'Zip', coalition: 2, unit: 'F-16C_50', radios: [] },
+      { id: 'r', name: 'Ivan', coalition: 1, unit: 'Su-27', radios: [] },
     ]
     await wrapper.vm.$nextTick()
 
-    // blue first; off the map, no plane and no "find him" button
-    const names = wrapper.findAll('[data-test="pilot-list"] li').map((li) => li.attributes('data-test'))
-    expect(names).toEqual(['pilot-b', 'pilot-r'])
-    expect(wrapper.find('[data-test="on-map-b"]').exists()).toBe(false)
-    expect(wrapper.find('[data-test="locate-b"]').exists()).toBe(false)
-
-    await wrapper.find('[data-test="follow-r"]').trigger('click')
+    const groups = wrapper.findAll('[data-test="follow-select"] optgroup').map((g) => g.attributes('label'))
+    expect(groups).toEqual(['Bleus', 'Rouges'])
+    await wrapper.find('[data-test="follow-select"]').setValue('r')
     expect(live.follow).toHaveBeenCalledWith('r')
 
     live.following.value = 'r'
     await wrapper.vm.$nextTick()
-    expect(wrapper.find('[data-test="following-hint"]').text()).toContain('Ivan')
-    await wrapper.find('[data-test="follow-r"]').trigger('click')
     await wrapper.find('[data-test="unfollow"]').trigger('click')
-    expect(live.unfollow).toHaveBeenCalledTimes(2)
+    expect(live.unfollow).toHaveBeenCalled()
   })
 
   it('sends a text-to-speech message on one radio from the radio page', async () => {
