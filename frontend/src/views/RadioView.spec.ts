@@ -9,6 +9,7 @@ vi.mock('@/api/radio', () => ({
   sendRadioMessage: vi.fn(),
   openLiveRadio: vi.fn(),
   getRadioAirbases: vi.fn(async () => []),
+  getRadioChannels: vi.fn(async () => ({ server_name: 'x', theatre: null, seq: null, channels: [] })),
 }))
 const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }
 vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))

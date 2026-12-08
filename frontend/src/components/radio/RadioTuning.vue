@@ -1,12 +1,13 @@
 <script setup lang="ts">
-// The settings of the live radio once connected: coalition, the pilot followed, the radios (frequency, airfield
-// presets, guard, simultaneous transmission, volume), the push-to-talk key. Shown by the radio page and by the
+// The settings of the live radio once connected: coalition, the pilot followed, the radios (frequency, the
+// mission's channels and the airfields in one list, guard, simultaneous transmission, volume), the push-to-talk key. Shown by the radio page and by the
 // campaign map's radio tool, on the same shared engine.
 import { computed } from 'vue'
 import { OLD_GATEWAY, keyLabel } from '@/composables/useLiveRadio'
 import { talkProblem } from '@/composables/useRadioHotkeys'
 import type { LiveRadio } from '@/composables/useSharedLiveRadio'
-import type { RadioPilot } from '@/types/radio'
+import type { Modulation, RadioPilot } from '@/types/radio'
+import { channelAt, channelsFor, groupChannels } from '@/utils/radioChannels'
 
 const props = defineProps<{ live: LiveRadio }>()
 
@@ -41,6 +42,8 @@ const {
   followLost,
   airbases,
   airbasesError,
+  channels,
+  channelsError,
 } = live
 
 const isLive = computed(() => state.value === 'live')
@@ -97,14 +100,55 @@ function transmitting(i: number): boolean {
   return txRadio.value !== null && (txMask.value & (1 << i)) !== 0
 }
 
-// An airfield's VHF frequency picked from the list: the radio takes it (AM), then the list shows its title again
-function pickPreset(i: number, event: Event) {
+// The "Canal" list of each radio: the mission's channels of the coalition chosen, by heading, then the airfields'
+// VHF (DCS's frequencies). Each entry a key, its frequency and modulation.
+interface ChannelOption {
+  key: string
+  label: string
+  freq: number
+  modulation: Modulation
+}
+const channelGroups = computed(() => {
+  const groups: { label: string; options: ChannelOption[] }[] = groupChannels(
+    channelsFor(channels.value, coalition.value),
+  ).map((g) => ({
+    label: g.label,
+    options: g.channels.map((c, j) => ({
+      key: `${g.kind}-${j}`,
+      label: `${c.name} ${c.freq_mhz.toFixed(3)} ${c.modulation}`,
+      freq: c.freq_mhz,
+      modulation: c.modulation,
+    })),
+  }))
+  const vhf = airbases.value.flatMap((a) =>
+    a.vhf_mhz.map((mhz) => ({
+      key: `dcs-${a.name}-${mhz}`,
+      label: `${a.name} ${mhz.toFixed(3)}`,
+      freq: mhz,
+      modulation: 'AM' as Modulation,
+    })),
+  )
+  if (vhf.length) groups.push({ label: 'Aérodromes (VHF de DCS)', options: vhf })
+  return groups
+})
+const channelOptions = computed(() => new Map(channelGroups.value.flatMap((g) => g.options.map((o) => [o.key, o]))))
+
+// The name of the mission's channel a radio is on, "Manuel" for another frequency; nothing when the mission
+// publishes no channel
+function channelLabel(i: number): string | null {
+  if (!channels.value.length) return null
+  return channelAt(channels.value, radios[i].freq_mhz, radios[i].modulation)?.name ?? 'Manuel'
+}
+
+// A channel picked from the list: the radio takes its frequency and modulation, then the list shows its title again;
+// "Appliquer" sends it, as for a frequency typed by hand
+function pickChannel(i: number, event: Event) {
   const select = event.target as HTMLSelectElement
-  const mhz = Number(select.value)
+  const option = channelOptions.value.get(select.value)
   select.value = ''
-  if (!Number.isFinite(mhz) || mhz <= 0) return
-  radios[i].freq_mhz = mhz
-  radios[i].modulation = 'AM'
+  if (!option) return
+  radios[i].freq_mhz = option.freq
+  radios[i].modulation = option.modulation
 }
 </script>
 
@@ -216,19 +260,24 @@ function pickPreset(i: number, event: Event) {
             <option value="FM">FM</option>
           </select>
           <select data-1p-ignore autocomplete="off"
-            v-if="airbases.length"
+            v-if="channelGroups.length"
             class="input w-36"
-            :aria-label="`Fréquence d'un aérodrome pour la radio ${i + 1}`"
+            :aria-label="`Canal de la radio ${i + 1}`"
             :data-test="`preset-${i}`"
-            @change="pickPreset(i, $event)"
+            @change="pickChannel(i, $event)"
           >
-            <option value="">Aérodromes (VHF)</option>
-            <template v-for="a in airbases" :key="a.name">
-              <option v-for="mhz in a.vhf_mhz" :key="`${a.name}-${mhz}`" :value="mhz">
-                {{ a.name }} {{ mhz.toFixed(3) }}
-              </option>
-            </template>
+            <option value="">Canal</option>
+            <optgroup v-for="g in channelGroups" :key="g.label" :label="g.label">
+              <option v-for="o in g.options" :key="o.key" :value="o.key">{{ o.label }}</option>
+            </optgroup>
           </select>
+          <span
+            v-if="channelLabel(i)"
+            class="text-xs"
+            :class="channelLabel(i) === 'Manuel' ? 'text-gray-400' : 'font-medium text-veaf-700'"
+            :data-test="`channel-${i}`"
+            >{{ channelLabel(i) }}</span
+          >
           <button
             type="button"
             class="btn-secondary text-sm select-none"
@@ -338,6 +387,10 @@ function pickPreset(i: number, event: Event) {
         </div>
       </div>
 
+      <p v-if="channelsError" class="text-xs text-gray-500" data-test="channels-error">{{ channelsError }}</p>
+      <p v-else-if="!channels.length" class="text-xs text-gray-500" data-test="no-channels">
+        Pas de canaux publiés par cette mission : fréquences à la main, ou aérodromes (VHF de DCS).
+      </p>
       <p v-if="airbasesError" class="text-xs text-gray-500" data-test="airbases-error">{{ airbasesError }}</p>
       <p v-if="txDenied" class="text-sm text-red-700" data-test="tx-denied">{{ txDenied }}</p>
 

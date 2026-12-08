@@ -117,6 +117,27 @@ export interface RadioPilot {
   radios: RadioPilotRadio[]
 }
 
+// A named channel of the running mission's radio plan (VEAF scripts, through DCSServerBot)
+export interface RadioChannel {
+  // blue, red, neutral, or all (both sides)
+  side: string
+  // airfield, support, carrier, jtac, flight, beacon, other
+  kind: string
+  name: string
+  // The kneeboard's title (TACAN included)
+  title: string
+  freq_mhz: number
+  modulation: Modulation
+}
+
+export interface RadioChannelList {
+  server_name: string
+  theatre: string | null
+  // The mission's counter, +1 at each list it sends; null when it sent none
+  seq: number | null
+  channels: RadioChannel[]
+}
+
 // An airfield of the running mission with its VHF frequencies (AM), DCS's ATC defaults
 export interface RadioAirbase {
   name: string

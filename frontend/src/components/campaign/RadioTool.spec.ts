@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import type { RadioChannel } from '@/types/radio'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive, ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -42,6 +43,8 @@ const live = {
   unfollow: vi.fn(),
   airbases: ref([]),
   airbasesError: ref<string | null>(null),
+  channels: ref<RadioChannel[]>([]),
+  channelsError: ref<string | null>(null),
   connect: vi.fn(),
   disconnect: vi.fn(),
   tune: vi.fn(),
