@@ -11,6 +11,9 @@ dcsbot_stats_cache = TTLCache(maxsize=500, ttl=300)  # 5 min
 # Campaign map: the bot's plugin refreshes its read once a minute; failures are never cached
 campaign_sitac_cache = TTLCache(maxsize=50, ttl=30)  # 30 s, one entry per (campaign, view)
 campaign_list_cache = TTLCache(maxsize=1, ttl=60)  # 1 min
+# Airfield frequencies of the running mission, for the live radio's presets: they change with the mission only;
+# failures are never cached
+radio_airbases_cache = TTLCache(maxsize=20, ttl=15)  # 15 s, one entry per server
 discord_oauth_states = TTLCache(maxsize=1000, ttl=300)  # 5 min
 discord_voice_cache: dict = {}  # Real-time updates from Gateway bot, no TTL needed
 

@@ -5,7 +5,14 @@ from urllib.parse import urlparse
 import httpx
 
 from app.config import settings
-from app.utils.cache import cached, campaign_list_cache, campaign_sitac_cache, dcsbot_cache, dcsbot_stats_cache
+from app.utils.cache import (
+    cached,
+    campaign_list_cache,
+    campaign_sitac_cache,
+    dcsbot_cache,
+    dcsbot_stats_cache,
+    radio_airbases_cache,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +56,32 @@ async def get_servers() -> list[dict] | None:
     except Exception:
         logger.exception("Failed to fetch DCSServerBot servers")
         return None
+
+
+async def get_airbases(server_name: str) -> list | None:
+    """The airfields of the server's running mission (`GET /serverapi/airbases`), [] without a mission.
+
+    None when the bot is unreachable, does not know the server or answers something else: never cached, so the
+    next call asks again.
+    """
+    if server_name in radio_airbases_cache:
+        return radio_airbases_cache[server_name]
+    try:
+        async with _client() as client:
+            resp = await client.get(
+                f"{settings.API_DCSSERVERBOT_URL}/serverapi/airbases", params={"server_name": server_name}
+            )
+            resp.raise_for_status()
+            data = resp.json()
+    except Exception as exc:
+        logger.warning("DCSServerBot /airbases for %s failed: %r", server_name, exc)
+        return None
+    airbases = data.get("airbases") if isinstance(data, dict) else None
+    if not isinstance(airbases, list):
+        logger.warning("DCSServerBot /airbases for %s: unexpected answer", server_name)
+        return None
+    radio_airbases_cache[server_name] = airbases
+    return airbases
 
 
 @cached(dcsbot_cache)
