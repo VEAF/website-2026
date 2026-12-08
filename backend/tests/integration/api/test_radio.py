@@ -906,6 +906,8 @@ def airbases():
 
     async def fake(server_name: str):
         state["asked"].append(server_name)
+        if isinstance(state["answer"], Exception):
+            raise state["answer"]
         return state["answer"]
 
     with patch.object(radio_presets, "airbase_presets", new=fake):
@@ -960,6 +962,21 @@ async def test_airbases_unavailable_is_a_503(client: AsyncClient, db_session: As
     assert resp.json()["detail"] == radio_api.AIRBASES_DOWN
 
 
+async def test_airbases_of_a_server_the_bot_does_not_know_is_a_404(
+    client: AsyncClient, db_session: AsyncSession, airbases
+):
+    # GIVEN
+    user = await _radio_user(db_session)
+    airbases["answer"] = dcsbot_service.UnknownServerError(PRIVATE_1)
+
+    # WHEN
+    resp = await client.get("/api/radio/airbases", params={"server_name": PRIVATE_1}, headers=_auth(user))
+
+    # THEN
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == radio_api.BOT_UNKNOWN_SERVER
+
+
 async def test_airbases_needs_a_server_name(client: AsyncClient, db_session: AsyncSession, airbases):
     # GIVEN
     user = await _radio_user(db_session)
@@ -989,6 +1006,8 @@ def channels():
 
     async def fake(server_name: str):
         state["asked"].append(server_name)
+        if isinstance(state["answer"], Exception):
+            raise state["answer"]
         return state["answer"]
 
     with patch.object(radio_presets, "mission_presets", new=fake):
@@ -1067,6 +1086,21 @@ async def test_presets_unavailable_is_a_503(client: AsyncClient, db_session: Asy
     # THEN
     assert resp.status_code == 503
     assert resp.json()["detail"] == radio_api.CHANNELS_DOWN
+
+
+async def test_presets_of_a_server_the_bot_does_not_know_is_a_404(
+    client: AsyncClient, db_session: AsyncSession, channels
+):
+    # GIVEN
+    user = await _radio_user(db_session)
+    channels["answer"] = dcsbot_service.UnknownServerError(PRIVATE_1)
+
+    # WHEN
+    resp = await client.get("/api/radio/presets", params={"server_name": PRIVATE_1}, headers=_auth(user))
+
+    # THEN
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == radio_api.BOT_UNKNOWN_SERVER
 
 
 async def test_presets_needs_a_server_name(client: AsyncClient, db_session: AsyncSession, channels):
