@@ -4,7 +4,12 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { AxiosError, AxiosHeaders } from 'axios'
 import RadioView from '@/views/RadioView.vue'
 
-vi.mock('@/api/radio', () => ({ getRadioServers: vi.fn(), sendRadioMessage: vi.fn() }))
+vi.mock('@/api/radio', () => ({
+  getRadioServers: vi.fn(),
+  sendRadioMessage: vi.fn(),
+  openLiveRadio: vi.fn(),
+  getRadioAirbases: vi.fn(async () => []),
+}))
 const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }
 vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
 const auth = { user: { id: 1 } as object | null, canSendRadio: true, isAdmin: false }
@@ -12,6 +17,7 @@ vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
 const route = { query: {} as Record<string, string> }
 vi.mock('vue-router', () => ({ useRoute: () => route }))
 import { getRadioServers, sendRadioMessage } from '@/api/radio'
+import { useSharedLiveRadio } from '@/composables/useSharedLiveRadio'
 
 const PRIVATE_1 = 'VEAF (www.veaf.org) [fr] - Privé 1'
 const SERVERS = {
@@ -178,6 +184,19 @@ describe('RadioView', () => {
       route.query = { server: 'VEAF - Public' }
 
       expect(picked(await page())).toBe('VEAF - Public')
+    })
+
+    it('keeps the server the live radio listens to (coming from a campaign map), so it stays connected', async () => {
+      vi.mocked(getRadioServers).mockResolvedValue(TWO)
+      route.query = { server: PRIVATE_1 }
+      const live = useSharedLiveRadio()
+      live.server.value = 'VEAF - Public'
+      try {
+        expect(picked(await page())).toBe('VEAF - Public')
+        expect(live.server.value).toBe('VEAF - Public')
+      } finally {
+        live.server.value = null
+      }
     })
 
     it('ignores an unknown server without an error', async () => {

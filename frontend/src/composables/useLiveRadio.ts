@@ -2,10 +2,10 @@
 // The site's backend hands out a single-use ticket; the browser opens `ws_path` on the site's origin and sends
 // the ticket as its first message
 // (nginx forwards it to the gateway). Protocol: gateway API.md, "client web".
-import { onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import axios from 'axios'
-import { openLiveRadio } from '@/api/radio'
-import type { LiveRadioSetting, Modulation } from '@/types/radio'
+import { getRadioAirbases, openLiveRadio } from '@/api/radio'
+import type { LiveRadioSetting, Modulation, RadioAirbase, RadioPilot } from '@/types/radio'
 import {
   CLOSE_EXPIRED,
   CLOSE_REASONS,
@@ -43,7 +43,8 @@ export interface LiveHello {
   max_tx_s: number
   // Frequencies in one transmission; older gateways do not send it
   max_tx_frequencies?: number
-  // 2: guard watch, transmission on several radios and on the guard (type 2 frames); absent on older gateways
+  // 2: guard watch, transmission on several radios and on the guard (type 2 frames); 3: the `pilots` list too;
+  // absent on older gateways
   protocol?: number
   tx_per_minute: number
   connected: boolean
@@ -61,6 +62,9 @@ export interface LiveRadioDeps {
   createSocket?: (url: string) => WebSocket
   createAudio?: () => LiveAudio
   now?: () => number
+  loadAirbases?: (serverName: string) => Promise<RadioAirbase[]>
+  // false: the engine outlives the component that created it (the shared engine of the radio page and the map)
+  disconnectOnUnmount?: boolean
 }
 
 // How long a radio shows its speaker after the last frame
@@ -73,6 +77,60 @@ export const OLD_GATEWAY = "La passerelle n'a pas encore la veille de la garde n
 export const EFFECTS_KEY = 'veaf.liveRadio.effects'
 export const AGC_KEY = 'veaf.liveRadio.agc'
 export const ECHO_KEY = 'veaf.liveRadio.echo'
+// Push-to-talk key (`KeyboardEvent.code`), chosen by the user
+export const PTT_KEY = 'veaf.liveRadio.ptt'
+export const DEFAULT_PTT_KEY = 'Space'
+// The airfields' frequencies only change with the mission
+const AIRBASES_REFRESH_MS = 60_000
+const PILOT_GONE = (name: string) => `${name} n'est plus dans SRS : suivi arrêté.`
+
+// Keys push-to-talk may not take: 1 to 0 select the radios, Escape leaves the map tools, Tab moves the focus, the
+// system key opens the system's menus
+export function validPttKey(code: string): boolean {
+  return !!code && !/^Digit\d$/.test(code) && !['Escape', 'Tab', 'MetaLeft', 'MetaRight', 'OSLeft', 'OSRight'].includes(code)
+}
+
+const KEY_NAMES: Record<string, string> = {
+  Space: 'Espace',
+  ShiftLeft: 'Maj gauche',
+  ShiftRight: 'Maj droite',
+  ControlLeft: 'Ctrl gauche',
+  ControlRight: 'Ctrl droite',
+  AltLeft: 'Alt',
+  AltRight: 'Alt Gr',
+  CapsLock: 'Verr. maj',
+  Enter: 'Entrée',
+  Backspace: 'Retour arrière',
+  Insert: 'Inser',
+  Delete: 'Suppr',
+  Home: 'Début',
+  End: 'Fin',
+  PageUp: 'Page préc.',
+  PageDown: 'Page suiv.',
+  ArrowUp: 'Flèche haut',
+  ArrowDown: 'Flèche bas',
+  ArrowLeft: 'Flèche gauche',
+  ArrowRight: 'Flèche droite',
+  Backquote: '²',
+}
+
+// A key's name as the user reads it on the keyboard (`KeyA` is A, `Numpad5` is "Pavé num. 5")
+export function keyLabel(code: string): string {
+  if (KEY_NAMES[code]) return KEY_NAMES[code]
+  const m = /^(?:Key|Digit)(.)$/.exec(code)
+  if (m) return m[1]
+  if (code.startsWith('Numpad')) return `Pavé num. ${code.slice(6)}`
+  return code
+}
+
+function storedPttKey(): string {
+  try {
+    const value = localStorage.getItem(PTT_KEY)
+    return value && validPttKey(value) ? value : DEFAULT_PTT_KEY
+  } catch {
+    return DEFAULT_PTT_KEY
+  }
+}
 
 // On unless the listener turned it off (SRS has both on by default)
 function stored(key: string, byDefault = true): boolean {
@@ -96,6 +154,7 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
   const createSocket = deps.createSocket ?? ((url: string) => new WebSocket(url))
   const createAudio = deps.createAudio ?? (() => new WebAudioRadio())
   const now = deps.now ?? (() => performance.now())
+  const loadAirbases = deps.loadAirbases ?? getRadioAirbases
 
   const state = ref<LiveState>('idle')
   const error = ref<string | null>(null)
@@ -137,6 +196,16 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
     store(ECHO_KEY, on)
     switchEcho(on)
   })
+  // Push-to-talk key, and whether the next key pressed becomes it
+  const pttKey = ref(storedPttKey())
+  const pttCapture = ref(false)
+  // Pilots the gateway lists (protocol 3), the one followed, and the name of a followed pilot who left SRS
+  const pilots = ref<RadioPilot[]>([])
+  const following = ref<string | null>(null)
+  const followLost = ref<string | null>(null)
+  // VHF frequencies of the airfields of the session's server
+  const airbases = ref<RadioAirbase[]>([])
+  const airbasesError = ref<string | null>(null)
 
   const speakers = new Map<number, string>()
   const speakingUntil: number[] = []
@@ -150,6 +219,13 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
   // Bumped by every press: a press that waited for the microphone checks it is still the current one
   let press = 0
   let timer: ReturnType<typeof setInterval> | null = null
+  let airbasesTimer: ReturnType<typeof setInterval> | null = null
+  // Radios as the followed pilot set them last (to tell his changes from the user's), and his settings already applied
+  let followSignature = ''
+  let followApplied = ''
+  // The followed pilot changed while the user was talking: applied once the transmission ends
+  let followPending = false
+  let lastFollowedName: string | null = null
 
   function newChannel(freq: number | null): LiveRadioChannel {
     return {
@@ -281,6 +357,124 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
     return true
   }
 
+  // The page's settings differ from what the gateway applied
+  const dirty = computed(
+    () =>
+      tunedCoalition.value !== coalition.value ||
+      tuned.value.length !== radios.length ||
+      radios.some(
+        (r, i) =>
+          Math.abs((r.freq_mhz ?? 0) - tuned.value[i].freq_mhz) > 0.0005 ||
+          r.modulation !== tuned.value[i].modulation ||
+          (r.guard ? guardFrequency(r) : null) !== (tuned.value[i].guard_mhz ?? null),
+      ),
+  )
+
+  // --- push-to-talk key
+
+  // The key pressed while `pttCapture` is on: null when taken, else why not
+  function setPttKey(code: string): string | null {
+    if (!validPttKey(code)) return `La touche ${keyLabel(code)} est déjà prise (1 à 0 : choix de la radio).`
+    pttKey.value = code
+    try {
+      localStorage.setItem(PTT_KEY, code)
+    } catch {
+      // Private browsing or storage full: the choice lasts for the page only
+    }
+    return null
+  }
+
+  // --- following a pilot: the web radios take his frequencies, and follow his changes until the user tunes by hand
+
+  function radioSignature(): string {
+    return radios.map((r) => `${r.freq_mhz}/${r.modulation}/${r.guard}`).join('|') + `#${radios.length}`
+  }
+
+  // His AM and FM radios, in his order, as many as the gateway allows
+  function pilotRadios(pilot: RadioPilot) {
+    return pilot.radios
+      .filter((r) => r.modulation === 'AM' || r.modulation === 'FM')
+      .slice(0, hello.value?.max_radios ?? 10)
+  }
+
+  function applyPilot(pilot: RadioPilot) {
+    const wanted = pilotRadios(pilot)
+    if (!wanted.length) return
+    // The gateway freezes a transmission's frequencies: the change waits for its end
+    if (txRadio.value !== null) {
+      followPending = true
+      return
+    }
+    followPending = false
+    followApplied = JSON.stringify(wanted)
+    radios.splice(wanted.length)
+    speakingUntil.splice(wanted.length)
+    wanted.forEach((w, i) => {
+      if (i >= radios.length) radios.push(newChannel(null))
+      const r = radios[i]
+      r.freq_mhz = w.freq_mhz
+      r.modulation = w.modulation as Modulation
+      // His guard watch, if the gateway can do it (the band's guard, as on any radio of the page)
+      r.guard = w.guard_mhz !== null && w.modulation === 'AM' && multiTx()
+      r.simul = false
+    })
+    if (selected.value >= radios.length) selected.value = 0
+    followSignature = radioSignature()
+    tune()
+  }
+
+  function follow(id: string) {
+    const pilot = pilots.value.find((p) => p.id === id)
+    if (!pilot || state.value !== 'live') return
+    following.value = id
+    lastFollowedName = pilot.name
+    followLost.value = null
+    followApplied = ''
+    // His side's frequencies: the web client listens as his coalition
+    if (pilot.coalition === 1 || pilot.coalition === 2) coalition.value = pilot.coalition
+    applyPilot(pilot)
+  }
+
+  function unfollow() {
+    following.value = null
+    followPending = false
+  }
+
+  function onPilots(list: RadioPilot[]) {
+    pilots.value = list
+    if (following.value === null) return
+    const pilot = list.find((p) => p.id === following.value)
+    if (!pilot) {
+      unfollow()
+      followLost.value = PILOT_GONE(lastFollowedName ?? '?')
+      return
+    }
+    lastFollowedName = pilot.name
+    if (JSON.stringify(pilotRadios(pilot)) !== followApplied) applyPilot(pilot)
+  }
+
+  // A setting changed by hand (frequency, modulation, guard, a radio added or removed) ends the following
+  watch(radioSignature, (signature) => {
+    if (following.value !== null && signature !== followSignature) unfollow()
+  })
+
+  // --- airfield presets
+
+  async function refreshAirbases() {
+    const name = server.value
+    if (!name) return
+    try {
+      const list = await loadAirbases(name)
+      if (server.value !== name) return
+      airbases.value = list
+      airbasesError.value = null
+    } catch (e) {
+      if (server.value !== name) return
+      const detail = axios.isAxiosError(e) ? e.response?.data?.detail : null
+      airbasesError.value = typeof detail === 'string' ? detail : 'Les fréquences des aérodromes sont indisponibles.'
+    }
+  }
+
   async function connect(serverName: string) {
     if (state.value === 'connecting' || state.value === 'live') return
     const gen = ++generation
@@ -337,6 +531,12 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
         srsConnected.value = !!msg.connected
         state.value = 'live'
         tune()
+        void refreshAirbases()
+        if (airbasesTimer) clearInterval(airbasesTimer)
+        airbasesTimer = setInterval(() => void refreshAirbases(), AIRBASES_REFRESH_MS)
+        break
+      case 'pilots':
+        onPilots(Array.isArray(msg.pilots) ? (msg.pilots as RadioPilot[]) : [])
         break
       case 'status':
         srsConnected.value = !!msg.connected
@@ -384,6 +584,10 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
   function cleanup() {
     if (timer) clearInterval(timer)
     timer = null
+    if (airbasesTimer) clearInterval(airbasesTimer)
+    airbasesTimer = null
+    pilots.value = []
+    unfollow()
     audio?.close()
     audio = null
     socket = null
@@ -422,6 +626,9 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
     state.value = 'idle'
     hello.value = null
     server.value = null
+    airbases.value = []
+    airbasesError.value = null
+    followLost.value = null
   }
 
   function sendVoice(opus: Uint8Array) {
@@ -467,9 +674,14 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
     const pending = audio?.setTransmitting(false, sending?.radio === radio ? radio : undefined)
     await pending
     if (txRadio.value === null) sending = null
+    // The followed pilot changed during the transmission
+    if (followPending && txRadio.value === null && following.value !== null) {
+      const pilot = pilots.value.find((p) => p.id === following.value)
+      if (pilot) applyPilot(pilot)
+    }
   }
 
-  onUnmounted(disconnect)
+  if (deps.disconnectOnUnmount !== false) onUnmounted(disconnect)
 
   return {
     state,
@@ -489,6 +701,18 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
     effects,
     agc,
     echo,
+    dirty,
+    pttKey,
+    pttCapture,
+    setPttKey,
+    pilots,
+    following,
+    followLost,
+    follow,
+    unfollow,
+    airbases,
+    airbasesError,
+    refreshAirbases,
     connect,
     disconnect,
     tune,

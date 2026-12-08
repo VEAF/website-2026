@@ -92,6 +92,39 @@ export interface RadioLiveTicket {
   tx_per_minute: number
 }
 
+// A radio of a pilot connected to SRS, as the gateway lists it (protocol 3): AM or FM, tuned
+export interface RadioPilotRadio {
+  // 1 to 10 in SRS (0 is the intercom, never listed)
+  index: number
+  freq_mhz: number
+  modulation: string
+  // Guard watch (SRS's `secFreq`), null without
+  guard_mhz: number | null
+  encrypted: boolean
+  // Name of the radio in the aircraft, often empty
+  name: string
+}
+
+// A human pilot in an aircraft, whose radios a web user may follow
+export interface RadioPilot {
+  // SRS GUID
+  id: string
+  name: string
+  // 0 neutral, 1 red, 2 blue
+  coalition: number
+  // Aircraft type, DCS's name ("F-16C_50")
+  unit: string
+  radios: RadioPilotRadio[]
+}
+
+// An airfield of the running mission with its VHF frequencies (AM), DCS's ATC defaults
+export interface RadioAirbase {
+  name: string
+  code: string | null
+  coalition: number | null
+  vhf_mhz: number[]
+}
+
 export interface LiveRadioSetting {
   freq_mhz: number
   modulation: Modulation

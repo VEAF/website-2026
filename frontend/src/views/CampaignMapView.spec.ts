@@ -7,6 +7,8 @@ import CampaignMapView from '@/views/CampaignMapView.vue'
 import type { CampaignData } from '@/types/campaign'
 
 vi.mock('@/api/campaign', () => ({ getCampaign: vi.fn(), openCampaignLease: vi.fn(), getCampaignLive: vi.fn() }))
+// the radio tool shows for the users the radio is open to: none here
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canSendRadio: false }) }))
 import { getCampaign, getCampaignLive, openCampaignLease } from '@/api/campaign'
 
 // Node's own (empty) `localStorage` global shadows the DOM one here: a plain in-memory one instead
