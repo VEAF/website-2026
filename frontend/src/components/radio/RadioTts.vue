@@ -82,7 +82,7 @@ async function send() {
         :aria-label="`Voix de la synthèse sur la ${label}`"
         data-test="tts-voice"
       >
-        <option value="">Voix par défaut (française)</option>
+        <option value="" title="Voix par défaut (française)">Voix française</option>
         <option v-for="v in voices" :key="v.id" :value="v.id">{{ v.label }}</option>
       </select>
       <button type="submit" class="btn-primary shrink-0 text-xs" :disabled="!canSend" data-test="tts-send">
