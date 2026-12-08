@@ -99,6 +99,7 @@ describe('CampaignWorkspace', () => {
 
     const badge = wrapper.find('[data-testid="view-level"]')
     expect(badge.element.tagName).toBe('SPAN')
+    expect(badge.classes()).not.toContain('hidden') // shown at every width (the words go screen-reader-only on a phone)
     expect(badge.find('i').classes()).toContain('fa-eye')
     expect(badge.find('.fa-lock').exists()).toBe(false)
     expect(badge.text()).toContain(label)

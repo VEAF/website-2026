@@ -143,9 +143,9 @@ function ago(seconds: number): string {
     data-testid="campaign-workspace"
   >
     <!-- (`isolate`: the z-indexes inside stay under the site header's menus) -->
-    <!-- top bar: the site's header colours -->
+    <!-- top bar: the site's header colours; on a phone it wraps on two lines rather than pushing its right end out -->
     <header
-      class="relative z-[1100] flex h-12 shrink-0 items-center gap-3 px-3 text-white shadow-md"
+      class="relative z-[1100] flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1 text-white shadow-md sm:h-12 sm:flex-nowrap sm:py-0"
       style="background: linear-gradient(#04519b, #033c73 60%, #02325f)"
     >
       <RouterLink
@@ -165,14 +165,14 @@ function ago(seconds: number): string {
       </div>
       <!-- what the user's role lets them see: a label with its explanation, not a button -->
       <span
-        class="group relative hidden shrink-0 cursor-help items-center gap-1 rounded text-[11px] text-white/70 outline-none focus-visible:ring-1 focus-visible:ring-white/60 sm:inline-flex"
+        class="group relative inline-flex shrink-0 cursor-help items-center gap-1 rounded text-[11px] text-white/70 outline-none focus-visible:ring-1 focus-visible:ring-white/60"
         tabindex="0"
         aria-describedby="campaign-view-level-hint"
         data-testid="view-level"
-      ><i class="fa-solid fa-eye text-[10px]"></i>{{ t(`level.${data.view}`, {}, data.view) }}<span
+      ><i class="fa-solid fa-eye text-[10px]"></i><span class="sr-only sm:not-sr-only">{{ t(`level.${data.view}`, {}, data.view) }}</span><span
           id="campaign-view-level-hint"
           role="tooltip"
-          class="pointer-events-none invisible absolute left-0 top-full z-[1200] mt-2 w-72 rounded-md bg-gray-900 px-3 py-2 text-xs font-normal leading-snug text-white opacity-0 shadow-lg transition-opacity group-hover:visible group-hover:opacity-100 group-focus:visible group-focus:opacity-100"
+          class="pointer-events-none invisible absolute right-0 top-full z-[1200] mt-2 w-72 sm:left-0 sm:right-auto rounded-md bg-gray-900 px-3 py-2 text-xs font-normal leading-snug text-white opacity-0 shadow-lg transition-opacity group-hover:visible group-hover:opacity-100 group-focus:visible group-focus:opacity-100"
           data-testid="view-level-hint"
         >{{ t(`levelHint.${data.view}`, {}, '') }}</span></span>
 
@@ -194,7 +194,7 @@ function ago(seconds: number): string {
         </span>
       </div>
 
-      <div class="ml-auto flex items-center gap-1">
+      <div class="ml-auto flex flex-wrap items-center justify-end gap-1 sm:flex-nowrap">
         <!-- map tools -->
         <div class="relative flex items-center rounded-md bg-black/20 p-0.5" role="toolbar" :aria-label="t('tools')">
           <button
