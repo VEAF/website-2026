@@ -52,6 +52,8 @@ async function clearAll() {
             class="min-w-0 flex-1 rounded border border-transparent px-1 py-0.5 text-sm font-medium hover:border-gray-300 focus:border-veaf-500 focus:outline-none"
             :value="m.label"
             :aria-label="t('markpointName')"
+            autocomplete="off"
+            data-1p-ignore
             data-testid="markpoint-label"
             @change="rename(i, ($event.target as HTMLInputElement).value)"
           />

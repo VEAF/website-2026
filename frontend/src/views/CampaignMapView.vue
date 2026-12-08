@@ -115,16 +115,14 @@ watch(
       @refresh="refreshNow"
     >
       <template #profile>
-        <div v-if="allowed.length" class="ml-1 rounded-md bg-white px-2 py-1 text-gray-800">
-          <CampaignProfileMenu
-            :profile="profile"
-            :allowed="allowed"
-            :capabilities="capabilities"
-            :disabled="disabled"
-            @select="profiles.setProfile"
-            @toggle="profiles.toggle"
-          />
-        </div>
+        <CampaignProfileMenu
+          :profile="profile"
+          :allowed="allowed"
+          :capabilities="capabilities"
+          :disabled="disabled"
+          @select="profiles.setProfile"
+          @toggle="profiles.toggle"
+        />
       </template>
       <template #realtime>
         <button

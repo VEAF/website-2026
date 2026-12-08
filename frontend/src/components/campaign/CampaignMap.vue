@@ -56,6 +56,19 @@ const container = ref<HTMLDivElement | null>(null)
 
 let map: L.Map | null = null
 let control: L.Control.Layers | null = null
+// The layer control, whose boxes tell the password managers to keep away (`data-1p-ignore`), as every field of the
+// workspace does: Leaflet builds them again at each draw, every second in real time
+const QuietLayers = L.Control.Layers.extend({
+  _addItem(this: L.Control.Layers, obj: unknown): HTMLElement {
+    const proto = L.Control.Layers.prototype as unknown as { _addItem(o: unknown): HTMLElement }
+    const label = proto._addItem.call(this, obj)
+    label.querySelectorAll('input').forEach((input) => {
+      input.setAttribute('autocomplete', 'off')
+      input.setAttribute('data-1p-ignore', '')
+    })
+    return label
+  },
+}) as unknown as new (bases: L.Control.LayersObject, overlays: L.Control.LayersObject) => L.Control.Layers
 let buildControl: () => void = () => {}
 let groups: Record<string, L.LayerGroup> = {}
 let fitted = false
@@ -470,7 +483,7 @@ onMounted(() => {
     if (!map) return
     control?.remove()
     const bases = Object.fromEntries(Object.entries(baseLayers).map(([key, layer]) => [t(`layer.${key}`), layer]))
-    control = L.control.layers(bases, {}).addTo(map)
+    control = new QuietLayers(bases, {}).addTo(map)
   }
   buildControl()
 
