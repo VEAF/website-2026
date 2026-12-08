@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import CampaignMap from '@/components/campaign/CampaignMap.vue'
+import type { CampaignSitac } from '@/types/campaign'
 import { PREFS_KEY, readPrefs } from '@/utils/campaignPrefs'
 
 // Node's own (empty) `localStorage` global shadows the DOM one here: a plain in-memory one instead
@@ -63,6 +64,22 @@ describe('CampaignMap base maps', () => {
     expect(baseLabels({ ...SITAC, theatre: 'Syria' })).toEqual(['Satellite', 'Plan', 'Relief', 'Olympus'])
   })
 
+  it('asks the password managers to ignore the boxes of its layer control, which Leaflet builds again at each draw', () => {
+    // GIVEN a map with a layer of units (an overlay box next to the base maps)
+    const wrapper = mount(CampaignMap, {
+      props: { sitac: { ...SITAC, units: [{ side: 'blue', kind: 'convoy', type: 'M-939', group: 'G', lat: 36.1, lon: 36.2 }] } },
+      attachTo: document.body,
+    })
+    // WHEN its layer control is read THEN each box carries the ignore attributes
+    const inputs = wrapper.findAll('.leaflet-control-layers input')
+    expect(inputs.length).toBeGreaterThan(3)
+    for (const input of inputs) {
+      expect(input.attributes('data-1p-ignore')).toBe('')
+      expect(input.attributes('autocomplete')).toBe('off')
+    }
+    wrapper.unmount()
+  })
+
   it('offers no Olympus tiles for a theatre without known ones, or without a theatre', () => {
     expect(baseLabels({ ...SITAC, theatre: 'Sinai' })).toEqual(['Satellite', 'Plan', 'Relief'])
     expect(baseLabels(SITAC)).toEqual(['Satellite', 'Plan', 'Relief'])
@@ -113,6 +130,26 @@ describe('CampaignMap remembers the base map and the layers', () => {
     expect(readPrefs().hidden).toEqual(['units'])
     await row(wrapper, 'overlays', 'Unités').trigger('click')
     expect(readPrefs().hidden).toEqual([])
+    wrapper.unmount()
+  })
+
+  it('keeps the boxes of its layer control across a redraw that changes no layer, in the order of the layers', async () => {
+    // GIVEN a map whose data carries zones and units, then only zones
+    const overlays = (w: ReturnType<typeof mount>) => w.findAll('.leaflet-control-layers-overlays label')
+    const wrapper = mountMap({ zones: WITH_UNITS.zones })
+    const order = mountMap()
+    const expected = overlays(order).map((l) => l.text())
+    order.unmount()
+
+    // WHEN the units come (a layer appears) THEN it takes its place in the order, not the last one
+    await wrapper.setProps({ sitac: { ...WITH_UNITS } as unknown as CampaignSitac })
+    expect(overlays(wrapper).map((l) => l.text())).toEqual(expected)
+
+    // WHEN the same data comes again (the 30 s refresh, every second in real time) THEN Leaflet builds no new box
+    const before = overlays(wrapper).map((l) => l.find('input').element)
+    await wrapper.setProps({ sitac: { ...WITH_UNITS } as unknown as CampaignSitac })
+    expect(overlays(wrapper).map((l) => l.find('input').element)).toEqual(before)
+    expect(overlays(wrapper).every((l, i) => l.find('input').element === before[i])).toBe(true)
     wrapper.unmount()
   })
 

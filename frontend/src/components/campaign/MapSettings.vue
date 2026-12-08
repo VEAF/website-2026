@@ -30,6 +30,8 @@ function speed(event: Event) {
         <input
           type="radio"
           name="coord-format"
+          autocomplete="off"
+          data-1p-ignore
           :value="f"
           :checked="settings.coordFormat === f"
           :data-format="f"
@@ -48,6 +50,8 @@ function speed(event: Event) {
           min="1"
           step="10"
           class="input w-28 py-1"
+          autocomplete="off"
+          data-1p-ignore
           :value="settings.speed"
           data-testid="settings-speed"
           @change="speed"

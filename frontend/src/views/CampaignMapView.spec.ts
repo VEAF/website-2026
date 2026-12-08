@@ -262,8 +262,19 @@ describe('CampaignMapView profile preview', () => {
       (u) => u.group,
     )
   const options = (w: Wrapper) => w.findAll('[data-testid="profile-select"] option').map((o) => o.attributes('value'))
-  const boxes = (w: Wrapper) =>
-    w.findAll('[data-testid="customize"] input[type="checkbox"]').map((b) => b.attributes('data-capability'))
+  // the capabilities sit in a floating panel, opened from the bar's sliders icon
+  const openCustomize = async (w: Wrapper) => {
+    const toggle = w.find('[data-testid="customize-toggle"]')
+    if (toggle.exists() && !w.find('[data-testid="customize"]').exists()) await toggle.trigger('click')
+  }
+  const boxes = async (w: Wrapper) => {
+    await openCustomize(w)
+    return w.findAll('[data-testid="customize"] input[type="checkbox"]').map((b) => b.attributes('data-capability'))
+  }
+  const capability = async (w: Wrapper, c: string) => {
+    await openCustomize(w)
+    return w.find(`[data-capability="${c}"]`)
+  }
 
   beforeEach(() => {
     store.clear()
@@ -283,7 +294,7 @@ describe('CampaignMapView profile preview', () => {
     expect(wrapper.find('[data-testid="view-level"]').text()).toContain('Vue maître de jeu')
     expect(wrapper.find('[data-testid="profile-preview"]').text()).toBe('Aperçu : profil Public')
     expect(options(wrapper)).toEqual(['public', 'advanced', 'full'])
-    expect(boxes(wrapper)).toEqual([])
+    expect(await boxes(wrapper)).toEqual([])
   })
 
   it('shows what a standard advanced pilot sees with the Pilote avancé profile', async () => {
@@ -294,7 +305,7 @@ describe('CampaignMapView profile preview', () => {
     expect(wrapper.findAll('[data-testid="side-stock"]')).toHaveLength(1)
     expect(await supplySides(wrapper)).toHaveLength(1)
     expect(wrapper.find('[data-testid="profile-preview"]').text()).toBe('Aperçu : profil Pilote avancé')
-    expect(boxes(wrapper)).toEqual(['ownUnits', 'enemyDetectedUnits', 'ownSupply'])
+    expect(await boxes(wrapper)).toEqual(['ownUnits', 'enemyDetectedUnits', 'ownSupply'])
   })
 
   it('shows everything with the game master profile, whose six capabilities start ticked', async () => {
@@ -304,7 +315,7 @@ describe('CampaignMapView profile preview', () => {
     expect(groups(wrapper)).toEqual(['mine', 'seen', 'hidden'])
     expect(wrapper.findAll('[data-testid="side-stock"]')).toHaveLength(2)
     expect(await supplySides(wrapper)).toHaveLength(2)
-    expect(boxes(wrapper)).toHaveLength(6)
+    expect(await boxes(wrapper)).toHaveLength(6)
     const checked = wrapper
       .findAll('[data-testid="customize"] input[type="checkbox"]')
       .filter((b) => (b.element as HTMLInputElement).checked)
@@ -321,33 +332,51 @@ describe('CampaignMapView profile preview', () => {
     expect(wrapper.findAll('[data-testid="side-stock"]')).toHaveLength(1)
     expect(await supplySides(wrapper)).toEqual([])
     expect(wrapper.find('[data-testid="rail-supply"]').exists()).toBe(false)
-    expect(boxes(wrapper)).toEqual([])
+    expect(await boxes(wrapper)).toEqual([])
+  })
+
+  it('opens the customisation in a floating panel from an icon of the bar, closed again by Escape', async () => {
+    // GIVEN a game master on the game master profile: the capabilities are behind the sliders icon
+    const wrapper = await mountAt(PATH)
+    await wrapper.find('[data-testid="profile-select"]').setValue('full')
+    const toggle = wrapper.find('[data-testid="customize-toggle"]')
+    expect(wrapper.find('[data-testid="customize"]').exists()).toBe(false)
+
+    // WHEN the icon is clicked THEN the panel shows its six boxes
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    expect(wrapper.findAll('[data-testid="customize"] input[type="checkbox"]')).toHaveLength(6)
+
+    // WHEN Escape is pressed THEN it closes
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    expect(wrapper.find('[data-testid="customize"]').exists()).toBe(false)
   })
 
   it('removes exactly the capability that is unticked', async () => {
     const wrapper = await mountAt(FULLSCREEN)
     await wrapper.find('[data-testid="profile-select"]').setValue('full')
 
-    await wrapper.find('[data-capability="enemyResources"]').setValue(false)
+    await (await capability(wrapper, 'enemyResources')).setValue(false)
     expect(wrapper.findAll('[data-testid="side-stock"]')).toHaveLength(1)
     expect(groups(wrapper)).toEqual(['mine', 'seen', 'hidden'])
     expect(await supplySides(wrapper)).toHaveLength(2)
 
-    await wrapper.find('[data-capability="enemyHiddenUnits"]').setValue(false)
+    await (await capability(wrapper, 'enemyHiddenUnits')).setValue(false)
     expect(groups(wrapper)).toEqual(['mine', 'seen'])
   })
 
   it('keeps the profile and the unticked capabilities across the 30 s refresh', async () => {
     const wrapper = await mountAt(PATH)
     await wrapper.find('[data-testid="profile-select"]').setValue('full')
-    await wrapper.find('[data-capability="enemyHiddenUnits"]').setValue(false)
+    await (await capability(wrapper, 'enemyHiddenUnits')).setValue(false)
 
     await vi.advanceTimersByTimeAsync(30_000)
     await flushPromises()
     expect(vi.mocked(getCampaign).mock.calls.length).toBeGreaterThan(1)
     expect(groups(wrapper)).toEqual(['mine', 'seen'])
     expect((wrapper.find('[data-testid="profile-select"]').element as HTMLSelectElement).value).toBe('full')
-    expect((wrapper.find('[data-capability="enemyHiddenUnits"]').element as HTMLInputElement).checked).toBe(false)
+    expect(((await capability(wrapper, 'enemyHiddenUnits')).element as HTMLInputElement).checked).toBe(false)
   })
 
   it('opens on Public again at every page load, for the three roles, whatever was chosen before', async () => {

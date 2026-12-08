@@ -56,7 +56,26 @@ const container = ref<HTMLDivElement | null>(null)
 
 let map: L.Map | null = null
 let control: L.Control.Layers | null = null
+// The layer control, whose boxes tell the password managers to keep away (`data-1p-ignore`), as every field of the
+// workspace does: Leaflet builds them again at each draw, every second in real time
+const QuietLayers = L.Control.Layers.extend({
+  _addItem(this: L.Control.Layers, obj: unknown): HTMLElement {
+    const proto = L.Control.Layers.prototype as unknown as { _addItem(o: unknown): HTMLElement }
+    const label = proto._addItem.call(this, obj)
+    label.querySelectorAll('input').forEach((input) => {
+      input.setAttribute('autocomplete', 'off')
+      input.setAttribute('data-1p-ignore', '')
+    })
+    return label
+  },
+}) as unknown as new (
+  bases: L.Control.LayersObject,
+  overlays: L.Control.LayersObject,
+  options?: L.Control.LayersOptions,
+) => L.Control.Layers
 let buildControl: () => void = () => {}
+// the overlays the control offers now: Leaflet rebuilds the whole list at each add or remove, so only a change is sent
+const inControl = new Set<string>()
 let groups: Record<string, L.LayerGroup> = {}
 let fitted = false
 
@@ -366,8 +385,13 @@ function draw() {
   for (const name of LAYERS) {
     const group = groups[name]
     const has = group.getLayers().length > 0
-    control.removeLayer(group)
-    if (has) control.addOverlay(group, t(`layer.${name}`))
+    if (has && !inControl.has(name)) {
+      control.addOverlay(group, t(`layer.${name}`))
+      inControl.add(name)
+    } else if (!has && inControl.has(name)) {
+      control.removeLayer(group)
+      inControl.delete(name)
+    }
     if (!has && map.hasLayer(group)) map.removeLayer(group)
     if (has && !map.hasLayer(group) && !hidden.has(name)) map.addLayer(group)
   }
@@ -469,8 +493,11 @@ onMounted(() => {
   buildControl = () => {
     if (!map) return
     control?.remove()
+    inControl.clear()
     const bases = Object.fromEntries(Object.entries(baseLayers).map(([key, layer]) => [t(`layer.${key}`), layer]))
-    control = L.control.layers(bases, {}).addTo(map)
+    // the overlays in the order of LAYERS, whichever came last (the base maps keep theirs: all equal here)
+    const rank = (layer: L.Layer) => LAYERS.findIndex((name) => groups[name] === layer)
+    control = new QuietLayers(bases, {}, { sortLayers: true, sortFunction: (a, b) => rank(a) - rank(b) }).addTo(map)
   }
   buildControl()
 

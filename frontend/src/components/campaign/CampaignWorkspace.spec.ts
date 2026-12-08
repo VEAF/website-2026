@@ -246,6 +246,55 @@ describe('CampaignWorkspace', () => {
     expect(wrapper.emitted('refresh')).toHaveLength(1)
   })
 
+  it('asks the password managers to ignore every field it shows', async () => {
+    // GIVEN the workspace with its settings open and a markpoint in its panel
+    wrapper = await mountWorkspace()
+    await wrapper.find('[data-testid="tool-markpoint"]').trigger('click')
+    await click(wrapper, [36.2, 37.1])
+    await wrapper.find('[data-testid="tool-settings"]').trigger('click')
+
+    // WHEN its fields are read THEN each one carries the ignore attributes
+    const fields = wrapper.findAll('input, select, textarea')
+    expect(fields.length).toBeGreaterThanOrEqual(5) // language, 3 coordinate formats, speed, markpoint name
+    for (const field of fields) {
+      expect(field.attributes('data-1p-ignore'), field.html()).toBe('')
+      expect(field.attributes('autocomplete'), field.html()).toBe('off')
+    }
+  })
+
+  it('shows the time to the next refresh as a ring animated by CSS, restarted at each refresh', async () => {
+    // GIVEN the workspace, its next refresh in 30 s
+    wrapper = await mountWorkspace()
+    const ring = () => wrapper!.find('[data-testid="freshness-countdown"] .refresh-ring')
+    const first = ring().element
+    expect(parseInt((first as SVGElement).style.animationDuration)).toBeGreaterThan(29_000)
+
+    // WHEN a refresh plans the next one THEN the ring is a new element (its animation starts again) for 30 s
+    await wrapper.setProps({ nextRefreshAt: Date.now() + 30_000 })
+    expect(ring().element).not.toBe(first)
+    expect(parseInt((ring().element as SVGElement).style.animationDuration)).toBeGreaterThan(29_000)
+    // and no text counts the seconds down: the widget says the age of the data, nothing else
+    expect(wrapper.find('[data-testid="freshness-widget"]').text()).toBe(wrapper.find('[data-testid="freshness-age"]').text())
+  })
+
+  it('reads the age of the data again every 10 s, not every second', async () => {
+    vi.useFakeTimers()
+    try {
+      // GIVEN data 4 s old when it arrived
+      wrapper = await mountWorkspace({ ...DATA, age_seconds: 4 })
+      const age = () => wrapper!.find('[data-testid="freshness-age"]').text()
+      expect(age()).toBe('il y a 4 s')
+
+      // WHEN 9 s pass THEN nothing changed on screen; at 10 s the age moves on
+      await vi.advanceTimersByTimeAsync(9_000)
+      expect(age()).toBe('il y a 4 s')
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(age()).toBe('il y a 14 s')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('keeps a place in the toolbar for the real-time switch', async () => {
     wrapper = await mountWorkspace()
 

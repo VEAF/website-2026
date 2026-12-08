@@ -6,6 +6,8 @@
 // The tools (ruler, markpoints, settings) and their settings live here; the map only draws them.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import CampaignMap from './CampaignMap.vue'
+import FreshnessWidget from './FreshnessWidget.vue'
+import LanguageSelect from './LanguageSelect.vue'
 import MapSettings from './MapSettings.vue'
 import RulerReadout from './RulerReadout.vue'
 import PilotsPanel from './panels/PilotsPanel.vue'
@@ -15,10 +17,8 @@ import EjectedPanel from './panels/EjectedPanel.vue'
 import SupplyPanel from './panels/SupplyPanel.vue'
 import MarkpointsPanel from './panels/MarkpointsPanel.vue'
 import TablesPanel from './panels/TablesPanel.vue'
-import { CAMPAIGN_LOCALES, setCampaignLocale, useCampaignMessages } from '@/composables/useCampaignMessages'
-import type { CampaignLocale } from '@/composables/useCampaignMessages'
-import { useNow } from '@/composables/useNow'
-import { freshnessLevel, sideColor, type MapModel } from '@/utils/campaign'
+import { useCampaignMessages } from '@/composables/useCampaignMessages'
+import { sideColor, type MapModel } from '@/utils/campaign'
 import { PANEL_ICONS, panelsFor, type PanelId } from '@/utils/campaignPanels'
 import {
   readMarkpoints,
@@ -42,7 +42,7 @@ const props = defineProps<{
   wide?: boolean // the whole page under the site header, instead of the width of a page
 }>()
 const emit = defineEmits<{ refresh: [] }>()
-const { t, locale } = useCampaignMessages()
+const { t } = useCampaignMessages()
 
 // --- panels
 const panels = computed(() => panelsFor(props.data.view, props.sitac))
@@ -122,17 +122,6 @@ const sides = computed(() =>
     a === props.model.playerSide ? -1 : b === props.model.playerSide ? 1 : a.localeCompare(b),
   ),
 )
-
-const now = useNow(1000)
-const age = computed(() => Math.max(0, (props.data.age_seconds ?? 0) + (now.value - props.fetchedAt) / 1000))
-const level = computed(() => freshnessLevel(age.value))
-const countdown = computed(() => Math.max(0, Math.ceil((props.nextRefreshAt - now.value) / 1000)))
-function ago(seconds: number): string {
-  const s = Math.round(seconds)
-  if (s < 60) return t('agoSeconds', { n: s })
-  const m = Math.floor(s / 60)
-  return m < 60 ? t('agoMinutes', { n: m }) : t('agoHours', { n: Math.floor(m / 60) })
-}
 </script>
 
 <template>
@@ -169,7 +158,7 @@ function ago(seconds: number): string {
         tabindex="0"
         aria-describedby="campaign-view-level-hint"
         data-testid="view-level"
-      ><i class="fa-solid fa-eye text-[10px]"></i><span class="sr-only sm:not-sr-only">{{ t(`level.${data.view}`, {}, data.view) }}</span><span
+      ><i class="fa-solid fa-eye text-[10px]"></i><span class="sr-only xl:not-sr-only">{{ t(`level.${data.view}`, {}, data.view) }}</span><span
           id="campaign-view-level-hint"
           role="tooltip"
           class="pointer-events-none invisible absolute right-0 top-full z-[1200] mt-2 w-72 sm:left-0 sm:right-auto rounded-md bg-gray-900 px-3 py-2 text-xs font-normal leading-snug text-white opacity-0 shadow-lg transition-opacity group-hover:visible group-hover:opacity-100 group-focus:visible group-focus:opacity-100"
@@ -238,29 +227,15 @@ function ago(seconds: number): string {
         <!-- reserved: the real-time switch of FEAT-CAMPAIGN-SITAC-REALTIME goes here -->
         <div class="flex items-center" data-testid="toolbar-realtime-slot"><slot name="realtime" /></div>
 
-        <button
-          class="ml-1 flex items-center gap-2 rounded-md px-2 py-1 text-xs hover:bg-white/10"
-          :title="t('refreshNow')"
-          :data-level="level"
-          data-testid="freshness-widget"
-          @click="emit('refresh')"
-        >
-          <span :class="['inline-block h-2 w-2 rounded-full', `freshness-${level}`]"></span>
-          <span>{{ ago(age) }}</span>
-          <span class="text-white/50" data-testid="freshness-countdown">
-            <i :class="['fa-solid fa-rotate mr-0.5', { 'fa-spin': refreshing }]"></i>{{ countdown }} s
-          </span>
-        </button>
+        <FreshnessWidget
+          :age-seconds="data.age_seconds"
+          :fetched-at="fetchedAt"
+          :next-refresh-at="nextRefreshAt"
+          :refreshing="refreshing"
+          @refresh="emit('refresh')"
+        />
 
-        <select
-          class="rounded-md border-0 bg-black/20 py-1 pl-2 pr-7 text-xs text-white focus:ring-1 focus:ring-white/50"
-          :aria-label="t('language')"
-          :value="locale"
-          data-testid="language-select"
-          @change="setCampaignLocale(($event.target as HTMLSelectElement).value as CampaignLocale)"
-        >
-          <option v-for="l in CAMPAIGN_LOCALES" :key="l" :value="l" class="text-gray-900">{{ l.toUpperCase() }}</option>
-        </select>
+        <LanguageSelect />
 
         <slot name="profile" />
 
@@ -390,30 +365,25 @@ function ago(seconds: number): string {
 </template>
 
 <style scoped>
-.tool-button {
-  @apply flex h-8 w-8 items-center justify-center rounded text-sm text-white/80 hover:bg-white/15 hover:text-white;
-}
-.tool-button-active {
-  @apply bg-white text-veaf-900 hover:bg-white hover:text-veaf-900;
-}
 .rail-button {
   @apply flex w-14 flex-col items-center rounded-md px-1 py-2 text-gray-500 hover:bg-veaf-50 hover:text-veaf-700;
 }
 .rail-button-active {
   @apply bg-veaf-100 text-veaf-800 hover:bg-veaf-100;
 }
-.freshness-fresh {
-  @apply bg-green-400;
-}
-.freshness-ageing {
-  @apply bg-amber-400;
-}
-.freshness-stale {
-  @apply bg-red-500;
-}
 </style>
 
 <style>
+/* the controls of the top bar, shared with the components placed in it (profile menu, language) */
+.tool-button {
+  @apply flex h-8 w-8 items-center justify-center rounded text-sm text-white/80 hover:bg-white/15 hover:text-white;
+}
+.tool-button-active {
+  @apply bg-white text-veaf-900 hover:bg-white hover:text-veaf-900;
+}
+.bar-select {
+  @apply rounded-md border-0 bg-black/20 py-1 pl-2 pr-7 text-xs text-white focus:ring-1 focus:ring-white/50;
+}
 .panel-subtitle {
   @apply mb-1.5 mt-1 text-xs font-semibold uppercase tracking-wide text-gray-500;
 }
