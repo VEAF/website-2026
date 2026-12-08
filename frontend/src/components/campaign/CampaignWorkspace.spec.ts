@@ -31,7 +31,7 @@ const MapStub = {
   template: '<div class="map-stub" />',
 }
 
-async function mountWorkspace(data: CampaignData = DATA) {
+async function mountWorkspace(data: CampaignData = DATA, wide = true) {
   const router = createRouter({ history: createMemoryHistory(), routes: campaignRoutes })
   await router.push(`/campaign/${encodeURIComponent(data.key)}/fullscreen`)
   const now = Date.now()
@@ -42,6 +42,7 @@ async function mountWorkspace(data: CampaignData = DATA) {
       model: buildMapModel(data.sitac),
       fetchedAt: now,
       nextRefreshAt: now + 30_000,
+      wide,
     },
     global: { plugins: [router], stubs: { CampaignMap: MapStub } },
     attachTo: document.body,
@@ -65,11 +66,53 @@ describe('CampaignWorkspace', () => {
     setCampaignLocale('fr')
   })
 
-  it('goes back to the page of the campaign', async () => {
+  it('goes back to the list of the campaigns', async () => {
     wrapper = await mountWorkspace()
 
-    const href = wrapper.find('[data-testid="back-to-page"]').attributes('href')!
-    expect(decodeURIComponent(href)).toBe(`/campaign/${DATA.key}`)
+    expect(wrapper.find('[data-testid="back-to-list"]').attributes('href')).toBe('/campaign')
+  })
+
+  it.each([
+    [false, 'page', '/fullscreen', 'Agrandir', 'fa-expand', 'h-[75vh]'],
+    [true, 'wide', '', 'Réduire', 'fa-compress', 'h-full'],
+  ] as const)('switches size in the same tab (wide: %s)', async (wide, size, suffix, title, icon, height) => {
+    // GIVEN the workspace at one of its two sizes
+    wrapper = await mountWorkspace(DATA, wide)
+
+    // THEN the toggle is a link of this app to the other size, never a new tab
+    const root = wrapper.find('[data-testid="campaign-workspace"]')
+    expect(root.attributes('data-size')).toBe(size)
+    expect(root.classes()).toContain(height)
+    const toggle = wrapper.find('[data-testid="toggle-wide"]')
+    expect(decodeURIComponent(toggle.attributes('href')!)).toBe(`/campaign/${DATA.key}${suffix}`)
+    expect(toggle.attributes('target')).toBeUndefined()
+    expect(toggle.attributes('title')).toContain(title)
+    expect(toggle.find('i').classes()).toContain(icon)
+  })
+
+  it.each([
+    ['public', 'Vue publique', 'vue publique, la carte et les objectifs'],
+    ['advanced', 'Vue avancée', 'vue pilote avancé'],
+    ['full', 'Vue maître de jeu', 'vue maître de jeu, toutes les informations de la campagne'],
+  ] as const)('labels the %s level as a label with its explanation, not a button', async (view, label, hint) => {
+    wrapper = await mountWorkspace({ ...DATA, view } as CampaignData)
+
+    const badge = wrapper.find('[data-testid="view-level"]')
+    expect(badge.element.tagName).toBe('SPAN')
+    expect(badge.find('i').classes()).toContain('fa-eye')
+    expect(badge.find('.fa-lock').exists()).toBe(false)
+    expect(badge.text()).toContain(label)
+    const tip = wrapper.find('[data-testid="view-level-hint"]')
+    expect(tip.attributes('role')).toBe('tooltip')
+    expect(badge.attributes('aria-describedby')).toBe(tip.attributes('id'))
+    expect(tip.text()).toContain('Ce que vous voyez : ' + hint)
+  })
+
+  it('explains the level in English too', async () => {
+    setCampaignLocale('en')
+    wrapper = await mountWorkspace({ ...DATA, view: 'full' } as CampaignData)
+
+    expect(wrapper.find('[data-testid="view-level-hint"]').text()).toContain('What you see: game master view')
   })
 
   it('opens one panel at a time from the rail, and closes it on a second click', async () => {

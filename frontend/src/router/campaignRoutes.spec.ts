@@ -8,7 +8,7 @@ function router() {
   return createRouter({ history: createMemoryHistory(), routes: campaignRoutes })
 }
 
-describe('full-screen campaign map route', () => {
+describe('wide campaign map route', () => {
   it('is the campaign page path with /fullscreen, the key kept whole', () => {
     const resolved = router().resolve({ name: 'campaign-fullscreen', params: { campaignKey: KEY } })
 
@@ -16,17 +16,26 @@ describe('full-screen campaign map route', () => {
     expect(resolved.params.campaignKey).toBe(KEY)
   })
 
-  it('renders without the site frame, the normal page with it', () => {
+  it('is wide under the site header (not bare), the normal page at page width', () => {
     const r = router()
-    expect(r.resolve(`/campaign/${encodeURIComponent(KEY)}/fullscreen`).meta.bare).toBe(true)
-    expect(r.resolve(`/campaign/${encodeURIComponent(KEY)}`).meta.bare).toBeUndefined()
+    const wide = r.resolve(`/campaign/${encodeURIComponent(KEY)}/fullscreen`)
+    expect(wide.meta.wide).toBe(true)
+    expect(wide.meta.bare).toBeUndefined()
+    const page = r.resolve(`/campaign/${encodeURIComponent(KEY)}`)
+    expect(page.meta.wide).toBeUndefined()
+    expect(page.meta.bare).toBeUndefined()
   })
 
-  it('gives the map view the same key and the full-screen flag, and nothing about a view level', () => {
+  it('renders the same view as the page, with the key and the wide flag, and nothing about a view level', () => {
+    const r = router()
+    const view = (name: string) => r.resolve({ name, params: { campaignKey: KEY } }).matched[0].components?.default
+    // (the same lazy import, so the router keeps the view and its data when switching size)
+    expect(String(view('campaign-fullscreen'))).toBe(String(view('campaign')))
+
     const resolved = router().resolve({ name: 'campaign-fullscreen', params: { campaignKey: KEY } })
     const record = resolved.matched[0]
     const props = (record.props.default as (r: typeof resolved) => Record<string, unknown>)(resolved)
 
-    expect(props).toEqual({ campaignKey: KEY, fullscreen: true })
+    expect(props).toEqual({ campaignKey: KEY, wide: true })
   })
 })

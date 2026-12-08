@@ -52,7 +52,7 @@ async function mountAt(path: string) {
   const router = createRouter({ history: createMemoryHistory(), routes: campaignRoutes })
   await router.push(path)
   const route = router.currentRoute.value
-  const props = route.name === 'campaign-fullscreen' ? { campaignKey: KEY, fullscreen: true } : { campaignKey: KEY }
+  const props = route.name === 'campaign-fullscreen' ? { campaignKey: KEY, wide: true } : { campaignKey: KEY }
   const wrapper = mount(CampaignMapView, {
     props,
     global: {
@@ -61,7 +61,7 @@ async function mountAt(path: string) {
         // same props as the real component (a bare `fullscreen` attribute is a boolean true)
         CampaignMap: {
           name: 'CampaignMap',
-          props: { sitac: Object, fullscreen: Boolean, fullscreenHref: String },
+          props: { sitac: Object, fullscreen: Boolean },
           template: '<div class="map-stub" />',
         },
       },
@@ -82,36 +82,53 @@ describe('CampaignMapView', () => {
     vi.mocked(getCampaign).mockReset()
   })
 
-  it('offers the full-screen map of the same campaign in a new tab, and keeps the page compact', async () => {
-    const wrapper = await mountAt(`/campaign/${encodeURIComponent(KEY)}`)
+  it.each([
+    ['', 'page', '/fullscreen'],
+    ['/fullscreen', 'wide', ''],
+  ])('shows the same workspace at "%s", at its size, with the toggle to the other size in the same tab', async (suffix, size, other) => {
+    const wrapper = await mountAt(`/campaign/${encodeURIComponent(KEY)}${suffix}`)
     await wrapper.find('[data-testid="profile-select"]').setValue('advanced') // every load opens on Public
 
-    const href = '/campaign/foothold2_server@Bouclier%20de%20l_Oronte/fullscreen'
+    expect(wrapper.find('[data-testid="campaign-workspace"]').attributes('data-size')).toBe(size)
     const map = wrapper.findComponent({ name: 'CampaignMap' })
-    expect(map.props('fullscreenHref')).toBe(href)
-    expect(map.props('fullscreen')).toBeFalsy()
-    const button = wrapper.find('[data-testid="open-fullscreen"]')
-    expect(button.attributes('href')).toBe(href)
-    expect(button.attributes('target')).toBe('_blank')
-    // the lists moved to the panels of the full-screen page
-    expect(wrapper.find('[data-testid="panel-supply"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="rail-supply"]').exists()).toBe(false)
+    expect(map.props('sitac')).toEqual(DATA.sitac)
+    expect(map.props('fullscreen')).toBe(true) // the map fills the workspace at both sizes
+    // the same tools and panels at both sizes (the old compact page and its button are gone)
+    expect(wrapper.find('[data-testid="tool-ruler"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="rail-supply"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="drawer-supply"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="open-fullscreen"]').exists()).toBe(false)
+    expect(wrapper.find('h1').exists()).toBe(false)
+    const toggle = wrapper.find('[data-testid="toggle-wide"]')
+    expect(toggle.attributes('href')).toBe(`/campaign/foothold2_server@Bouclier%20de%20l_Oronte${other}`)
+    expect(toggle.attributes('target')).toBeUndefined()
   })
 
-  it('renders the map alone in full screen: no title, no panels, no full-screen button', async () => {
-    const wrapper = await mountAt(`/campaign/${encodeURIComponent(KEY)}/fullscreen`)
-    await wrapper.find('[data-testid="profile-select"]').setValue('advanced') // every load opens on Public
+  it('keeps the workspace (open panel, tool) when switching size: one view for both routes', async () => {
+    // GIVEN the page at page width, through the router, a panel open and the ruler on
+    const router = createRouter({ history: createMemoryHistory(), routes: campaignRoutes })
+    await router.push(`/campaign/${encodeURIComponent(KEY)}`)
+    const Root = { template: '<RouterView />' }
+    const wrapper = mount(Root, {
+      global: {
+        plugins: [router],
+        stubs: { CampaignMap: { name: 'CampaignMap', props: { sitac: Object, fullscreen: Boolean }, template: '<div />' } },
+      },
+    })
+    await flushPromises()
+    await wrapper.find('[data-testid="rail-objectives"]').trigger('click')
+    await wrapper.find('[data-testid="tool-ruler"]').trigger('click')
 
-    const map = wrapper.findComponent({ name: 'CampaignMap' })
-    expect(map.exists()).toBe(true)
-    expect(map.props('sitac')).toEqual(DATA.sitac)
-    expect(map.props('fullscreen')).toBe(true)
-    expect(map.props('fullscreenHref')).toBeUndefined()
-    expect(wrapper.find('h1').exists()).toBe(false)
-    // the panels wait closed on the rail
-    expect(wrapper.find('[data-testid="rail-supply"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="panel-supply"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="campaign-fullscreen"]').classes()).toContain('h-screen')
+    // WHEN the toggle widens the page
+    await router.push(wrapper.find('[data-testid="toggle-wide"]').attributes('href')!)
+    await flushPromises()
+
+    // THEN the same workspace is now wide, the panel and the tool kept, the data not fetched again
+    expect(wrapper.find('[data-testid="campaign-workspace"]').attributes('data-size')).toBe('wide')
+    expect(wrapper.find('[data-testid="drawer-objectives"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="tool-ruler"]').attributes('aria-pressed')).toBe('true')
+    expect(getCampaign).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
   })
 
   it('asks the backend with the key only, and refreshes like the page', async () => {
@@ -128,11 +145,16 @@ describe('CampaignMapView', () => {
     ['public', 'Vue publique'],
     ['advanced', 'Vue avancée'],
     ['full', 'Vue maître de jeu'],
-  ] as const)('labels the level the server returned (%s) on the full-screen map', async (view, label) => {
+  ] as const)('labels the level the server returned (%s), once', async (view, label) => {
     vi.mocked(getCampaign).mockResolvedValue({ ...DATA, view })
-    const wrapper = await mountAt(`/campaign/${encodeURIComponent(KEY)}/fullscreen`)
+    for (const path of [`/campaign/${encodeURIComponent(KEY)}`, `/campaign/${encodeURIComponent(KEY)}/fullscreen`]) {
+      const wrapper = await mountAt(path)
 
-    expect(wrapper.find('[data-testid="view-level"]').text()).toBe(label)
+      expect(wrapper.find('[data-testid="view-level"]').text()).toContain(label)
+      // the label alone says it: no second copy at the end of the bar (where a visitor has no profile menu)
+      expect(wrapper.text().split(label)).toHaveLength(2)
+      wrapper.unmount()
+    }
   })
 
   it('labels the level on the normal page too', async () => {

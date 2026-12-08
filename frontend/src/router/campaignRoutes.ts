@@ -16,11 +16,13 @@ export const campaignRoutes: RouteRecordRaw[] = [
     props: true,
   },
   {
-    // the same map alone, filling a tab of its own; the view level is still the server's choice
+    // the same page widened: the site header stays, the map workspace takes all the rest of the window (same
+    // component as above, so switching keeps the data, the tools and the open panel); the path is kept from the
+    // old full-screen tab so its links still work
     path: '/campaign/:campaignKey/fullscreen',
     name: 'campaign-fullscreen',
     component: () => import('@/views/CampaignMapView.vue'),
-    props: (route) => ({ campaignKey: route.params.campaignKey, fullscreen: true }),
-    meta: { bare: true },
+    props: (route) => ({ campaignKey: route.params.campaignKey, wide: true }),
+    meta: { wide: true },
   },
 ]

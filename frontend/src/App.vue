@@ -42,12 +42,16 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="min-h-screen flex flex-col">
+  <!-- `wide`: the page fills the window under the header (no footer, no scroll), its content taking all the height -->
+  <div class="flex flex-col" :class="$route.meta.wide ? 'h-screen' : 'min-h-screen'">
     <AppHeader v-if="!$route.meta.bare" />
-    <main class="flex-1" :class="$route.meta.fullWidth || $route.meta.bare ? '' : 'page-container py-6'">
+    <main
+      class="flex-1"
+      :class="$route.meta.wide ? 'min-h-0' : $route.meta.fullWidth || $route.meta.bare ? '' : 'page-container py-6'"
+    >
       <RouterView />
     </main>
-    <AppFooter v-if="!$route.meta.bare" />
+    <AppFooter v-if="!$route.meta.bare && !$route.meta.wide" />
   </div>
   <ConfirmModal />
   <DiscordSupportModal />
