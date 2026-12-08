@@ -108,10 +108,10 @@ interface ChannelOption {
   freq: number
   modulation: Modulation
 }
+// The mission's channels of the coalition chosen: the list, the channel names and the "no channel" line read these
+const sideChannels = computed(() => channelsFor(channels.value, coalition.value))
 const channelGroups = computed(() => {
-  const groups: { label: string; options: ChannelOption[] }[] = groupChannels(
-    channelsFor(channels.value, coalition.value),
-  ).map((g) => ({
+  const groups: { label: string; options: ChannelOption[] }[] = groupChannels(sideChannels.value).map((g) => ({
     label: g.label,
     options: g.channels.map((c, j) => ({
       key: `${g.kind}-${j}`,
@@ -133,11 +133,11 @@ const channelGroups = computed(() => {
 })
 const channelOptions = computed(() => new Map(channelGroups.value.flatMap((g) => g.options.map((o) => [o.key, o]))))
 
-// The name of the mission's channel a radio is on, "Manuel" for another frequency; nothing when the mission
-// publishes no channel
+// The name of the coalition's channel a radio is on, "Manuel" for another frequency; nothing when the mission
+// publishes no channel for that coalition
 function channelLabel(i: number): string | null {
-  if (!channels.value.length) return null
-  return channelAt(channels.value, radios[i].freq_mhz, radios[i].modulation)?.name ?? 'Manuel'
+  if (!sideChannels.value.length) return null
+  return channelAt(sideChannels.value, radios[i].freq_mhz, radios[i].modulation)?.name ?? 'Manuel'
 }
 
 // A channel picked from the list: the radio takes its frequency and modulation, then the list shows its title again;
@@ -388,8 +388,13 @@ function pickChannel(i: number, event: Event) {
       </div>
 
       <p v-if="channelsError" class="text-xs text-gray-500" data-test="channels-error">{{ channelsError }}</p>
-      <p v-else-if="!channels.length" class="text-xs text-gray-500" data-test="no-channels">
-        Pas de canaux publiés par cette mission : fréquences à la main, ou aérodromes (VHF de DCS).
+      <p v-else-if="!sideChannels.length" class="text-xs text-gray-500" data-test="no-channels">
+        {{
+          channels.length
+            ? 'Pas de canaux publiés pour cette coalition par cette mission'
+            : 'Pas de canaux publiés par cette mission'
+        }}
+        : fréquences à la main, ou aérodromes (VHF de DCS).
       </p>
       <p v-if="airbasesError" class="text-xs text-gray-500" data-test="airbases-error">{{ airbasesError }}</p>
       <p v-if="txDenied" class="text-sm text-red-700" data-test="tx-denied">{{ txDenied }}</p>

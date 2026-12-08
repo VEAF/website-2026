@@ -23,7 +23,7 @@ const live = {
   channels: ref([]),
   pilots: ref([]),
   follow: vi.fn(),
-  setRadio: vi.fn(() => true),
+  setRadio: vi.fn((): string | null => null),
 }
 vi.mock('@/composables/useSharedLiveRadio', () => ({ useSharedLiveRadio: () => live }))
 vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {}, clear: () => {} })

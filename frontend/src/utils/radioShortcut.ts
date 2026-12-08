@@ -17,15 +17,13 @@ export interface RadioShortcutResult {
 
 type Live = Pick<
   LiveRadio,
-  'state' | 'selected' | 'txRadio' | 'airbases' | 'channels' | 'pilots' | 'follow' | 'setRadio'
+  'state' | 'selected' | 'airbases' | 'channels' | 'pilots' | 'follow' | 'setRadio'
 >
 
 function tuneSelected(live: Live, freq: number, modulation: 'AM' | 'FM', what: string): RadioShortcutResult {
   const index = live.selected.value
-  if (live.txRadio.value !== null)
-    return { ok: false, message: 'La radio est en émission : réessayez une fois la touche relâchée.' }
-  if (!live.setRadio(index, freq, modulation))
-    return { ok: false, message: "La radio n'a pas pu être réglée : vérifiez qu'elle est connectée." }
+  const problem = live.setRadio(index, freq, modulation)
+  if (problem) return { ok: false, message: problem }
   return { ok: true, message: `Radio ${index + 1} : ${what}, ${freq.toFixed(3)} ${modulation}.` }
 }
 
@@ -50,7 +48,7 @@ export function applyRadioTarget(live: Live, target: MapRadioTarget): RadioShort
     live.follow(pilot.id)
     return { ok: true, message: `Les radios suivent ${pilot.name}.` }
   }
-  const flight = flightChannel(live.channels.value, target.unitName)
+  const flight = flightChannel(live.channels.value, target.unitName, target.side)
   if (flight) return tuneSelected(live, flight.freq_mhz, flight.modulation, `patrouille ${flight.name}`)
   return {
     ok: false,

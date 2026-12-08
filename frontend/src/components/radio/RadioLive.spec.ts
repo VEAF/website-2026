@@ -375,6 +375,31 @@ describe('RadioLive while live', () => {
     expect(wrapper.find('[data-test="channel-1"]').text()).toBe('Manuel')
   })
 
+  it("does not name a channel of the other side: red on Magic's frequency is 'Manuel'", async () => {
+    // GIVEN red, on the frequency of the blue Magic
+    const wrapper = livePage()
+    live.channels.value = CHANNELS
+    live.coalition.value = 1
+    live.radios[0].freq_mhz = 282.2
+    await wrapper.vm.$nextTick()
+
+    // THEN
+    expect(wrapper.find('[data-test="channel-0"]').text()).toBe('Manuel')
+  })
+
+  it('says when the mission publishes no channel for the coalition chosen', async () => {
+    // GIVEN a mission that publishes for blue only, listened to as red
+    const wrapper = livePage()
+    live.channels.value = CHANNELS.filter((c) => c.side === 'blue')
+    live.coalition.value = 1
+    live.radios[0].freq_mhz = 282.2
+    await wrapper.vm.$nextTick()
+
+    // THEN
+    expect(wrapper.find('[data-test="no-channels"]').text()).toContain('pour cette coalition')
+    expect(wrapper.find('[data-test="channel-0"]').exists()).toBe(false)
+  })
+
   it('says when the mission publishes no channel, and when the list is unavailable', async () => {
     const wrapper = livePage()
     await wrapper.vm.$nextTick()

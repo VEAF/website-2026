@@ -106,4 +106,13 @@ describe('flightChannel', () => {
     expect(flightChannel(channels, 'Magic 1')).toBeNull()
     expect(flightChannel(channels, null)).toBeNull()
   })
+
+  it("takes a channel of the aircraft's side, or of every side", () => {
+    const viper = channel('Viper', 300, { kind: 'flight', side: 'red' })
+    const common = channel('Viper', 301, { kind: 'flight', side: 'all' })
+    expect(flightChannel([ARCHER, viper], 'Viper 1-1', 'blue')).toBeNull()
+    expect(flightChannel([ARCHER, viper], 'Viper 1-1', 'red')).toBe(viper)
+    expect(flightChannel([viper, common], 'Viper 1-1', 'blue')).toBe(common)
+    expect(flightChannel([ARCHER, viper], 'Viper 1-1')).toBe(viper)
+  })
 })

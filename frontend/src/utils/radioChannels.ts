@@ -100,18 +100,24 @@ const UHF_MIN_MHZ = 225
 const UHF_MAX_MHZ = 400
 
 /**
- * The flight channel of an aircraft: a `flight` channel whose name opens the unit's name, as DCS names units after
- * their group ("Archer" for "Archer 1-1" or "Archer-1"), on the patrol's UHF; the longest name wins ("Archer 2"
- * before "Archer"). Null when the mission publishes no such channel.
+ * The flight channel of an aircraft: a `flight` channel of its side (`blue`/`red`, or `all`), whose name opens the
+ * unit's name, as DCS names units after their group ("Archer" for "Archer 1-1" or "Archer-1"), on the patrol's UHF;
+ * the longest name wins ("Archer 2" before "Archer"). Without a side, every side's. Null when the mission publishes
+ * no such channel.
  */
-export function flightChannel(channels: RadioChannel[], unitName: string | null | undefined): RadioChannel | null {
+export function flightChannel(
+  channels: RadioChannel[],
+  unitName: string | null | undefined,
+  side?: string | null,
+): RadioChannel | null {
   const unit = (unitName ?? '').trim().toLowerCase()
   if (!unit) return null
+  const coalition = side ? COALITION_OF_SIDE[side] : undefined
   const opens = (name: string) => {
     const n = name.trim().toLowerCase()
     return n.length > 0 && unit.startsWith(n) && (unit.length === n.length || /[^a-z0-9]/.test(unit[n.length]))
   }
-  const found = channels
+  const found = (coalition ? channelsFor(channels, coalition) : channels)
     .filter((c) => c.kind === 'flight' && c.modulation === 'AM' && c.freq_mhz >= UHF_MIN_MHZ && c.freq_mhz <= UHF_MAX_MHZ)
     .filter((c) => opens(c.name))
     .sort((a, b) => b.name.length - a.name.length)
