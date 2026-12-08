@@ -128,16 +128,18 @@ watch(
         <button
           v-if="data.view === 'full'"
           :class="[
-            'ml-2 flex h-8 items-center gap-1.5 rounded-md px-2 text-sm',
+            'ml-2 flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-sm',
             realtime.on.value ? 'bg-white text-veaf-900' : 'bg-black/20 text-white/80 hover:bg-white/15 hover:text-white',
           ]"
           :title="t('tool.realtime')"
+          :aria-label="t('realtime')"
           :aria-pressed="realtime.on.value"
           data-testid="realtime-toggle"
           @click="realtime.toggle"
         >
           <i :class="['fa-solid fa-tower-broadcast', realtime.on.value && !realtime.lagging.value ? 'text-red-600' : '']"></i>
-          <span>{{ t('realtime') }}</span>
+          <!-- the word only on a wide screen: the bar is full at the width of a page -->
+          <span class="hidden xl:inline">{{ t('realtime') }}</span>
         </button>
       </template>
       <template #banners>

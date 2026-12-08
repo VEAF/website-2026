@@ -36,7 +36,7 @@ const ringMs = computed(() => Math.max(0, props.nextRefreshAt - Date.now()))
 
 <template>
   <button
-    class="ml-1 flex items-center gap-2 rounded-md px-2 py-1 text-xs hover:bg-white/10"
+    class="ml-1 flex items-center gap-2 whitespace-nowrap rounded-md px-2 py-1 text-xs hover:bg-white/10"
     :title="t('refreshNow')"
     :data-level="level"
     data-testid="freshness-widget"

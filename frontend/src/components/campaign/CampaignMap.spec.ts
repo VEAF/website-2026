@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import CampaignMap from '@/components/campaign/CampaignMap.vue'
+import type { CampaignSitac } from '@/types/campaign'
 import { PREFS_KEY, readPrefs } from '@/utils/campaignPrefs'
 
 // Node's own (empty) `localStorage` global shadows the DOM one here: a plain in-memory one instead
@@ -141,12 +142,12 @@ describe('CampaignMap remembers the base map and the layers', () => {
     order.unmount()
 
     // WHEN the units come (a layer appears) THEN it takes its place in the order, not the last one
-    await wrapper.setProps({ sitac: { ...WITH_UNITS } })
+    await wrapper.setProps({ sitac: { ...WITH_UNITS } as unknown as CampaignSitac })
     expect(overlays(wrapper).map((l) => l.text())).toEqual(expected)
 
     // WHEN the same data comes again (the 30 s refresh, every second in real time) THEN Leaflet builds no new box
     const before = overlays(wrapper).map((l) => l.find('input').element)
-    await wrapper.setProps({ sitac: { ...WITH_UNITS } })
+    await wrapper.setProps({ sitac: { ...WITH_UNITS } as unknown as CampaignSitac })
     expect(overlays(wrapper).map((l) => l.find('input').element)).toEqual(before)
     expect(overlays(wrapper).every((l, i) => l.find('input').element === before[i])).toBe(true)
     wrapper.unmount()
