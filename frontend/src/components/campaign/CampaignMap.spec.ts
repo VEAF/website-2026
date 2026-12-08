@@ -132,6 +132,26 @@ describe('CampaignMap remembers the base map and the layers', () => {
     wrapper.unmount()
   })
 
+  it('keeps the boxes of its layer control across a redraw that changes no layer, in the order of the layers', async () => {
+    // GIVEN a map whose data carries zones and units, then only zones
+    const overlays = (w: ReturnType<typeof mount>) => w.findAll('.leaflet-control-layers-overlays label')
+    const wrapper = mountMap({ zones: WITH_UNITS.zones })
+    const order = mountMap()
+    const expected = overlays(order).map((l) => l.text())
+    order.unmount()
+
+    // WHEN the units come (a layer appears) THEN it takes its place in the order, not the last one
+    await wrapper.setProps({ sitac: { ...WITH_UNITS } })
+    expect(overlays(wrapper).map((l) => l.text())).toEqual(expected)
+
+    // WHEN the same data comes again (the 30 s refresh, every second in real time) THEN Leaflet builds no new box
+    const before = overlays(wrapper).map((l) => l.find('input').element)
+    await wrapper.setProps({ sitac: { ...WITH_UNITS } })
+    expect(overlays(wrapper).map((l) => l.find('input').element)).toEqual(before)
+    expect(overlays(wrapper).every((l, i) => l.find('input').element === before[i])).toBe(true)
+    wrapper.unmount()
+  })
+
   it('does not take the closing of the map for the user switching every layer off', () => {
     const wrapper = mountMap()
     wrapper.unmount()

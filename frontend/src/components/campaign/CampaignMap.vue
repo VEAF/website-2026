@@ -68,8 +68,14 @@ const QuietLayers = L.Control.Layers.extend({
     })
     return label
   },
-}) as unknown as new (bases: L.Control.LayersObject, overlays: L.Control.LayersObject) => L.Control.Layers
+}) as unknown as new (
+  bases: L.Control.LayersObject,
+  overlays: L.Control.LayersObject,
+  options?: L.Control.LayersOptions,
+) => L.Control.Layers
 let buildControl: () => void = () => {}
+// the overlays the control offers now: Leaflet rebuilds the whole list at each add or remove, so only a change is sent
+const inControl = new Set<string>()
 let groups: Record<string, L.LayerGroup> = {}
 let fitted = false
 
@@ -379,8 +385,13 @@ function draw() {
   for (const name of LAYERS) {
     const group = groups[name]
     const has = group.getLayers().length > 0
-    control.removeLayer(group)
-    if (has) control.addOverlay(group, t(`layer.${name}`))
+    if (has && !inControl.has(name)) {
+      control.addOverlay(group, t(`layer.${name}`))
+      inControl.add(name)
+    } else if (!has && inControl.has(name)) {
+      control.removeLayer(group)
+      inControl.delete(name)
+    }
     if (!has && map.hasLayer(group)) map.removeLayer(group)
     if (has && !map.hasLayer(group) && !hidden.has(name)) map.addLayer(group)
   }
@@ -482,8 +493,11 @@ onMounted(() => {
   buildControl = () => {
     if (!map) return
     control?.remove()
+    inControl.clear()
     const bases = Object.fromEntries(Object.entries(baseLayers).map(([key, layer]) => [t(`layer.${key}`), layer]))
-    control = new QuietLayers(bases, {}).addTo(map)
+    // the overlays in the order of LAYERS, whichever came last (the base maps keep theirs: all equal here)
+    const rank = (layer: L.Layer) => LAYERS.findIndex((name) => groups[name] === layer)
+    control = new QuietLayers(bases, {}, { sortLayers: true, sortFunction: (a, b) => rank(a) - rank(b) }).addTo(map)
   }
   buildControl()
 
