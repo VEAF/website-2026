@@ -14,13 +14,20 @@ vi.stubGlobal('localStorage', {
   removeItem: (k: string) => void store.delete(k),
   clear: () => store.clear(),
 })
-import { DELIVERY_HOWS, DELIVERY_PHASES } from '@/utils/campaign'
+import { DELIVERY_HOWS, DELIVERY_PHASES, UNIT_ROLES } from '@/utils/campaign'
 
 describe('campaign messages', () => {
   it.each(CAMPAIGN_LOCALES)('has a text for every delivery phase and kind in %s', (locale) => {
     const { t } = useCampaignMessages(locale)
     for (const phase of DELIVERY_PHASES) expect(t(`phase.${phase}`, {}, 'MISSING')).not.toBe('MISSING')
     for (const how of DELIVERY_HOWS) expect(t(`how.${how}`, {}, 'MISSING')).not.toBe('MISSING')
+  })
+
+  it.each(CAMPAIGN_LOCALES)('names every unit family in %s', (locale) => {
+    const { t } = useCampaignMessages(locale)
+    const names = UNIT_ROLES.map((role) => t(`role.${role}`, {}, 'MISSING'))
+    expect(names).not.toContain('MISSING')
+    expect(new Set(names).size).toBe(UNIT_ROLES.length)
   })
 
   it('names a timer "minuteur" in French and "timer" in English', () => {

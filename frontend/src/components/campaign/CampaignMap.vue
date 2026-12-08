@@ -10,12 +10,12 @@ import {
   DELIVERY_ICONS,
   KIND_ICONS,
   MISSION_ICONS,
-  UNIT_ICONS,
   buildMapModel,
   labelLevel,
   missionsOnMap,
   olympusBasemap,
   sideColor,
+  unitGlyph,
   zoneRadius,
 } from '@/utils/campaign'
 import { mgrsAsWritten } from '@/utils/coordinates'
@@ -151,13 +151,16 @@ function escapeHtml(value: unknown): string {
   return String(value ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 }
 
-// `label` shows from the middle zoom on, `detail` (a player's aircraft) up close only: see `labelLevel`
+// `label` shows from the middle zoom on, `detail` (a player's aircraft) up close only: see `labelLevel`.
+// `faClass` is a Font Awesome class, or an inline `<svg>` for a glyph Font Awesome has not (`unitGlyph`).
 function icon(faClass: string, color: string, label = '', detail = ''): L.DivIcon {
   const more = detail ? `<span class="campaign-label-detail"> · ${escapeHtml(detail)}</span>` : ''
   const text = label ? `<span class="campaign-label">${escapeHtml(label)}${more}</span>` : ''
   return L.divIcon({
     className: 'campaign-icon',
-    html: `<i class="fa-solid ${faClass}" style="color:${color}"></i>${text}`,
+    html: faClass.startsWith('<svg')
+      ? `<span style="color:${color}">${faClass}</span>${text}`
+      : `<i class="fa-solid ${faClass}" style="color:${color}"></i>${text}`,
     iconSize: [28, 28],
     iconAnchor: [14, 14],
   })
@@ -301,12 +304,14 @@ function draw() {
         groups.units,
       )
     const label = [u.type, u.group].filter(Boolean).join(' · ')
-    L.marker(u.pos, { icon: icon(UNIT_ICONS[u.kind] ?? 'fa-crosshairs', color) })
-      .bindTooltip(escapeHtml(label || u.kind))
+    const glyph = unitGlyph(u.role, u.kind)
+    const family = u.role ? t(`role.${u.role}`, {}, u.role) : ''
+    L.marker(u.pos, { icon: icon(glyph.svg ?? glyph.fa ?? 'fa-crosshairs', color) })
+      .bindTooltip([family, label || u.kind].filter(Boolean).map(escapeHtml).join(' — '))
       .on('click', () =>
         select(
           label || u.kind,
-          [t(`side.${u.side}`, {}, u.side), u.zone ? t('unitIn', { zone: u.zone }) : '', u.detected === false ? t('unitDetected') : '']
+          [t(`side.${u.side}`, {}, u.side), family, u.zone ? t('unitIn', { zone: u.zone }) : '', u.detected === false ? t('unitDetected') : '']
             .filter(Boolean)
             .join(' · '),
           u.pos[0],
@@ -611,6 +616,12 @@ onBeforeUnmount(() => {
   text-align: center;
   font-size: 18px;
   text-shadow: 0 0 3px #000, 0 0 3px #000;
+}
+/* the inline pictograms of `unitGlyph`: sat on the text line like a Font Awesome glyph, with the same dark halo */
+.campaign-icon .campaign-glyph {
+  display: inline-block;
+  vertical-align: -0.125em;
+  filter: drop-shadow(0 0 1.5px #000) drop-shadow(0 0 1.5px #000);
 }
 /* beats Leaflet's `.leaflet-grab` (the hand) on the container */
 .campaign-map-tool > .campaign-map {

@@ -40,6 +40,51 @@ export const UNIT_ICONS: Record<string, string> = {
   plane: 'fa-plane',
 }
 
+// A unit's family, written by the mission from the DCS attributes of its type (VMCT `veafCampaign.unitRole`)
+export const UNIT_ROLES = ['sam', 'aaa', 'heavy_armor', 'light_vehicle', 'infantry', 'other'] as const
+
+const ROLE_ICONS: Record<string, string> = {
+  sam: 'fa-rocket',
+  light_vehicle: 'fa-truck-pickup',
+  infantry: 'fa-person-military-rifle',
+  other: 'fa-crosshairs',
+}
+
+// Font Awesome Free has no tank and no gun: two solid pictograms in its style, drawn in the marker's colour
+const svg = (viewBox: string, width: number, body: string) =>
+  `<svg class="campaign-glyph" xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}" width="${width}em" height="1em" fill="currentColor" fill-rule="evenodd" aria-hidden="true">${body}</svg>`
+const wheel = (cx: number, cy: number, r: number) =>
+  `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0z`
+
+const ROLE_SVGS: Record<string, string> = {
+  heavy_armor: svg(
+    '0 0 640 512',
+    1.25,
+    `<path d="M104 320h432a72 72 0 0 1 0 144H104a72 72 0 0 1 0-144z${[112, 216, 320, 424, 528].map((x) => wheel(x, 392, 34)).join('')}"/>` +
+      '<path d="M88 304l48-80h368l48 80z"/>' +
+      '<path d="M208 224v-56a40 40 0 0 1 40-40h112a40 40 0 0 1 40 40v56z"/>' +
+      '<rect x="392" y="148" width="224" height="32" rx="8"/>',
+  ),
+  aaa: svg(
+    '0 0 512 512',
+    1,
+    `<path d="${wheel(128, 440, 60)}${wheel(128, 440, 20)}"/>` +
+      `<path d="${wheel(384, 440, 60)}${wheel(384, 440, 20)}"/>` +
+      '<rect x="32" y="336" width="448" height="56" rx="28"/>' +
+      '<path d="M144 344l56-152h128l56 152z"/>' +
+      '<rect x="236" y="180" width="280" height="40" rx="10" transform="rotate(-45 236 200)"/>' +
+      '<rect x="276" y="220" width="280" height="40" rx="10" transform="rotate(-45 276 240)"/>',
+  ),
+}
+
+/** A unit's glyph: its family's icon (a Font Awesome class or an inline SVG), or, for a unit whose file carries no
+ * family yet (written before the mission was rebuilt) or a family this page does not know, today's icon by `kind`. */
+export function unitGlyph(role: string | undefined, kind: string): { fa?: string; svg?: string } {
+  if (role && ROLE_SVGS[role]) return { svg: ROLE_SVGS[role] }
+  if (role && ROLE_ICONS[role]) return { fa: ROLE_ICONS[role] }
+  return { fa: UNIT_ICONS[kind] ?? 'fa-crosshairs' }
+}
+
 // How a supply travels (VMCT `sitacSupply`): a road convoy, a staged convoy standing in view, a supply
 // helicopter, or a timer (nothing physical exists, only the delay: never drawn or named as a convoy)
 export const DELIVERY_HOWS = ['convoy', 'staged', 'helicopter', 'timer'] as const
@@ -203,6 +248,7 @@ export interface MapSupply {
 export interface MapUnit {
   side: string
   kind: string
+  role?: string
   type: string
   group: string
   pos: LatLon
@@ -294,6 +340,7 @@ export function buildMapModel(sitac: CampaignSitac | null | undefined): MapModel
     .map((u) => ({
       side: u.side ?? 'neutral',
       kind: u.kind ?? '',
+      role: u.role,
       type: u.type ?? '',
       group: u.group ?? '',
       pos: [u.lat, u.lon] as LatLon,
