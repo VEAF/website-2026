@@ -5,3 +5,5 @@
 !backend.env.dist
 !README.md
 !*.sh
+# State of update.sh (fingerprints of the mounted files last applied); already covered by *, listed to be explicit
+.mounts.sha256

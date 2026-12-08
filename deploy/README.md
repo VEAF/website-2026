@@ -174,7 +174,7 @@ The script runs three steps:
 
 Step 3 is needed because a file mounted on its own is bound to its inode: `git pull` replaces the file, and the container keeps the old content, even after `nginx -s reload`.
 
-The fingerprints of the applied files are kept in `.mounts.sha256` (ignored by Git), written only once the services are recreated: a run that failed is retried by the next one, and running the script twice in a row changes nothing. Without this file (first run, or after deleting it), the services are recreated once.
+The fingerprints of the applied files are kept in `.mounts.sha256` (ignored by Git), written only once the services are recreated: a run that failed is retried by the next one, and running the script twice in a row changes nothing. Without this file (first run, or after deleting it), there is no fingerprint to compare with: every service that mounts a file (today `nginx`) is recreated once.
 
 If the deploy files are not a Git clone, `UPDATE_SKIP_PULL=1 ./update.sh` updates the images only.
 
