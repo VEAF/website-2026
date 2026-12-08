@@ -213,4 +213,23 @@ describe('RadioTool', () => {
     expect(one).toBe('1')
     expect(columns()).toBe('6')
   })
+
+  it("stays inside the map, left of the panels' rail", async () => {
+    // GIVEN a 1280 px window whose map ends at 1216 px, where the rail begins
+    vi.stubGlobal('innerWidth', 1280)
+    const area = document.createElement('div')
+    area.getBoundingClientRect = () => ({ left: 0, right: 1216, top: 56, bottom: 664, width: 1216, height: 608 }) as DOMRect
+    const wrapper = mount(RadioTool, { props: { serverName: FOOTHOLD, area }, attachTo: document.body })
+    await flushPromises()
+
+    // WHEN the panel opens
+    await wrapper.find('[data-testid="tool-radio"]').trigger('click')
+    await flushPromises()
+
+    // THEN its right edge is 8 px left of the rail, and it is no wider than the map
+    const style = wrapper.find('[data-testid="radio-tool-panel"]').attributes('style') ?? ''
+    expect(style).toContain('right: 72px')
+    expect(style).toContain('max-width: 1200px')
+    wrapper.unmount()
+  })
 })

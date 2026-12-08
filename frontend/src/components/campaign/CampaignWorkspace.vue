@@ -77,6 +77,8 @@ function toggle(panel: PanelId) {
 const shown = computed(() => (open.value && panels.value.includes(open.value) ? open.value : null))
 
 const map = ref<InstanceType<typeof CampaignMap> | null>(null)
+// the map's column, left of the rail: the radio tool's panel stays inside it
+const mapArea = ref<HTMLElement | null>(null)
 function focus(pos: LatLon) {
   map.value?.focus(pos)
 }
@@ -244,7 +246,7 @@ const sides = computed(() =>
             @change="changeSettings"
             @close="settingsOpen = false"
           />
-          <RadioTool v-if="auth.canSendRadio" :server-name="data.server_name" />
+          <RadioTool v-if="auth.canSendRadio" :server-name="data.server_name" :area="mapArea" />
         </div>
         <!-- reserved: the real-time switch of FEAT-CAMPAIGN-SITAC-REALTIME goes here -->
         <div class="flex items-center" data-testid="toolbar-realtime-slot"><slot name="realtime" /></div>
@@ -275,7 +277,7 @@ const sides = computed(() =>
     </header>
 
     <div class="relative flex min-h-0 flex-1">
-      <div class="relative min-w-0 flex-1">
+      <div ref="mapArea" class="relative min-w-0 flex-1">
         <CampaignMap
           ref="map"
           :sitac="sitac"

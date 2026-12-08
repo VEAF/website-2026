@@ -2,8 +2,9 @@
 // The campaign map's radio tool: the live radio of the campaign's server, each radio with its text-to-speech message,
 // in a panel the user opens and hides. Hidden, the radio keeps playing and the push-to-talk key keeps working: the
 // engine is the one the radio page shares, and the keys belong to this button, always on the toolbar.
-// The panel grows wider with the radios, side by side, up to the window's width; it scrolls past its maximum height.
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+// The panel grows wider with the radios, side by side, up to the width of the map (`area`, left of the panels' rail);
+// it scrolls past its maximum height.
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import axios from 'axios'
 import { getRadioServers } from '@/api/radio'
 import RadioTuning from '@/components/radio/RadioTuning.vue'
@@ -15,7 +16,11 @@ import { liveRadioSupported } from '@/utils/liveRadio'
 import type { RadioServer, RadioVoice } from '@/types/radio'
 
 // The campaign's DCS server, as the bot names it
-const props = defineProps<{ serverName: string | null }>()
+const props = defineProps<{
+  serverName: string | null
+  // The map, beside the panels' rail: the panel stays inside it
+  area?: HTMLElement | null
+}>()
 
 const { t } = useCampaignMessages()
 const toast = useToast()
@@ -31,40 +36,57 @@ const unavailable = ref<string | null>(null)
 const servers = ref<RadioServer[]>([])
 const voices = ref<RadioVoice[]>([])
 
-// --- the panel: under its button, on the right of the window; one column per radio (16 rem, up to 6), at least the
-// width of the settings, at most the window's
+// --- the panel: under its button, against the right edge of the map (`area`, so left of the panels' rail, which
+// sits over it), inside the map; one column per radio (16 rem, up to 6), at least the width of the settings, at most
+// the map's (fewer columns then). Without `area`, the window.
+const MARGIN = 8
 const button = ref<HTMLElement | null>(null)
+const panel = ref<HTMLElement | null>(null)
 const top = ref(0)
-// The width of a classic scroll bar (about 15 px on Windows, 0 with overlay scroll bars): the panel keeps its place
-// (`scrollbar-gutter: stable`) and is that much wider, so a scrolling panel keeps all its columns
+const right = ref(MARGIN)
+const room = ref<number | null>(null)
+const bottom = ref<number | null>(null)
+// The scroll bar's width (about 15 px with Windows' classic bars, 0 with overlay ones), read on the panel: it keeps
+// its place (`scrollbar-gutter: stable`) and the panel is that much wider, so a scrolling panel keeps its columns
 const scrollbar = ref(0)
-function scrollbarWidth(): number {
-  const probe = document.createElement('div')
-  probe.style.cssText = 'position:absolute;top:-9999px;width:100px;height:100px;overflow:scroll'
-  document.body.appendChild(probe)
-  const width = probe.offsetWidth - probe.clientWidth
-  probe.remove()
-  return width
-}
 function place() {
-  top.value = Math.round((button.value?.getBoundingClientRect().bottom ?? 40) + 8)
-  scrollbar.value = scrollbarWidth()
+  top.value = Math.round((button.value?.getBoundingClientRect().bottom ?? 40) + MARGIN)
+  const bounds = props.area?.getBoundingClientRect()
+  const areaRight = bounds ? bounds.right : window.innerWidth
+  right.value = Math.round(window.innerWidth - areaRight + MARGIN)
+  room.value = bounds ? Math.floor(bounds.width - 2 * MARGIN) : null
+  bottom.value = bounds ? Math.round(bounds.bottom - MARGIN) : null
+  void nextTick(() => {
+    if (panel.value && open.value) scrollbar.value = panel.value.offsetWidth - panel.value.clientWidth
+  })
 }
 const columns = computed(() => Math.min(Math.max(live.radios.length, 1), 6))
 const panelStyle = computed(() => {
   const n = columns.value
+  const height = bottom.value === null ? `calc(100vh - ${top.value}px - 0.5rem)` : `${bottom.value - top.value}px`
   return {
     top: `${top.value}px`,
+    right: `${right.value}px`,
     width: `max(26rem, calc(${n} * 16rem + ${n - 1} * 0.5rem + 2rem + 2px + ${scrollbar.value}px))`,
     scrollbarGutter: 'stable',
-    maxWidth: 'calc(100vw - 1rem)',
-    maxHeight: `min(calc(100vh - ${top.value}px - 0.5rem), 75vh)`,
+    maxWidth: room.value === null ? 'calc(100vw - 1rem)' : `${room.value}px`,
+    maxHeight: `min(${height}, 75vh)`,
   }
 })
-// the page scrolled or resized: the panel stays under its button
+// the page scrolled or resized, the map resized: the panel stays under its button, inside the map
+const resized = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => open.value && place())
+watch(
+  () => props.area,
+  (area, before) => {
+    if (before) resized?.unobserve(before)
+    if (area) resized?.observe(area)
+  },
+  { immediate: true },
+)
 window.addEventListener('resize', place)
 window.addEventListener('scroll', place, { capture: true, passive: true })
 onBeforeUnmount(() => {
+  resized?.disconnect()
   window.removeEventListener('resize', place)
   window.removeEventListener('scroll', place, { capture: true })
 })
@@ -132,7 +154,8 @@ function connect() {
 
     <div
       v-show="open"
-      class="fixed right-2 z-[1100] overflow-y-auto rounded-lg bg-white p-4 text-sm text-gray-800 shadow-xl"
+      ref="panel"
+      class="fixed z-[1100] overflow-y-auto rounded-lg bg-white p-4 text-sm text-gray-800 shadow-xl"
       :style="panelStyle"
       :data-columns="columns"
       data-testid="radio-tool-panel"
