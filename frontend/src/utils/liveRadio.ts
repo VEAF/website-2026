@@ -1,42 +1,71 @@
-// Wire format of the SRS gateway's web client (gateway API.md, "client web").
-// Downlink binary frame: u8 type (1 = voice), u16 radio mask, u32 speaker id, u32 packet number (little-endian),
-// then one Opus frame (16 kHz, mono, 40 ms). Uplink: u8 type (1), u8 radio index, then one Opus frame.
+// Wire format of the SRS gateway's web client (gateway API.md, "client web"), little-endian.
+// Downlink, type 1: u8 type, u16 radio mask, u32 speaker id, u32 packet number, then one Opus frame (16 kHz,
+// mono, 40 ms). Type 2 adds a u16 mask of the radios that heard it on their guard watch, after the radio mask.
+// Uplink, type 2: u8 type, u16 mask of the radios sending on their frequency, u16 mask of the radios sending on
+// their guard frequency, then one Opus frame.
 
 export const FRAME_VOICE = 1
+export const FRAME_VOICE_MULTI = 2
 export const DOWN_HEADER_SIZE = 11
-export const UP_HEADER_SIZE = 2
+export const DOWN_GUARD_HEADER_SIZE = 13
+export const UP_HEADER_SIZE = 5
 // Opus at 16 kHz in 40 ms frames: what SRS expects
 export const SAMPLE_RATE = 16000
 export const FRAME_SAMPLES = 640
 
 export interface DownFrame {
   mask: number
+  // Radios (within `mask`) that heard it on their guard watch
+  guardMask: number
   speaker: number
   number: number
   opus: Uint8Array
 }
 
 export function parseDownFrame(buffer: ArrayBuffer): DownFrame | null {
-  if (buffer.byteLength <= DOWN_HEADER_SIZE) return null
   const view = new DataView(buffer)
-  if (view.getUint8(0) !== FRAME_VOICE) return null
-  return {
-    mask: view.getUint16(1, true),
-    speaker: view.getUint32(3, true),
-    number: view.getUint32(7, true),
-    opus: new Uint8Array(buffer, DOWN_HEADER_SIZE),
+  const type = buffer.byteLength > 0 ? view.getUint8(0) : 0
+  if (type === FRAME_VOICE && buffer.byteLength > DOWN_HEADER_SIZE) {
+    return {
+      mask: view.getUint16(1, true),
+      guardMask: 0,
+      speaker: view.getUint32(3, true),
+      number: view.getUint32(7, true),
+      opus: new Uint8Array(buffer, DOWN_HEADER_SIZE),
+    }
   }
+  if (type === FRAME_VOICE_MULTI && buffer.byteLength > DOWN_GUARD_HEADER_SIZE) {
+    return {
+      mask: view.getUint16(1, true),
+      guardMask: view.getUint16(3, true),
+      speaker: view.getUint32(5, true),
+      number: view.getUint32(9, true),
+      opus: new Uint8Array(buffer, DOWN_GUARD_HEADER_SIZE),
+    }
+  }
+  return null
 }
 
-export function buildUpFrame(radio: number, opus: Uint8Array): Uint8Array {
+// One transmission on several radios at once: one SRS packet with one segment per frequency (gateway side)
+export function buildUpFrame(mask: number, guardMask: number, opus: Uint8Array): Uint8Array {
   const frame = new Uint8Array(UP_HEADER_SIZE + opus.byteLength)
-  frame[0] = FRAME_VOICE
-  frame[1] = radio
+  const view = new DataView(frame.buffer)
+  view.setUint8(0, FRAME_VOICE_MULTI)
+  view.setUint16(1, mask, true)
+  view.setUint16(3, guardMask, true)
   frame.set(opus, UP_HEADER_SIZE)
   return frame
 }
 
-// Indexes of the radios set in a mask (bit i = radio i)
+// Uplink frame of a gateway older than protocol 2: one radio, no guard
+export function buildUpFrameV1(radio: number, opus: Uint8Array): Uint8Array {
+  const frame = new Uint8Array(2 + opus.byteLength)
+  frame[0] = FRAME_VOICE
+  frame[1] = radio
+  frame.set(opus, 2)
+  return frame
+}
+
 export function radiosInMask(mask: number, count: number): number[] {
   const radios: number[] = []
   for (let i = 0; i < count; i++) if (mask & (1 << i)) radios.push(i)
@@ -115,6 +144,7 @@ export const TX_DENIED: Record<string, string> = {
   not_connected: "La passerelle n'est pas connectée au serveur SRS.",
   rate: "Trop d'émissions en une minute, patientez un peu.",
   too_long: 'Émission coupée : trop longue.',
+  too_many: 'Trop de fréquences dans une même émission.',
 }
 
 // The gateway closes a session after `max_session_s` (2 h): the page asks for a new ticket and reconnects

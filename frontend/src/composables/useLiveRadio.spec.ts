@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h } from 'vue'
+import { defineComponent, h, nextTick } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { AxiosError, AxiosHeaders } from 'axios'
-import { useLiveRadio } from '@/composables/useLiveRadio'
+import { AGC_KEY, ECHO_KEY, EFFECTS_KEY, OLD_GATEWAY, useLiveRadio } from '@/composables/useLiveRadio'
 import type { LiveAudio } from '@/utils/liveRadioAudio'
 
 vi.mock('@/api/radio', () => ({ openLiveRadio: vi.fn() }))
@@ -31,6 +31,7 @@ const HELLO = {
   max_tx_s: 60,
   tx_per_minute: 10,
   connected: true,
+  protocol: 2,
 }
 
 class FakeSocket {
@@ -63,6 +64,10 @@ function fakeAudio() {
     micReady: false,
     play: vi.fn(),
     setRadio: vi.fn(),
+    setBand: vi.fn(),
+    setEffects: vi.fn(),
+    setAgc: vi.fn(),
+    setEchoCancellation: vi.fn(async () => undefined),
     startMic: vi.fn(async (cb: (opus: Uint8Array) => void) => {
       onFrame = cb
       audio.micReady = true
@@ -87,6 +92,7 @@ function voice(mask: number, speaker: number): ArrayBuffer {
 let socket: FakeSocket
 let audio: ReturnType<typeof fakeAudio>
 let clock = 0
+const store = new Map<string, string>()
 
 function setup() {
   let live!: ReturnType<typeof useLiveRadio>
@@ -113,6 +119,29 @@ async function connected() {
   return ctx
 }
 
+function binary(s: FakeSocket): number[][] {
+  return (s.sent.filter((x) => x instanceof Uint8Array) as Uint8Array[]).map((b) => [...b])
+}
+
+// Radios as the page shows them, then as the gateway confirms them
+function tuneRadios(
+  live: ReturnType<typeof useLiveRadio>,
+  radios: { freq_mhz: number; modulation?: 'AM' | 'FM'; guard?: boolean; simul?: boolean }[],
+) {
+  while (live.radios.length < radios.length) live.addRadio()
+  radios.forEach((r, i) => Object.assign(live.radios[i], { modulation: 'AM', guard: false, simul: false, ...r }))
+  live.tune()
+  socket.receive({
+    type: 'tuned',
+    coalition: 0,
+    radios: live.radios.map((r) => ({
+      freq_mhz: r.freq_mhz,
+      modulation: r.modulation,
+      guard_mhz: r.guard ? live.guardFrequency(r) : null,
+    })),
+  })
+}
+
 function deferred<T>() {
   let resolve!: (v: T) => void
   const promise = new Promise<T>((r) => (resolve = r))
@@ -122,6 +151,12 @@ function deferred<T>() {
 describe('useLiveRadio', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    store.clear()
+    // Node's own (empty) `localStorage` global shadows the DOM one here: a plain in-memory one instead
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+    })
     vi.stubGlobal('WebSocket', FakeSocket)
     vi.mocked(openLiveRadio).mockResolvedValue({ ...TICKET })
     clock = 0
@@ -139,9 +174,49 @@ describe('useLiveRadio', () => {
     expect(live.hello.value?.callsign).toBe('WEB Zip')
     expect(socket.json()).toEqual([
       { type: 'auth', ticket: 'jeton-secret' },
-      { type: 'tune', coalition: 0, radios: [{ freq_mhz: 251, modulation: 'AM' }] },
+      { type: 'tune', coalition: 0, radios: [{ freq_mhz: 251, modulation: 'AM', guard_mhz: null }] },
     ])
     expect(audio.setRadio).toHaveBeenCalledWith(0, 0.8, 0)
+    // Noise and NATO tone follow the band
+    expect(audio.setBand).toHaveBeenCalledWith(0, 251, 'AM')
+  })
+
+  it('turns effects and automatic gain on by default, like SRS', async () => {
+    await connected()
+
+    expect(audio.setEffects).toHaveBeenCalledWith(true)
+    expect(audio.setAgc).toHaveBeenCalledWith(true)
+  })
+
+  it('keeps the effects and gain choices in the browser and applies them live', async () => {
+    // GIVEN a listener who turned the effects off last time
+    localStorage.setItem(EFFECTS_KEY, 'off')
+    const { live } = await connected()
+    expect(live.effects.value).toBe(false)
+    expect(audio.setEffects).toHaveBeenCalledWith(false)
+
+    // WHEN they switch the gain off and the effects back on
+    live.agc.value = false
+    live.effects.value = true
+    await nextTick()
+
+    // THEN the audio follows and the browser remembers
+    expect(audio.setAgc).toHaveBeenLastCalledWith(false)
+    expect(audio.setEffects).toHaveBeenLastCalledWith(true)
+    expect(localStorage.getItem(AGC_KEY)).toBe('off')
+    expect(localStorage.getItem(EFFECTS_KEY)).toBe('on')
+  })
+
+  it('leaves echo cancellation off by default, like SRS, and remembers the choice', async () => {
+    const { live } = await connected()
+    expect(live.echo.value).toBe(false)
+    expect(audio.setEchoCancellation).toHaveBeenCalledWith(false)
+
+    live.echo.value = true
+    await nextTick()
+
+    expect(audio.setEchoCancellation).toHaveBeenLastCalledWith(true)
+    expect(localStorage.getItem(ECHO_KEY)).toBe('on')
   })
 
   it("shows the backend's refusal and stays offline", async () => {
@@ -170,7 +245,8 @@ describe('useLiveRadio', () => {
 
   it('plays a frame on the radios of its mask and shows who talks', async () => {
     const { live } = await connected()
-    live.radios.push({ freq_mhz: 124, modulation: 'AM', volume: 1, pan: 0, speaking: null })
+    live.addRadio()
+    live.radios[1].freq_mhz = 124
     socket.receive({ type: 'speaker', id: 7, name: 'Zip', coalition: 2 })
 
     socket.receive(voice(0b10, 7))
@@ -203,10 +279,11 @@ describe('useLiveRadio', () => {
     await live.stopTx()
     audio.encoded(new Uint8Array([0x0b, 6]))
 
-    expect(audio.setTransmitting).toHaveBeenNthCalledWith(1, true)
-    expect(audio.setTransmitting).toHaveBeenNthCalledWith(2, false)
-    const binary = socket.sent.filter((s) => s instanceof Uint8Array) as Uint8Array[]
-    expect(binary.map((b) => [...b])).toEqual([[1, 0, 0x0b, 5]])
+    // The radio index: SRS's transmit clicks play on it
+    expect(audio.setTransmitting).toHaveBeenNthCalledWith(1, true, 0)
+    expect(audio.setTransmitting).toHaveBeenNthCalledWith(2, false, 0)
+    // Type 2: radio mask, then guard mask
+    expect(binary(socket)).toEqual([[2, 1, 0, 0, 0, 0x0b, 5]])
     expect(live.txRadio.value).toBeNull()
   })
 
@@ -333,7 +410,11 @@ describe('useLiveRadio: races and expiry', () => {
     socket.receive(HELLO)
     expect(live.state.value).toBe('live')
     expect(live.error.value).toBeNull()
-    expect(socket.json()[1]).toEqual({ type: 'tune', coalition: 0, radios: [{ freq_mhz: 124, modulation: 'AM' }] })
+    expect(socket.json()[1]).toEqual({
+      type: 'tune',
+      coalition: 0,
+      radios: [{ freq_mhz: 124, modulation: 'AM', guard_mhz: null }],
+    })
   })
 
   it('ignores the close of an old socket after a reconnection', async () => {
@@ -349,5 +430,170 @@ describe('useLiveRadio: races and expiry', () => {
 
     expect(live.state.value).toBe('live')
     expect(live.error.value).toBeNull()
+  })
+})
+
+describe('useLiveRadio: AWACS-style watch and transmission', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    store.clear()
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+    })
+    vi.stubGlobal('WebSocket', FakeSocket)
+    vi.mocked(openLiveRadio).mockResolvedValue({ ...TICKET })
+    clock = 0
+  })
+
+  it('watches the guard of the band of an AM radio, none in FM, like SRS', async () => {
+    const { live } = await connected()
+
+    tuneRadios(live, [
+      { freq_mhz: 251, guard: true },
+      { freq_mhz: 124, guard: true },
+      { freq_mhz: 30, modulation: 'FM', guard: true },
+    ])
+
+    expect(socket.json().at(-1)!.radios).toEqual([
+      { freq_mhz: 251, modulation: 'AM', guard_mhz: 243 },
+      { freq_mhz: 124, modulation: 'AM', guard_mhz: 121.5 },
+      { freq_mhz: 30, modulation: 'FM', guard_mhz: null },
+    ])
+  })
+
+  it('shows in red a voice heard on the guard watch', async () => {
+    const { live } = await connected()
+    tuneRadios(live, [{ freq_mhz: 251, guard: true }, { freq_mhz: 124 }])
+    socket.receive({ type: 'speaker', id: 3, name: 'Mayday', coalition: 2 })
+    const frame = new ArrayBuffer(14)
+    const view = new DataView(frame)
+    view.setUint8(0, 2)
+    view.setUint16(1, 0b01, true)
+    view.setUint16(3, 0b01, true)
+    view.setUint32(5, 3, true)
+
+    socket.receive(frame)
+
+    expect(live.radios[0].speaking).toBe('Mayday')
+    expect(live.radios[0].speakingGuard).toBe(true)
+    expect(live.radios[1].speaking).toBeNull()
+  })
+
+  it('sends on the pressed radio and the ones in simultaneous transmission, in one frame', async () => {
+    const { live } = await connected()
+    tuneRadios(live, [{ freq_mhz: 251 }, { freq_mhz: 124 }, { freq_mhz: 30, modulation: 'FM', simul: true }])
+
+    await live.startTx(1)
+    audio.encoded(new Uint8Array([0x0b]))
+
+    expect(live.selected.value).toBe(1)
+    expect(live.txMask.value).toBe(0b110)
+    expect(binary(socket)).toEqual([[2, 0b110, 0, 0, 0, 0x0b]])
+    // The clicks play on the radio that talks, as in SRS
+    expect(audio.setTransmitting).toHaveBeenCalledWith(true, 1)
+  })
+
+  it('keeps the guard to admins: the button says why, nothing goes out', async () => {
+    const { live } = await connected()
+    tuneRadios(live, [{ freq_mhz: 251, guard: true }, { freq_mhz: 243, simul: true }])
+
+    expect(live.txPlan(0, true).problem).toBe('La garde est réservée aux administrateurs')
+    // A radio in simultaneous transmission set on the guard blocks the transmission too
+    expect(live.txPlan(0).problem).toBe('La garde est réservée aux administrateurs')
+    await live.startTx(0, true)
+
+    expect(audio.startMic).not.toHaveBeenCalled()
+    expect(binary(socket)).toEqual([])
+  })
+
+  it('lets an admin talk on the guard frequency of a radio that watches it', async () => {
+    vi.mocked(openLiveRadio).mockResolvedValue({ ...TICKET, guard: true })
+    const ctx = setup()
+    await ctx.live.connect('Privé 1')
+    socket.onopen?.()
+    socket.receive({ ...HELLO, guard: true })
+    tuneRadios(ctx.live, [{ freq_mhz: 251 }])
+    expect(ctx.live.txPlan(0, true).problem).toContain('veille')
+    tuneRadios(ctx.live, [{ freq_mhz: 251, guard: true }])
+
+    await ctx.live.startTx(0, true)
+    audio.encoded(new Uint8Array([0x0b]))
+
+    expect(ctx.live.txOnGuard.value).toBe(true)
+    expect(binary(socket)).toEqual([[2, 0, 0, 1, 0, 0x0b]])
+  })
+
+  it('keeps the selected radio when a radio before it is removed', async () => {
+    const { live } = await connected()
+    tuneRadios(live, [{ freq_mhz: 251 }, { freq_mhz: 124 }, { freq_mhz: 30 }])
+    live.selected.value = 1
+
+    live.removeRadio(0)
+
+    expect(live.selected.value).toBe(0)
+    expect(live.radios[live.selected.value].freq_mhz).toBe(124)
+  })
+
+  it('drops a press that was released and replaced while the browser asked for the microphone', async () => {
+    vi.mocked(openLiveRadio).mockResolvedValue({ ...TICKET, guard: true })
+    const ctx = setup()
+    await ctx.live.connect('Privé 1')
+    socket.onopen?.()
+    socket.receive({ ...HELLO, guard: true })
+    tuneRadios(ctx.live, [{ freq_mhz: 251, guard: true }])
+    const mic = deferred<void>()
+    audio.startMic.mockImplementation(async (cb: (opus: Uint8Array) => void) => {
+      await mic.promise
+      audio.micReady = true
+      audio.encoded = (opus: Uint8Array) => cb(opus)
+    })
+
+    // GIVEN "Parler" pressed, released, then "Garde" pressed before the microphone answers
+    const first = ctx.live.startTx(0)
+    await ctx.live.stopTx()
+    const second = ctx.live.startTx(0, true)
+    mic.resolve()
+    await Promise.all([first, second])
+    audio.encoded(new Uint8Array([0x0b]))
+
+    // THEN the frames go out on the guard only, after a single start click
+    expect(binary(socket)).toEqual([[2, 0, 0, 1, 0, 0x0b]])
+    const starts = (audio.setTransmitting.mock.calls as unknown as [boolean, number?][]).filter(([on]) => on)
+    expect(starts).toHaveLength(1)
+  })
+
+  it('talks type 1 on one radio, without guard, to a gateway older than protocol 2', async () => {
+    vi.mocked(openLiveRadio).mockResolvedValue({ ...TICKET, guard: true })
+    const ctx = setup()
+    await ctx.live.connect('Privé 1')
+    socket.onopen?.()
+    socket.receive({ ...HELLO, guard: true, protocol: undefined })
+    const live = ctx.live
+    tuneRadios(live, [{ freq_mhz: 251, guard: true }, { freq_mhz: 124, simul: true }])
+
+    // Such a gateway closes the session on a type 2 frame: no guard watch, no simultaneous radio
+    const tune = (socket.sent.filter((x) => typeof x === 'string') as string[]).map((x) => JSON.parse(x)).pop()
+    expect(tune.radios.map((r: { guard_mhz: number | null }) => r.guard_mhz)).toEqual([null, null])
+    expect(live.multiTx()).toBe(false)
+    expect(live.canSimul(1)).toBe(false)
+    expect(live.txPlan(0, true).problem).toBe(OLD_GATEWAY)
+    await live.startTx(0)
+    audio.encoded(new Uint8Array([0x0b]))
+
+    expect(binary(socket)).toEqual([[1, 0, 0x0b]])
+  })
+
+  it('bounds the frequencies of one transmission with the limit of the gateway', async () => {
+    const { live } = await connected()
+    socket.receive({ ...HELLO, max_tx_frequencies: 2 })
+    tuneRadios(live, [{ freq_mhz: 251 }, { freq_mhz: 124, simul: true }, { freq_mhz: 30 }])
+
+    // The selected radio plus one in simultaneous transmission
+    expect(live.canSimul(2)).toBe(false)
+    expect(live.canSimul(1)).toBe(true)
+    live.radios[2].simul = true
+
+    expect(live.txPlan(0).problem).toBe('2 fréquences au plus dans une même émission')
   })
 })

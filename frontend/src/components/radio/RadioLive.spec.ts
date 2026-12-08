@@ -11,12 +11,24 @@ const live = {
   hello: ref<Record<string, unknown> | null>(null),
   srsConnected: ref(true),
   coalition: ref(0),
-  radios: reactive([{ freq_mhz: 251, modulation: 'AM', volume: 0.8, pan: 0, speaking: null }]),
-  tuned: ref([{ freq_mhz: 251, modulation: 'AM' }]),
+  radios: reactive([
+    { freq_mhz: 251, modulation: 'AM', volume: 0.8, pan: 0, guard: true, simul: false, speaking: null, speakingGuard: false },
+    { freq_mhz: 124, modulation: 'AM', volume: 0.8, pan: 0, guard: false, simul: false, speaking: null, speakingGuard: false },
+  ]),
+  tuned: ref([
+    { freq_mhz: 251, modulation: 'AM', guard_mhz: 243 },
+    { freq_mhz: 124, modulation: 'AM', guard_mhz: null },
+  ]),
   tunedCoalition: ref(0),
+  selected: ref(0),
   txRadio: ref<number | null>(null),
+  txMask: ref(0),
+  txOnGuard: ref(false),
   txDenied: ref<string | null>(null),
   server: ref<string | null>(null),
+  effects: ref(true),
+  agc: ref(true),
+  echo: ref(false),
   connect: vi.fn(),
   disconnect: vi.fn(),
   tune: vi.fn(),
@@ -24,6 +36,14 @@ const live = {
   addRadio: vi.fn(),
   removeRadio: vi.fn(),
   isGuard: () => false,
+  guardFrequency: (r: { freq_mhz: number }) => (r.freq_mhz > 200 ? 243 : 121.5),
+  canSimul: () => true,
+  multiTx: () => true,
+  txPlan: vi.fn((_i: number, onGuard?: boolean) => ({
+    mask: 1,
+    guardMask: 0,
+    problem: onGuard ? 'La garde est réservée aux administrateurs' : null,
+  })),
   startTx: vi.fn(),
   stopTx: vi.fn(),
 }
@@ -111,8 +131,42 @@ describe('RadioLive while live', () => {
     slider.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', bubbles: true }))
     slider.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space', bubbles: true }))
 
-    expect(live.startTx).toHaveBeenCalledWith(0)
+    expect(live.startTx).toHaveBeenCalledWith(0, false)
     expect(live.stopTx).toHaveBeenCalled()
+  })
+
+  it('selects a radio with its number key, then talks on it with the space bar', async () => {
+    const wrapper = livePage()
+    live.selected.value = 0
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit2' }))
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }))
+    await wrapper.vm.$nextTick()
+
+    expect(live.selected.value).toBe(1)
+    expect(live.startTx).toHaveBeenCalledWith(1, false)
+  })
+
+  it('leaves the digit keys to a focused list (modulation)', async () => {
+    const wrapper = livePage()
+    live.selected.value = 0
+    const select = wrapper.find('select[aria-label="Modulation de la radio 1"]').element
+
+    select.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit2', bubbles: true }))
+    await wrapper.vm.$nextTick()
+
+    expect(live.selected.value).toBe(0)
+  })
+
+  it('shows the guard button of a radio that watches the guard, off with the reason', () => {
+    const wrapper = livePage()
+
+    const button = wrapper.find('[data-test="talk-guard-0"]')
+    expect(button.exists()).toBe(true)
+    expect(button.text()).toContain('Garde 243.0')
+    expect(button.attributes('disabled')).toBeDefined()
+    expect(button.attributes('title')).toBe('La garde est réservée aux administrateurs')
+    expect(wrapper.find('[data-test="talk-guard-1"]').exists()).toBe(false)
   })
 
   it('leaves the space bar to a text field', async () => {
