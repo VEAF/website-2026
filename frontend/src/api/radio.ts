@@ -3,6 +3,7 @@ import type {
   RadioAirbase,
   RadioBan,
   RadioBanIn,
+  RadioChannelList,
   RadioLiveTicket,
   RadioMessageIn,
   RadioMessageLog,
@@ -51,6 +52,12 @@ export async function getRadioAirbases(serverName: string): Promise<RadioAirbase
     params: { server_name: serverName },
   })
   return data.airbases
+}
+
+// Named channels of the server's running mission (VEAF radio plan): Magic, Texaco, the flights...
+export async function getRadioChannels(serverName: string): Promise<RadioChannelList> {
+  const { data } = await apiClient.get<RadioChannelList>('/radio/presets', { params: { server_name: serverName } })
+  return data
 }
 
 // Ticket for the live radio WebSocket (single use, about 60 s)

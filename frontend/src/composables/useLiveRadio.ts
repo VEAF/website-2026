@@ -4,8 +4,15 @@
 // (nginx forwards it to the gateway). Protocol: gateway API.md, "client web".
 import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import axios from 'axios'
-import { getRadioAirbases, openLiveRadio } from '@/api/radio'
-import type { LiveRadioSetting, Modulation, RadioAirbase, RadioPilot } from '@/types/radio'
+import { getRadioAirbases, getRadioChannels, openLiveRadio } from '@/api/radio'
+import type {
+  LiveRadioSetting,
+  Modulation,
+  RadioAirbase,
+  RadioChannel,
+  RadioChannelList,
+  RadioPilot,
+} from '@/types/radio'
 import {
   CLOSE_EXPIRED,
   CLOSE_REASONS,
@@ -63,6 +70,7 @@ export interface LiveRadioDeps {
   createAudio?: () => LiveAudio
   now?: () => number
   loadAirbases?: (serverName: string) => Promise<RadioAirbase[]>
+  loadChannels?: (serverName: string) => Promise<RadioChannelList>
   // false: the engine outlives the component that created it (the shared engine of the radio page and the map)
   disconnectOnUnmount?: boolean
 }
@@ -82,6 +90,8 @@ export const PTT_KEY = 'veaf.liveRadio.ptt'
 export const DEFAULT_PTT_KEY = 'Space'
 // The airfields' frequencies only change with the mission
 const AIRBASES_REFRESH_MS = 60_000
+// The mission's channels: a JTAC or a beacon may come and go during the mission
+const CHANNELS_REFRESH_MS = 30_000
 const PILOT_GONE = (name: string) => `${name} n'est plus dans SRS : suivi arrêté.`
 // A followed pilot missing from the list: how long before the following stops (a gateway that lost SRS sends an
 // empty list though everyone is still flying)
@@ -158,6 +168,7 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
   const createAudio = deps.createAudio ?? (() => new WebAudioRadio())
   const now = deps.now ?? (() => performance.now())
   const loadAirbases = deps.loadAirbases ?? getRadioAirbases
+  const loadChannels = deps.loadChannels ?? getRadioChannels
 
   const state = ref<LiveState>('idle')
   const error = ref<string | null>(null)
@@ -209,6 +220,10 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
   // VHF frequencies of the airfields of the session's server
   const airbases = ref<RadioAirbase[]>([])
   const airbasesError = ref<string | null>(null)
+  // Named channels of the mission's radio plan (VEAF scripts), replaced at each refresh: a new mission's list
+  // shows within a refresh (30 s) and the backend's cache (15 s)
+  const channels = ref<RadioChannel[]>([])
+  const channelsError = ref<string | null>(null)
 
   const speakers = new Map<number, string>()
   const speakingUntil: number[] = []
@@ -223,6 +238,7 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
   let press = 0
   let timer: ReturnType<typeof setInterval> | null = null
   let airbasesTimer: ReturnType<typeof setInterval> | null = null
+  let channelsTimer: ReturnType<typeof setInterval> | null = null
   // Radios as the followed pilot set them last (to tell his changes from the user's), and his settings already applied
   let followSignature = ''
   let followApplied = ''
@@ -329,17 +345,31 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
   }
 
   // Frequency and modulation as sent to the gateway: the effects' noise and NATO tone follow them
-  function applyBands() {
-    radios.forEach((r, i) => {
-      if (r.freq_mhz !== null) audio?.setBand(i, r.freq_mhz, r.modulation)
-    })
+  function applyBands(settings: LiveRadioSetting[]) {
+    settings.forEach((s, i) => audio?.setBand(i, s.freq_mhz, s.modulation))
   }
 
   function validFrequency(freq: number | null): boolean {
     return typeof freq === 'number' && freq > 0 && freq <= 10000
   }
 
+  // A radio of the page as the gateway takes it
+  function settingOf(r: LiveRadioChannel): LiveRadioSetting {
+    return {
+      freq_mhz: r.freq_mhz as number,
+      modulation: r.modulation,
+      guard_mhz: r.guard && multiTx() ? guardFrequency(r) : null,
+    }
+  }
+
   // Sends every radio, in order: the gateway's radio i is the page's radio i (voice masks, push-to-talk)
+  function send(side: number, settings: LiveRadioSetting[]) {
+    socket?.send(JSON.stringify({ type: 'tune', coalition: side, radios: settings }))
+    applyOutputs()
+    applyBands(settings)
+  }
+
+  // Applies the page's settings, all radios
   function tune(): boolean {
     if (state.value !== 'live' || !socket) return false
     if (!radios.every((r) => validFrequency(r.freq_mhz))) {
@@ -347,19 +377,7 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
       return false
     }
     error.value = null
-    socket.send(
-      JSON.stringify({
-        type: 'tune',
-        coalition: coalition.value,
-        radios: radios.map((r) => ({
-          freq_mhz: r.freq_mhz,
-          modulation: r.modulation,
-          guard_mhz: r.guard && multiTx() ? guardFrequency(r) : null,
-        })),
-      }),
-    )
-    applyOutputs()
-    applyBands()
+    send(coalition.value, radios.map(settingOf))
     return true
   }
 
@@ -522,6 +540,44 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
     }
   }
 
+  // --- the mission's channels
+
+  async function refreshChannels() {
+    const name = server.value
+    if (!name) return
+    try {
+      const list = await loadChannels(name)
+      if (server.value !== name) return
+      channels.value = list.channels
+      channelsError.value = null
+    } catch (e) {
+      if (server.value !== name) return
+      const detail = axios.isAxiosError(e) ? e.response?.data?.detail : null
+      channelsError.value = typeof detail === 'string' ? detail : 'Les canaux radio de la mission sont indisponibles.'
+    }
+  }
+
+  // A radio set from outside its line (a channel or an object picked on the campaign map): applied at once. The
+  // other radios go as the gateway applied them, so a setting being typed on another line stays on the page, not
+  // sent; the radio shows its new frequency once sent. Null when sent, else why not: not connected, a
+  // transmission running (the setting would change under the voice), a bad frequency, or a radio added on the page
+  // and not applied yet.
+  function setRadio(index: number, freq: number, modulation: Modulation): string | null {
+    if (state.value !== 'live' || !socket) return "La radio n'est pas connectée."
+    if (txRadio.value !== null) return 'La radio est en émission : réessayez une fois la touche relâchée.'
+    if (!radios[index]) return `Il n'y a pas de radio ${index + 1}.`
+    if (!validFrequency(freq)) return `Fréquence ${freq} MHz hors des limites (0 à 10000 MHz).`
+    if (tuned.value.length !== radios.length) return "Appliquez d'abord les réglages des radios."
+    const settings: LiveRadioSetting[] = tuned.value.map((t) => ({ ...t, guard_mhz: t.guard_mhz ?? null }))
+    // the guard watch as applied too: a box ticked on the page and not applied stays unsent
+    const guard = (tuned.value[index].guard_mhz ?? null) !== null
+    settings[index] = settingOf({ ...radios[index], freq_mhz: freq, modulation, guard })
+    send(tunedCoalition.value ?? coalition.value, settings)
+    radios[index].freq_mhz = freq
+    radios[index].modulation = modulation
+    return null
+  }
+
   async function connect(serverName: string) {
     if (state.value === 'connecting' || state.value === 'live') return
     const gen = ++generation
@@ -581,6 +637,9 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
         void refreshAirbases()
         if (airbasesTimer) clearInterval(airbasesTimer)
         airbasesTimer = setInterval(() => void refreshAirbases(), AIRBASES_REFRESH_MS)
+        void refreshChannels()
+        if (channelsTimer) clearInterval(channelsTimer)
+        channelsTimer = setInterval(() => void refreshChannels(), CHANNELS_REFRESH_MS)
         break
       case 'pilots':
         onPilots(Array.isArray(msg.pilots) ? (msg.pilots as RadioPilot[]) : [])
@@ -633,6 +692,8 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
     timer = null
     if (airbasesTimer) clearInterval(airbasesTimer)
     airbasesTimer = null
+    if (channelsTimer) clearInterval(channelsTimer)
+    channelsTimer = null
     pilots.value = []
     unfollow()
     audio?.close()
@@ -677,6 +738,8 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
     server.value = null
     airbases.value = []
     airbasesError.value = null
+    channels.value = []
+    channelsError.value = null
     followLost.value = null
   }
 
@@ -762,6 +825,10 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
     airbases,
     airbasesError,
     refreshAirbases,
+    channels,
+    channelsError,
+    refreshChannels,
+    setRadio,
     connect,
     disconnect,
     tune,

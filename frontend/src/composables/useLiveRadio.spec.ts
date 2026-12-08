@@ -17,8 +17,10 @@ import {
 } from '@/composables/useLiveRadio'
 import type { LiveAudio } from '@/utils/liveRadioAudio'
 
-vi.mock('@/api/radio', () => ({ openLiveRadio: vi.fn(), getRadioAirbases: vi.fn(async () => []) }))
-import { getRadioAirbases, openLiveRadio } from '@/api/radio'
+vi.mock('@/api/radio', () => ({ openLiveRadio: vi.fn(), getRadioAirbases: vi.fn(async () => []),
+  getRadioChannels: vi.fn(async () => ({ server_name: 'x', theatre: null, seq: null, channels: [] })),
+}))
+import { getRadioAirbases, getRadioChannels, openLiveRadio } from '@/api/radio'
 
 const TICKET = {
   ticket: 'jeton-secret',
@@ -813,6 +815,100 @@ describe('useLiveRadio: following a pilot, airfield presets, push-to-talk key', 
 
     live.disconnect()
     expect(live.airbases.value).toEqual([])
+  })
+
+  it("loads the mission's channels of the session's server, and says when they are out of reach", async () => {
+    const magic = { side: 'blue', kind: 'support', name: 'Magic', title: 'Magic', freq_mhz: 282.2, modulation: 'AM' as const }
+    vi.mocked(getRadioChannels).mockResolvedValueOnce({
+      server_name: 'Privé 1',
+      theatre: 'Caucasus',
+      seq: 7,
+      channels: [magic],
+    })
+    const { live } = await connected()
+    await flushPromises()
+
+    expect(getRadioChannels).toHaveBeenCalledWith('Privé 1')
+    expect(live.channels.value).toEqual([magic])
+
+    vi.mocked(getRadioChannels).mockRejectedValueOnce(
+      new AxiosError('503', '503', undefined, undefined, {
+        status: 503,
+        data: { detail: 'Les canaux radio de la mission sont indisponibles pour le moment.' },
+        statusText: '',
+        headers: {},
+        config: { headers: new AxiosHeaders() },
+      }),
+    )
+    await live.refreshChannels()
+    expect(live.channelsError.value).toContain('indisponibles pour le moment')
+    // the last list stays: a bot that blinks does not empty the page
+    expect(live.channels.value).toEqual([magic])
+
+    live.disconnect()
+    expect(live.channels.value).toEqual([])
+  })
+
+  function sentTune(): { type: string; radios: { freq_mhz: number }[] } | undefined {
+    const tunes = socket.sent.filter((x) => typeof x === 'string').map((x) => JSON.parse(x as string))
+    return tunes.filter((t) => t.type === 'tune').at(-1)
+  }
+
+  it('setRadio tunes a radio at once, but never during a transmission nor with a bad frequency', async () => {
+    // GIVEN a radio the gateway applied
+    const { live } = await connected()
+    tuneRadios(live, [{ freq_mhz: 251 }])
+    socket.sent.length = 0
+
+    // WHEN / THEN
+    expect(live.setRadio(0, 40.4, 'FM')).toBeNull()
+    expect(live.radios[0].freq_mhz).toBe(40.4)
+    expect(live.radios[0].modulation).toBe('FM')
+    expect(sentTune()).toMatchObject({ type: 'tune', radios: [{ freq_mhz: 40.4, modulation: 'FM' }] })
+
+    expect(live.setRadio(0, -1, 'AM')).toContain('hors des limites')
+    expect(live.setRadio(5, 251, 'AM')).toContain("pas de radio 6")
+    live.txRadio.value = 0
+    expect(live.setRadio(0, 251, 'AM')).toContain('en émission')
+    expect(live.radios[0].freq_mhz).toBe(40.4)
+  })
+
+  it('setRadio sends the other radios as applied, and leaves a setting being typed on the page', async () => {
+    // GIVEN two applied radios, and the second one being typed, not applied, with a bad value
+    const { live } = await connected()
+    tuneRadios(live, [{ freq_mhz: 251 }, { freq_mhz: 124.5 }])
+    live.radios[1].freq_mhz = -3
+    socket.sent.length = 0
+
+    // WHEN the first radio is set from a channel
+    const problem = live.setRadio(0, 282.2, 'AM')
+
+    // THEN the second radio goes as the gateway has it, and stays as typed on the page
+    expect(problem).toBeNull()
+    expect(sentTune()?.radios.map((r) => r.freq_mhz)).toEqual([282.2, 124.5])
+    expect(live.radios[0].freq_mhz).toBe(282.2)
+    expect(live.radios[1].freq_mhz).toBe(-3)
+  })
+
+  it('setRadio refuses, without changing the page, while a radio added on the page is not applied', async () => {
+    // GIVEN an applied radio and a new one
+    const { live } = await connected()
+    tuneRadios(live, [{ freq_mhz: 251 }])
+    live.addRadio()
+    socket.sent.length = 0
+
+    // WHEN
+    const problem = live.setRadio(0, 282.2, 'AM')
+
+    // THEN
+    expect(problem).toContain("Appliquez d'abord")
+    expect(sentTune()).toBeUndefined()
+    expect(live.radios[0].freq_mhz).toBe(251)
+  })
+
+  it('setRadio does nothing when not connected', () => {
+    const { live } = setup()
+    expect(live.setRadio(0, 251, 'AM')).toContain("n'est pas connectée")
   })
 
   it('keeps the push-to-talk key in the browser, and refuses the keys 1 to 0', async () => {

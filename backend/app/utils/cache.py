@@ -14,6 +14,9 @@ campaign_list_cache = TTLCache(maxsize=1, ttl=60)  # 1 min
 # Airfield frequencies of the running mission, for the live radio's presets: they change with the mission only;
 # failures are never cached
 radio_airbases_cache = TTLCache(maxsize=20, ttl=15)  # 15 s, one entry per server
+# Radio channels the running mission published (VEAF scripts, through the bot's srsgateway plugin): they change with
+# the mission, and a JTAC or a beacon now and then; failures are never cached
+radio_mission_presets_cache = TTLCache(maxsize=20, ttl=15)  # 15 s, one entry per server
 discord_oauth_states = TTLCache(maxsize=1000, ttl=300)  # 5 min
 discord_voice_cache: dict = {}  # Real-time updates from Gateway bot, no TTL needed
 

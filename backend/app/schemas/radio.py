@@ -68,6 +68,28 @@ class RadioAirbaseListOut(BaseModel):
     airbases: list[RadioAirbaseOut] = Field(default_factory=list)
 
 
+class RadioChannelOut(BaseModel):
+    """A named channel of the mission's radio plan (VEAF scripts), as the bot serves it."""
+
+    # blue, red, neutral, or all (both sides)
+    side: str
+    # airfield, support, carrier, jtac, flight, beacon, other: the heading of the list
+    kind: str
+    name: str
+    # The kneeboard's title (TACAN included); the name when the mission gives none
+    title: str
+    freq_mhz: float
+    modulation: str
+
+
+class RadioChannelListOut(BaseModel):
+    server_name: str
+    theatre: str | None = None
+    # The mission's counter, +1 at each list it sends; None when it sent none
+    seq: int | None = None
+    channels: list[RadioChannelOut] = Field(default_factory=list)
+
+
 class RadioLiveIn(BaseModel):
     """Live radio: the DCS server whose SRS the browser joins."""
 

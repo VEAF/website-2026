@@ -200,3 +200,60 @@ describe('CampaignMap remembers the base map and the layers', () => {
     wrapper.unmount()
   })
 })
+
+describe('CampaignMap radio button', () => {
+  const RADIO_SITAC = {
+    zones: [
+      { name: 'Minakh', kind: 'airfield', lat: 36.5, lon: 36.9 },
+      { name: 'Depot 1', kind: 'depot', lat: 36.6, lon: 36.8 },
+    ],
+    players: [{ playerName: 'Zip', coalition: 'blue', unitType: 'F-16C_50', latitude: 36.4, longitude: 37 }],
+    support: [{ name: 'AWACS Magic', kind: 'awacs', side: 'blue', frequency: 282.2, latitude: 36.3, longitude: 37.1 }],
+  } as unknown as CampaignSitac
+
+  function clickIcon(wrapper: ReturnType<typeof mount>, text: string) {
+    const icon = wrapper.findAll('.leaflet-marker-icon').find((m) => m.text().includes(text))
+    if (!icon) throw new Error(`no icon ${text}`)
+    icon.element.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  }
+
+  it('offers the radio in the panel of an airfield, an aircraft and a support aircraft, while the radio is ready', async () => {
+    // GIVEN a map whose radio listens to the campaign server
+    const wrapper = mount(CampaignMap, { props: { sitac: RADIO_SITAC, radioReady: true }, attachTo: document.body })
+
+    // WHEN the airfield, the player, then the AWACS are clicked
+    for (const name of ['Minakh', 'Zip', 'AWACS Magic']) {
+      clickIcon(wrapper, name)
+      await wrapper.vm.$nextTick()
+      await wrapper.find('[data-testid="panel-radio"]').trigger('click')
+    }
+
+    // THEN each panel's button hands its object to the workspace
+    expect(wrapper.emitted('radioTarget')).toEqual([
+      [{ kind: 'airfield', name: 'Minakh' }],
+      [{ kind: 'aircraft', player: 'Zip', unitName: null, side: 'blue' }],
+      [{ kind: 'support', name: 'AWACS Magic', frequency: 282.2 }],
+    ])
+    wrapper.unmount()
+  })
+
+  it('no radio button without the radio, nor for a depot', async () => {
+    // GIVEN
+    const wrapper = mount(CampaignMap, { props: { sitac: RADIO_SITAC }, attachTo: document.body })
+
+    // WHEN
+    clickIcon(wrapper, 'Minakh')
+    await wrapper.vm.$nextTick()
+
+    // THEN the panel opens as before, without the button
+    expect(wrapper.find('[data-testid="coordinate-panel"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="panel-radio"]').exists()).toBe(false)
+
+    await wrapper.setProps({ radioReady: true })
+    clickIcon(wrapper, 'Depot 1')
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('[data-testid="coordinate-panel"]').text()).toContain('Depot 1')
+    expect(wrapper.find('[data-testid="panel-radio"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+})

@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from app.services import dcsbot, radio_presets
-from app.utils.cache import radio_airbases_cache
+from app.utils.cache import radio_airbases_cache, radio_mission_presets_cache
 
 BATUMI = {
     "name": "Batumi",
@@ -114,9 +114,7 @@ async def test_asks_the_bot_once_for_15_seconds(bot_answers):
     assert bot_answers["requests"][0].url.params["server_name"] == "VEAF - Privé 1"
 
 
-@pytest.mark.parametrize(
-    "answer", [(None, None), (404, {"detail": "Server not found."}), (200, {"nope": 1}), (200, [])]
-)
+@pytest.mark.parametrize("answer", [(None, None), (500, {}), (200, {"nope": 1}), (200, [])])
 async def test_a_bot_that_cannot_answer_gives_none_and_is_asked_again(bot_answers, answer):
     # GIVEN
     bot_answers["answer"] = answer
@@ -130,6 +128,16 @@ async def test_a_bot_that_cannot_answer_gives_none_and_is_asked_again(bot_answer
     assert len(bot_answers["requests"]) == 2
 
 
+async def test_a_server_the_bot_does_not_know_is_not_an_outage(bot_answers):
+    # GIVEN a bot that answers 404
+    bot_answers["answer"] = (404, {"detail": "Server not found."})
+
+    # WHEN / THEN
+    with pytest.raises(dcsbot.UnknownServerError):
+        await radio_presets.airbase_presets("VEAF - Privé 1")
+    assert "VEAF - Privé 1" not in radio_airbases_cache
+
+
 async def test_no_mission_gives_an_empty_list(bot_answers):
     # GIVEN
     bot_answers["answer"] = (200, {"airbases": []})
@@ -139,3 +147,131 @@ async def test_no_mission_gives_an_empty_list(bot_answers):
 
     # THEN
     assert found == []
+
+
+# --- the named channels of the mission's radio plan
+
+MAGIC = {"side": "blue", "kind": "support", "name": "Magic", "title": "Magic AWACS", "freq": 282.2, "mod": "AM"}
+
+
+def test_a_mission_channel_is_kept_with_the_page_names():
+    # GIVEN a channel as the bot serves it (MAGIC)
+
+    # WHEN
+    channel = radio_presets.mission_channel(MAGIC)
+
+    # THEN
+    assert channel == {
+        "side": "blue",
+        "kind": "support",
+        "name": "Magic",
+        "title": "Magic AWACS",
+        "freq_mhz": 282.2,
+        "modulation": "AM",
+    }
+
+
+@pytest.mark.parametrize(
+    "change,expected",
+    [
+        ({"side": "green"}, ("all", "support", "Magic AWACS")),
+        ({"kind": "tanker"}, ("blue", "other", "Magic AWACS")),
+        ({"title": None}, ("blue", "support", "Magic")),
+    ],
+)
+def test_an_unknown_side_or_kind_and_a_missing_title_are_read_loosely(change, expected):
+    # GIVEN
+    entry = {**MAGIC, **change}
+
+    # WHEN
+    channel = radio_presets.mission_channel(entry)
+
+    # THEN
+    assert (channel["side"], channel["kind"], channel["title"]) == expected
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"name": ""}, {"name": None}, {"freq": "282.2"}, {"freq": True}, {"freq": 0.1}, {"freq": 2000}, {"mod": "USB"}],
+)
+def test_a_channel_that_cannot_tune_a_radio_is_dropped(change):
+    # GIVEN
+    entry = {**MAGIC, **change}
+
+    # WHEN
+    channel = radio_presets.mission_channel(entry)
+
+    # THEN
+    assert channel is None
+
+
+@pytest.fixture
+def bot_presets():
+    """A fake bot REST API for /radio/presets: answers `answer` (status, json body; status None = network error)."""
+    radio_mission_presets_cache.clear()
+    state = {"answer": (200, {"theatre": "Caucasus", "seq": 7, "presets": [MAGIC, {"name": "x"}]}), "requests": []}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        state["requests"].append(request)
+        status_code, body = state["answer"]
+        if status_code is None:
+            raise httpx.ConnectError("refused", request=request)
+        return httpx.Response(status_code, json=body)
+
+    with patch.object(dcsbot, "_client", new=lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler))):
+        yield state
+    radio_mission_presets_cache.clear()
+
+
+async def test_mission_presets_asks_the_bot_once_for_15_seconds(bot_presets):
+    # GIVEN a bot that knows Magic and an unusable channel (fixture)
+
+    # WHEN
+    first = await radio_presets.mission_presets("VEAF - Privé 1")
+    second = await radio_presets.mission_presets("VEAF - Privé 1")
+
+    # THEN
+    assert first == second
+    assert first["theatre"] == "Caucasus" and first["seq"] == 7
+    assert [c["name"] for c in first["channels"]] == ["Magic"]
+    assert len(bot_presets["requests"]) == 1
+    assert bot_presets["requests"][0].url.path.endswith("/serverapi/radio/presets")
+    assert bot_presets["requests"][0].url.params["server_name"] == "VEAF - Privé 1"
+
+
+async def test_a_mission_that_published_nothing_gives_no_channel(bot_presets):
+    # GIVEN
+    bot_presets["answer"] = (200, {"server_name": "x", "theatre": None, "seq": None, "presets": []})
+
+    # WHEN
+    found = await radio_presets.mission_presets("VEAF - Privé 1")
+
+    # THEN
+    assert found == {"theatre": None, "seq": None, "channels": []}
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [(None, None), (500, {}), (200, {"nope": 1}), (200, []), (200, {"presets": "x"})],
+)
+async def test_mission_presets_from_a_bot_that_cannot_answer_is_none_and_asked_again(bot_presets, answer):
+    # GIVEN
+    bot_presets["answer"] = answer
+
+    # WHEN
+    first = await radio_presets.mission_presets("VEAF - Privé 1")
+    second = await radio_presets.mission_presets("VEAF - Privé 1")
+
+    # THEN
+    assert first is None and second is None
+    assert len(bot_presets["requests"]) == 2
+
+
+async def test_mission_presets_of_a_server_the_bot_does_not_know_is_not_an_outage(bot_presets):
+    # GIVEN a bot that answers 404
+    bot_presets["answer"] = (404, {"reason": "unknown_server"})
+
+    # WHEN / THEN
+    with pytest.raises(dcsbot.UnknownServerError):
+        await radio_presets.mission_presets("VEAF - Privé 1")
+    assert "VEAF - Privé 1" not in radio_mission_presets_cache

@@ -1,10 +1,13 @@
 // @vitest-environment happy-dom
+import type { RadioChannel } from '@/types/radio'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { reactive, ref } from 'vue'
 import { mount } from '@vue/test-utils'
 import RadioLive from '@/components/radio/RadioLive.vue'
 
-vi.mock('@/api/radio', () => ({ openLiveRadio: vi.fn(), getRadioAirbases: vi.fn(async () => []) }))
+vi.mock('@/api/radio', () => ({ openLiveRadio: vi.fn(), getRadioAirbases: vi.fn(async () => []),
+  getRadioChannels: vi.fn(async () => ({ server_name: 'x', theatre: null, seq: null, channels: [] })),
+}))
 const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }
 vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
 const live = {
@@ -45,6 +48,8 @@ const live = {
   unfollow: vi.fn(),
   airbases: ref<{ name: string; code: string; coalition: number; vhf_mhz: number[] }[]>([]),
   airbasesError: ref<string | null>(null),
+  channels: ref<RadioChannel[]>([]),
+  channelsError: ref<string | null>(null),
   connect: vi.fn(),
   disconnect: vi.fn(),
   tune: vi.fn(),
@@ -122,6 +127,11 @@ describe('RadioLive while live', () => {
     live.following.value = null
     live.followLost.value = null
     live.airbases.value = []
+    live.channels.value = []
+    live.channelsError.value = null
+    live.coalition.value = 0
+    live.radios[0].freq_mhz = 251
+    live.radios[0].modulation = 'AM'
     live.radios[0].freq_mhz = 251
     live.radios[0].modulation = 'AM'
     const servers = [...SERVERS, { name: 'VEAF - Privé 2', label: 'Privé 2', srs_port: 5202 }]
@@ -295,9 +305,112 @@ describe('RadioLive while live', () => {
     live.radios[0].modulation = 'FM'
     await wrapper.vm.$nextTick()
 
-    await wrapper.find('[data-test="preset-0"]').setValue('131')
+    await wrapper.find('[data-test="preset-0"]').setValue('dcs-Batumi-131')
 
     expect(live.radios[0].freq_mhz).toBe(131)
     expect(live.radios[0].modulation).toBe('AM')
+  })
+
+  const CHANNELS: RadioChannel[] = [
+    { side: 'blue', kind: 'support', name: 'Magic', title: 'Magic', freq_mhz: 282.2, modulation: 'AM' },
+    { side: 'red', kind: 'support', name: 'Overlord', title: 'Overlord', freq_mhz: 251.5, modulation: 'AM' },
+    { side: 'all', kind: 'jtac', name: 'JTAC 1688', title: 'JTAC 1688', freq_mhz: 40.4, modulation: 'FM' },
+    { side: 'blue', kind: 'airfield', name: 'Batumi', title: 'Batumi / 16X', freq_mhz: 260, modulation: 'AM' },
+  ]
+
+  function groups(wrapper: ReturnType<typeof livePage>) {
+    return wrapper
+      .find('[data-test="preset-0"]')
+      .findAll('optgroup')
+      .map((g) => [g.attributes('label'), g.findAll('option').map((o) => o.text())])
+  }
+
+  it("lists the mission's channels of the coalition chosen, by heading, then the airfields", async () => {
+    const wrapper = livePage()
+    live.channels.value = CHANNELS
+    live.airbases.value = [{ name: 'Batumi', code: 'UGSB', coalition: 2, vhf_mhz: [131] }]
+    live.coalition.value = 2
+    await wrapper.vm.$nextTick()
+
+    expect(groups(wrapper)).toEqual([
+      ['Aérodromes', ['Batumi 260.000 AM']],
+      ['Soutien', ['Magic 282.200 AM']],
+      ['JTAC', ['JTAC 1688 40.400 FM']],
+      ['Aérodromes (VHF de DCS)', ['Batumi 131.000']],
+    ])
+
+    live.coalition.value = 1
+    await wrapper.vm.$nextTick()
+    expect(groups(wrapper).map((g) => g[0])).toEqual(['Soutien', 'JTAC', 'Aérodromes (VHF de DCS)'])
+    expect(groups(wrapper)[0][1]).toEqual(['Overlord 251.500 AM'])
+  })
+
+  it('a spectator sees every side', async () => {
+    const wrapper = livePage()
+    live.channels.value = CHANNELS
+    await wrapper.vm.$nextTick()
+
+    expect(groups(wrapper)[1]).toEqual(['Soutien', ['Magic 282.200 AM', 'Overlord 251.500 AM']])
+  })
+
+  it('a channel picked takes its frequency and modulation, without sending them', async () => {
+    const wrapper = livePage()
+    live.channels.value = CHANNELS
+    await wrapper.vm.$nextTick()
+
+    await wrapper.find('[data-test="preset-0"]').setValue('jtac-0')
+
+    expect(live.radios[0].freq_mhz).toBe(40.4)
+    expect(live.radios[0].modulation).toBe('FM')
+    expect(live.tune).not.toHaveBeenCalled()
+  })
+
+  it("names the channel a radio is on, else 'Manuel'", async () => {
+    const wrapper = livePage()
+    live.channels.value = CHANNELS
+    live.radios[0].freq_mhz = 282.2
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.find('[data-test="channel-0"]').text()).toBe('Magic')
+    expect(wrapper.find('[data-test="channel-1"]').text()).toBe('Manuel')
+  })
+
+  it("does not name a channel of the other side: red on Magic's frequency is 'Manuel'", async () => {
+    // GIVEN red, on the frequency of the blue Magic
+    const wrapper = livePage()
+    live.channels.value = CHANNELS
+    live.coalition.value = 1
+    live.radios[0].freq_mhz = 282.2
+    await wrapper.vm.$nextTick()
+
+    // THEN
+    expect(wrapper.find('[data-test="channel-0"]').text()).toBe('Manuel')
+  })
+
+  it('says when the mission publishes no channel for the coalition chosen', async () => {
+    // GIVEN a mission that publishes for blue only, listened to as red
+    const wrapper = livePage()
+    live.channels.value = CHANNELS.filter((c) => c.side === 'blue')
+    live.coalition.value = 1
+    live.radios[0].freq_mhz = 282.2
+    await wrapper.vm.$nextTick()
+
+    // THEN
+    expect(wrapper.find('[data-test="no-channels"]').text()).toContain('pour cette coalition')
+    expect(wrapper.find('[data-test="channel-0"]').exists()).toBe(false)
+  })
+
+  it('says when the mission publishes no channel, and when the list is unavailable', async () => {
+    const wrapper = livePage()
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.find('[data-test="no-channels"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="channel-0"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="preset-0"]').exists()).toBe(false)
+
+    live.channelsError.value = 'Les canaux radio de la mission sont indisponibles.'
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('[data-test="no-channels"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="channels-error"]').text()).toContain('indisponibles')
   })
 })
