@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, watch } from 'vue'
-import { useLiveRadio } from '@/composables/useLiveRadio'
+import { OLD_GATEWAY, useLiveRadio } from '@/composables/useLiveRadio'
 import { liveRadioSupported } from '@/utils/liveRadio'
 import type { RadioServer } from '@/types/radio'
 
@@ -95,7 +95,9 @@ function release() {
 function typing(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLElement &&
-    !!target.closest('input:not([type="range"]):not([type="checkbox"]):not([type="radio"]), textarea, [contenteditable]')
+    !!target.closest(
+      'input:not([type="range"]):not([type="checkbox"]):not([type="radio"]), select, textarea, [contenteditable]',
+    )
   )
 }
 
@@ -195,6 +197,9 @@ onUnmounted(() => {
       <div v-if="error" class="text-sm text-red-700 bg-red-50 p-2 rounded" data-test="live-error">{{ error }}</div>
       <div v-if="isLive && !srsConnected" class="text-sm text-amber-800 bg-amber-50 p-2 rounded" data-test="srs-down">
         La passerelle n'est pas connectée au serveur SRS pour le moment.
+      </div>
+      <div v-if="isLive && !live.multiTx()" class="text-sm text-amber-800 bg-amber-50 p-2 rounded" data-test="old-gateway">
+        {{ OLD_GATEWAY }} : une radio par émission, sans garde.
       </div>
 
       <div v-if="!isLive" class="flex items-center gap-2">
@@ -301,13 +306,15 @@ onUnmounted(() => {
               :title="
                 live.guardFrequency(r) === null
                   ? 'Pas de veille de la garde en FM (comme les radios FM de SRS)'
-                  : `Écouter aussi la garde ${live.guardFrequency(r)?.toFixed(1)}, affichée en rouge (comme SRS)`
+                  : !live.multiTx()
+                    ? OLD_GATEWAY
+                    : `Écouter aussi la garde ${live.guardFrequency(r)?.toFixed(1)}, affichée en rouge (comme SRS)`
               "
             >
               <input
                 v-model="r.guard"
                 type="checkbox"
-                :disabled="live.guardFrequency(r) === null"
+                :disabled="live.guardFrequency(r) === null || !live.multiTx()"
                 :data-test="`guard-${i}`"
               />
               Veille garde
@@ -317,7 +324,9 @@ onUnmounted(() => {
               :title="
                 live.canSimul(i)
                   ? 'Émettre aussi sur cette radio quand une autre parle (émission simultanée de SRS)'
-                  : `${(hello?.max_tx_frequencies ?? 4) - 1} radios en simultané au plus`
+                  : !live.multiTx()
+                    ? OLD_GATEWAY
+                    : `${(hello?.max_tx_frequencies ?? 4) - 1} radios en simultané au plus`
               "
             >
               <input v-model="r.simul" type="checkbox" :disabled="!live.canSimul(i)" :data-test="`simul-${i}`" />

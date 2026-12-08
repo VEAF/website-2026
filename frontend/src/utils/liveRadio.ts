@@ -57,6 +57,15 @@ export function buildUpFrame(mask: number, guardMask: number, opus: Uint8Array):
   return frame
 }
 
+// Uplink frame of a gateway older than protocol 2: one radio, no guard
+export function buildUpFrameV1(radio: number, opus: Uint8Array): Uint8Array {
+  const frame = new Uint8Array(2 + opus.byteLength)
+  frame[0] = FRAME_VOICE
+  frame[1] = radio
+  frame.set(opus, 2)
+  return frame
+}
+
 export function radiosInMask(mask: number, count: number): number[] {
   const radios: number[] = []
   for (let i = 0; i < count; i++) if (mask & (1 << i)) radios.push(i)

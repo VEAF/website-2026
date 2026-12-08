@@ -6,7 +6,15 @@ import { onUnmounted, reactive, ref, watch } from 'vue'
 import axios from 'axios'
 import { openLiveRadio } from '@/api/radio'
 import type { LiveRadioSetting, Modulation } from '@/types/radio'
-import { CLOSE_EXPIRED, CLOSE_REASONS, TX_DENIED, buildUpFrame, parseDownFrame, radiosInMask } from '@/utils/liveRadio'
+import {
+  CLOSE_EXPIRED,
+  CLOSE_REASONS,
+  TX_DENIED,
+  buildUpFrame,
+  buildUpFrameV1,
+  parseDownFrame,
+  radiosInMask,
+} from '@/utils/liveRadio'
 import { WebAudioRadio, type LiveAudio } from '@/utils/liveRadioAudio'
 
 export type LiveState = 'idle' | 'connecting' | 'live' | 'closed'
@@ -35,6 +43,8 @@ export interface LiveHello {
   max_tx_s: number
   // Frequencies in one transmission; older gateways do not send it
   max_tx_frequencies?: number
+  // 2: guard watch, transmission on several radios and on the guard (type 2 frames); absent on older gateways
+  protocol?: number
   tx_per_minute: number
   connected: boolean
 }
@@ -58,6 +68,7 @@ const SPEAKING_MS = 400
 // SRS: the selected radio plus 3 radios in simultaneous transmission (`MaxSimultaneousTransmissions`)
 const DEFAULT_MAX_TX_FREQUENCIES = 4
 const GUARD_RESERVED = 'La garde est réservée aux administrateurs'
+export const OLD_GATEWAY = "La passerelle n'a pas encore la veille de la garde ni l'émission sur plusieurs radios"
 // The listener's choices, kept in the browser
 export const EFFECTS_KEY = 'veaf.liveRadio.effects'
 export const AGC_KEY = 'veaf.liveRadio.agc'
@@ -189,8 +200,14 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
     return hello.value?.max_tx_frequencies ?? DEFAULT_MAX_TX_FREQUENCIES
   }
 
+  // A gateway older than protocol 2 closes the session on a type 2 frame: one radio per transmission, no guard
+  function multiTx(): boolean {
+    return (hello.value?.protocol ?? 1) >= 2
+  }
+
   // A radio may join the simultaneous transmission while the others leave room for the selected one, as SRS
   function canSimul(index: number): boolean {
+    if (!multiTx()) return false
     if (radios[index]?.simul) return true
     return radios.filter((r, i) => r.simul && i !== index).length < maxTxFrequencies() - 1
   }
@@ -203,13 +220,14 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
     const confirmed = (i: number) => i < tuned.value.length
     if (!confirmed(index)) return plan(0, 0, "Appliquez d'abord les réglages")
     if (onGuard) {
+      if (!multiTx()) return plan(0, 0, OLD_GATEWAY)
       const guard = tuned.value[index].guard_mhz ?? null
       if (guard === null) return plan(0, 0, 'Activez la veille de la garde sur cette radio')
       return plan(0, 1 << index, hello.value.guard ? null : GUARD_RESERVED)
     }
     let mask = 1 << index
     radios.forEach((r, i) => {
-      if (r.simul && confirmed(i)) mask |= 1 << i
+      if (r.simul && confirmed(i) && multiTx()) mask |= 1 << i
     })
     const frequencies = new Set<string>()
     for (let i = 0; i < tuned.value.length; i++) {
@@ -254,7 +272,7 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
         radios: radios.map((r) => ({
           freq_mhz: r.freq_mhz,
           modulation: r.modulation,
-          guard_mhz: r.guard ? guardFrequency(r) : null,
+          guard_mhz: r.guard && multiTx() ? guardFrequency(r) : null,
         })),
       }),
     )
@@ -408,7 +426,7 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
 
   function sendVoice(opus: Uint8Array) {
     if (sending === null || !socket || socket.readyState !== WebSocket.OPEN) return
-    socket.send(buildUpFrame(sending.mask, sending.guardMask, opus))
+    socket.send(multiTx() ? buildUpFrame(sending.mask, sending.guardMask, opus) : buildUpFrameV1(sending.radio, opus))
   }
 
   // Push-to-talk on a radio: it becomes the selected radio, as a click in SRS's overlay
@@ -480,6 +498,7 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
     isGuard,
     guardFrequency,
     canSimul,
+    multiTx,
     txPlan,
     startTx,
     stopTx,

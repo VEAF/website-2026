@@ -38,6 +38,7 @@ const live = {
   isGuard: () => false,
   guardFrequency: (r: { freq_mhz: number }) => (r.freq_mhz > 200 ? 243 : 121.5),
   canSimul: () => true,
+  multiTx: () => true,
   txPlan: vi.fn((_i: number, onGuard?: boolean) => ({
     mask: 1,
     guardMask: 0,
@@ -144,6 +145,17 @@ describe('RadioLive while live', () => {
 
     expect(live.selected.value).toBe(1)
     expect(live.startTx).toHaveBeenCalledWith(1, false)
+  })
+
+  it('leaves the digit keys to a focused list (modulation)', async () => {
+    const wrapper = livePage()
+    live.selected.value = 0
+    const select = wrapper.find('select[aria-label="Modulation de la radio 1"]').element
+
+    select.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit2', bubbles: true }))
+    await wrapper.vm.$nextTick()
+
+    expect(live.selected.value).toBe(0)
   })
 
   it('shows the guard button of a radio that watches the guard, off with the reason', () => {

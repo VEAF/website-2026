@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { AxiosError, AxiosHeaders } from 'axios'
-import { AGC_KEY, ECHO_KEY, EFFECTS_KEY, useLiveRadio } from '@/composables/useLiveRadio'
+import { AGC_KEY, ECHO_KEY, EFFECTS_KEY, OLD_GATEWAY, useLiveRadio } from '@/composables/useLiveRadio'
 import type { LiveAudio } from '@/utils/liveRadioAudio'
 
 vi.mock('@/api/radio', () => ({ openLiveRadio: vi.fn() }))
@@ -31,6 +31,7 @@ const HELLO = {
   max_tx_s: 60,
   tx_per_minute: 10,
   connected: true,
+  protocol: 2,
 }
 
 class FakeSocket {
@@ -560,6 +561,27 @@ describe('useLiveRadio: AWACS-style watch and transmission', () => {
     expect(binary(socket)).toEqual([[2, 0, 0, 1, 0, 0x0b]])
     const starts = (audio.setTransmitting.mock.calls as unknown as [boolean, number?][]).filter(([on]) => on)
     expect(starts).toHaveLength(1)
+  })
+
+  it('talks type 1 on one radio, without guard, to a gateway older than protocol 2', async () => {
+    vi.mocked(openLiveRadio).mockResolvedValue({ ...TICKET, guard: true })
+    const ctx = setup()
+    await ctx.live.connect('Privé 1')
+    socket.onopen?.()
+    socket.receive({ ...HELLO, guard: true, protocol: undefined })
+    const live = ctx.live
+    tuneRadios(live, [{ freq_mhz: 251, guard: true }, { freq_mhz: 124, simul: true }])
+
+    // Such a gateway closes the session on a type 2 frame: no guard watch, no simultaneous radio
+    const tune = (socket.sent.filter((x) => typeof x === 'string') as string[]).map((x) => JSON.parse(x)).pop()
+    expect(tune.radios.map((r: { guard_mhz: number | null }) => r.guard_mhz)).toEqual([null, null])
+    expect(live.multiTx()).toBe(false)
+    expect(live.canSimul(1)).toBe(false)
+    expect(live.txPlan(0, true).problem).toBe(OLD_GATEWAY)
+    await live.startTx(0)
+    audio.encoded(new Uint8Array([0x0b]))
+
+    expect(binary(socket)).toEqual([[1, 0, 0x0b]])
   })
 
   it('bounds the frequencies of one transmission with the limit of the gateway', async () => {
