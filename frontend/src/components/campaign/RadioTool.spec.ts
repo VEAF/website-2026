@@ -5,11 +5,14 @@ import { reactive, ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import RadioTool from '@/components/campaign/RadioTool.vue'
 
-vi.mock('@/api/radio', () => ({ getRadioServers: vi.fn(), sendRadioMessage: vi.fn() }))
+vi.mock('@/api/radio', () => ({
+  getRadioServers: vi.fn(),
+  sendRadioMessage: vi.fn(async () => ({ id: 1, gateway_id: null, queued: 0 })),
+}))
 const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }
 vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 1 }, canSendRadio: true, isAdmin: false }) }))
-import { getRadioServers } from '@/api/radio'
+import { getRadioServers, sendRadioMessage } from '@/api/radio'
 
 // The shared engine, as the radio tool sees it
 const live = {
@@ -97,6 +100,8 @@ describe('RadioTool', () => {
     live.hello.value = null
     live.txRadio.value = null
     live.pttKey.value = 'Space'
+    live.coalition.value = 0
+    live.radios.splice(1)
   })
   afterEach(() => {
     vi.unstubAllGlobals()
@@ -166,15 +171,46 @@ describe('RadioTool', () => {
     expect(live.pttCapture.value).toBe(false)
   })
 
-  it('sends the text-to-speech message on the campaign server only', async () => {
+  it('sends a text-to-speech message on the frequency of the radio whose button was pressed', async () => {
+    // GIVEN the radio live on the campaign's server, a second radio on 124 FM
+    live.state.value = 'live'
+    live.server.value = FOOTHOLD
+    live.coalition.value = 2
+    live.radios.push({ freq_mhz: 124, modulation: 'FM', volume: 0.8, pan: 0, guard: false, simul: false, speaking: null, speakingGuard: false })
+    const wrapper = await opened()
+
+    // WHEN the second radio's "Synthèse" is opened, a text typed and sent
+    await wrapper.find('[data-test="tts-1"]').trigger('click')
+    expect(wrapper.findAll('[data-test="radio-tts"]')).toHaveLength(1)
+    await wrapper.find('[data-test="tts-text"]').setValue('  Viper, RTB  ')
+    await wrapper.find('[data-test="radio-tts"]').trigger('submit')
+    await flushPromises()
+
+    // THEN it goes on that radio's frequency, for the coalition listened to, on the campaign's server
+    expect(sendRadioMessage).toHaveBeenCalledWith({
+      server_name: FOOTHOLD,
+      frequencies: [{ mhz: 124, modulation: 'FM' }],
+      coalition: 2,
+      text: 'Viper, RTB',
+      voice: null,
+    })
+    expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('124.000 FM'))
+  })
+
+  it('grows wider with the radios, up to the window', async () => {
     live.state.value = 'live'
     live.server.value = FOOTHOLD
     const wrapper = await opened()
+    const columns = () => wrapper.find('[data-testid="radio-tool-panel"]').attributes('data-columns')
 
-    await wrapper.find('[data-testid="radio-message-toggle"]').trigger('click')
+    const one = columns()
+    for (const mhz of [124, 125, 126, 127, 128, 129]) {
+      live.radios.push({ freq_mhz: mhz, modulation: 'AM', volume: 0.8, pan: 0, guard: false, simul: false, speaking: null, speakingGuard: false })
+    }
+    await flushPromises()
 
-    expect(wrapper.find('[data-test="radio-form"]').exists()).toBe(true)
-    expect(wrapper.find('#radio-server').exists()).toBe(false)
-    expect(wrapper.find('[data-test="locked-server"]').text()).toContain('Foothold 2')
+    // one column per radio, six at most: more go on a second row
+    expect(one).toBe('1')
+    expect(columns()).toBe('6')
   })
 })

@@ -1,11 +1,11 @@
 <script setup lang="ts">
-// The campaign map's radio tool: the live radio of the campaign's server and the text-to-speech message, in a panel
-// the user opens and hides. Hidden, the radio keeps playing and the push-to-talk key keeps working: the engine is
-// the one the radio page shares, and the keys belong to this button, always on the toolbar.
-import { computed, ref, watch } from 'vue'
+// The campaign map's radio tool: the live radio of the campaign's server, each radio with its text-to-speech message,
+// in a panel the user opens and hides. Hidden, the radio keeps playing and the push-to-talk key keeps working: the
+// engine is the one the radio page shares, and the keys belong to this button, always on the toolbar.
+// The panel grows wider with the radios, side by side, up to the window's width; it scrolls past its maximum height.
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import axios from 'axios'
 import { getRadioServers } from '@/api/radio'
-import RadioMessageForm from '@/components/radio/RadioMessageForm.vue'
 import RadioTuning from '@/components/radio/RadioTuning.vue'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import { useRadioHotkeys } from '@/composables/useRadioHotkeys'
@@ -30,9 +30,44 @@ const loading = ref(false)
 const unavailable = ref<string | null>(null)
 const servers = ref<RadioServer[]>([])
 const voices = ref<RadioVoice[]>([])
-const messageOpen = ref(false)
-// The message form's server: always the campaign's
-const messageServer = ref(props.serverName ?? '')
+
+// --- the panel: under its button, on the right of the window; one column per radio (16 rem, up to 6), at least the
+// width of the settings, at most the window's
+const button = ref<HTMLElement | null>(null)
+const top = ref(0)
+// The width of a classic scroll bar (about 15 px on Windows, 0 with overlay scroll bars): the panel keeps its place
+// (`scrollbar-gutter: stable`) and is that much wider, so a scrolling panel keeps all its columns
+const scrollbar = ref(0)
+function scrollbarWidth(): number {
+  const probe = document.createElement('div')
+  probe.style.cssText = 'position:absolute;top:-9999px;width:100px;height:100px;overflow:scroll'
+  document.body.appendChild(probe)
+  const width = probe.offsetWidth - probe.clientWidth
+  probe.remove()
+  return width
+}
+function place() {
+  top.value = Math.round((button.value?.getBoundingClientRect().bottom ?? 40) + 8)
+  scrollbar.value = scrollbarWidth()
+}
+const columns = computed(() => Math.min(Math.max(live.radios.length, 1), 6))
+const panelStyle = computed(() => {
+  const n = columns.value
+  return {
+    top: `${top.value}px`,
+    width: `max(26rem, calc(${n} * 16rem + ${n - 1} * 0.5rem + 2rem + 2px + ${scrollbar.value}px))`,
+    scrollbarGutter: 'stable',
+    maxWidth: 'calc(100vw - 1rem)',
+    maxHeight: `min(calc(100vh - ${top.value}px - 0.5rem), 75vh)`,
+  }
+})
+// the page scrolled or resized: the panel stays under its button
+window.addEventListener('resize', place)
+window.addEventListener('scroll', place, { capture: true, passive: true })
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', place)
+  window.removeEventListener('scroll', place, { capture: true })
+})
 
 const server = computed(() => servers.value.find((s) => s.name === props.serverName))
 const isLive = computed(() => state.value === 'live')
@@ -57,7 +92,10 @@ async function load() {
 
 function toggle() {
   open.value = !open.value
-  if (open.value) void load()
+  if (open.value) {
+    place()
+    void load()
+  }
 }
 
 // A closed panel no longer waits for a push-to-talk key
@@ -75,6 +113,7 @@ function connect() {
 <template>
   <div class="relative flex items-center">
     <button
+      ref="button"
       class="tool-button relative"
       :class="{ 'tool-button-active': open }"
       :title="t('tool.radio')"
@@ -93,7 +132,9 @@ function connect() {
 
     <div
       v-show="open"
-      class="absolute right-0 top-10 z-[1100] max-h-[calc(100vh-8rem)] w-[26rem] max-w-[95vw] overflow-y-auto rounded-lg bg-white p-4 text-sm text-gray-800 shadow-xl"
+      class="fixed right-2 z-[1100] overflow-y-auto rounded-lg bg-white p-4 text-sm text-gray-800 shadow-xl"
+      :style="panelStyle"
+      :data-columns="columns"
       data-testid="radio-tool-panel"
     >
       <div class="mb-3 flex items-center gap-2">
@@ -140,28 +181,7 @@ function connect() {
           <span class="text-gray-500">{{ server.label }} (SRS {{ server.srs_port }})</span>
         </div>
 
-        <RadioTuning :live="live" />
-
-        <div class="mt-4 border-t pt-3">
-          <button
-            type="button"
-            class="flex w-full items-center font-semibold text-gray-700"
-            :aria-expanded="messageOpen"
-            data-testid="radio-message-toggle"
-            @click="messageOpen = !messageOpen"
-          >
-            <i class="fa-solid fa-tower-broadcast mr-1 text-gray-400"></i>Message en synthèse vocale
-            <i class="fa-solid ml-auto text-gray-400" :class="messageOpen ? 'fa-chevron-up' : 'fa-chevron-down'"></i>
-          </button>
-          <RadioMessageForm
-            v-if="messageOpen"
-            v-model:server-name="messageServer"
-            class="mt-3"
-            :servers="servers"
-            :voices="voices"
-            lock-server
-          />
-        </div>
+        <RadioTuning :live="live" :voices="voices" />
       </template>
     </div>
   </div>

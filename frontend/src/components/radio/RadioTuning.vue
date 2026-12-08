@@ -1,15 +1,24 @@
 <script setup lang="ts">
 // The settings of the live radio once connected: coalition, the pilot followed, the radios (frequency, the
-// mission's channels and the airfields in one list, guard, simultaneous transmission, volume), the push-to-talk
-// key. Shown by the radio page and by the campaign map's radio tool, on the same shared engine.
-import { computed } from 'vue'
+// mission's channels and the airfields in one list, guard, simultaneous transmission, volume, a text-to-speech
+// message on its frequency), the push-to-talk key. Shown by the radio page and by the campaign
+// map's radio tool, on the same shared engine. The radios sit side by side as long as the width allows.
+import { computed, ref, watch } from 'vue'
+import RadioTts from '@/components/radio/RadioTts.vue'
 import { OLD_GATEWAY, keyLabel } from '@/composables/useLiveRadio'
-import { talkProblem } from '@/composables/useRadioHotkeys'
+import { NOT_APPLIED, talkProblem } from '@/composables/useRadioHotkeys'
 import type { LiveRadio } from '@/composables/useSharedLiveRadio'
-import type { Modulation, RadioPilot } from '@/types/radio'
+import type { Modulation, RadioPilot, RadioVoice } from '@/types/radio'
 import { channelAt, channelsFor, groupChannels } from '@/utils/radioChannels'
 
-const props = defineProps<{ live: LiveRadio }>()
+const props = withDefaults(
+  defineProps<{
+    live: LiveRadio
+    // The voices of the text-to-speech messages; the "Synthèse" button of each radio needs the server's name only
+    voices?: RadioVoice[]
+  }>(),
+  { voices: () => [] },
+)
 
 const coalitions = [
   { value: 0, label: 'Neutre' },
@@ -67,6 +76,24 @@ const followed = computed({
 function pilotLabel(p: RadioPilot): string {
   return p.unit && p.unit !== p.name ? `${p.name} (${p.unit})` : p.name
 }
+
+// The text-to-speech form open under one radio at most; it follows its radio when one before it is removed
+const server = live.server
+const ttsReady = computed(() => !!server.value)
+const ttsOpen = ref<number | null>(null)
+// The message goes on the frequency shown: refused until the settings are applied, as "Parler" (coalition included)
+const ttsProblem = computed(() => (dirty.value ? NOT_APPLIED : null))
+function removeRadio(i: number) {
+  const before = radios.length
+  live.removeRadio(i)
+  // refused while transmitting
+  if (radios.length === before) return
+  if (ttsOpen.value === i) ttsOpen.value = null
+  else if (ttsOpen.value !== null && ttsOpen.value > i) ttsOpen.value -= 1
+}
+watch(state, (s) => {
+  if (s !== 'live') ttsOpen.value = null
+})
 
 function canTalk(i: number, onGuard = false): boolean {
   return isLive.value && talkProblem(live, i, onGuard) === null
@@ -154,7 +181,7 @@ function pickChannel(i: number, event: Event) {
 
 <template>
   <div class="space-y-3" data-test="radio-tuning">
-    <div class="flex flex-wrap gap-4 text-sm">
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
       <label
         class="inline-flex items-center gap-1"
         title="Filtres, souffle, tonalité FM et clics de début et de fin d'émission, comme dans le client SRS"
@@ -173,6 +200,12 @@ function pickChannel(i: number, event: Event) {
         <input data-1p-ignore autocomplete="off" v-model="echo" type="checkbox" data-test="live-echo" />
         Annulation d'écho (haut-parleurs)
       </label>
+      <label v-if="isLive" class="inline-flex items-center gap-1" for="live-coalition">
+        <span class="font-medium text-gray-700">Coalition</span>
+        <select data-1p-ignore autocomplete="off" id="live-coalition" v-model.number="coalition" class="input w-28 py-1">
+          <option v-for="c in coalitions" :key="c.value" :value="c.value">{{ c.label }}</option>
+        </select>
+      </label>
     </div>
 
     <div v-if="error" class="text-sm text-red-700 bg-red-50 p-2 rounded" data-test="live-error">{{ error }}</div>
@@ -184,13 +217,6 @@ function pickChannel(i: number, event: Event) {
     </div>
 
     <template v-if="isLive">
-      <div class="flex flex-wrap items-center gap-2">
-        <label class="text-sm font-medium text-gray-700" for="live-coalition">Coalition</label>
-        <select data-1p-ignore autocomplete="off" id="live-coalition" v-model.number="coalition" class="input w-32">
-          <option v-for="c in coalitions" :key="c.value" :value="c.value">{{ c.label }}</option>
-        </select>
-      </div>
-
       <div class="space-y-1" data-test="follow">
         <div class="flex flex-wrap items-center gap-2">
           <label class="text-sm font-medium text-gray-700" for="live-follow">Suivre un pilote</label>
@@ -222,168 +248,196 @@ function pickChannel(i: number, event: Event) {
         <p v-if="followLost" class="text-xs text-amber-800" data-test="follow-lost">{{ followLost }}</p>
       </div>
 
-      <div
-        v-for="(r, i) in radios"
-        :key="i"
-        class="border rounded p-2 space-y-2"
-        :class="
-          r.speaking
-            ? r.speakingGuard
-              ? 'border-red-500 bg-red-50'
-              : 'border-green-500 bg-green-50'
-            : selected === i
-              ? 'border-veaf-400'
-              : 'border-gray-200'
-        "
-        data-test="live-radio"
-      >
-        <div class="flex flex-wrap items-center gap-2">
-          <label
-            class="inline-flex items-center gap-1 text-sm font-medium w-20"
-            :title="`Radio de la touche ${ptt} (touche ${(i + 1) % 10})`"
-          >
-            <input data-1p-ignore autocomplete="off" v-model="selected" type="radio" name="live-selected" :value="i" :data-test="`select-${i}`" />
-            Radio {{ i + 1 }}
-          </label>
-          <input data-1p-ignore autocomplete="off"
-            v-model.number="r.freq_mhz"
-            type="number"
-            step="0.001"
-            min="0.001"
-            max="10000"
-            class="input w-28"
-            placeholder="251.000"
-            :aria-label="`Fréquence de la radio ${i + 1}`"
-          />
-          <select data-1p-ignore autocomplete="off" v-model="r.modulation" class="input w-20" :aria-label="`Modulation de la radio ${i + 1}`">
-            <option value="AM">AM</option>
-            <option value="FM">FM</option>
-          </select>
-          <select data-1p-ignore autocomplete="off"
-            v-if="channelGroups.length"
-            class="input w-36"
-            :aria-label="`Canal de la radio ${i + 1}`"
-            :data-test="`preset-${i}`"
-            @change="pickChannel(i, $event)"
-          >
-            <option value="">Canal</option>
-            <optgroup v-for="g in channelGroups" :key="g.label" :label="g.label">
-              <option v-for="o in g.options" :key="o.key" :value="o.key">{{ o.label }}</option>
-            </optgroup>
-          </select>
-          <span
-            v-if="channelLabel(i)"
-            class="text-xs"
-            :class="channelLabel(i) === 'Manuel' ? 'text-gray-400' : 'font-medium text-veaf-700'"
-            :data-test="`channel-${i}`"
-            >{{ channelLabel(i) }}</span
-          >
-          <button
-            type="button"
-            class="btn-secondary text-sm select-none"
-            :class="transmitting(i) && !txOnGuard ? '!bg-red-600 !text-white' : ''"
-            :disabled="!canTalk(i)"
-            :title="talkTitle(i)"
-            :data-test="`talk-${i}`"
-            @pointerdown.prevent="press(i)"
-            @pointerup="release"
-            @pointerleave="release"
-            @pointercancel="release"
-          >
-            <i class="fa-solid fa-microphone mr-1"></i>{{ transmitting(i) && !txOnGuard ? 'En émission' : 'Parler' }}
-          </button>
-          <button
-            v-if="r.guard && live.guardFrequency(r) !== null"
-            type="button"
-            class="btn-secondary text-sm select-none !text-red-700"
-            :class="transmitting(i) && txOnGuard ? '!bg-red-600 !text-white' : ''"
-            :disabled="!canTalk(i, true)"
-            :title="guardTitle(i)"
-            :data-test="`talk-guard-${i}`"
-            @pointerdown.prevent="press(i, true)"
-            @pointerup="release"
-            @pointerleave="release"
-            @pointercancel="release"
-          >
-            <i class="fa-solid fa-triangle-exclamation mr-1"></i>{{ guardLabel(i) }}
-          </button>
-          <button
-            v-if="radios.length > 1"
-            type="button"
-            class="text-red-600 hover:text-red-800 text-sm"
-            title="Retirer cette radio"
-            @click="live.removeRadio(i)"
-          >
-            <i class="fa-solid fa-trash"></i>
-          </button>
-        </div>
-        <div class="flex flex-wrap items-center gap-4 text-sm">
-          <label
-            class="inline-flex items-center gap-1"
-            :class="live.guardFrequency(r) === null ? 'text-gray-400' : 'text-red-700'"
-            :title="
-              live.guardFrequency(r) === null
-                ? 'Pas de veille de la garde en FM (comme les radios FM de SRS)'
-                : !live.multiTx()
-                  ? OLD_GATEWAY
-                  : `Écouter aussi la garde ${live.guardFrequency(r)?.toFixed(1)}, affichée en rouge (comme SRS)`
-            "
-          >
+      <div class="radio-grid" data-test="radio-grid">
+        <div
+          v-for="(r, i) in radios"
+          :key="i"
+          class="min-w-0 space-y-1.5 rounded border p-2"
+          :class="
+            r.speaking
+              ? r.speakingGuard
+                ? 'border-red-500 bg-red-50'
+                : 'border-green-500 bg-green-50'
+              : selected === i
+                ? 'border-veaf-400'
+                : 'border-gray-200'
+          "
+          data-test="live-radio"
+        >
+          <div class="flex items-center gap-2">
+            <label
+              class="inline-flex shrink-0 items-center gap-1 text-sm font-medium"
+              :title="`Radio de la touche ${ptt} (touche ${(i + 1) % 10})`"
+            >
+              <input data-1p-ignore autocomplete="off" v-model="selected" type="radio" name="live-selected" :value="i" :data-test="`select-${i}`" />
+              Radio {{ i + 1 }}
+            </label>
+            <span
+              v-if="channelLabel(i)"
+              class="truncate text-xs"
+              :class="channelLabel(i) === 'Manuel' ? 'text-gray-400' : 'font-medium text-veaf-700'"
+              :data-test="`channel-${i}`"
+              >{{ channelLabel(i) }}</span
+            >
+            <button
+              v-if="radios.length > 1"
+              type="button"
+              class="ml-auto text-sm text-red-600 hover:text-red-800"
+              title="Retirer cette radio"
+              @click="removeRadio(i)"
+            >
+              <i class="fa-solid fa-trash"></i>
+            </button>
+          </div>
+          <div class="flex items-center gap-1">
             <input data-1p-ignore autocomplete="off"
-              v-model="r.guard"
-              type="checkbox"
-              :disabled="live.guardFrequency(r) === null || !live.multiTx()"
-              :data-test="`guard-${i}`"
+              v-model.number="r.freq_mhz"
+              type="number"
+              step="0.001"
+              min="0.001"
+              max="10000"
+              class="input w-24 shrink-0 px-2 py-1"
+              placeholder="251.000"
+              :aria-label="`Fréquence de la radio ${i + 1}`"
             />
-            Veille garde
-          </label>
-          <label
-            class="inline-flex items-center gap-1"
-            :title="
-              live.canSimul(i)
-                ? 'Émettre aussi sur cette radio quand une autre parle (émission simultanée de SRS)'
-                : !live.multiTx()
-                  ? OLD_GATEWAY
-                  : `${(hello?.max_tx_frequencies ?? 4) - 1} radios en simultané au plus`
-            "
-          >
-            <input data-1p-ignore autocomplete="off" v-model="r.simul" type="checkbox" :disabled="!live.canSimul(i)" :data-test="`simul-${i}`" />
-            Simultané
-          </label>
-          <label class="inline-flex items-center gap-1">
-            Volume
+            <select data-1p-ignore autocomplete="off" v-model="r.modulation" class="input w-16 shrink-0 px-1 py-1" :aria-label="`Modulation de la radio ${i + 1}`">
+              <option value="AM">AM</option>
+              <option value="FM">FM</option>
+            </select>
+            <select data-1p-ignore autocomplete="off"
+              v-if="channelGroups.length"
+              class="input min-w-0 flex-1 px-1 py-1"
+              :aria-label="`Canal de la radio ${i + 1}`"
+              :data-test="`preset-${i}`"
+              @change="pickChannel(i, $event)"
+            >
+              <option value="">Canal</option>
+              <optgroup v-for="g in channelGroups" :key="g.label" :label="g.label">
+                <option v-for="o in g.options" :key="o.key" :value="o.key">{{ o.label }}</option>
+              </optgroup>
+            </select>
+          </div>
+          <div class="flex flex-wrap items-center gap-1">
+            <button
+              type="button"
+              class="btn-secondary select-none px-2 py-1 text-sm"
+              :class="transmitting(i) && !txOnGuard ? '!bg-red-600 !text-white' : ''"
+              :disabled="!canTalk(i)"
+              :title="talkTitle(i)"
+              :data-test="`talk-${i}`"
+              @pointerdown.prevent="press(i)"
+              @pointerup="release"
+              @pointerleave="release"
+              @pointercancel="release"
+            >
+              <i class="fa-solid fa-microphone mr-1"></i>{{ transmitting(i) && !txOnGuard ? 'En émission' : 'Parler' }}
+            </button>
+            <button
+              v-if="r.guard && live.guardFrequency(r) !== null"
+              type="button"
+              class="btn-secondary select-none px-2 py-1 text-sm !text-red-700"
+              :class="transmitting(i) && txOnGuard ? '!bg-red-600 !text-white' : ''"
+              :disabled="!canTalk(i, true)"
+              :title="guardTitle(i)"
+              :data-test="`talk-guard-${i}`"
+              @pointerdown.prevent="press(i, true)"
+              @pointerup="release"
+              @pointerleave="release"
+              @pointercancel="release"
+            >
+              <i class="fa-solid fa-triangle-exclamation mr-1"></i>{{ guardLabel(i) }}
+            </button>
+            <button
+              v-if="ttsReady"
+              type="button"
+              class="btn-secondary px-2 py-1 text-sm"
+              :class="{ '!bg-veaf-100': ttsOpen === i }"
+              :title="`Envoyer un message en synthèse vocale sur la fréquence de la radio ${i + 1}`"
+              :aria-expanded="ttsOpen === i"
+              :data-test="`tts-${i}`"
+              @click="ttsOpen = ttsOpen === i ? null : i"
+            >
+              <i class="fa-solid fa-comment-dots mr-1"></i>Synthèse
+            </button>
+          </div>
+          <RadioTts
+            v-if="ttsReady && ttsOpen === i"
+            :server-name="server as string"
+            :coalition="coalition"
+            :freq="r.freq_mhz"
+            :modulation="r.modulation"
+            :voices="voices"
+            :label="`radio ${i + 1}`"
+            :problem="ttsProblem"
+          />
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+            <label
+              class="inline-flex items-center gap-1"
+              :class="live.guardFrequency(r) === null ? 'text-gray-400' : 'text-red-700'"
+              :title="
+                live.guardFrequency(r) === null
+                  ? 'Pas de veille de la garde en FM (comme les radios FM de SRS)'
+                  : !live.multiTx()
+                    ? OLD_GATEWAY
+                    : `Écouter aussi la garde ${live.guardFrequency(r)?.toFixed(1)}, affichée en rouge (comme SRS)`
+              "
+            >
+              <input data-1p-ignore autocomplete="off"
+                v-model="r.guard"
+                type="checkbox"
+                :disabled="live.guardFrequency(r) === null || !live.multiTx()"
+                :data-test="`guard-${i}`"
+              />
+              Veille garde
+            </label>
+            <label
+              class="inline-flex items-center gap-1"
+              :title="
+                live.canSimul(i)
+                  ? 'Émettre aussi sur cette radio quand une autre parle (émission simultanée de SRS)'
+                  : !live.multiTx()
+                    ? OLD_GATEWAY
+                    : `${(hello?.max_tx_frequencies ?? 4) - 1} radios en simultané au plus`
+              "
+            >
+              <input data-1p-ignore autocomplete="off" v-model="r.simul" type="checkbox" :disabled="!live.canSimul(i)" :data-test="`simul-${i}`" />
+              Simultané
+            </label>
+          </div>
+          <div class="flex items-center gap-1 text-xs">
+            <i class="fa-solid fa-volume-low text-gray-400" title="Volume"></i>
             <input data-1p-ignore autocomplete="off"
               v-model.number="r.volume"
               type="range"
               min="0"
               max="1"
               step="0.05"
+              class="min-w-0 flex-1"
               :aria-label="`Volume de la radio ${i + 1}`"
               @input="live.applyOutputs()"
             />
-          </label>
-          <label class="inline-flex items-center gap-1">
-            G
+            <span class="ml-1 text-gray-500">G</span>
             <input data-1p-ignore autocomplete="off"
               v-model.number="r.pan"
               type="range"
               min="-1"
               max="1"
               step="0.5"
+              class="w-14 shrink-0"
               :aria-label="`Position gauche-droite de la radio ${i + 1}`"
               @input="live.applyOutputs()"
             />
-            D
-          </label>
-          <span
+            <span class="text-gray-500">D</span>
+          </div>
+          <div
             v-if="r.speaking"
-            class="font-medium"
+            class="truncate text-xs font-medium"
             :class="r.speakingGuard ? 'text-red-700' : 'text-green-700'"
             :data-test="`speaking-${i}`"
           >
             <i class="fa-solid fa-volume-high mr-1"></i>{{ r.speaking
             }}<template v-if="r.speakingGuard"> (garde)</template>
-          </span>
+          </div>
         </div>
       </div>
 
@@ -399,43 +453,40 @@ function pickChannel(i: number, event: Event) {
       <p v-if="airbasesError" class="text-xs text-gray-500" data-test="airbases-error">{{ airbasesError }}</p>
       <p v-if="txDenied" class="text-sm text-red-700" data-test="tx-denied">{{ txDenied }}</p>
 
-      <div class="flex flex-wrap justify-between gap-2">
-        <div class="flex gap-2">
-          <button
-            v-if="radios.length < (hello?.max_radios ?? 10)"
-            type="button"
-            class="btn-secondary text-sm"
-            data-test="live-add"
-            @click="live.addRadio()"
-          >
-            <i class="fa-solid fa-plus mr-1"></i>Ajouter une radio
-          </button>
-          <button
-            type="button"
-            class="btn-primary text-sm"
-            :disabled="!dirty || txRadio !== null"
-            data-test="live-tune"
-            @click="live.tune()"
-          >
-            <i class="fa-solid fa-sliders mr-1"></i>Appliquer
-          </button>
-        </div>
-        <button type="button" class="btn-secondary text-sm" data-test="live-disconnect" @click="live.disconnect()">
-          <i class="fa-solid fa-power-off mr-1"></i>Se déconnecter
+      <div class="flex flex-wrap items-center gap-2">
+        <button
+          v-if="radios.length < (hello?.max_radios ?? 10)"
+          type="button"
+          class="btn-secondary text-sm"
+          data-test="live-add"
+          @click="live.addRadio()"
+        >
+          <i class="fa-solid fa-plus mr-1"></i>Ajouter une radio
         </button>
-      </div>
-
-      <div class="flex flex-wrap items-center gap-2 text-sm" data-test="ptt">
-        <span class="text-gray-700">Touche pour parler :</span>
-        <kbd class="rounded border border-gray-300 bg-gray-50 px-1.5 font-mono text-xs" data-test="ptt-key">{{ ptt }}</kbd>
         <button
           type="button"
-          class="btn-secondary text-xs"
-          :class="pttCapture ? '!bg-veaf-100' : ''"
-          data-test="ptt-change"
-          @click="pttCapture = !pttCapture"
+          class="btn-primary text-sm"
+          :disabled="!dirty || txRadio !== null"
+          data-test="live-tune"
+          @click="live.tune()"
         >
-          {{ pttCapture ? 'Appuyez sur une touche (Échap : annuler)' : 'Changer' }}
+          <i class="fa-solid fa-sliders mr-1"></i>Appliquer
+        </button>
+        <span class="flex items-center gap-1 text-sm" data-test="ptt">
+          <span class="text-gray-700">Touche pour parler :</span>
+          <kbd class="rounded border border-gray-300 bg-gray-50 px-1.5 font-mono text-xs" data-test="ptt-key">{{ ptt }}</kbd>
+          <button
+            type="button"
+            class="btn-secondary py-0.5 text-xs"
+            :class="pttCapture ? '!bg-veaf-100' : ''"
+            data-test="ptt-change"
+            @click="pttCapture = !pttCapture"
+          >
+            {{ pttCapture ? 'Appuyez sur une touche (Échap : annuler)' : 'Changer' }}
+          </button>
+        </span>
+        <button type="button" class="btn-secondary ml-auto text-sm" data-test="live-disconnect" @click="live.disconnect()">
+          <i class="fa-solid fa-power-off mr-1"></i>Se déconnecter
         </button>
       </div>
       <p class="text-xs text-gray-500">
@@ -446,3 +497,12 @@ function pickChannel(i: number, event: Event) {
     </template>
   </div>
 </template>
+
+<style scoped>
+/* the radios side by side as long as the width allows, stacked on a narrow screen */
+.radio-grid {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+}
+</style>

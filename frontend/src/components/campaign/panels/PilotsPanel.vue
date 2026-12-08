@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Pilots: who is in flight now, the success board, and the campaign ranking from `playerStats` (sortable); a click
-// on a ranked pilot opens his sheet.
+// on a ranked pilot opens his sheet. A ranked pilot in flight now (in `model.players`, by name) has a small plane, and
+// a click on him also centres the map on his aircraft.
 import { computed, ref } from 'vue'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import { awards, rankPlayers, statColumns } from '@/utils/campaignPanels'
@@ -30,6 +31,18 @@ const columns = computed<Column[]>(() => [
 const picked = ref<string | null>(null)
 const sheet = computed(() => ranked.value.find((r) => r.name === picked.value) ?? null)
 const flying = computed(() => props.model.players.find((p) => p.name === picked.value) ?? null)
+
+// the ranked pilots in flight now, by name; two aircraft with one name: the first, as `flying`
+const inFlight = computed(() => {
+  const byName = new Map<string, MapModel['players'][number]>()
+  for (const p of props.model.players) if (!byName.has(p.name)) byName.set(p.name, p)
+  return byName
+})
+function pick(name: string) {
+  picked.value = name
+  const player = inFlight.value.get(name)
+  if (player) emit('focus', player.pos)
+}
 </script>
 
 <template>
@@ -102,7 +115,7 @@ const flying = computed(() => props.model.players.find((p) => p.name === picked.
         initial-sort="points"
         initial-desc
         clickable
-        @row-click="(r) => (picked = String(r.name))"
+        @row-click="(r) => pick(String(r.name))"
       >
         <template #cell="{ column, value }">
           <span
@@ -110,7 +123,15 @@ const flying = computed(() => props.model.players.find((p) => p.name === picked.
             :class="['rank-medal', `rank-${value}`]"
             >{{ value }}</span
           >
-          <span v-else-if="column.key === 'name'" class="font-medium">{{ value }}</span>
+          <span v-else-if="column.key === 'name'" class="font-medium"
+            >{{ value
+            }}<i
+              v-if="inFlight.has(String(value))"
+              class="fa-solid fa-plane ml-1 text-xs text-veaf-600"
+              :title="t('inFlight')"
+              data-testid="ranked-in-flight"
+            ></i
+          ></span>
           <span v-else-if="column.key === 'points'" class="font-semibold text-veaf-800">{{ value }}</span>
           <span v-else :class="{ 'text-gray-300': !value }">{{ value ?? 0 }}</span>
         </template>
