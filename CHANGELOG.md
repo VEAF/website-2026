@@ -1,5 +1,6 @@
 ## next release
 
+- FIXED campaign - the map's radio panel went under the panels' rail on the right (Objectifs, Missions, Pilotes…), and past the workspace at the width of a page: it now stays inside the map, left of the rail, whatever the window's width, with fewer columns or a scroll bar when the room runs out (1280x720, six radios: panel's right edge at 1208 px, rail at 1216 px, four columns; it was 1272 px, under the rail)
 - CHANGED radio - the radios sit side by side on a wide screen and stack on a narrow one, on the `/radio` page and in the campaign map's radio tool; the tool's panel grows wider with the radios up to the window, its height is bounded and it scrolls (1280x720, three radios: 474 px high instead of 592 px with a scroll bar)
 - CHANGED radio - a "Synthèse" button on each radio sends a text-to-speech message on that radio's frequency and modulation, for the coalition chosen; it replaces the single text-to-speech form of the map's radio tool (the `/radio` page keeps its full form)
 - ADDED campaign - in the ranking of the Pilotes panel, a pilot in flight now has a small plane (matched by name with the players in flight), and a click on him also centres the map on his aircraft
