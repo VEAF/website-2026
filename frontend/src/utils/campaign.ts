@@ -5,6 +5,7 @@ import type { RouteLocationRaw } from 'vue-router'
 import type {
   CampaignData,
   CampaignListItem,
+  CampaignPlayer,
   CampaignSideSupply,
   CampaignSupplyDelivery,
   CampaignSupplyRoute,
@@ -200,7 +201,16 @@ export interface MapModel {
   convoys: MapConvoy[]
   front: LatLon[][]
   territory: { color: string; polygon: LatLon[] }[]
-  players: { name: string; unit: string; color: string; pos: LatLon; altitude?: number }[]
+  // `side`: blue or red, as the block says; `unitName`: the unit's name, in the game master's live feed only
+  players: {
+    name: string
+    unit: string
+    color: string
+    pos: LatLon
+    altitude?: number
+    side: string | null
+    unitName: string | null
+  }[]
   ejected: { name: string; pos: LatLon; altitude?: number; lostCredits: number }[]
   support: {
     name: string
@@ -292,6 +302,7 @@ export function buildMapModel(sitac: CampaignSitac | null | undefined): MapModel
     return polygon.length >= 3 ? [{ color: sideColor(cell.owner), polygon }] : []
   })
 
+  const unitNameOf = (p: CampaignPlayer & { name?: unknown }) => (typeof p.name === 'string' ? p.name : null)
   const players = list<NonNullable<CampaignSitac['players']>[number]>(block.players)
     .filter((p) => isNumber(p?.latitude) && isNumber(p?.longitude))
     .map((p) => ({
@@ -300,6 +311,9 @@ export function buildMapModel(sitac: CampaignSitac | null | undefined): MapModel
       color: sideColor(p.coalition),
       pos: [p.latitude, p.longitude] as LatLon,
       altitude: p.altitude,
+      side: typeof p.coalition === 'string' ? p.coalition : null,
+      // the live feed's players carry the unit's name, the saved ones do not
+      unitName: unitNameOf(p),
     }))
 
   const ejected = list<NonNullable<CampaignSitac['ejectedPilots']>[number]>(block.ejectedPilots)

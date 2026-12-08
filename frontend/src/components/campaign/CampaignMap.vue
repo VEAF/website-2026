@@ -28,10 +28,12 @@ import {
 } from '@/utils/mapTools'
 import { readPrefs, writePrefs, type Markpoint } from '@/utils/campaignPrefs'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
+import type { MapRadioTarget } from '@/utils/radioShortcut'
 
 // `fullscreen`: the map fills its parent (the workspace) instead of a fixed height. The tools: `tool` turns a click on the map into a
 // ruler point or a markpoint (`mapClick`), `rulerPoints` and `markpoints` are drawn, `coordFormat` and `unit`
-// write coordinates and distances.
+// write coordinates and distances. `radioReady`: the live radio listens to the campaign's server, so the panel of an
+// airfield, an aircraft or a support aircraft offers a "Radio" button (`radioTarget`).
 const props = withDefaults(
   defineProps<{
     sitac: CampaignSitac
@@ -41,14 +43,16 @@ const props = withDefaults(
     markpoints?: Markpoint[]
     coordFormat?: CoordFormat
     unit?: DistanceUnit
+    radioReady?: boolean
   }>(),
-  { tool: null, rulerPoints: () => [], markpoints: () => [], coordFormat: 'dms', unit: 'nm' },
+  { tool: null, rulerPoints: () => [], markpoints: () => [], coordFormat: 'dms', unit: 'nm', radioReady: false },
 )
 
 const emit = defineEmits<{
   cursor: [pos: LatLon | null]
   mapClick: [pos: LatLon]
   markpointClick: [index: number]
+  radioTarget: [target: MapRadioTarget]
 }>()
 
 const { t, locale } = useCampaignMessages()
@@ -102,12 +106,21 @@ interface Selection {
   lon: number
   coords: string // in the format of the settings
   mgrs: string | null
+  // what the "Radio" button tunes (an airfield, an aircraft, a support aircraft); none for other objects
+  radio: MapRadioTarget | null
 }
 const selected = ref<Selection | null>(null)
 const copiedField = ref<'coords' | 'mgrs' | null>(null)
 let copiedTimer: ReturnType<typeof setTimeout> | null = null
 
-function select(title: string, subtitle: string, lat: number, lon: number, mgrs?: unknown) {
+function select(
+  title: string,
+  subtitle: string,
+  lat: number,
+  lon: number,
+  mgrs?: unknown,
+  radio: MapRadioTarget | null = null,
+) {
   // a click meant for a tool is not a selection
   if (props.tool) return
   selected.value = {
@@ -117,6 +130,7 @@ function select(title: string, subtitle: string, lat: number, lon: number, mgrs?
     lon,
     coords: formatCoordinates(lat, lon, props.coordFormat),
     mgrs: mgrsAsWritten(mgrs),
+    radio,
   }
   copiedField.value = null
 }
@@ -204,7 +218,14 @@ function draw() {
     const color = sideColor(zone.owner)
     const asleep = zone.awake === false
     const pick = () =>
-      select(zone.name, t(`kind.${zone.kind}`, {}, zone.kind ?? ''), zone.lat, zone.lon, zone.mgrs)
+      select(
+        zone.name,
+        t(`kind.${zone.kind}`, {}, zone.kind ?? ''),
+        zone.lat,
+        zone.lon,
+        zone.mgrs,
+        zone.kind === 'airfield' ? { kind: 'airfield', name: zone.name } : null,
+      )
     L.circle([zone.lat, zone.lon], {
       radius: zoneRadius(zone),
       color,
@@ -338,12 +359,23 @@ function draw() {
     const radio = [s.frequency != null ? `${s.frequency.toFixed(2)} MHz` : '', s.tacan ? `TACAN ${s.tacan}` : '']
       .filter(Boolean)
       .join(' · ')
-    L.marker(s.pos, { icon: icon(s.kind === 'awacs' ? 'fa-satellite-dish' : 'fa-gas-pump', s.color, s.name) })
+    const pos = s.pos
+    L.marker(pos, { icon: icon(s.kind === 'awacs' ? 'fa-satellite-dish' : 'fa-gas-pump', s.color, s.name) })
       .bindTooltip(
         [`<b>${escapeHtml(s.name)}</b> — ${escapeHtml(t(`support.${s.kind}`, {}, t('support.tanker')))}`, radio, feet(s.altitude)]
           .filter(Boolean)
           .map((line, i) => (i === 0 ? line : escapeHtml(line)))
           .join('<br>'),
+      )
+      .on('click', () =>
+        select(
+          s.name,
+          [t(`support.${s.kind}`, {}, t('support.tanker')), radio].filter(Boolean).join(' · '),
+          pos[0],
+          pos[1],
+          undefined,
+          s.frequency != null ? { kind: 'support', name: s.name, frequency: s.frequency } : null,
+        ),
       )
       .addTo(groups.support)
   })
@@ -351,6 +383,14 @@ function draw() {
   model.players.forEach((p) =>
     L.marker(p.pos, { icon: icon('fa-plane', p.color, p.name, p.unit) })
       .bindTooltip([escapeHtml(p.name), escapeHtml(p.unit), escapeHtml(feet(p.altitude))].filter(Boolean).join('<br>'))
+      .on('click', () =>
+        select(p.name, [p.unit, p.unitName].filter(Boolean).join(' · '), p.pos[0], p.pos[1], undefined, {
+          kind: 'aircraft',
+          player: p.name,
+          unitName: p.unitName,
+          side: p.side,
+        }),
+      )
       .addTo(groups.players),
   )
 
@@ -593,6 +633,15 @@ onBeforeUnmount(() => {
       <button v-if="selected.mgrs" class="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left hover:bg-gray-100" :title="t('copy')" @click="copy('mgrs')">
         <span><span class="text-xs text-gray-500 mr-1">{{ t('coordMgrs') }}</span><span class="font-mono text-xs">{{ selected.mgrs }}</span></span>
         <i :class="['fa-solid text-xs', copiedField === 'mgrs' ? 'fa-check text-green-600' : 'fa-copy text-gray-400']"></i>
+      </button>
+      <button
+        v-if="radioReady && selected.radio"
+        class="btn-secondary mt-2 w-full text-xs"
+        :title="t(`radio.${selected.radio.kind}Hint`)"
+        data-testid="panel-radio"
+        @click="emit('radioTarget', selected.radio)"
+      >
+        <i class="fa-solid fa-headset mr-1"></i>{{ t(`radio.${selected.radio.kind}`) }}
       </button>
     </div>
   </div>

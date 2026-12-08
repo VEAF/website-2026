@@ -19,7 +19,10 @@ import SupplyPanel from './panels/SupplyPanel.vue'
 import MarkpointsPanel from './panels/MarkpointsPanel.vue'
 import TablesPanel from './panels/TablesPanel.vue'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
+import { useSharedLiveRadio } from '@/composables/useSharedLiveRadio'
+import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
+import { applyRadioTarget, type MapRadioTarget } from '@/utils/radioShortcut'
 import { sideColor, type MapModel } from '@/utils/campaign'
 import { PANEL_ICONS, panelsFor, type PanelId } from '@/utils/campaignPanels'
 import {
@@ -47,6 +50,20 @@ const emit = defineEmits<{ refresh: [] }>()
 const { t } = useCampaignMessages()
 // the live radio tool: for the users the radio is open to (the backend checks the same)
 const auth = useAuthStore()
+const toast = useToast()
+
+// --- the radio shortcuts of the map: the "Radio" button of an airfield, an aircraft or a support aircraft's panel,
+// offered while the live radio listens to the campaign's server
+const live = auth.canSendRadio ? useSharedLiveRadio() : null
+const radioReady = computed(
+  () => !!live && live.state.value === 'live' && !!props.data.server_name && live.server.value === props.data.server_name,
+)
+function onRadioTarget(target: MapRadioTarget) {
+  if (!live) return
+  const result = applyRadioTarget(live, target)
+  if (result.ok) toast.success(result.message)
+  else toast.warning(result.message)
+}
 
 // --- panels
 const panels = computed(() => panelsFor(props.data.view, props.sitac))
@@ -271,6 +288,8 @@ const sides = computed(() =>
           @cursor="cursor = $event"
           @map-click="onMapClick"
           @markpoint-click="onMarkpointClick"
+          :radio-ready="radioReady"
+          @radio-target="onRadioTarget"
         />
 
         <!-- banners of today (stopped, paused, failed refresh), over the map -->
