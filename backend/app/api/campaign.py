@@ -62,6 +62,31 @@ async def list_campaigns(db: AsyncSession = Depends(get_db)):
     return CampaignListOut(campaigns=campaigns)
 
 
+def _require_game_master(user: User | None) -> None:
+    """The live feed is the game master's alone: it shows both sides, every second."""
+    if view_for(user) != "full":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail={"reason": "game_master_only"})
+
+
+# Declared before the SITAC route: its `{key:path}` would take `<key>/live` as a key
+@router.post("/dcsbot/campaigns/{key:path}/live/lease")
+async def open_campaign_lease(key: str, user: User | None = Depends(get_user_if_token)) -> dict:
+    _require_game_master(user)
+    try:
+        return await dcsbot_service.open_campaign_lease(key)
+    except CampaignBotError as exc:
+        raise _bot_error(exc) from exc
+
+
+@router.get("/dcsbot/campaigns/{key:path}/live")
+async def get_campaign_live(key: str, user: User | None = Depends(get_user_if_token)) -> dict:
+    _require_game_master(user)
+    try:
+        return await dcsbot_service.get_campaign_live(key)
+    except CampaignBotError as exc:
+        raise _bot_error(exc) from exc
+
+
 @router.get("/dcsbot/campaigns/{key:path}", response_model=CampaignSitacOut)
 async def get_campaign(key: str, user: User | None = Depends(get_user_if_token)):
     # No `view` parameter on purpose: a visitor cannot ask for more than their role gives

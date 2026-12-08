@@ -1,0 +1,163 @@
+"""Campaign map, real time: the game master opens the bot's lease and reads its live positions; nobody else may."""
+
+from unittest.mock import patch
+
+import httpx
+import pytest
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth.jwt import create_access_token
+from app.services import dcsbot as dcsbot_service
+from app.utils.cache import campaign_sitac_cache
+from tests.factories import UserFactory
+
+KEY = "foothold2_server@Bouclier de l_Oronte"
+LIVE = {
+    "key": KEY,
+    "lease_seconds_left": 58.5,
+    "players": [{"name": "Viper 1-1", "playerName": "Zip", "coalition": "blue", "latitude": 36.5, "longitude": 37}],
+    "players_age_seconds": 0.4,
+    "units": [{"name": "u1", "side": "red", "kind": "garrison", "lat": 36, "lon": 37, "detected": False}],
+    "units_age_seconds": 1.2,
+    "units_pass": 7,
+    "refresh": {"seq": 0, "age_seconds": None, "captures": []},
+}
+
+
+@pytest.fixture(autouse=True)
+def clean():
+    campaign_sitac_cache.clear()
+    dcsbot_service.campaign_refresh_seen.clear()
+    yield
+    campaign_sitac_cache.clear()
+    dcsbot_service.campaign_refresh_seen.clear()
+
+
+class Bot:
+    """A bot that records the requests and answers `answers[(method, path)]` (status, body)."""
+
+    def __init__(self):
+        self.requests: list[tuple[str, str, dict]] = []
+        self.answers: dict[tuple[str, str], tuple[int, dict]] = {
+            ("POST", "/serverapi/campaign/live/lease"): (200, {"key": KEY, "lease_seconds": 60}),
+            ("GET", "/serverapi/campaign/live"): (200, LIVE),
+        }
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append((request.method, request.url.path, dict(request.url.params)))
+        status_code, body = self.answers[(request.method, request.url.path)]
+        return httpx.Response(status_code, json=body)
+
+
+@pytest.fixture
+def bot():
+    fake = Bot()
+    with patch.object(
+        dcsbot_service, "_client", lambda: httpx.AsyncClient(transport=httpx.MockTransport(fake.handler))
+    ):
+        yield fake
+
+
+def _auth(user) -> dict:
+    return {"Authorization": f"Bearer {create_access_token(user.id, user.get_roles_list())}"}
+
+
+async def _user(db: AsyncSession, roles: str):
+    user = UserFactory.build(roles=roles)
+    db.add(user)
+    await db.commit()
+    return user
+
+
+async def test_the_game_master_opens_the_lease(client: AsyncClient, db_session: AsyncSession, bot):
+    # GIVEN
+    user = await _user(db_session, "ROLE_USER,ROLE_CAMPAIGN_GAMEMASTER")
+
+    # WHEN
+    resp = await client.post(f"/api/dcsbot/campaigns/{KEY}/live/lease", headers=_auth(user))
+
+    # THEN
+    assert resp.status_code == 200
+    assert resp.json() == {"key": KEY, "lease_seconds": 60}
+    assert bot.requests == [("POST", "/serverapi/campaign/live/lease", {"key": KEY})]
+
+
+async def test_the_game_master_reads_the_live_positions(client: AsyncClient, db_session: AsyncSession, bot):
+    # GIVEN
+    user = await _user(db_session, "ROLE_USER,ROLE_CAMPAIGN_GAMEMASTER")
+
+    # WHEN
+    resp = await client.get(f"/api/dcsbot/campaigns/{KEY}/live", headers=_auth(user))
+
+    # THEN
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["players"][0]["playerName"] == "Zip"
+    assert body["units"][0]["name"] == "u1"
+    assert body["units_pass"] == 7
+    assert bot.requests == [("GET", "/serverapi/campaign/live", {"key": KEY})]
+
+
+@pytest.mark.parametrize("roles", [None, "ROLE_USER", "ROLE_USER,ROLE_CAMPAIGN_ADVANCED", "ROLE_USER,ROLE_ADMIN"])
+@pytest.mark.parametrize("method", ["POST lease", "GET live"])
+async def test_anyone_but_the_game_master_is_refused(client: AsyncClient, db_session: AsyncSession, bot, roles, method):
+    # GIVEN
+    headers = _auth(await _user(db_session, roles)) if roles else {}
+
+    # WHEN
+    if method == "POST lease":
+        resp = await client.post(f"/api/dcsbot/campaigns/{KEY}/live/lease", headers=headers)
+    else:
+        resp = await client.get(f"/api/dcsbot/campaigns/{KEY}/live", headers=headers)
+
+    # THEN: refused, and the bot never asked
+    assert resp.status_code == 403
+    assert bot.requests == []
+
+
+async def test_a_stopped_server_keeps_the_bots_reason(client: AsyncClient, db_session: AsyncSession, bot):
+    # GIVEN
+    user = await _user(db_session, "ROLE_USER,ROLE_CAMPAIGN_GAMEMASTER")
+    bot.answers[("POST", "/serverapi/campaign/live/lease")] = (409, {"reason": "server_not_running"})
+
+    # WHEN
+    resp = await client.post(f"/api/dcsbot/campaigns/{KEY}/live/lease", headers=_auth(user))
+
+    # THEN
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == {"reason": "server_not_running"}
+
+
+async def test_a_capture_pushed_drops_the_cached_sitac(client: AsyncClient, db_session: AsyncSession, bot):
+    # GIVEN: the sitac of both views in the cache, and a first live read that sets the refresh mark
+    user = await _user(db_session, "ROLE_USER,ROLE_CAMPAIGN_GAMEMASTER")
+    await client.get(f"/api/dcsbot/campaigns/{KEY}/live", headers=_auth(user))
+    campaign_sitac_cache[(KEY, "full")] = {"sitac": {}}
+    campaign_sitac_cache[(KEY, "public")] = {"sitac": {}}
+    campaign_sitac_cache[("other@campaign", "full")] = {"sitac": {}}
+
+    # WHEN: the same mark leaves the cache alone, a new one drops this campaign's entries
+    await client.get(f"/api/dcsbot/campaigns/{KEY}/live", headers=_auth(user))
+    kept = len(campaign_sitac_cache)
+    bot.answers[("GET", "/serverapi/campaign/live")] = (200, {**LIVE, "refresh": {"seq": 1, "captures": []}})
+    await client.get(f"/api/dcsbot/campaigns/{KEY}/live", headers=_auth(user))
+
+    # THEN
+    assert kept == 3
+    assert list(campaign_sitac_cache.keys()) == [("other@campaign", "full")]
+
+
+async def test_the_sitac_route_still_answers_for_a_key(client: AsyncClient, bot):
+    # GIVEN: the live routes take the suffix of a key; the sitac route must keep the whole key
+    bot.answers[("GET", "/serverapi/campaign/sitac")] = (
+        200,
+        {"key": KEY, "view": "public", "sitac": {"zones": []}},
+    )
+
+    # WHEN
+    resp = await client.get(f"/api/dcsbot/campaigns/{KEY}")
+
+    # THEN
+    assert resp.status_code == 200
+    assert bot.requests[-1] == ("GET", "/serverapi/campaign/sitac", {"key": KEY, "view": "public"})
