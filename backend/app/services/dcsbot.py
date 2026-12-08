@@ -265,14 +265,26 @@ def _bot_reason(resp: httpx.Response, default: str) -> str:
 
 
 async def _campaign_get(path: str, params: dict[str, str] | None = None) -> dict | list:
+    return await _campaign_request("GET", path, params)
+
+
+async def _campaign_request(method: str, path: str, params: dict[str, str] | None = None) -> dict | list:
+    """One call to /serverapi/campaign/<path>; any answer but a 200 raises CampaignBotError.
+
+    404 and 409 (the server is not running) keep the bot's status and reason; any other refusal becomes 503.
+    """
     try:
         async with _client() as client:
-            resp = await client.get(f"{settings.API_DCSSERVERBOT_URL}/serverapi/campaign/{path}", params=params)
+            resp = await client.request(
+                method, f"{settings.API_DCSSERVERBOT_URL}/serverapi/campaign/{path}", params=params
+            )
     except httpx.HTTPError as exc:
         logger.warning("DCSServerBot /campaign/%s unreachable: %r", path, exc)
         raise CampaignBotError(503, "bot_unreachable") from exc
     if resp.status_code == 404:
         raise CampaignBotError(404, _bot_reason(resp, "unknown_campaign"))
+    if resp.status_code == 409:
+        raise CampaignBotError(409, _bot_reason(resp, "server_not_running"))
     if resp.status_code == 503:
         raise CampaignBotError(503, _bot_reason(resp, "bot_error"))
     if resp.status_code != 200:
@@ -307,4 +319,38 @@ async def get_campaign_sitac(key: str, view: str) -> dict:
     if not isinstance(data, dict) or not isinstance(data.get("sitac"), dict):
         raise CampaignBotError(503, "bot_error")
     campaign_sitac_cache[cache_key] = data
+    return data
+
+
+# --- Campaign map, real time (/serverapi/campaign/live*) ---
+#
+# The game master's "Temps réel" switch: the page opens a lease on the bot (the mission then sends the players
+# every second and the ground units every few seconds, for 60 s), renews it every 30 s and reads the live tables
+# every second. Nothing here is cached. The bot counts the captures the mission pushed (`refresh.seq`); when the
+# count moves, the cached SITAC of that campaign is dropped, so the next read shows the zone's new owner.
+
+#: the last `refresh.seq` seen, per campaign key
+campaign_refresh_seen: dict[str, int] = {}
+
+
+async def open_campaign_lease(key: str) -> dict:
+    """Open or renew the live feed of a campaign, for the bot's default lease. Raises CampaignBotError."""
+    data = await _campaign_request("POST", "live/lease", {"key": key})
+    if not isinstance(data, dict):
+        raise CampaignBotError(503, "bot_error")
+    return data
+
+
+async def get_campaign_live(key: str) -> dict:
+    """The live tables of a campaign (empty lists while no lease runs). Raises CampaignBotError."""
+    data = await _campaign_get("live", {"key": key})
+    if not isinstance(data, dict):
+        raise CampaignBotError(503, "bot_error")
+    refresh = data.get("refresh")
+    seq = refresh.get("seq") if isinstance(refresh, dict) else None
+    if isinstance(seq, int):
+        if campaign_refresh_seen.get(key, seq) != seq:
+            for cache_key in [k for k in campaign_sitac_cache if k[0] == key]:
+                campaign_sitac_cache.pop(cache_key, None)
+        campaign_refresh_seen[key] = seq
     return data
