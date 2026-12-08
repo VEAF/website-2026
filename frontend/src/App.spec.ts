@@ -50,12 +50,14 @@ describe('site frame', () => {
     expect(wrapper.find('main').classes()).toContain('page-container')
   })
 
-  it('leaves the full-screen map alone in the window', async () => {
+  it('keeps the site header over the wide map, which takes all the rest of the window', async () => {
     const wrapper = await mountAt(`/campaign/${KEY}/fullscreen`)
 
-    expect(wrapper.find('.site-header').exists()).toBe(false)
+    expect(wrapper.find('.site-header').exists()).toBe(true)
     expect(wrapper.find('.site-footer').exists()).toBe(false)
     expect(wrapper.find('main').classes()).not.toContain('page-container')
+    expect(wrapper.find('main').classes()).toContain('min-h-0')
+    expect(wrapper.find('main').element.parentElement!.classList).toContain('h-screen')
     expect(wrapper.find('.page').exists()).toBe(true)
   })
 })

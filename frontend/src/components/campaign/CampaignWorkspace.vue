@@ -1,6 +1,8 @@
 <script setup lang="ts">
-// The full-screen campaign page: a top bar (campaign, resources, tools, freshness, language, profile), the map
-// over the rest of the window, and a rail of side panels on the right, one open at a time over the map.
+// The campaign workspace: a top bar (campaign, resources, tools, freshness, language, profile), the map below it,
+// and a rail of side panels on the right, one open at a time over the map. Two sizes, one interface: at the width
+// of a site page (`wide` false), or the whole page under the site header (`wide`, route `campaign-fullscreen`); a
+// button of the bar switches between them in the same tab.
 // The tools (ruler, markpoints, settings) and their settings live here; the map only draws them.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import CampaignMap from './CampaignMap.vue'
@@ -37,6 +39,7 @@ const props = defineProps<{
   fetchedAt: number // when `data` arrived (ms), to age it between two refreshes
   nextRefreshAt: number // when the next automatic refresh runs (ms)
   refreshing?: boolean
+  wide?: boolean // the whole page under the site header, instead of the width of a page
 }>()
 const emit = defineEmits<{ refresh: [] }>()
 const { t, locale } = useCampaignMessages()
@@ -133,17 +136,24 @@ function ago(seconds: number): string {
 </script>
 
 <template>
-  <div class="flex h-screen w-screen flex-col overflow-hidden bg-gray-100" data-testid="campaign-workspace">
-    <!-- top bar: the site's header colours -->
+  <div
+    class="isolate flex w-full flex-col overflow-hidden bg-gray-100"
+    :class="wide ? 'h-full' : 'h-[75vh] min-h-[540px] rounded-lg shadow-lg'"
+    :data-size="wide ? 'wide' : 'page'"
+    data-testid="campaign-workspace"
+  >
+    <!-- (`isolate`: the z-indexes inside stay under the site header's menus) -->
+    <!-- top bar: the site's header colours; on a phone it wraps on two lines rather than pushing its right end out -->
     <header
-      class="relative z-[1100] flex h-12 shrink-0 items-center gap-3 px-3 text-white shadow-md"
+      class="relative z-[1100] flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1 text-white shadow-md sm:h-12 sm:flex-nowrap sm:py-0"
       style="background: linear-gradient(#04519b, #033c73 60%, #02325f)"
     >
       <RouterLink
-        :to="{ name: 'campaign', params: { campaignKey: data.key } }"
-        class="flex h-8 w-8 items-center justify-center rounded-md text-white/80 hover:bg-white/10 hover:text-white"
-        :title="t('backToPage')"
-        data-testid="back-to-page"
+        :to="{ name: 'campaigns' }"
+        class="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-white/80 hover:bg-white/10 hover:text-white"
+        :title="t('back')"
+        :aria-label="t('back')"
+        data-testid="back-to-list"
       >
         <i class="fa-solid fa-arrow-left"></i>
       </RouterLink>
@@ -153,12 +163,18 @@ function ago(seconds: number): string {
           {{ data.theatre }}<template v-if="data.server_name"> · {{ data.server_name }}</template>
         </div>
       </div>
+      <!-- what the user's role lets them see: a label with its explanation, not a button -->
       <span
-        class="hidden rounded-full bg-white/15 px-2 py-0.5 text-[11px] font-medium lg:inline"
+        class="group relative inline-flex shrink-0 cursor-help items-center gap-1 rounded text-[11px] text-white/70 outline-none focus-visible:ring-1 focus-visible:ring-white/60"
+        tabindex="0"
+        aria-describedby="campaign-view-level-hint"
         data-testid="view-level"
-      >
-        <i class="fa-solid fa-lock mr-1 text-[10px]"></i>{{ t(`level.${data.view}`, {}, data.view) }}
-      </span>
+      ><i class="fa-solid fa-eye text-[10px]"></i><span class="sr-only sm:not-sr-only">{{ t(`level.${data.view}`, {}, data.view) }}</span><span
+          id="campaign-view-level-hint"
+          role="tooltip"
+          class="pointer-events-none invisible absolute right-0 top-full z-[1200] mt-2 w-72 sm:left-0 sm:right-auto rounded-md bg-gray-900 px-3 py-2 text-xs font-normal leading-snug text-white opacity-0 shadow-lg transition-opacity group-hover:visible group-hover:opacity-100 group-focus:visible group-focus:opacity-100"
+          data-testid="view-level-hint"
+        >{{ t(`levelHint.${data.view}`, {}, '') }}</span></span>
 
       <div class="hidden items-center gap-2 md:flex">
         <span
@@ -178,7 +194,7 @@ function ago(seconds: number): string {
         </span>
       </div>
 
-      <div class="ml-auto flex items-center gap-1">
+      <div class="ml-auto flex flex-wrap items-center justify-end gap-1 sm:flex-nowrap">
         <!-- map tools -->
         <div class="relative flex items-center rounded-md bg-black/20 p-0.5" role="toolbar" :aria-label="t('tools')">
           <button
@@ -246,7 +262,18 @@ function ago(seconds: number): string {
           <option v-for="l in CAMPAIGN_LOCALES" :key="l" :value="l" class="text-gray-900">{{ l.toUpperCase() }}</option>
         </select>
 
-        <div class="ml-1 rounded-md bg-white px-2 py-1 text-gray-800"><slot name="profile" /></div>
+        <slot name="profile" />
+
+        <!-- page width <-> whole page, in the same tab (the browser's back button undoes it) -->
+        <RouterLink
+          :to="{ name: wide ? 'campaign' : 'campaign-fullscreen', params: { campaignKey: data.key } }"
+          class="ml-1 flex h-8 w-8 items-center justify-center rounded-md text-white/80 hover:bg-white/10 hover:text-white"
+          :title="t(wide ? 'narrow' : 'widen')"
+          :aria-label="t(wide ? 'narrow' : 'widen')"
+          data-testid="toggle-wide"
+        >
+          <i :class="['fa-solid', wide ? 'fa-compress' : 'fa-expand']"></i>
+        </RouterLink>
       </div>
     </header>
 
@@ -308,7 +335,7 @@ function ago(seconds: number): string {
         >
           <aside
             v-if="shown"
-            class="absolute bottom-0 right-0 top-0 z-[1050] flex max-w-[calc(100vw-4rem)] flex-col bg-white shadow-2xl"
+            class="absolute bottom-0 right-0 top-0 z-[1050] flex max-w-full flex-col bg-white shadow-2xl"
             :class="WIDE_PANELS.includes(shown) ? 'w-[42rem]' : 'w-[28rem]'"
             :data-testid="`drawer-${shown}`"
           >
