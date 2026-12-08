@@ -35,15 +35,28 @@ const voices = ref<RadioVoice[]>([])
 // width of the settings, at most the window's
 const button = ref<HTMLElement | null>(null)
 const top = ref(0)
+// The width of a classic scroll bar (about 15 px on Windows, 0 with overlay scroll bars): the panel keeps its place
+// (`scrollbar-gutter: stable`) and is that much wider, so a scrolling panel keeps all its columns
+const scrollbar = ref(0)
+function scrollbarWidth(): number {
+  const probe = document.createElement('div')
+  probe.style.cssText = 'position:absolute;top:-9999px;width:100px;height:100px;overflow:scroll'
+  document.body.appendChild(probe)
+  const width = probe.offsetWidth - probe.clientWidth
+  probe.remove()
+  return width
+}
 function place() {
   top.value = Math.round((button.value?.getBoundingClientRect().bottom ?? 40) + 8)
+  scrollbar.value = scrollbarWidth()
 }
 const columns = computed(() => Math.min(Math.max(live.radios.length, 1), 6))
 const panelStyle = computed(() => {
   const n = columns.value
   return {
     top: `${top.value}px`,
-    width: `max(26rem, calc(${n} * 16rem + ${n - 1} * 0.5rem + 2rem + 2px))`,
+    width: `max(26rem, calc(${n} * 16rem + ${n - 1} * 0.5rem + 2rem + 2px + ${scrollbar.value}px))`,
+    scrollbarGutter: 'stable',
     maxWidth: 'calc(100vw - 1rem)',
     maxHeight: `min(calc(100vh - ${top.value}px - 0.5rem), 75vh)`,
   }

@@ -5,10 +5,13 @@
 import { onMounted, onUnmounted } from 'vue'
 import type { LiveRadio } from '@/composables/useSharedLiveRadio'
 
+// Talking, or a text-to-speech message, on settings not applied yet
+export const NOT_APPLIED = "Appliquez d'abord les réglages"
+
 // Why a talk button is off, or null when it works
 export function talkProblem(live: Pick<LiveRadio, 'hello' | 'dirty' | 'txPlan'>, i: number, onGuard = false): string | null {
   if (!live.hello.value?.transmit) return "Vous n'avez pas le droit d'émettre"
-  if (live.dirty.value) return "Appliquez d'abord les réglages"
+  if (live.dirty.value) return NOT_APPLIED
   return live.txPlan(i, onGuard).problem
 }
 

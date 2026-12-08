@@ -43,4 +43,16 @@ describe('PilotsPanel ranking', () => {
     expect(wrapper.emitted('focus')).toEqual([[[36.5, 36.9]]])
     expect(wrapper.find('[data-testid="pilot-sheet"]').text()).toContain('Ivan')
   })
+
+  it('centres the map on the first aircraft of a name, as the sheet does', async () => {
+    // GIVEN two aircraft flown under the name Zip
+    const wrapper = panel([ZIP, { ...ZIP, pos: [40, 40] as [number, number] }])
+
+    // WHEN Zip is clicked in the ranking, then the aircraft button of his sheet
+    await rankedRow(wrapper, 'Zip').trigger('click')
+    await wrapper.find('[data-testid="pilot-sheet"] button').trigger('click')
+
+    // THEN both centre on the first one
+    expect(wrapper.emitted('focus')).toEqual([[[36.5, 36.9]], [[36.5, 36.9]]])
+  })
 })

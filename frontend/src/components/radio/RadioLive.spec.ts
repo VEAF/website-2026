@@ -323,6 +323,25 @@ describe('RadioLive while live', () => {
     live.coalition.value = 0
   })
 
+  it('refuses a text-to-speech message until the settings are applied, as "Parler"', async () => {
+    // GIVEN settings changed but not applied (a frequency or the coalition)
+    const wrapper = livePage()
+    live.dirty.value = true
+    await wrapper.vm.$nextTick()
+
+    // WHEN a text is typed
+    await wrapper.find('[data-test="tts-0"]').trigger('click')
+    await wrapper.find('[data-test="tts-text"]').setValue('Not applied yet')
+    await wrapper.find('[data-test="radio-tts"]').trigger('submit')
+    await flushPromises()
+
+    // THEN nothing goes, with the reason "Parler" gives
+    expect(wrapper.find('[data-test="tts-send"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-test="tts-problem"]').text()).toBe("Appliquez d'abord les réglages")
+    expect(sendRadioMessage).not.toHaveBeenCalledWith(expect.objectContaining({ text: 'Not applied yet' }))
+    live.dirty.value = false
+  })
+
   it('keeps the text-to-speech message off a radio with no valid frequency', async () => {
     const wrapper = livePage()
     live.radios[1].freq_mhz = null as unknown as number

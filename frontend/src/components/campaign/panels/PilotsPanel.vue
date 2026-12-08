@@ -32,8 +32,12 @@ const picked = ref<string | null>(null)
 const sheet = computed(() => ranked.value.find((r) => r.name === picked.value) ?? null)
 const flying = computed(() => props.model.players.find((p) => p.name === picked.value) ?? null)
 
-// the ranked pilots in flight now, by name, as `flying`
-const inFlight = computed(() => new Map(props.model.players.map((p) => [p.name, p])))
+// the ranked pilots in flight now, by name; two aircraft with one name: the first, as `flying`
+const inFlight = computed(() => {
+  const byName = new Map<string, MapModel['players'][number]>()
+  for (const p of props.model.players) if (!byName.has(p.name)) byName.set(p.name, p)
+  return byName
+})
 function pick(name: string) {
   picked.value = name
   const player = inFlight.value.get(name)

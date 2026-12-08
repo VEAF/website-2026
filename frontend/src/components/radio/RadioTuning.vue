@@ -6,7 +6,7 @@
 import { computed, ref, watch } from 'vue'
 import RadioTts from '@/components/radio/RadioTts.vue'
 import { OLD_GATEWAY, keyLabel } from '@/composables/useLiveRadio'
-import { talkProblem } from '@/composables/useRadioHotkeys'
+import { NOT_APPLIED, talkProblem } from '@/composables/useRadioHotkeys'
 import type { LiveRadio } from '@/composables/useSharedLiveRadio'
 import type { Modulation, RadioPilot, RadioVoice } from '@/types/radio'
 import { channelAt, channelsFor, groupChannels } from '@/utils/radioChannels'
@@ -81,6 +81,8 @@ function pilotLabel(p: RadioPilot): string {
 const server = live.server
 const ttsReady = computed(() => !!server.value)
 const ttsOpen = ref<number | null>(null)
+// The message goes on the frequency shown: refused until the settings are applied, as "Parler" (coalition included)
+const ttsProblem = computed(() => (dirty.value ? NOT_APPLIED : null))
 function removeRadio(i: number) {
   const before = radios.length
   live.removeRadio(i)
@@ -366,6 +368,7 @@ function pickChannel(i: number, event: Event) {
             :modulation="r.modulation"
             :voices="voices"
             :label="`radio ${i + 1}`"
+            :problem="ttsProblem"
           />
           <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
             <label

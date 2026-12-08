@@ -16,6 +16,8 @@ const props = defineProps<{
   voices: RadioVoice[]
   // "Radio 2", for the field's label
   label: string
+  // Why the message cannot go now (settings not applied, as for "Parler"), or null
+  problem?: string | null
 }>()
 const emit = defineEmits<{ sent: [] }>()
 
@@ -29,7 +31,9 @@ const voice = ref('')
 const sending = ref(false)
 
 const validFreq = computed(() => typeof props.freq === 'number' && props.freq > 0 && props.freq <= 10000)
-const canSend = computed(() => !sending.value && validFreq.value && text.value.trim().length > 0)
+const canSend = computed(
+  () => !sending.value && !props.problem && validFreq.value && text.value.trim().length > 0,
+)
 
 async function send() {
   if (!canSend.value) return
@@ -61,6 +65,7 @@ async function send() {
       Synthèse vocale sur
       <strong>{{ validFreq ? `${(freq as number).toFixed(3)} ${modulation}` : '(fréquence invalide)' }}</strong>
     </p>
+    <p v-if="problem" class="text-xs text-amber-800" data-test="tts-problem">{{ problem }}</p>
     <textarea
       v-model="text"
       data-1p-ignore
@@ -85,7 +90,13 @@ async function send() {
         <option value="" title="Voix par défaut (française)">Voix française</option>
         <option v-for="v in voices" :key="v.id" :value="v.id">{{ v.label }}</option>
       </select>
-      <button type="submit" class="btn-primary shrink-0 text-xs" :disabled="!canSend" data-test="tts-send">
+      <button
+        type="submit"
+        class="btn-primary shrink-0 text-xs"
+        :disabled="!canSend"
+        :title="problem ?? undefined"
+        data-test="tts-send"
+      >
         <i class="fa-solid fa-paper-plane mr-1"></i>{{ sending ? 'Envoi...' : 'Envoyer' }}
       </button>
     </div>
