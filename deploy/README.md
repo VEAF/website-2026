@@ -158,7 +158,7 @@ The number of simultaneous listeners is limited on the gateway (`[web] max_sessi
 
 `nginx-tiles.conf` (mounted as `/etc/nginx/snippets/tiles.conf`, included by `nginx.conf`) serves the campaign map's tiles under `/tiles/osm/…`, `/tiles/otm/…` and `/tiles/olympus/<set>/…`, fetched from OpenStreetMap, OpenTopoMap and DCS Olympus and kept in `./tiles-cache` (2 GB at most, a tile unused for 30 days is dropped).
 OpenStreetMap tiles stay as long as OSM's caching headers say, as its tile policy requires; OpenTopoMap and Olympus tiles stay 30 days. Esri's satellite tiles are not cached: the page loads them from Esri.
-Each response carries `X-Tile-Cache` (`MISS`, `HIT`, `REVALIDATED`, `STALE`...) to check the cache works. Deleting `./tiles-cache` empties it.
+Each response carries `X-Tile-Cache` (`MISS`, `HIT`, `REVALIDATED`, `STALE`...) to check the cache works. Deleting `./tiles-cache` empties it. A client is held to 20 tiles a second (bursts of 300, `tiles_rate` in `nginx.conf`): enough to drag the map, not to download the tiles in bulk through the site, which would get it blocked by the providers.
 nginx resolves the providers through Docker's DNS (`127.0.0.11`), so it starts even when a provider is unreachable.
 
 ### Rate limiting
