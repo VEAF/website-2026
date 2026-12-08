@@ -153,6 +153,18 @@ describe('useCampaignRealtime', () => {
     expect(api.getCampaignLive).not.toHaveBeenCalled()
   })
 
+  it('goes back to the saved positions when the server stops during the session', async () => {
+    const rt = start()
+    rt.toggle()
+    await tick(0)
+    expect(rt.live.value).not.toBeNull()
+    api.getCampaignLive.mockRejectedValue(refused(409, 'server_not_running'))
+    await tick(1000)
+    expect(rt.on.value).toBe(false)
+    expect(rt.live.value).toBeNull()
+    expect(rt.error.value).toBe('server_not_running')
+  })
+
   it('keeps trying through a passing bot error, and clears it once the bot answers', async () => {
     api.getCampaignLive.mockRejectedValueOnce(refused(503, 'bot_unreachable'))
     const rt = start()

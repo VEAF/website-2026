@@ -40,10 +40,16 @@ export function useCampaignRealtime(key: () => string, onCapture: () => void) {
   function fail(e: unknown) {
     const reason = reasonOf(e)
     error.value = reason
-    if (FINAL_REASONS.has(reason)) {
-      on.value = false
-      stop()
-    }
+    if (FINAL_REASONS.has(reason)) switchOff()
+  }
+
+  /** Stop, and forget the live tables: the map goes back to the saved positions. */
+  function switchOff() {
+    on.value = false
+    lagging.value = false
+    stop()
+    live.value = null
+    lastSeq = null
   }
 
   async function lease() {
@@ -93,15 +99,11 @@ export function useCampaignRealtime(key: () => string, onCapture: () => void) {
   }
 
   function toggle() {
-    on.value = !on.value
     error.value = null
+    if (on.value) return switchOff()
+    on.value = true
     lagging.value = false
-    if (on.value) run()
-    else {
-      stop()
-      live.value = null
-      lastSeq = null
-    }
+    run()
   }
 
   // run() stops while the tab is hidden, and starts again once it is shown if the switch is on
