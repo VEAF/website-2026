@@ -529,13 +529,15 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="relative" :class="{ 'h-full': fullscreen }">
-    <div
-      ref="container"
-      class="campaign-map"
-      :class="[`campaign-labels-${level}`, { 'campaign-map-fullscreen': fullscreen, 'campaign-map-tool': tool }]"
-      :data-label-level="level"
-    ></div>
+  <!-- the classes that change (zoom, tool, size) sit on this wrapper, never on the Leaflet container below: Vue
+       rewrites a bound `class` attribute whole, which would wipe the `leaflet-container` class Leaflet adds (and with
+       it `max-width: none` on the tiles, which Tailwind's `img { max-width: 100% }` then crushes to 0px) -->
+  <div
+    class="relative"
+    :class="[`campaign-labels-${level}`, { 'h-full campaign-map-fullscreen': fullscreen, 'campaign-map-tool': tool }]"
+    data-testid="campaign-map-wrapper"
+  >
+    <div ref="container" class="campaign-map" :data-label-level="level"></div>
     <a
       v-if="fullscreenHref && !fullscreen"
       :href="fullscreenHref"
@@ -577,7 +579,7 @@ onBeforeUnmount(() => {
   border-radius: 0.5rem;
   z-index: 0;
 }
-.campaign-map-fullscreen {
+.campaign-map-fullscreen > .campaign-map {
   height: 100%;
   min-height: 0;
   border-radius: 0;
@@ -605,7 +607,8 @@ onBeforeUnmount(() => {
   font-size: 18px;
   text-shadow: 0 0 3px #000, 0 0 3px #000;
 }
-.campaign-map-tool {
+/* beats Leaflet's `.leaflet-grab` (the hand) on the container */
+.campaign-map-tool > .campaign-map {
   cursor: crosshair;
 }
 /* while a tool is on, a click on an icon or a zone goes through to the map: it drops the point there instead of

@@ -32,7 +32,34 @@ describe('CampaignMap full-screen button', () => {
     const wrapper = mount(CampaignMap, { props: { sitac: SITAC, fullscreen: true }, attachTo: document.body })
 
     expect(wrapper.find('a[data-testid="map-fullscreen"]').exists()).toBe(false)
-    expect(wrapper.find('.campaign-map').classes()).toContain('campaign-map-fullscreen')
+    expect(wrapper.find('[data-testid="campaign-map-wrapper"]').classes()).toContain('campaign-map-fullscreen')
+    wrapper.unmount()
+  })
+})
+
+// Regression (2026-12-08, production): a reactive `class` on the Leaflet container wiped `leaflet-container` at the
+// first zoom or tool change, and Tailwind's `img { max-width: 100% }` then drew every tile 0px wide
+describe('CampaignMap keeps the Leaflet classes on its container', () => {
+  it('keeps leaflet-container when the label level and the tool change', async () => {
+    // GIVEN a mounted map, whose container Leaflet has classed
+    const wrapper = mount(CampaignMap, { props: { sitac: SITAC }, attachTo: document.body })
+    const container = () => wrapper.find('.campaign-map')
+    const outer = wrapper.find('[data-testid="campaign-map-wrapper"]')
+    expect(container().classes()).toContain('leaflet-container')
+    const before = container().attributes('data-label-level')
+
+    // WHEN the zoom changes the label level, then a tool is picked
+    ;(wrapper.vm as unknown as { focus: (p: [number, number], z: number) => void }).focus([36.5, 36.9], 12)
+    await wrapper.vm.$nextTick()
+    await wrapper.setProps({ tool: 'ruler' })
+
+    // THEN the level and the tool show on the wrapper, and Leaflet's classes are still on the container
+    expect(container().attributes('data-label-level')).toBe('detail')
+    expect(container().attributes('data-label-level')).not.toBe(before)
+    expect(outer.classes()).toContain('campaign-labels-detail')
+    expect(outer.classes()).toContain('campaign-map-tool')
+    expect(container().classes()).toContain('leaflet-container')
+    expect(container().classes()).toContain('campaign-map')
     wrapper.unmount()
   })
 })
