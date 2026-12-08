@@ -115,6 +115,7 @@ describe('RadioLive while live', () => {
     live.error.value = null
     live.hello.value = { callsign: 'WEB Zip', transmit: true, guard: false, max_radios: 10, max_tx_s: 60 }
     Object.assign(live, { follow: vi.fn(), unfollow: vi.fn() })
+    live.setPttKey.mockClear()
     live.pttKey.value = 'Space'
     live.pttCapture.value = false
     live.pilots.value = []
@@ -228,6 +229,45 @@ describe('RadioLive while live', () => {
     expect(toast.error).toHaveBeenCalledWith('La touche est déjà prise')
     expect(live.pttCapture.value).toBe(false)
     expect(live.startTx).not.toHaveBeenCalled()
+  })
+
+  it('gives the key choice up when a field has the focus, and leaves the letter to the field', async () => {
+    const wrapper = livePage()
+    live.pttCapture.value = true
+    const field = wrapper.find('input[type="number"]').element as HTMLInputElement
+    const key = new KeyboardEvent('keydown', { code: 'KeyT', bubbles: true, cancelable: true })
+
+    field.dispatchEvent(key)
+
+    expect(live.pttCapture.value).toBe(false)
+    expect(live.setPttKey).not.toHaveBeenCalled()
+    expect(key.defaultPrevented).toBe(false)
+  })
+
+  it("keeps Escape, while choosing the key, from reaching the page (the map's tools)", async () => {
+    const page = vi.fn()
+    window.addEventListener('keydown', page)
+    try {
+      livePage()
+      live.pttCapture.value = true
+
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape', bubbles: true }))
+
+      expect(live.pttCapture.value).toBe(false)
+      expect(live.setPttKey).not.toHaveBeenCalled()
+      expect(page).not.toHaveBeenCalled()
+    } finally {
+      window.removeEventListener('keydown', page)
+    }
+  })
+
+  it('stops waiting for a key when the radio leaves the page', () => {
+    const wrapper = livePage()
+    live.pttCapture.value = true
+
+    wrapper.unmount()
+
+    expect(live.pttCapture.value).toBe(false)
   })
 
   it('offers the pilots by side, and follows the one picked', async () => {

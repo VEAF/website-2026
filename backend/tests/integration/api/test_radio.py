@@ -961,8 +961,11 @@ async def test_airbases_unavailable_is_a_503(client: AsyncClient, db_session: As
 
 
 async def test_airbases_needs_a_server_name(client: AsyncClient, db_session: AsyncSession, airbases):
+    # GIVEN
     user = await _radio_user(db_session)
 
+    # WHEN
     resp = await client.get("/api/radio/airbases", headers=_auth(user))
 
+    # THEN
     assert resp.status_code == 422

@@ -2,7 +2,7 @@
 // The campaign map's radio tool: the live radio of the campaign's server and the text-to-speech message, in a panel
 // the user opens and hides. Hidden, the radio keeps playing and the push-to-talk key keeps working: the engine is
 // the one the radio page shares, and the keys belong to this button, always on the toolbar.
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import axios from 'axios'
 import { getRadioServers } from '@/api/radio'
 import RadioMessageForm from '@/components/radio/RadioMessageForm.vue'
@@ -59,6 +59,11 @@ function toggle() {
   open.value = !open.value
   if (open.value) void load()
 }
+
+// A closed panel no longer waits for a push-to-talk key
+watch(open, (on) => {
+  if (!on) live.pttCapture.value = false
+})
 
 function connect() {
   if (!props.serverName) return

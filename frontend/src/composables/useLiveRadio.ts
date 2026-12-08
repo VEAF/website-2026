@@ -83,6 +83,9 @@ export const DEFAULT_PTT_KEY = 'Space'
 // The airfields' frequencies only change with the mission
 const AIRBASES_REFRESH_MS = 60_000
 const PILOT_GONE = (name: string) => `${name} n'est plus dans SRS : suivi arrêté.`
+// A followed pilot missing from the list: how long before the following stops (a gateway that lost SRS sends an
+// empty list though everyone is still flying)
+export const PILOT_GONE_MS = 5_000
 
 // Keys push-to-talk may not take: 1 to 0 select the radios, Escape leaves the map tools, Tab moves the focus, the
 // system key opens the system's menus
@@ -228,6 +231,7 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
   let lastFollowedName: string | null = null
   // The pilot followed when the session expired: followed again once the new session lists him
   let refollow: string | null = null
+  let goneTimer: ReturnType<typeof setTimeout> | null = null
 
   function newChannel(freq: number | null): LiveRadioChannel {
     return {
@@ -388,8 +392,17 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
 
   // --- following a pilot: the web radios take his frequencies, and follow his changes until the user tunes by hand
 
+  // What the user may change by hand while following: the radios and the coalition
   function radioSignature(): string {
-    return radios.map((r) => `${r.freq_mhz}/${r.modulation}/${r.guard}`).join('|') + `#${radios.length}`
+    const tuning = radios.map((r) => `${r.freq_mhz}/${r.modulation}/${r.guard}`).join('|')
+    return `${tuning}#${radios.length}@${coalition.value}`
+  }
+
+  // The followed pilot's side, when he has one: the web client listens as his coalition
+  function takeCoalition(pilot: RadioPilot): boolean {
+    if ((pilot.coalition !== 1 && pilot.coalition !== 2) || coalition.value === pilot.coalition) return false
+    coalition.value = pilot.coalition
+    return true
   }
 
   // His AM and FM radios, in his order, as many as the gateway allows
@@ -432,14 +445,31 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
     lastFollowedName = pilot.name
     followLost.value = null
     followApplied = ''
-    // His side's frequencies: the web client listens as his coalition
-    if (pilot.coalition === 1 || pilot.coalition === 2) coalition.value = pilot.coalition
+    takeCoalition(pilot)
     applyPilot(pilot)
   }
 
   function unfollow() {
     following.value = null
     followPending = false
+    clearGone()
+  }
+
+  function clearGone() {
+    if (goneTimer) clearTimeout(goneTimer)
+    goneTimer = null
+  }
+
+  // Still missing after PILOT_GONE_MS, with the gateway connected to SRS: he left
+  function pilotGone() {
+    goneTimer = null
+    if (following.value === null || pilots.value.some((p) => p.id === following.value)) return
+    if (!srsConnected.value) {
+      goneTimer = setTimeout(pilotGone, PILOT_GONE_MS)
+      return
+    }
+    unfollow()
+    followLost.value = PILOT_GONE(lastFollowedName ?? '?')
   }
 
   function onPilots(list: RadioPilot[]) {
@@ -453,12 +483,21 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
     if (following.value === null) return
     const pilot = list.find((p) => p.id === following.value)
     if (!pilot) {
-      unfollow()
-      followLost.value = PILOT_GONE(lastFollowedName ?? '?')
+      // Gone, or a gateway that lost SRS (its list empties though the pilot still flies): the following waits
+      // PILOT_GONE_MS for him, and as long as the gateway is not connected to SRS
+      if (!goneTimer) goneTimer = setTimeout(pilotGone, PILOT_GONE_MS)
       return
     }
+    clearGone()
     lastFollowedName = pilot.name
+    const sideChanged = takeCoalition(pilot)
     if (JSON.stringify(pilotRadios(pilot)) !== followApplied) applyPilot(pilot)
+    else if (sideChanged) {
+      // Same radios, other side: only the coalition goes to the gateway
+      followSignature = radioSignature()
+      if (txRadio.value !== null) followPending = true
+      else tune()
+    }
   }
 
   // A setting changed by hand (frequency, modulation, guard, a radio added or removed) ends the following

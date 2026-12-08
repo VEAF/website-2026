@@ -49,21 +49,36 @@ def test_keeps_the_vhf_am_frequencies_of_each_airfield_by_name():
     ],
 )
 def test_reads_every_shape_of_frequency_list(frequencies, expected):
-    found = radio_presets.vhf_airbases([{"name": "Batumi", "frequencyList": frequencies}])
+    # GIVEN an airfield whose frequency list has one of the shapes the bot may send
+    airbases = [{"name": "Batumi", "frequencyList": frequencies}]
 
+    # WHEN
+    found = radio_presets.vhf_airbases(airbases)
+
+    # THEN
     assert [a["vhf_mhz"] for a in found] == ([expected] if expected else [])
 
 
 def test_skips_airfields_without_a_name_or_without_vhf():
+    # GIVEN
     airbases = [None, {"name": ""}, {"name": "  "}, {"code": "UGSB", "frequencyList": [[131000000, 0]]}, "x"]
 
-    assert radio_presets.vhf_airbases(airbases) == []
+    # WHEN
+    found = radio_presets.vhf_airbases(airbases)
+
+    # THEN
+    assert found == []
 
 
 @pytest.mark.parametrize("value,expected", [(0, 0), (2, 2), (7, None), ("Blue", 2), ("neutral", 0), (True, None)])
 def test_coalition(value, expected):
-    found = radio_presets.vhf_airbases([{**BATUMI, "coalition": value}])
+    # GIVEN
+    airbases = [{**BATUMI, "coalition": value}]
 
+    # WHEN
+    found = radio_presets.vhf_airbases(airbases)
+
+    # THEN
     assert found[0]["coalition"] == expected
 
 
@@ -86,6 +101,8 @@ def bot_answers():
 
 
 async def test_asks_the_bot_once_for_15_seconds(bot_answers):
+    # GIVEN a bot that knows Batumi (fixture)
+
     # WHEN
     first = await radio_presets.airbase_presets("VEAF - Privé 1")
     second = await radio_presets.airbase_presets("VEAF - Privé 1")
@@ -114,6 +131,11 @@ async def test_a_bot_that_cannot_answer_gives_none_and_is_asked_again(bot_answer
 
 
 async def test_no_mission_gives_an_empty_list(bot_answers):
+    # GIVEN
     bot_answers["answer"] = (200, {"airbases": []})
 
-    assert await radio_presets.airbase_presets("VEAF - Privé 1") == []
+    # WHEN
+    found = await radio_presets.airbase_presets("VEAF - Privé 1")
+
+    # THEN
+    assert found == []

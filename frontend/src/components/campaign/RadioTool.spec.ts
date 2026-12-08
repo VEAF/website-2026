@@ -154,6 +154,15 @@ describe('RadioTool', () => {
     expect(live.stopTx).toHaveBeenCalled()
   })
 
+  it('stops waiting for a push-to-talk key when the panel closes', async () => {
+    const wrapper = await opened()
+    live.pttCapture.value = true
+
+    await wrapper.find('[data-testid="tool-radio"]').trigger('click')
+
+    expect(live.pttCapture.value).toBe(false)
+  })
+
   it('sends the text-to-speech message on the campaign server only', async () => {
     live.state.value = 'live'
     live.server.value = FOOTHOLD

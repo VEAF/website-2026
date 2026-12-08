@@ -9,6 +9,7 @@ import {
   ECHO_KEY,
   EFFECTS_KEY,
   OLD_GATEWAY,
+  PILOT_GONE_MS,
   PTT_KEY,
   keyLabel,
   useLiveRadio,
@@ -697,15 +698,71 @@ describe('useLiveRadio: following a pilot, airfield presets, push-to-talk key', 
     expect(socket.json().filter((m) => m.type === 'tune').length).toBe(tunes)
   })
 
-  it('stops following, and says so, when the pilot leaves SRS', async () => {
+  it('stops following, and says so, when the pilot has left SRS for a few seconds', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const { live } = await connected()
+      socket.receive({ type: 'pilots', pilots: [PILOT] })
+      live.follow('guid-zip')
+
+      socket.receive({ type: 'pilots', pilots: [] })
+      expect(live.following.value).toBe('guid-zip')
+      vi.advanceTimersByTime(PILOT_GONE_MS)
+
+      expect(live.following.value).toBeNull()
+      expect(live.followLost.value).toContain('Zip')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps following through a cut between the gateway and SRS, and takes him back when he reappears', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const { live } = await connected()
+      socket.receive({ type: 'pilots', pilots: [PILOT] })
+      live.follow('guid-zip')
+
+      socket.receive({ type: 'status', connected: false })
+      socket.receive({ type: 'pilots', pilots: [] })
+      vi.advanceTimersByTime(PILOT_GONE_MS * 3)
+      expect(live.following.value).toBe('guid-zip')
+      expect(live.followLost.value).toBeNull()
+
+      socket.receive({ type: 'status', connected: true })
+      socket.receive({ type: 'pilots', pilots: [{ ...PILOT, radios: [{ ...PILOT.radios[0], freq_mhz: 264 }] }] })
+      vi.advanceTimersByTime(PILOT_GONE_MS)
+      expect(live.following.value).toBe('guid-zip')
+      expect(live.radios.map((r) => r.freq_mhz)).toEqual([264])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("takes the followed pilot's new side, without stopping", async () => {
     const { live } = await connected()
     socket.receive({ type: 'pilots', pilots: [PILOT] })
     live.follow('guid-zip')
+    await nextTick()
 
-    socket.receive({ type: 'pilots', pilots: [] })
+    socket.receive({ type: 'pilots', pilots: [{ ...PILOT, coalition: 1 }] })
+    await nextTick()
+
+    expect(live.following.value).toBe('guid-zip')
+    expect(live.coalition.value).toBe(1)
+    expect(lastTune()).toMatchObject({ coalition: 1 })
+  })
+
+  it('stops following when the user changes the coalition by hand', async () => {
+    const { live } = await connected()
+    socket.receive({ type: 'pilots', pilots: [PILOT] })
+    live.follow('guid-zip')
+    await nextTick()
+
+    live.coalition.value = 0
+    await nextTick()
 
     expect(live.following.value).toBeNull()
-    expect(live.followLost.value).toContain('Zip')
   })
 
   it('waits for the end of a transmission to take his new frequencies', async () => {

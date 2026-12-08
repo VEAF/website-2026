@@ -43,10 +43,13 @@ export function useRadioHotkeys(live: LiveRadio, onCaptureError?: (message: stri
   }
 
   function onKeyDown(e: KeyboardEvent) {
-    // Choosing the push-to-talk key: the next key pressed (Escape gives up)
+    // Choosing the push-to-talk key: the next key pressed. Escape gives up, and stops there: on the campaign map
+    // it would also leave the map's tool. A key typed in a field is the field's: the choice is given up too.
     if (live.pttCapture.value) {
-      e.preventDefault()
       live.pttCapture.value = false
+      if (typing(e.target)) return
+      e.preventDefault()
+      e.stopPropagation()
       if (e.code === 'Escape') return
       const refused = live.setPttKey(e.code)
       if (refused) onCaptureError?.(refused)
@@ -69,14 +72,16 @@ export function useRadioHotkeys(live: LiveRadio, onCaptureError?: (message: stri
   }
 
   onMounted(() => {
-    window.addEventListener('keydown', onKeyDown)
+    // Capture phase: before the page's own keys (the campaign map's Escape)
+    window.addEventListener('keydown', onKeyDown, true)
     window.addEventListener('keyup', onKeyUp)
     // Leaving the tab while holding the key must not keep transmitting
     window.addEventListener('blur', release)
   })
 
   onUnmounted(() => {
-    window.removeEventListener('keydown', onKeyDown)
+    live.pttCapture.value = false
+    window.removeEventListener('keydown', onKeyDown, true)
     window.removeEventListener('keyup', onKeyUp)
     window.removeEventListener('blur', release)
   })
