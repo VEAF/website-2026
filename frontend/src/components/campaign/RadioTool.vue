@@ -44,11 +44,12 @@ const top = ref(0)
 function place() {
   top.value = Math.round((button.value?.getBoundingClientRect().bottom ?? 40) + 8)
 }
+const columns = computed(() => Math.min(Math.max(live.radios.length, 1), 6))
 const panelStyle = computed(() => {
-  const columns = Math.min(Math.max(live.radios.length, 1), 6)
+  const n = columns.value
   return {
     top: `${top.value}px`,
-    width: `max(26rem, calc(${columns} * 16rem + ${columns - 1} * 0.5rem + 2rem + 2px))`,
+    width: `max(26rem, calc(${n} * 16rem + ${n - 1} * 0.5rem + 2rem + 2px))`,
     maxWidth: 'calc(100vw - 1rem)',
     maxHeight: `min(calc(100vh - ${top.value}px - 0.5rem), 75vh)`,
   }
@@ -142,6 +143,7 @@ function connect() {
       v-show="open"
       class="fixed right-2 z-[1100] overflow-y-auto rounded-lg bg-white p-4 text-sm text-gray-800 shadow-xl"
       :style="panelStyle"
+      :data-columns="columns"
       data-testid="radio-tool-panel"
     >
       <div class="mb-3 flex items-center gap-2">

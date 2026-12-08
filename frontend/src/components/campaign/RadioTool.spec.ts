@@ -5,11 +5,14 @@ import { reactive, ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import RadioTool from '@/components/campaign/RadioTool.vue'
 
-vi.mock('@/api/radio', () => ({ getRadioServers: vi.fn(), sendRadioMessage: vi.fn() }))
+vi.mock('@/api/radio', () => ({
+  getRadioServers: vi.fn(),
+  sendRadioMessage: vi.fn(async () => ({ id: 1, gateway_id: null, queued: 0 })),
+}))
 const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }
 vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 1 }, canSendRadio: true, isAdmin: false }) }))
-import { getRadioServers } from '@/api/radio'
+import { getRadioServers, sendRadioMessage } from '@/api/radio'
 
 // The shared engine, as the radio tool sees it
 const live = {
@@ -36,7 +39,7 @@ const live = {
   pttKey: ref('Space'),
   pttCapture: ref(false),
   setPttKey: vi.fn(() => null),
-  pilots: ref([]),
+  pilots: ref<Record<string, unknown>[]>([]),
   following: ref<string | null>(null),
   followLost: ref<string | null>(null),
   follow: vi.fn(),
@@ -74,14 +77,17 @@ function supportedBrowser() {
   vi.stubGlobal('navigator', { ...navigator, mediaDevices: { getUserMedia: vi.fn() } })
 }
 
-async function tool(serverName: string | null = FOOTHOLD) {
-  const wrapper = mount(RadioTool, { props: { serverName }, attachTo: document.body })
+// An aircraft of the map flown by a player
+const ZIP = { name: 'Zip', unit: 'F-16C_50', color: '#00f', pos: [36.5, 36.9] as [number, number], side: 'blue', unitName: 'Viper 1-1' }
+
+async function tool(serverName: string | null = FOOTHOLD, players: (typeof ZIP)[] = []) {
+  const wrapper = mount(RadioTool, { props: { serverName, players }, attachTo: document.body })
   await flushPromises()
   return wrapper
 }
 
-async function opened(serverName: string | null = FOOTHOLD) {
-  const wrapper = await tool(serverName)
+async function opened(serverName: string | null = FOOTHOLD, players: (typeof ZIP)[] = []) {
+  const wrapper = await tool(serverName, players)
   await wrapper.find('[data-testid="tool-radio"]').trigger('click')
   await flushPromises()
   return wrapper
@@ -97,6 +103,9 @@ describe('RadioTool', () => {
     live.hello.value = null
     live.txRadio.value = null
     live.pttKey.value = 'Space'
+    live.pilots.value = []
+    live.coalition.value = 0
+    live.radios.splice(1)
   })
   afterEach(() => {
     vi.unstubAllGlobals()
@@ -166,15 +175,77 @@ describe('RadioTool', () => {
     expect(live.pttCapture.value).toBe(false)
   })
 
-  it('sends the text-to-speech message on the campaign server only', async () => {
+  it('sends a text-to-speech message on the frequency of the radio whose button was pressed', async () => {
+    // GIVEN the radio live on the campaign's server, a second radio on 124 FM
+    live.state.value = 'live'
+    live.server.value = FOOTHOLD
+    live.coalition.value = 2
+    live.radios.push({ freq_mhz: 124, modulation: 'FM', volume: 0.8, pan: 0, guard: false, simul: false, speaking: null, speakingGuard: false })
+    const wrapper = await opened()
+
+    // WHEN the second radio's "Synthèse" is opened, a text typed and sent
+    await wrapper.find('[data-test="tts-1"]').trigger('click')
+    expect(wrapper.findAll('[data-test="radio-tts"]')).toHaveLength(1)
+    await wrapper.find('[data-test="tts-text"]').setValue('  Viper, RTB  ')
+    await wrapper.find('[data-test="radio-tts"]').trigger('submit')
+    await flushPromises()
+
+    // THEN it goes on that radio's frequency, for the coalition listened to, on the campaign's server
+    expect(sendRadioMessage).toHaveBeenCalledWith({
+      server_name: FOOTHOLD,
+      frequencies: [{ mhz: 124, modulation: 'FM' }],
+      coalition: 2,
+      text: 'Viper, RTB',
+      voice: null,
+    })
+    expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('124.000 FM'))
+  })
+
+  it('marks the SRS pilots flying on the map, and finds one on the map', async () => {
+    // GIVEN Zip in SRS and on the map, Ivan in SRS only
+    live.state.value = 'live'
+    live.server.value = FOOTHOLD
+    live.pilots.value = [
+      { id: 'z', name: 'Zip', coalition: 2, unit: 'F-16C_50', radios: [] },
+      { id: 'i', name: 'Ivan', coalition: 1, unit: 'Su-27', radios: [] },
+    ]
+    const wrapper = await opened(FOOTHOLD, [ZIP])
+
+    // THEN only Zip has the plane and the button
+    expect(wrapper.find('[data-test="on-map-z"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="on-map-i"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="locate-i"]').exists()).toBe(false)
+
+    // WHEN his button is clicked
+    await wrapper.find('[data-test="locate-z"]').trigger('click')
+
+    // THEN the tool asks for his aircraft
+    expect(wrapper.emitted('locate')).toEqual([[ZIP]])
+  })
+
+  it('marks no pilot on the map while the radio listens to another server', async () => {
+    live.state.value = 'live'
+    live.server.value = 'VEAF - Privé 1'
+    live.pilots.value = [{ id: 'z', name: 'Zip', coalition: 2, unit: 'F-16C_50', radios: [] }]
+    const wrapper = await opened(FOOTHOLD, [ZIP])
+
+    expect(wrapper.find('[data-test="on-map-z"]').exists()).toBe(false)
+  })
+
+  it('grows wider with the radios, up to the window', async () => {
     live.state.value = 'live'
     live.server.value = FOOTHOLD
     const wrapper = await opened()
+    const columns = () => wrapper.find('[data-testid="radio-tool-panel"]').attributes('data-columns')
 
-    await wrapper.find('[data-testid="radio-message-toggle"]').trigger('click')
+    const one = columns()
+    for (const mhz of [124, 125, 126, 127, 128, 129]) {
+      live.radios.push({ freq_mhz: mhz, modulation: 'AM', volume: 0.8, pan: 0, guard: false, simul: false, speaking: null, speakingGuard: false })
+    }
+    await flushPromises()
 
-    expect(wrapper.find('[data-test="radio-form"]').exists()).toBe(true)
-    expect(wrapper.find('#radio-server').exists()).toBe(false)
-    expect(wrapper.find('[data-test="locked-server"]').text()).toContain('Foothold 2')
+    // one column per radio, six at most: more go on a second row
+    expect(one).toBe('1')
+    expect(columns()).toBe('6')
   })
 })

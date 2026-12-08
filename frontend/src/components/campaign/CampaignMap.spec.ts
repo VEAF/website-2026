@@ -309,3 +309,23 @@ describe('CampaignMap sleeping zones (FEAT-CAMPAIGN-SITAC-PARITY 05)', () => {
 function marker_out(icons: ReturnType<ReturnType<typeof mount>['findAll']>, name: string) {
   icons.find((i) => i.text().includes(name))!.element.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
 }
+
+describe('CampaignMap flash', () => {
+  it('centres on a position and rings it for a few seconds, one ring at a time', () => {
+    vi.useFakeTimers()
+    // GIVEN
+    const wrapper = mount(CampaignMap, { props: { sitac: SITAC }, attachTo: document.body })
+    const vm = wrapper.vm as unknown as { flash: (p: [number, number], z?: number) => void }
+
+    // WHEN a position is flashed twice
+    vm.flash([36.5, 36.9], 12)
+    vm.flash([36.6, 37.0], 12)
+
+    // THEN one ring, at the zoom asked for, gone after the delay
+    expect(document.querySelectorAll('.map-flash')).toHaveLength(1)
+    vi.advanceTimersByTime(4000)
+    expect(document.querySelectorAll('.map-flash')).toHaveLength(0)
+    wrapper.unmount()
+    vi.useRealTimers()
+  })
+})

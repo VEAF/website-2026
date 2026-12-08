@@ -2,10 +2,12 @@
 import type { RadioChannel } from '@/types/radio'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { reactive, ref } from 'vue'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import RadioLive from '@/components/radio/RadioLive.vue'
+import { sendRadioMessage } from '@/api/radio'
 
 vi.mock('@/api/radio', () => ({ openLiveRadio: vi.fn(), getRadioAirbases: vi.fn(async () => []),
+  sendRadioMessage: vi.fn(async () => ({ id: 1, gateway_id: null, queued: 2 })),
   getRadioChannels: vi.fn(async () => ({ server_name: 'x', theatre: null, seq: null, channels: [] })),
 }))
 const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }
@@ -280,23 +282,64 @@ describe('RadioLive while live', () => {
     expect(live.pttCapture.value).toBe(false)
   })
 
-  it('offers the pilots by side, and follows the one picked', async () => {
+  it('lists the pilots by side, and follows the one picked', async () => {
     const wrapper = livePage()
     live.pilots.value = [
-      { id: 'b', name: 'Zip', coalition: 2, unit: 'F-16C_50', radios: [] },
       { id: 'r', name: 'Ivan', coalition: 1, unit: 'Su-27', radios: [] },
+      { id: 'b', name: 'Zip', coalition: 2, unit: 'F-16C_50', radios: [] },
     ]
     await wrapper.vm.$nextTick()
 
-    const groups = wrapper.findAll('[data-test="follow-select"] optgroup').map((g) => g.attributes('label'))
-    expect(groups).toEqual(['Bleus', 'Rouges'])
-    await wrapper.find('[data-test="follow-select"]').setValue('r')
+    // blue first; off the map, no plane and no "find him" button
+    const names = wrapper.findAll('[data-test="pilot-list"] li').map((li) => li.attributes('data-test'))
+    expect(names).toEqual(['pilot-b', 'pilot-r'])
+    expect(wrapper.find('[data-test="on-map-b"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="locate-b"]').exists()).toBe(false)
+
+    await wrapper.find('[data-test="follow-r"]').trigger('click')
     expect(live.follow).toHaveBeenCalledWith('r')
 
     live.following.value = 'r'
     await wrapper.vm.$nextTick()
+    expect(wrapper.find('[data-test="following-hint"]').text()).toContain('Ivan')
+    await wrapper.find('[data-test="follow-r"]').trigger('click')
     await wrapper.find('[data-test="unfollow"]').trigger('click')
-    expect(live.unfollow).toHaveBeenCalled()
+    expect(live.unfollow).toHaveBeenCalledTimes(2)
+  })
+
+  it('sends a text-to-speech message on one radio from the radio page', async () => {
+    const wrapper = livePage()
+    live.coalition.value = 1
+
+    await wrapper.find('[data-test="tts-0"]').trigger('click')
+    await wrapper.find('[data-test="tts-text"]').setValue('Tower, ready')
+    await wrapper.find('[data-test="radio-tts"]').trigger('submit')
+    await flushPromises()
+
+    expect(sendRadioMessage).toHaveBeenCalledWith({
+      server_name: 'VEAF - Privé 1',
+      frequencies: [{ mhz: 251, modulation: 'AM' }],
+      coalition: 1,
+      text: 'Tower, ready',
+      voice: null,
+    })
+    expect(toast.success).toHaveBeenCalledWith('Message envoyé sur 251.000 AM (2 message(s) avant lui sur cette fréquence)')
+    // the form stays open, emptied, for the next message
+    expect((wrapper.find('[data-test="tts-text"]').element as HTMLTextAreaElement).value).toBe('')
+    live.coalition.value = 0
+  })
+
+  it('keeps the text-to-speech message off a radio with no valid frequency', async () => {
+    const wrapper = livePage()
+    live.radios[1].freq_mhz = null as unknown as number
+    await wrapper.vm.$nextTick()
+
+    await wrapper.find('[data-test="tts-1"]').trigger('click')
+    await wrapper.find('[data-test="tts-text"]').setValue('Hello')
+
+    expect(wrapper.find('[data-test="tts-send"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-test="radio-tts"]').text()).toContain('fréquence invalide')
+    live.radios[1].freq_mhz = 124
   })
 
   it("tunes a radio on an airfield's VHF frequency picked in the list", async () => {
