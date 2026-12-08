@@ -32,6 +32,8 @@ const JITTER_S = 0.08
 // Beyond this backlog a speaker's frames are dropped: latency stays bounded
 const MAX_BACKLOG_S = 0.4
 const SPEAKER_IDLE_MS = 30_000
+// A speaker's automatic gain is forgotten after 10 minutes of silence (a pilot who left)
+const AGC_IDLE_MS = 600_000
 const FRAME_US = 40_000
 // Start and end clicks and NATO tone of the SRS client (public/audio/srs, GPL-3.0: see the README there)
 const ASSET_DIR = '/audio/srs/'
@@ -79,7 +81,9 @@ export class WebAudioRadio implements LiveAudio {
   private readonly outputs: RadioOutput[] = []
   private readonly speakers = new Map<number, Speaker>()
   // Gain state per speaker, kept when an idle speaker's decoder goes: SRS keeps it as long as the sender is connected
-  private readonly agcs = new Map<number, SpeexAgc>()
+  // Kept across a speaker's silences, as SRS keeps its Speex preprocessor; dropped after AGC_IDLE_MS
+  private readonly agcs = new Map<number, { agc: SpeexAgc; lastAt: number }>()
+  private assetsSent = false
   private effects = true
   private agc = true
   private assets: FxAssets | null = null
@@ -148,7 +152,11 @@ export class WebAudioRadio implements LiveAudio {
       outputChannelCount: [1],
     })
     out.fx = fx
-    this.post(out, { type: 'assets', assets: this.assets })
+    // Once per context: the worklet keeps them for every radio
+    if (!this.assetsSent) {
+      this.post(out, { type: 'assets', assets: this.assets })
+      this.assetsSent = true
+    }
     this.post(out, { type: 'radio', ...out.band })
     this.post(out, { type: 'enabled', on: this.effects })
     out.input.disconnect()
@@ -224,6 +232,7 @@ export class WebAudioRadio implements LiveAudio {
   play(speakerId: number, opus: Uint8Array, radios: number[]) {
     const now = performance.now()
     for (const [id, s] of this.speakers) if (now - s.lastAt > SPEAKER_IDLE_MS) this.dropSpeaker(id)
+    for (const [id, a] of this.agcs) if (now - a.lastAt > AGC_IDLE_MS) this.agcs.delete(id)
     const s = this.speaker(speakerId)
     s.lastAt = now
     const timestamp = s.seq++ * FRAME_US
@@ -243,8 +252,12 @@ export class WebAudioRadio implements LiveAudio {
       data.copyTo(samples, { planeIndex: 0, format: 'f32-planar' })
       // Per speaker, before the radios, like SRS (one Speex preprocessor per sender)
       if (this.agc) {
-        let agc = this.agcs.get(s.id)
-        if (!agc || agc.sampleRate !== data.sampleRate) this.agcs.set(s.id, (agc = new SpeexAgc(data.sampleRate)))
+        let entry = this.agcs.get(s.id)
+        if (!entry || entry.agc.sampleRate !== data.sampleRate) {
+          this.agcs.set(s.id, (entry = { agc: new SpeexAgc(data.sampleRate), lastAt: 0 }))
+        }
+        entry.lastAt = performance.now()
+        const agc = entry.agc
         agc.process(samples)
       }
       // Channel 1 tells the effects that a transmission is playing (start and end clicks, noise)

@@ -146,6 +146,21 @@ describe('RadioFx', () => {
     expect(out[1500]).toBe(0)
   })
 
+  it('rests when nothing plays, then starts the next transmission as before', () => {
+    const r = fx()
+    expect(r.idle).toBe(true)
+    r.transmit(true)
+    expect(r.idle).toBe(false)
+    render(r, new Float32Array(2000), null)
+    expect(r.idle).toBe(true)
+    expect(render(r, new Float32Array(256), null)).toEqual(new Float32Array(256))
+
+    const gate = new Float32Array(4000).fill(1)
+    const out = render(r, new Float32Array(4000).fill(0.1), gate)
+    expect(out[0]).toBe(0.25) // start click
+    expect(rms(out, 1248)).toBeGreaterThan(0)
+  })
+
   it('passes the voice through untouched when turned off', () => {
     const r = fx()
     r.enabled = false

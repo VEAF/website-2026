@@ -370,9 +370,19 @@ export class RadioFx {
     return n
   }
 
+  // Nothing playing and nothing left to play: the loop below would only write zeros
+  get idle(): boolean {
+    return !this.receiving && this.fifo.length === 0 && this.effectPos >= this.effect.length
+  }
+
   process(voice: Float32Array, gate: Float32Array | null, out: Float32Array) {
     if (!this.enabled) {
       out.set(voice.subarray(0, out.length))
+      return
+    }
+    // No source connected (no gate channel) on an idle radio: same output, without the per-sample loop
+    if (gate === null && this.idle) {
+      out.fill(0)
       return
     }
     for (let i = 0; i < out.length; i++) {
