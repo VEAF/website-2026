@@ -1,11 +1,14 @@
-"""Radio presets offered by the live radio: the VHF frequencies of the running mission's airfields.
+"""Radio presets offered by the live radio.
 
-The bot reads each airfield's default ATC frequencies from the DCS terrain when a mission loads, and serves them on
-`GET /serverapi/airbases?server_name=` (`frequencyList`: `[hz, modulation]` pairs, modulation 0 = AM). These are
-DCS's frequencies, not the VEAF radio plan of the mission.
+- The VHF frequencies of the running mission's airfields: the bot reads each airfield's default ATC frequencies
+  from the DCS terrain when a mission loads, and serves them on `GET /serverapi/airbases?server_name=`
+  (`frequencyList`: `[hz, modulation]` pairs, modulation 0 = AM). These are DCS's frequencies, not the VEAF plan.
+- The named channels of the mission's VEAF radio plan (Magic, Texaco, the flights...): the mission sends them to the
+  bot (`veafRadioPresets`), which serves them on `GET /serverapi/radio/presets?server_name=` (srsgateway plugin).
 """
 
 import logging
+import math
 
 from app.services import dcsbot
 
@@ -74,3 +77,57 @@ async def airbase_presets(server_name: str) -> list[dict] | None:
     """The VHF airfields of the server's mission; [] without a mission; None when the bot cannot say."""
     airbases = await dcsbot.get_airbases(server_name)
     return None if airbases is None else vhf_airbases(airbases)
+
+
+# --- the named channels of the mission's radio plan
+
+SIDES = ("blue", "red", "neutral", "all")
+KINDS = ("airfield", "support", "carrier", "jtac", "flight", "beacon", "other")
+MODULATIONS = ("AM", "FM")
+MIN_MHZ, MAX_MHZ = 1.0, 1000.0
+
+
+def _text(value: object, limit: int) -> str | None:
+    if not isinstance(value, str):
+        return None
+    text = "".join(ch for ch in value if ch.isprintable()).strip()
+    return text[:limit] or None
+
+
+def mission_channel(entry: object) -> dict | None:
+    """One channel as the page gets it; None when it cannot tune a radio. The bot checks them already: this is the
+    same rule, so that a bot of another version cannot put anything else on the page."""
+    if not isinstance(entry, dict):
+        return None
+    name = _text(entry.get("name"), 64)
+    freq = entry.get("freq")
+    if name is None or isinstance(freq, bool) or not isinstance(freq, int | float):
+        return None
+    if not math.isfinite(freq) or not MIN_MHZ <= freq <= MAX_MHZ:
+        return None
+    modulation = entry.get("mod")
+    if modulation not in MODULATIONS:
+        return None
+    return {
+        "side": entry.get("side") if entry.get("side") in SIDES else "all",
+        "kind": entry.get("kind") if entry.get("kind") in KINDS else "other",
+        "name": name,
+        "title": _text(entry.get("title"), 128) or name,
+        "freq_mhz": round(float(freq), 3),
+        "modulation": modulation,
+    }
+
+
+async def mission_presets(server_name: str) -> dict | None:
+    """The named channels of the server's mission, `{theatre, seq, channels}`; `channels: []` when the mission
+    published none; None when the bot cannot say."""
+    data = await dcsbot.get_radio_presets(server_name)
+    if data is None:
+        return None
+    channels = [c for c in (mission_channel(e) for e in data["presets"]) if c is not None]
+    seq = data.get("seq")
+    return {
+        "theatre": _text(data.get("theatre"), 64),
+        "seq": seq if isinstance(seq, int) and not isinstance(seq, bool) else None,
+        "channels": channels,
+    }

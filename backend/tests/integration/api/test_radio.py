@@ -969,3 +969,112 @@ async def test_airbases_needs_a_server_name(client: AsyncClient, db_session: Asy
 
     # THEN
     assert resp.status_code == 422
+
+
+# --- named channels of the mission's radio plan
+
+
+@pytest.fixture
+def channels():
+    """What radio_presets.mission_presets answers (None: the bot cannot say), and the servers asked."""
+    magic = {
+        "side": "blue",
+        "kind": "support",
+        "name": "Magic",
+        "title": "Magic",
+        "freq_mhz": 282.2,
+        "modulation": "AM",
+    }
+    state = {"answer": {"theatre": "Caucasus", "seq": 7, "channels": [magic]}, "asked": []}
+
+    async def fake(server_name: str):
+        state["asked"].append(server_name)
+        return state["answer"]
+
+    with patch.object(radio_presets, "mission_presets", new=fake):
+        yield state
+
+
+async def test_presets_lists_the_channels_of_the_running_mission(
+    client: AsyncClient, db_session: AsyncSession, channels
+):
+    # GIVEN
+    user = await _radio_user(db_session)
+
+    # WHEN
+    resp = await client.get("/api/radio/presets", params={"server_name": PRIVATE_1}, headers=_auth(user))
+
+    # THEN
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "server_name": PRIVATE_1,
+        "theatre": "Caucasus",
+        "seq": 7,
+        "channels": [
+            {
+                "side": "blue",
+                "kind": "support",
+                "name": "Magic",
+                "title": "Magic",
+                "freq_mhz": 282.2,
+                "modulation": "AM",
+            }
+        ],
+    }
+    assert channels["asked"] == [PRIVATE_1]
+
+
+async def test_presets_needs_the_radio_right(client: AsyncClient, db_session: AsyncSession, channels):
+    # GIVEN
+    member = await _radio_user(db_session, roles="ROLE_USER")
+    banned = await _radio_user(db_session)
+    db_session.add(RadioBan(user_id=banned.id, reason="Spam", created_at=datetime.now(UTC), created_by_nickname="x"))
+    await db_session.commit()
+
+    # WHEN
+    anonymous = await client.get("/api/radio/presets", params={"server_name": PRIVATE_1})
+    without_role = await client.get("/api/radio/presets", params={"server_name": PRIVATE_1}, headers=_auth(member))
+    while_banned = await client.get("/api/radio/presets", params={"server_name": PRIVATE_1}, headers=_auth(banned))
+
+    # THEN
+    assert anonymous.status_code == 401
+    assert without_role.status_code == 403 and without_role.json()["detail"] == radio_api.NO_ACCESS
+    assert while_banned.status_code == 403 and while_banned.json()["detail"] == radio_api.NO_ACCESS
+    assert channels["asked"] == []
+
+
+async def test_presets_without_channels_is_an_empty_list(client: AsyncClient, db_session: AsyncSession, channels):
+    # GIVEN a mission that published nothing
+    user = await _radio_user(db_session)
+    channels["answer"] = {"theatre": None, "seq": None, "channels": []}
+
+    # WHEN
+    resp = await client.get("/api/radio/presets", params={"server_name": PRIVATE_1}, headers=_auth(user))
+
+    # THEN
+    assert resp.status_code == 200
+    assert resp.json() == {"server_name": PRIVATE_1, "theatre": None, "seq": None, "channels": []}
+
+
+async def test_presets_unavailable_is_a_503(client: AsyncClient, db_session: AsyncSession, channels):
+    # GIVEN
+    user = await _radio_user(db_session)
+    channels["answer"] = None
+
+    # WHEN
+    resp = await client.get("/api/radio/presets", params={"server_name": PRIVATE_1}, headers=_auth(user))
+
+    # THEN
+    assert resp.status_code == 503
+    assert resp.json()["detail"] == radio_api.CHANNELS_DOWN
+
+
+async def test_presets_needs_a_server_name(client: AsyncClient, db_session: AsyncSession, channels):
+    # GIVEN
+    user = await _radio_user(db_session)
+
+    # WHEN
+    resp = await client.get("/api/radio/presets", headers=_auth(user))
+
+    # THEN
+    assert resp.status_code == 422

@@ -12,6 +12,7 @@ from app.utils.cache import (
     dcsbot_cache,
     dcsbot_stats_cache,
     radio_airbases_cache,
+    radio_mission_presets_cache,
 )
 
 logger = logging.getLogger(__name__)
@@ -82,6 +83,31 @@ async def get_airbases(server_name: str) -> list | None:
         return None
     radio_airbases_cache[server_name] = airbases
     return airbases
+
+
+async def get_radio_presets(server_name: str) -> dict | None:
+    """The radio channels the server's running mission published (`GET /serverapi/radio/presets`).
+
+    `{theatre, seq, presets}`, `presets: []` when the mission published nothing. None when the bot is unreachable,
+    does not know the server or answers something else: never cached, so the next call asks again.
+    """
+    if server_name in radio_mission_presets_cache:
+        return radio_mission_presets_cache[server_name]
+    try:
+        async with _client() as client:
+            resp = await client.get(
+                f"{settings.API_DCSSERVERBOT_URL}/serverapi/radio/presets", params={"server_name": server_name}
+            )
+            resp.raise_for_status()
+            data = resp.json()
+    except Exception as exc:
+        logger.warning("DCSServerBot /radio/presets for %s failed: %r", server_name, exc)
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get("presets"), list):
+        logger.warning("DCSServerBot /radio/presets for %s: unexpected answer", server_name)
+        return None
+    radio_mission_presets_cache[server_name] = data
+    return data
 
 
 @cached(dcsbot_cache)

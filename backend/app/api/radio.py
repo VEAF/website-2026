@@ -24,6 +24,8 @@ from app.schemas.radio import (
     MAX_FREQUENCIES,
     RadioAirbaseListOut,
     RadioAirbaseOut,
+    RadioChannelListOut,
+    RadioChannelOut,
     RadioBanIn,
     RadioBanListOut,
     RadioBanOut,
@@ -56,6 +58,7 @@ DISABLED = "L'envoi de messages radio n'est pas configuré sur ce site."
 BOT_DOWN = "La liste des serveurs DCS est indisponible (DCSServerBot ne répond pas) : réessayez dans un moment."
 UNKNOWN_SERVER = "Ce serveur DCS n'est pas démarré, ou son serveur SRS n'est pas connu."
 AIRBASES_DOWN = "Les fréquences des aérodromes sont indisponibles pour le moment (DCSServerBot ne répond pas)."
+CHANNELS_DOWN = "Les canaux radio de la mission sont indisponibles pour le moment (DCSServerBot ne répond pas)."
 
 # Gateway answer -> (code sent to the page, message). A 401 from the gateway must not reach the page as a 401:
 # the page would take it for its own expired session.
@@ -222,6 +225,27 @@ async def list_radio_airbases(
     if found is None:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=AIRBASES_DOWN)
     return RadioAirbaseListOut(server_name=server_name, airbases=[RadioAirbaseOut(**a) for a in found])
+
+
+@router.get("/presets", response_model=RadioChannelListOut)
+async def list_radio_channels(
+    server_name: str = Query(min_length=1, max_length=255), user: User = Depends(_require_radio)
+):
+    """The named channels of the server's mission (Magic, Texaco, the flights...), the live radio's channel list.
+
+    Same right as the radio. Every side: the page filters by the coalition chosen, a comfort and no secret, since SRS
+    lets any client hear every frequency. The bot's answer is kept 15 s; a bot that cannot answer gives a 503, and the
+    page keeps its manual tuning.
+    """
+    found = await radio_presets.mission_presets(server_name)
+    if found is None:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=CHANNELS_DOWN)
+    return RadioChannelListOut(
+        server_name=server_name,
+        theatre=found["theatre"],
+        seq=found["seq"],
+        channels=[RadioChannelOut(**c) for c in found["channels"]],
+    )
 
 
 @router.post("/live", response_model=RadioLiveTicketOut, status_code=status.HTTP_201_CREATED)
