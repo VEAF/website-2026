@@ -6,7 +6,9 @@ import CampaignProfileMenu from '@/components/campaign/CampaignProfileMenu.vue'
 import CampaignWorkspace from '@/components/campaign/CampaignWorkspace.vue'
 import { useCampaignProfile } from '@/composables/useCampaignProfile'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
+import { useCampaignRealtime } from '@/composables/useCampaignRealtime'
 import { buildMapModel, freshnessState, applyProfile } from '@/utils/campaign'
+import { mergeLive } from '@/utils/campaignLive'
 import type { CampaignData } from '@/types/campaign'
 
 // One workspace, two sizes: the width of a site page, or `wide`, the whole page under the site header (route
@@ -73,13 +75,14 @@ const state = computed(() => (data.value ? freshnessState(data.value) : null))
 // server sent for the user's real level: it can show less than that level, never more
 const profiles = useCampaignProfile(computed(() => data.value?.view))
 const { profile, allowed, capabilities, disabled } = profiles
-const sitac = computed(() =>
-  data.value
-    ? allowed.value.length
-      ? applyProfile(data.value.sitac, profile.value, disabled.value)
-      : data.value.sitac
-    : null,
-)
+// The game master's real-time switch: the live players and ground units take the place of the saved ones, before
+// the profile filters the block; a capture pushed by the mission reloads the SITAC (zones)
+const realtime = useCampaignRealtime(() => props.campaignKey, () => load())
+const sitac = computed(() => {
+  if (!data.value) return null
+  const block = data.value.view === 'full' ? mergeLive(data.value.sitac, realtime.live.value) : data.value.sitac
+  return allowed.value.length ? applyProfile(block, profile.value, disabled.value) : block
+})
 const model = computed(() => buildMapModel(sitac.value))
 
 onMounted(() => {
@@ -90,6 +93,7 @@ onBeforeUnmount(() => timer && clearInterval(timer))
 watch(
   () => props.campaignKey,
   () => {
+    if (realtime.on.value) realtime.toggle()
     data.value = null
     loading.value = true
     load()
@@ -122,7 +126,29 @@ watch(
           />
         </div>
       </template>
+      <template #realtime>
+        <button
+          v-if="data.view === 'full'"
+          :class="[
+            'ml-2 flex h-8 items-center gap-1.5 rounded-md px-2 text-sm',
+            realtime.on.value ? 'bg-white text-veaf-900' : 'bg-black/20 text-white/80 hover:bg-white/15 hover:text-white',
+          ]"
+          :title="t('tool.realtime')"
+          :aria-pressed="realtime.on.value"
+          data-testid="realtime-toggle"
+          @click="realtime.toggle"
+        >
+          <i :class="['fa-solid fa-tower-broadcast', realtime.on.value && !realtime.lagging.value ? 'text-red-600' : '']"></i>
+          <span>{{ t('realtime') }}</span>
+        </button>
+      </template>
       <template #banners>
+        <div v-if="realtime.error.value" class="rounded bg-amber-50 px-3 py-1 text-amber-800 shadow" data-testid="realtime-error">
+          {{ t('realtimeError', { reason: t(realtime.error.value, {}, t('bot_error')) }) }}
+        </div>
+        <div v-else-if="realtime.lagging.value" class="rounded bg-amber-50 px-3 py-1 text-amber-800 shadow" data-testid="realtime-lagging">
+          <i class="fa-solid fa-hourglass-half mr-1"></i>{{ t('realtimeLagging') }}
+        </div>
         <span v-if="allowed.length && profile !== data.view" class="rounded bg-amber-50 px-3 py-1 text-xs text-amber-800 shadow" data-testid="profile-preview">{{ t('profilePreview', { profile: t(`profile.${profile}`) }) }}</span>
         <div v-if="error" class="rounded bg-amber-50 px-3 py-1 text-amber-800 shadow" data-testid="refresh-error">
           {{ error }}<template v-if="data.updated_at"> · {{ t('updatedAt', { date: formatDate(data.updated_at) }) }}</template>

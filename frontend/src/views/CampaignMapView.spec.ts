@@ -6,8 +6,8 @@ import { campaignRoutes } from '@/router/campaignRoutes'
 import CampaignMapView from '@/views/CampaignMapView.vue'
 import type { CampaignData } from '@/types/campaign'
 
-vi.mock('@/api/campaign', () => ({ getCampaign: vi.fn() }))
-import { getCampaign } from '@/api/campaign'
+vi.mock('@/api/campaign', () => ({ getCampaign: vi.fn(), openCampaignLease: vi.fn(), getCampaignLive: vi.fn() }))
+import { getCampaign, getCampaignLive, openCampaignLease } from '@/api/campaign'
 
 // Node's own (empty) `localStorage` global shadows the DOM one here: a plain in-memory one instead
 const store = new Map<string, string>()
@@ -397,5 +397,86 @@ describe('CampaignMapView profile preview', () => {
     expect(options(wrapper)).toEqual(['public', 'advanced', 'full'])
     await wrapper.find('[data-testid="profile-select"]').setValue('full')
     expect(groups(wrapper)).toEqual(['mine', 'seen', 'hidden'])
+  })
+})
+
+describe('CampaignMapView real time', () => {
+  const gm = {
+    ...DATA,
+    view: 'full',
+    sitac: {
+      zones: DATA.sitac.zones,
+      units: [{ side: 'red', kind: 'sam', group: 'saved', lat: 36, lon: 37, detected: true }],
+    },
+  } as unknown as CampaignData
+  const PATH = `/campaign/${encodeURIComponent(KEY)}`
+  const groups = (w: Mounted) =>
+    ((w.findComponent({ name: 'CampaignMap' }).props('sitac') as CampaignData['sitac']).units ?? []).map((u) => u.group)
+
+  beforeEach(() => {
+    store.clear()
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    vi.mocked(getCampaign).mockResolvedValue(gm)
+    vi.mocked(openCampaignLease).mockResolvedValue(undefined)
+    vi.mocked(getCampaignLive).mockResolvedValue({
+      key: KEY,
+      lease_seconds_left: 60,
+      players: [],
+      players_age_seconds: 0.5,
+      units: [{ name: 'u1', side: 'red', kind: 'sam', group: 'live', lat: 36.2, lon: 37.2, detected: true }],
+      units_age_seconds: 1,
+      units_pass: 1,
+      refresh: { seq: 0, age_seconds: null, captures: [] },
+    })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.mocked(getCampaign).mockReset()
+    vi.mocked(openCampaignLease).mockReset()
+    vi.mocked(getCampaignLive).mockReset()
+  })
+
+  it.each(['public', 'advanced'])('offers no switch to the %s view', async (view) => {
+    vi.mocked(getCampaign).mockResolvedValue({ ...gm, view } as CampaignData)
+    const wrapper = await mountAt(PATH)
+
+    expect(wrapper.find('[data-testid="realtime-toggle"]').exists()).toBe(false)
+  })
+
+  it("puts the game master's switch in the workspace toolbar, and the live units on the map once on", async () => {
+    // GIVEN the game master's map, with the game master profile
+    const wrapper = await mountAt(`${PATH}/fullscreen`)
+    await wrapper.find('[data-testid="profile-select"]').setValue('full')
+    const slot = wrapper.find('[data-testid="toolbar-realtime-slot"]')
+    expect(slot.find('[data-testid="realtime-toggle"]').exists()).toBe(true)
+    expect(groups(wrapper)).toEqual(['saved'])
+
+    // WHEN the switch goes on
+    await slot.find('[data-testid="realtime-toggle"]').trigger('click')
+    await flushPromises()
+
+    // THEN the lease is open and the live units replace the saved ones
+    expect(openCampaignLease).toHaveBeenCalledWith(KEY)
+    expect(wrapper.find('[data-testid="realtime-toggle"]').attributes('aria-pressed')).toBe('true')
+    expect(groups(wrapper)).toEqual(['live'])
+
+    // and switched off, the saved units come back
+    await wrapper.find('[data-testid="realtime-toggle"]').trigger('click')
+    expect(groups(wrapper)).toEqual(['saved'])
+    wrapper.unmount()
+  })
+
+  it('says why the switch went off', async () => {
+    vi.mocked(openCampaignLease).mockRejectedValue(
+      Object.assign(new Error('409'), { isAxiosError: true, response: { status: 409, data: { detail: { reason: 'server_not_running' } } } }),
+    )
+    const wrapper = await mountAt(PATH)
+
+    await wrapper.find('[data-testid="realtime-toggle"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="realtime-error"]').text()).toBe("Temps réel : Le serveur n'est pas lancé.")
+    expect(wrapper.find('[data-testid="realtime-toggle"]').attributes('aria-pressed')).toBe('false')
+    wrapper.unmount()
   })
 })

@@ -1,5 +1,5 @@
 import apiClient from './client'
-import type { CampaignData, CampaignListItem, DiscordRoleMapping } from '@/types/campaign'
+import type { CampaignData, CampaignListItem, CampaignLive, DiscordRoleMapping } from '@/types/campaign'
 
 export async function getCampaigns(): Promise<CampaignListItem[]> {
   const { data } = await apiClient.get<{ campaigns: CampaignListItem[] }>('/dcsbot/campaigns')
@@ -9,6 +9,18 @@ export async function getCampaigns(): Promise<CampaignListItem[]> {
 // No `view` parameter: the backend picks it from the logged-in user's role
 export async function getCampaign(key: string): Promise<CampaignData> {
   const { data } = await apiClient.get<CampaignData>(`/dcsbot/campaigns/${encodeURIComponent(key)}`)
+  return data
+}
+
+// --- Real time (game master only) ---
+
+/** Open or renew the live feed of a campaign for the bot's lease (60 s). */
+export async function openCampaignLease(key: string): Promise<void> {
+  await apiClient.post(`/dcsbot/campaigns/${encodeURIComponent(key)}/live/lease`)
+}
+
+export async function getCampaignLive(key: string): Promise<CampaignLive> {
+  const { data } = await apiClient.get<CampaignLive>(`/dcsbot/campaigns/${encodeURIComponent(key)}/live`)
   return data
 }
 

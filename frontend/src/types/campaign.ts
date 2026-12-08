@@ -171,6 +171,20 @@ export interface CampaignData {
   sitac: CampaignSitac
 }
 
+// The bot's live tables (`GET /dcsbot/campaigns/{key}/live`, game master only): empty lists and null ages while
+// no lease runs, or for a table older than the lease
+export interface CampaignLive {
+  key: string
+  lease_seconds_left: number
+  players: (CampaignPlayer & { name?: string; heading?: number; speed?: number })[]
+  players_age_seconds: number | null
+  units: (CampaignUnit & { name?: string })[]
+  units_age_seconds: number | null
+  units_pass: number | null
+  // counts the captures the mission pushed since the bot started: the page reads the SITAC again when it moves
+  refresh: { seq: number; age_seconds: number | null; captures: { zone?: string; side?: string }[] }
+}
+
 export interface DiscordRoleMapping {
   id: number
   discord_role_id: string
