@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The settings of the live radio once connected: coalition, the pilot followed, the radios (frequency, the
-// mission's channels and the airfields in one list, guard, simultaneous transmission, volume), the push-to-talk key. Shown by the radio page and by the
-// campaign map's radio tool, on the same shared engine.
+// mission's channels and the airfields in one list, guard, simultaneous transmission, volume), the push-to-talk
+// key. Shown by the radio page and by the campaign map's radio tool, on the same shared engine.
 import { computed } from 'vue'
 import { OLD_GATEWAY, keyLabel } from '@/composables/useLiveRadio'
 import { talkProblem } from '@/composables/useRadioHotkeys'
