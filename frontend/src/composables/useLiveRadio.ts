@@ -226,6 +226,8 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
   // The followed pilot changed while the user was talking: applied once the transmission ends
   let followPending = false
   let lastFollowedName: string | null = null
+  // The pilot followed when the session expired: followed again once the new session lists him
+  let refollow: string | null = null
 
   function newChannel(freq: number | null): LiveRadioChannel {
     return {
@@ -442,6 +444,12 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
 
   function onPilots(list: RadioPilot[]) {
     pilots.value = list
+    if (refollow !== null) {
+      const id = refollow
+      refollow = null
+      if (following.value === null && list.some((p) => p.id === id)) follow(id)
+      return
+    }
     if (following.value === null) return
     const pilot = list.find((p) => p.id === following.value)
     if (!pilot) {
@@ -605,6 +613,7 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
 
   function onClose(code: number) {
     const reopen = !closing && code === CLOSE_EXPIRED ? server.value : null
+    refollow = reopen ? following.value : null
     if (!closing) {
       error.value = CLOSE_REASONS[code] ?? error.value ?? 'La connexion à la radio a été perdue.'
       state.value = 'closed'
@@ -620,6 +629,7 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
 
   function disconnect() {
     generation++
+    refollow = null
     closing = true
     socket?.close(1000)
     cleanup()

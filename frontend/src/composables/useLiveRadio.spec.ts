@@ -726,6 +726,21 @@ describe('useLiveRadio: following a pilot, airfield presets, push-to-talk key', 
     expect(live.following.value).toBe('guid-zip')
   })
 
+  it('follows the same pilot again after the session expired and reconnected', async () => {
+    const { live } = await connected()
+    socket.receive({ type: 'pilots', pilots: [PILOT] })
+    live.follow('guid-zip')
+
+    socket.onclose?.({ code: 4408 })
+    await flushPromises()
+    socket.onopen?.()
+    socket.receive(HELLO)
+    socket.receive({ type: 'pilots', pilots: [PILOT] })
+
+    expect(live.following.value).toBe('guid-zip')
+    expect(live.followLost.value).toBeNull()
+  })
+
   it("loads the airfields of the session's server, and says when they are out of reach", async () => {
     const airbases = [{ name: 'Batumi', code: 'UGSB', coalition: 2, vhf_mhz: [131] }]
     vi.mocked(getRadioAirbases).mockResolvedValueOnce(airbases)
