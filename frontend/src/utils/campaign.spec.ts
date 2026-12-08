@@ -592,14 +592,13 @@ describe('unitGlyph', () => {
   it('draws each family the mission writes with its own icon', () => {
     const glyphs = UNIT_ROLES.map((role) => unitGlyph(role, 'garrison'))
     expect(new Set(glyphs.map((g) => g.fa ?? g.svg)).size).toBe(UNIT_ROLES.length)
-    expect(unitGlyph('sam', 'garrison')).toEqual({ fa: 'fa-rocket' })
     expect(unitGlyph('light_vehicle', 'convoy')).toEqual({ fa: 'fa-truck-pickup' })
     expect(unitGlyph('infantry', 'garrison')).toEqual({ fa: 'fa-person-military-rifle' })
     expect(unitGlyph('other', 'garrison')).toEqual({ fa: 'fa-crosshairs' })
   })
 
-  it('draws a tank and a gun, which Font Awesome has not, as inline SVG in the current colour', () => {
-    for (const role of ['heavy_armor', 'aaa']) {
+  it('draws a tank, a gun and a missile launcher, which Font Awesome has not, as inline SVG in the current colour', () => {
+    for (const role of ['heavy_armor', 'aaa', 'sam']) {
       const svg = unitGlyph(role, 'garrison').svg ?? ''
       expect(svg.startsWith('<svg')).toBe(true)
       expect(svg).toContain('fill="currentColor"')
