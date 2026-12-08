@@ -7,6 +7,8 @@ import { describe, expect, it } from 'vitest'
 const sources = {
   ...import.meta.glob('./**/*.vue', { query: '?raw', import: 'default', eager: true }),
   ...import.meta.glob('../../views/Campaign*.vue', { query: '?raw', import: 'default', eager: true }),
+  // the radio tool's panel shows the radio settings and the text-to-speech form on the map
+  ...import.meta.glob(['../radio/RadioTuning.vue', '../radio/RadioMessageForm.vue'], { query: '?raw', import: 'default', eager: true }),
 } as Record<string, string>
 
 const fields = Object.entries(sources).flatMap(([file, source]) => {

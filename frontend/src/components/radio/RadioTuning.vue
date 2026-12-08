@@ -115,18 +115,18 @@ function pickPreset(i: number, event: Event) {
         class="inline-flex items-center gap-1"
         title="Filtres, souffle, tonalité FM et clics de début et de fin d'émission, comme dans le client SRS"
       >
-        <input v-model="effects" type="checkbox" data-test="live-effects" />
+        <input data-1p-ignore autocomplete="off" v-model="effects" type="checkbox" data-test="live-effects" />
         Effets radio
       </label>
       <label class="inline-flex items-center gap-1" title="Ramène chaque voix à un niveau régulier, comme le client SRS">
-        <input v-model="agc" type="checkbox" data-test="live-agc" />
+        <input data-1p-ignore autocomplete="off" v-model="agc" type="checkbox" data-test="live-agc" />
         Gain automatique
       </label>
       <label
         class="inline-flex items-center gap-1"
         title="Retire du micro le son des haut-parleurs. Inutile au casque ; coupée par défaut, comme dans SRS"
       >
-        <input v-model="echo" type="checkbox" data-test="live-echo" />
+        <input data-1p-ignore autocomplete="off" v-model="echo" type="checkbox" data-test="live-echo" />
         Annulation d'écho (haut-parleurs)
       </label>
     </div>
@@ -142,7 +142,7 @@ function pickPreset(i: number, event: Event) {
     <template v-if="isLive">
       <div class="flex flex-wrap items-center gap-2">
         <label class="text-sm font-medium text-gray-700" for="live-coalition">Coalition</label>
-        <select id="live-coalition" v-model.number="coalition" class="input w-32">
+        <select data-1p-ignore autocomplete="off" id="live-coalition" v-model.number="coalition" class="input w-32">
           <option v-for="c in coalitions" :key="c.value" :value="c.value">{{ c.label }}</option>
         </select>
       </div>
@@ -150,7 +150,7 @@ function pickPreset(i: number, event: Event) {
       <div class="space-y-1" data-test="follow">
         <div class="flex flex-wrap items-center gap-2">
           <label class="text-sm font-medium text-gray-700" for="live-follow">Suivre un pilote</label>
-          <select
+          <select data-1p-ignore autocomplete="off"
             id="live-follow"
             v-model="followed"
             class="input w-60"
@@ -198,10 +198,10 @@ function pickPreset(i: number, event: Event) {
             class="inline-flex items-center gap-1 text-sm font-medium w-20"
             :title="`Radio de la touche ${ptt} (touche ${(i + 1) % 10})`"
           >
-            <input v-model="selected" type="radio" name="live-selected" :value="i" :data-test="`select-${i}`" />
+            <input data-1p-ignore autocomplete="off" v-model="selected" type="radio" name="live-selected" :value="i" :data-test="`select-${i}`" />
             Radio {{ i + 1 }}
           </label>
-          <input
+          <input data-1p-ignore autocomplete="off"
             v-model.number="r.freq_mhz"
             type="number"
             step="0.001"
@@ -211,11 +211,11 @@ function pickPreset(i: number, event: Event) {
             placeholder="251.000"
             :aria-label="`Fréquence de la radio ${i + 1}`"
           />
-          <select v-model="r.modulation" class="input w-20" :aria-label="`Modulation de la radio ${i + 1}`">
+          <select data-1p-ignore autocomplete="off" v-model="r.modulation" class="input w-20" :aria-label="`Modulation de la radio ${i + 1}`">
             <option value="AM">AM</option>
             <option value="FM">FM</option>
           </select>
-          <select
+          <select data-1p-ignore autocomplete="off"
             v-if="airbases.length"
             class="input w-36"
             :aria-label="`Fréquence d'un aérodrome pour la radio ${i + 1}`"
@@ -280,7 +280,7 @@ function pickPreset(i: number, event: Event) {
                   : `Écouter aussi la garde ${live.guardFrequency(r)?.toFixed(1)}, affichée en rouge (comme SRS)`
             "
           >
-            <input
+            <input data-1p-ignore autocomplete="off"
               v-model="r.guard"
               type="checkbox"
               :disabled="live.guardFrequency(r) === null || !live.multiTx()"
@@ -298,12 +298,12 @@ function pickPreset(i: number, event: Event) {
                   : `${(hello?.max_tx_frequencies ?? 4) - 1} radios en simultané au plus`
             "
           >
-            <input v-model="r.simul" type="checkbox" :disabled="!live.canSimul(i)" :data-test="`simul-${i}`" />
+            <input data-1p-ignore autocomplete="off" v-model="r.simul" type="checkbox" :disabled="!live.canSimul(i)" :data-test="`simul-${i}`" />
             Simultané
           </label>
           <label class="inline-flex items-center gap-1">
             Volume
-            <input
+            <input data-1p-ignore autocomplete="off"
               v-model.number="r.volume"
               type="range"
               min="0"
@@ -315,7 +315,7 @@ function pickPreset(i: number, event: Event) {
           </label>
           <label class="inline-flex items-center gap-1">
             G
-            <input
+            <input data-1p-ignore autocomplete="off"
               v-model.number="r.pan"
               type="range"
               min="-1"

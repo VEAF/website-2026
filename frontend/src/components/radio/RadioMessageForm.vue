@@ -89,7 +89,7 @@ async function send() {
   <form class="space-y-4" data-test="radio-form" @submit.prevent="send">
     <div v-if="!lockServer">
       <label class="block text-sm font-medium text-gray-700 mb-1" for="radio-server">Serveur DCS</label>
-      <select id="radio-server" v-model="serverName" class="input" required>
+      <select data-1p-ignore autocomplete="off" id="radio-server" v-model="serverName" class="input" required>
         <option value="" disabled>Choisir un serveur</option>
         <option v-for="s in servers" :key="s.name" :value="s.name">{{ s.label }} (SRS {{ s.srs_port }})</option>
       </select>
@@ -101,7 +101,7 @@ async function send() {
     <div>
       <span class="block text-sm font-medium text-gray-700 mb-1">Fréquences (MHz)</span>
       <div v-for="(f, i) in frequencies" :key="i" class="flex items-center gap-2 mb-2" data-test="frequency">
-        <input
+        <input data-1p-ignore autocomplete="off"
           v-model.number="f.mhz"
           type="number"
           step="0.001"
@@ -112,7 +112,7 @@ async function send() {
           placeholder="251.000"
           :aria-label="`Fréquence ${i + 1}`"
         />
-        <select v-model="f.modulation" class="input w-24" :aria-label="`Modulation ${i + 1}`">
+        <select data-1p-ignore autocomplete="off" v-model="f.modulation" class="input w-24" :aria-label="`Modulation ${i + 1}`">
           <option value="AM">AM</option>
           <option value="FM">FM</option>
         </select>
@@ -139,12 +139,12 @@ async function send() {
 
     <div v-if="auth.isAdmin" data-test="guard">
       <label class="inline-flex items-center gap-2 text-sm font-medium text-gray-700">
-        <input v-model="guardOn" type="checkbox" data-test="guard-on" />
+        <input data-1p-ignore autocomplete="off" v-model="guardOn" type="checkbox" data-test="guard-on" />
         Émettre aussi sur la garde
       </label>
       <div v-if="guardOn" class="mt-2 flex flex-wrap gap-4 text-sm">
         <label v-for="g in guardChoices" :key="g.value" class="inline-flex items-center gap-1">
-          <input v-model="guard" type="radio" name="radio-guard" :value="g.value" :data-test="`guard-${g.value}`" />
+          <input data-1p-ignore autocomplete="off" v-model="guard" type="radio" name="radio-guard" :value="g.value" :data-test="`guard-${g.value}`" />
           {{ g.label }}
         </label>
       </div>
@@ -155,20 +155,20 @@ async function send() {
 
     <div>
       <label class="block text-sm font-medium text-gray-700 mb-1" for="radio-coalition">Coalition</label>
-      <select id="radio-coalition" v-model.number="coalition" class="input w-48">
+      <select data-1p-ignore autocomplete="off" id="radio-coalition" v-model.number="coalition" class="input w-48">
         <option v-for="c in coalitions" :key="c.value" :value="c.value">{{ c.label }}</option>
       </select>
     </div>
 
     <div>
       <label class="block text-sm font-medium text-gray-700 mb-1" for="radio-text">Texte</label>
-      <textarea id="radio-text" v-model="text" class="input" rows="4" :maxlength="MAX_TEXT" required></textarea>
+      <textarea data-1p-ignore autocomplete="off" id="radio-text" v-model="text" class="input" rows="4" :maxlength="MAX_TEXT" required></textarea>
       <p class="text-xs text-gray-500 mt-1">{{ text.length }} / {{ MAX_TEXT }} caractères</p>
     </div>
 
     <div>
       <label class="block text-sm font-medium text-gray-700 mb-1" for="radio-voice">Voix</label>
-      <select id="radio-voice" v-model="voice" class="input w-72 max-w-full">
+      <select data-1p-ignore autocomplete="off" id="radio-voice" v-model="voice" class="input w-72 max-w-full">
         <option value="">Voix par défaut (française)</option>
         <option v-for="v in voices" :key="v.id" :value="v.id">{{ v.label }}</option>
       </select>
