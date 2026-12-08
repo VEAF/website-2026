@@ -1,15 +1,18 @@
 <script setup lang="ts">
-// The live radio of the radio page: connection to the chosen server, then the settings (RadioTuning). The engine is
-// the one the campaign map's radio tool shares: coming from the map keeps the connection.
+// The live radio of the radio page: connection to the chosen server, then the settings (RadioTuning), each radio with
+// its text-to-speech message. The engine is the one the campaign map's radio tool shares: coming from the map keeps
+// the connection. As wide as the page, so the radios sit side by side.
 import { computed, watch } from 'vue'
 import RadioTuning from '@/components/radio/RadioTuning.vue'
 import { useRadioHotkeys } from '@/composables/useRadioHotkeys'
 import { useSharedLiveRadio } from '@/composables/useSharedLiveRadio'
 import { useToast } from '@/composables/useToast'
 import { liveRadioSupported } from '@/utils/liveRadio'
-import type { RadioServer } from '@/types/radio'
+import type { RadioServer, RadioVoice } from '@/types/radio'
 
-const props = defineProps<{ servers: RadioServer[]; serverName: string }>()
+const props = withDefaults(defineProps<{ servers: RadioServer[]; serverName: string; voices?: RadioVoice[] }>(), {
+  voices: () => [],
+})
 
 const toast = useToast()
 const supported = liveRadioSupported()
@@ -36,7 +39,7 @@ watch(
 </script>
 
 <template>
-  <section class="card space-y-4 max-w-2xl mt-6" data-test="radio-live">
+  <section class="card space-y-4 mt-6" data-test="radio-live">
     <div class="flex items-center justify-between gap-2">
       <h2 class="text-xl font-bold"><i class="fa-solid fa-headset mr-1"></i>Radio en direct</h2>
       <span v-if="isLive" class="text-sm text-gray-600" data-test="callsign">
@@ -68,7 +71,7 @@ watch(
         <span v-if="server" class="text-sm text-gray-500">{{ server.label }} (SRS {{ server.srs_port }})</span>
       </div>
 
-      <RadioTuning :live="live" />
+      <RadioTuning :live="live" :voices="voices" />
     </template>
   </section>
 </template>

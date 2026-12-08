@@ -1,11 +1,11 @@
 <script setup lang="ts">
-// The campaign map's radio tool: the live radio of the campaign's server and the text-to-speech message, in a panel
-// the user opens and hides. Hidden, the radio keeps playing and the push-to-talk key keeps working: the engine is
-// the one the radio page shares, and the keys belong to this button, always on the toolbar.
-import { computed, ref, watch } from 'vue'
+// The campaign map's radio tool: the live radio of the campaign's server, each radio with its text-to-speech message,
+// in a panel the user opens and hides. Hidden, the radio keeps playing and the push-to-talk key keeps working: the
+// engine is the one the radio page shares, and the keys belong to this button, always on the toolbar.
+// The panel grows wider with the radios, side by side, up to the window's width; it scrolls past its maximum height.
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import axios from 'axios'
 import { getRadioServers } from '@/api/radio'
-import RadioMessageForm from '@/components/radio/RadioMessageForm.vue'
 import RadioTuning from '@/components/radio/RadioTuning.vue'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import { useRadioHotkeys } from '@/composables/useRadioHotkeys'
@@ -13,9 +13,15 @@ import { useSharedLiveRadio } from '@/composables/useSharedLiveRadio'
 import { useToast } from '@/composables/useToast'
 import { liveRadioSupported } from '@/utils/liveRadio'
 import type { RadioServer, RadioVoice } from '@/types/radio'
+import { pilotNamed } from '@/utils/radioChannels'
+import type { MapModel } from '@/utils/campaign'
 
-// The campaign's DCS server, as the bot names it
-const props = defineProps<{ serverName: string | null }>()
+type MapPlayer = MapModel['players'][number]
+
+// The campaign's DCS server, as the bot names it; `players`: the aircraft of the map flown by players
+const props = withDefaults(defineProps<{ serverName: string | null; players?: MapPlayer[] }>(), { players: () => [] })
+// A pilot of the SRS list to find on the map: his aircraft
+const emit = defineEmits<{ locate: [player: MapPlayer] }>()
 
 const { t } = useCampaignMessages()
 const toast = useToast()
@@ -30,14 +36,51 @@ const loading = ref(false)
 const unavailable = ref<string | null>(null)
 const servers = ref<RadioServer[]>([])
 const voices = ref<RadioVoice[]>([])
-const messageOpen = ref(false)
-// The message form's server: always the campaign's
-const messageServer = ref(props.serverName ?? '')
+
+// --- the panel: under its button, on the right of the window; one column per radio (16 rem, up to 6), at least the
+// width of the settings, at most the window's
+const button = ref<HTMLElement | null>(null)
+const top = ref(0)
+function place() {
+  top.value = Math.round((button.value?.getBoundingClientRect().bottom ?? 40) + 8)
+}
+const panelStyle = computed(() => {
+  const columns = Math.min(Math.max(live.radios.length, 1), 6)
+  return {
+    top: `${top.value}px`,
+    width: `max(26rem, calc(${columns} * 16rem + ${columns - 1} * 0.5rem + 2rem + 2px))`,
+    maxWidth: 'calc(100vw - 1rem)',
+    maxHeight: `min(calc(100vh - ${top.value}px - 0.5rem), 75vh)`,
+  }
+})
+// the page scrolled or resized: the panel stays under its button
+window.addEventListener('resize', place)
+window.addEventListener('scroll', place, { capture: true, passive: true })
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', place)
+  window.removeEventListener('scroll', place, { capture: true })
+})
 
 const server = computed(() => servers.value.find((s) => s.name === props.serverName))
 const isLive = computed(() => state.value === 'live')
 // The radio is open on another server (picked on the radio page)
 const elsewhere = computed(() => liveServer.value !== null && liveServer.value !== props.serverName)
+
+// The SRS pilot of each aircraft of the map, by the player's name (neither SRS nor the map carries the unit's id)
+const aircraftOf = computed(() => {
+  const found = new Map<string, MapPlayer>()
+  if (!isLive.value || elsewhere.value) return found
+  for (const player of props.players) {
+    const pilot = pilotNamed(live.pilots.value, player.name, player.side)
+    if (pilot) found.set(pilot.id, player)
+  }
+  return found
+})
+const onMap = computed(() => new Set(aircraftOf.value.keys()))
+function locate(pilotId: string) {
+  const player = aircraftOf.value.get(pilotId)
+  if (player) emit('locate', player)
+}
 
 async function load() {
   if (loaded.value || loading.value) return
@@ -57,7 +100,10 @@ async function load() {
 
 function toggle() {
   open.value = !open.value
-  if (open.value) void load()
+  if (open.value) {
+    place()
+    void load()
+  }
 }
 
 // A closed panel no longer waits for a push-to-talk key
@@ -75,6 +121,7 @@ function connect() {
 <template>
   <div class="relative flex items-center">
     <button
+      ref="button"
       class="tool-button relative"
       :class="{ 'tool-button-active': open }"
       :title="t('tool.radio')"
@@ -93,7 +140,8 @@ function connect() {
 
     <div
       v-show="open"
-      class="absolute right-0 top-10 z-[1100] max-h-[calc(100vh-8rem)] w-[26rem] max-w-[95vw] overflow-y-auto rounded-lg bg-white p-4 text-sm text-gray-800 shadow-xl"
+      class="fixed right-2 z-[1100] overflow-y-auto rounded-lg bg-white p-4 text-sm text-gray-800 shadow-xl"
+      :style="panelStyle"
       data-testid="radio-tool-panel"
     >
       <div class="mb-3 flex items-center gap-2">
@@ -140,28 +188,7 @@ function connect() {
           <span class="text-gray-500">{{ server.label }} (SRS {{ server.srs_port }})</span>
         </div>
 
-        <RadioTuning :live="live" />
-
-        <div class="mt-4 border-t pt-3">
-          <button
-            type="button"
-            class="flex w-full items-center font-semibold text-gray-700"
-            :aria-expanded="messageOpen"
-            data-testid="radio-message-toggle"
-            @click="messageOpen = !messageOpen"
-          >
-            <i class="fa-solid fa-tower-broadcast mr-1 text-gray-400"></i>Message en synthèse vocale
-            <i class="fa-solid ml-auto text-gray-400" :class="messageOpen ? 'fa-chevron-up' : 'fa-chevron-down'"></i>
-          </button>
-          <RadioMessageForm
-            v-if="messageOpen"
-            v-model:server-name="messageServer"
-            class="mt-3"
-            :servers="servers"
-            :voices="voices"
-            lock-server
-          />
-        </div>
+        <RadioTuning :live="live" :voices="voices" :on-map="onMap" @locate="locate" />
       </template>
     </div>
   </div>

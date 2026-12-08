@@ -74,6 +74,6 @@ onMounted(async () => {
       <RadioMessageForm v-model:server-name="serverName" :servers="servers" :voices="voices" />
     </div>
 
-    <RadioLive v-if="!loading && !unavailable && servers.length > 0" :servers="servers" :server-name="serverName" />
+    <RadioLive v-if="!loading && !unavailable && servers.length > 0" :servers="servers" :server-name="serverName" :voices="voices" />
   </div>
 </template>
