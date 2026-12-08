@@ -25,6 +25,7 @@ export interface CampaignZone {
   owner?: string
   waypoint?: number
   awake?: boolean
+  wake_reason?: string // why it is kept awake (VMCT): the game master's view only
   capture?: { side?: string; seconds?: number }
   garrison?: { alive?: number; total?: number }
   structures?: { standing?: number; total?: number }

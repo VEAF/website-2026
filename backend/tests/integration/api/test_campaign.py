@@ -505,6 +505,22 @@ def test_a_red_campaign_keeps_the_red_side(view, sides, supply):
     assert out["player_side"] == "red"
 
 
+@pytest.mark.parametrize(("view", "kept"), [("public", False), ("advanced", False), ("full", True)])
+def test_only_the_game_master_sees_why_a_zone_is_awake(view, kept):
+    # GIVEN: VMCT writes why the dormancy keeps a zone awake (FEAT-CAMPAIGN-SITAC-PARITY 05)
+    from app.services.campaign_view import restrict_sitac
+
+    block = {**RICH, "zones": [{"name": "Minakh", "awake": True, "wake_reason": "player"}, {"name": "Tabqa"}]}
+
+    # WHEN
+    out = restrict_sitac(block, view)
+
+    # THEN: the reason stays in the full view only, the zones and the cached input are untouched otherwise
+    assert ("wake_reason" in out["zones"][0]) is kept
+    assert [z["name"] for z in out["zones"]] == ["Minakh", "Tabqa"]
+    assert block["zones"][0]["wake_reason"] == "player"
+
+
 @pytest.mark.parametrize("player_side", [None, "green", "", 3])
 def test_no_or_unknown_player_side_reads_as_blue(player_side):
     # GIVEN: an older block, or a value the site does not know

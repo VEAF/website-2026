@@ -338,7 +338,7 @@ describe('profiles: what a profile shows of the block the server sent', () => {
   // what the `full` view carries: everything of both sides
   const FULL = {
     player_side: 'blue',
-    zones: [{ name: 'Minakh', lat: 36.5, lon: 36.9 }],
+    zones: [{ name: 'Minakh', lat: 36.5, lon: 36.9, wake_reason: 'player' }, { name: 'Tabqa', lat: 35.8, lon: 38.5 }],
     sides: { blue: { credits: 100, resources: 50 }, red: { credits: 200, resources: 80 } },
     units: [unit('blue', 'B1', true), unit('blue', 'B2'), unit('red', 'seen', true), unit('red', 'hidden', false), unit('red', 'unknown')],
     supply: {
@@ -363,6 +363,7 @@ describe('profiles: what a profile shows of the block the server sent', () => {
       const value = out[key] as Record<string, unknown> | undefined
       if (value) out[key] = Object.fromEntries(Object.entries(value).filter(([side]) => side === own))
     }
+    out.zones = s.zones!.map((z) => Object.fromEntries(Object.entries(z).filter(([k]) => k !== 'wake_reason')))
     return out as CampaignSitac
   }
 
@@ -396,6 +397,16 @@ describe('profiles: what a profile shows of the block the server sent', () => {
 
   it('Game master shows the whole block', () => {
     expect(applyProfile(FULL, 'full', none)).toEqual(FULL)
+  })
+
+  it('only the game master sees why a zone is awake, even when he previews a lower profile', () => {
+    expect(applyProfile(FULL, 'full', none).zones![0].wake_reason).toBe('player')
+    for (const profile of ['public', 'advanced'] as const) {
+      const zones = applyProfile(FULL, profile, none).zones!
+      expect(zones.map((z) => 'wake_reason' in z)).toEqual([false, false])
+      expect(zones.map((z) => z.name)).toEqual(['Minakh', 'Tabqa'])
+    }
+    expect(FULL.zones![0].wake_reason).toBe('player')
   })
 
   it('follows player_side: red players make blue the enemy', () => {
