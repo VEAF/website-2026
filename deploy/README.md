@@ -154,6 +154,13 @@ The "Radio en direct" block of the radio page needs, on top of the radio message
 nginx resolves `srs-gateway` at request time (Docker DNS `127.0.0.11`), so it starts even when the gateway is down; the live radio then fails to connect and the rest of the site is unaffected.
 The number of simultaneous listeners is limited on the gateway (`[web] max_sessions`, 20 by default); beyond, users see "Trop d'auditeurs sur la radio en direct".
 
+### Map tile cache
+
+`nginx-tiles.conf` (mounted as `/etc/nginx/snippets/tiles.conf`, included by `nginx.conf`) serves the campaign map's tiles under `/tiles/osm/…`, `/tiles/otm/…` and `/tiles/olympus/<set>/…`, fetched from OpenStreetMap, OpenTopoMap and DCS Olympus and kept in `./tiles-cache` (2 GB at most, a tile unused for 30 days is dropped).
+OpenStreetMap tiles stay as long as OSM's caching headers say, as its tile policy requires; OpenTopoMap and Olympus tiles stay 30 days. Esri's satellite tiles are not cached: the page loads them from Esri.
+Each response carries `X-Tile-Cache` (`MISS`, `HIT`, `REVALIDATED`, `STALE`...) to check the cache works. Deleting `./tiles-cache` empties it.
+nginx resolves the providers through Docker's DNS (`127.0.0.11`), so it starts even when a provider is unreachable.
+
 ### Rate limiting
 
 `nginx.conf` limits `POST /api/auth/register` and `POST /api/auth/reset-password` per client IP (a burst of 6, then 1 per minute; beyond that, `429`).
@@ -170,7 +177,7 @@ The script runs three steps:
 
 1. `git pull --ff-only` of the cloned repository, so that `nginx.conf`, `docker-compose.yml` and the scripts follow the images. If the pull fails (local changes, a branch that has diverged from `origin`, no network, or a clone not on a branch, e.g. checked out on a tag), the script stops before touching any container and says what to check. When the pull changes `update.sh` itself, the new version runs.
 2. `docker compose pull` and `docker compose up -d --remove-orphans`, as before. Migrations run automatically on startup.
-3. Recreates (`--force-recreate`) the services that mount a single file of this folder (today: `nginx` with `./nginx.conf`), only when that file differs from the one last applied. The mounted files are read from `docker-compose.yml` (and `docker-compose.override.yml` if present); folder mounts such as `./uploads` see changes without that.
+3. Recreates (`--force-recreate`) the services that mount a single file of this folder (today: `nginx` with `./nginx.conf` and `./nginx-tiles.conf`), only when that file differs from the one last applied. The mounted files are read from `docker-compose.yml` (and `docker-compose.override.yml` if present); folder mounts such as `./uploads` see changes without that.
 
 Step 3 is needed because a file mounted on its own is bound to its inode: `git pull` replaces the file, and the container keeps the old content, even after `nginx -s reload`.
 

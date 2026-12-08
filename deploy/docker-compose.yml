@@ -43,6 +43,8 @@ services:
     restart: unless-stopped
     volumes:
       - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./nginx-tiles.conf:/etc/nginx/snippets/tiles.conf:ro
+      - ./tiles-cache:/var/cache/nginx/tiles
     environment:
       VIRTUAL_HOST: ${VIRTUAL_HOST:-veaf.org}
       LETSENCRYPT_HOST: ${VIRTUAL_HOST:-veaf.org}

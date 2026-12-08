@@ -294,7 +294,7 @@ describe("the players' side", () => {
 describe('olympusBasemap', () => {
   it('gives the Olympus tiles of the campaign theatre, whatever its spelling', () => {
     expect(olympusBasemap('Syria')).toMatchObject({
-      url: 'https://maps.dcsolympus.com/maps/alt-syria/{z}/{x}/{y}.png',
+      url: '/tiles/olympus/alt-syria/{z}/{x}/{y}.png',
       maxNativeZoom: 16,
     })
     expect(olympusBasemap('PersianGulf')?.url).toContain('/alt-persiangulf/')

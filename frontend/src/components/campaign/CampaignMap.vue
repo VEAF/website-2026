@@ -523,15 +523,17 @@ onMounted(() => {
     resizeObserver = new ResizeObserver(() => map?.invalidateSize())
     resizeObserver.observe(container.value)
   }
+  // OpenStreetMap and OpenTopoMap go through the site's tile cache (deploy/nginx-tiles.conf); Esri stays direct, its
+  // terms grant no caching or proxying of its tiles
   const imagery = L.tileLayer(
     'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
     { maxZoom: 18, attribution: 'Tiles &copy; Esri' },
   )
-  const streets = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  const streets = L.tileLayer('/tiles/osm/{z}/{x}/{y}.png', {
     maxZoom: 19,
     attribution: '&copy; OpenStreetMap',
   })
-  const topo = L.tileLayer('https://tile.opentopomap.org/{z}/{x}/{y}.png', {
+  const topo = L.tileLayer('/tiles/otm/{z}/{x}/{y}.png', {
     maxZoom: 18,
     maxNativeZoom: 17,
     attribution: '&copy; OpenStreetMap, SRTM | &copy; OpenTopoMap (CC-BY-SA)',

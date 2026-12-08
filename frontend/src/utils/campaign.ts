@@ -523,7 +523,8 @@ export function olympusBasemap(theatre: string | null | undefined): Basemap | nu
   const entry = OLYMPUS_MAPS[(theatre ?? '').toLowerCase().replace(/[\s_-]/g, '')]
   if (!entry) return null
   return {
-    url: `https://maps.dcsolympus.com/maps/${entry.folder}/{z}/{x}/{y}.png`,
+    // through the site's tile cache (deploy/nginx-tiles.conf), which fetches maps.dcsolympus.com/maps/<folder>/...
+    url: `/tiles/olympus/${entry.folder}/{z}/{x}/{y}.png`,
     maxNativeZoom: entry.maxNativeZoom,
     attribution: '&copy; DCS Olympus',
   }
