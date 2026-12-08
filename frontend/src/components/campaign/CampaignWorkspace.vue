@@ -9,6 +9,7 @@ import CampaignMap from './CampaignMap.vue'
 import FreshnessWidget from './FreshnessWidget.vue'
 import LanguageSelect from './LanguageSelect.vue'
 import MapSettings from './MapSettings.vue'
+import RadioTool from './RadioTool.vue'
 import RulerReadout from './RulerReadout.vue'
 import PilotsPanel from './panels/PilotsPanel.vue'
 import ObjectivesPanel from './panels/ObjectivesPanel.vue'
@@ -18,6 +19,7 @@ import SupplyPanel from './panels/SupplyPanel.vue'
 import MarkpointsPanel from './panels/MarkpointsPanel.vue'
 import TablesPanel from './panels/TablesPanel.vue'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
+import { useAuthStore } from '@/stores/auth'
 import { sideColor, type MapModel } from '@/utils/campaign'
 import { PANEL_ICONS, panelsFor, type PanelId } from '@/utils/campaignPanels'
 import {
@@ -43,6 +45,8 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ refresh: [] }>()
 const { t } = useCampaignMessages()
+// the live radio tool: for the users the radio is open to (the backend checks the same)
+const auth = useAuthStore()
 
 // --- panels
 const panels = computed(() => panelsFor(props.data.view, props.sitac))
@@ -223,6 +227,7 @@ const sides = computed(() =>
             @change="changeSettings"
             @close="settingsOpen = false"
           />
+          <RadioTool v-if="auth.canSendRadio" :server-name="data.server_name" />
         </div>
         <!-- reserved: the real-time switch of FEAT-CAMPAIGN-SITAC-REALTIME goes here -->
         <div class="flex items-center" data-testid="toolbar-realtime-slot"><slot name="realtime" /></div>

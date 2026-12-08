@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { campaignRoutes } from './campaignRoutes'
+import { closeLiveRadioOutside } from '@/utils/liveRadioSession'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -439,5 +440,8 @@ router.beforeEach(async (to) => {
     return { name: 'error-403' }
   }
 })
+
+// The live radio plays on the radio page and the campaign map only: any other page stops it
+router.afterEach((to) => closeLiveRadioOutside(to.name))
 
 export default router

@@ -10,6 +10,9 @@ import { MARKPOINTS_KEY, PREFS_KEY } from '@/utils/campaignPrefs'
 import type { CampaignData, CampaignSitac, LatLon } from '@/types/campaign'
 import realFull from '@/utils/fixtures/northern-syria-full.json'
 
+// the radio tool shows for the users the radio is open to: none here
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canSendRadio: false }) }))
+
 // Node's own (empty) `localStorage` global shadows the DOM one here: a plain in-memory one instead
 const store = new Map<string, string>()
 vi.stubGlobal('localStorage', {

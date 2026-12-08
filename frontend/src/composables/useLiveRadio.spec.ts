@@ -3,11 +3,22 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { AxiosError, AxiosHeaders } from 'axios'
-import { AGC_KEY, ECHO_KEY, EFFECTS_KEY, OLD_GATEWAY, useLiveRadio } from '@/composables/useLiveRadio'
+import {
+  AGC_KEY,
+  DEFAULT_PTT_KEY,
+  ECHO_KEY,
+  EFFECTS_KEY,
+  OLD_GATEWAY,
+  PILOT_GONE_MS,
+  PTT_KEY,
+  keyLabel,
+  useLiveRadio,
+  validPttKey,
+} from '@/composables/useLiveRadio'
 import type { LiveAudio } from '@/utils/liveRadioAudio'
 
-vi.mock('@/api/radio', () => ({ openLiveRadio: vi.fn() }))
-import { openLiveRadio } from '@/api/radio'
+vi.mock('@/api/radio', () => ({ openLiveRadio: vi.fn(), getRadioAirbases: vi.fn(async () => []) }))
+import { getRadioAirbases, openLiveRadio } from '@/api/radio'
 
 const TICKET = {
   ticket: 'jeton-secret',
@@ -595,5 +606,232 @@ describe('useLiveRadio: AWACS-style watch and transmission', () => {
     live.radios[2].simul = true
 
     expect(live.txPlan(0).problem).toBe('2 fréquences au plus dans une même émission')
+  })
+})
+
+describe('useLiveRadio: following a pilot, airfield presets, push-to-talk key', () => {
+  const PILOT = {
+    id: 'guid-zip',
+    name: 'Zip',
+    coalition: 2,
+    unit: 'F-16C_50',
+    radios: [
+      { index: 1, freq_mhz: 251, modulation: 'AM', guard_mhz: 243, encrypted: false, name: 'UHF' },
+      { index: 2, freq_mhz: 124.5, modulation: 'AM', guard_mhz: null, encrypted: false, name: 'VHF' },
+      { index: 3, freq_mhz: 30, modulation: 'FM', guard_mhz: null, encrypted: false, name: 'FM' },
+    ],
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    store.clear()
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+    })
+    vi.stubGlobal('WebSocket', FakeSocket)
+    vi.mocked(openLiveRadio).mockResolvedValue({ ...TICKET })
+    vi.mocked(getRadioAirbases).mockResolvedValue([])
+    clock = 0
+  })
+
+  function lastTune(): Record<string, unknown> {
+    return socket.json().filter((m) => m.type === 'tune').at(-1) as Record<string, unknown>
+  }
+
+  it('lists the pilots the gateway sends', async () => {
+    const { live } = await connected()
+
+    socket.receive({ type: 'pilots', pilots: [PILOT] })
+
+    expect(live.pilots.value.map((p) => p.name)).toEqual(['Zip'])
+  })
+
+  it("takes the followed pilot's radios, guard and coalition, and tunes the gateway", async () => {
+    const { live } = await connected()
+    socket.receive({ type: 'pilots', pilots: [PILOT] })
+
+    live.follow('guid-zip')
+
+    expect(live.following.value).toBe('guid-zip')
+    expect(live.coalition.value).toBe(2)
+    expect(lastTune()).toEqual({
+      type: 'tune',
+      coalition: 2,
+      radios: [
+        { freq_mhz: 251, modulation: 'AM', guard_mhz: 243 },
+        { freq_mhz: 124.5, modulation: 'AM', guard_mhz: null },
+        { freq_mhz: 30, modulation: 'FM', guard_mhz: null },
+      ],
+    })
+  })
+
+  it('follows his changes live', async () => {
+    const { live } = await connected()
+    socket.receive({ type: 'pilots', pilots: [PILOT] })
+    live.follow('guid-zip')
+    await nextTick()
+
+    const moved = { ...PILOT, radios: [{ ...PILOT.radios[0], freq_mhz: 264 }] }
+    socket.receive({ type: 'pilots', pilots: [moved] })
+    await nextTick()
+
+    expect(live.following.value).toBe('guid-zip')
+    expect(live.radios.map((r) => r.freq_mhz)).toEqual([264])
+    expect(lastTune()).toMatchObject({ radios: [{ freq_mhz: 264, modulation: 'AM', guard_mhz: 243 }] })
+  })
+
+  it('stops following on a change by hand', async () => {
+    const { live } = await connected()
+    socket.receive({ type: 'pilots', pilots: [PILOT] })
+    live.follow('guid-zip')
+    await nextTick()
+
+    live.radios[1].freq_mhz = 133
+    await nextTick()
+
+    expect(live.following.value).toBeNull()
+    const tunes = socket.json().filter((m) => m.type === 'tune').length
+    socket.receive({ type: 'pilots', pilots: [{ ...PILOT, radios: [{ ...PILOT.radios[0], freq_mhz: 264 }] }] })
+    await nextTick()
+    expect(live.radios[1].freq_mhz).toBe(133)
+    expect(socket.json().filter((m) => m.type === 'tune').length).toBe(tunes)
+  })
+
+  it('stops following, and says so, when the pilot has left SRS for a few seconds', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const { live } = await connected()
+      socket.receive({ type: 'pilots', pilots: [PILOT] })
+      live.follow('guid-zip')
+
+      socket.receive({ type: 'pilots', pilots: [] })
+      expect(live.following.value).toBe('guid-zip')
+      vi.advanceTimersByTime(PILOT_GONE_MS)
+
+      expect(live.following.value).toBeNull()
+      expect(live.followLost.value).toContain('Zip')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps following through a cut between the gateway and SRS, and takes him back when he reappears', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const { live } = await connected()
+      socket.receive({ type: 'pilots', pilots: [PILOT] })
+      live.follow('guid-zip')
+
+      socket.receive({ type: 'status', connected: false })
+      socket.receive({ type: 'pilots', pilots: [] })
+      vi.advanceTimersByTime(PILOT_GONE_MS * 3)
+      expect(live.following.value).toBe('guid-zip')
+      expect(live.followLost.value).toBeNull()
+
+      socket.receive({ type: 'status', connected: true })
+      socket.receive({ type: 'pilots', pilots: [{ ...PILOT, radios: [{ ...PILOT.radios[0], freq_mhz: 264 }] }] })
+      vi.advanceTimersByTime(PILOT_GONE_MS)
+      expect(live.following.value).toBe('guid-zip')
+      expect(live.radios.map((r) => r.freq_mhz)).toEqual([264])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("takes the followed pilot's new side, without stopping", async () => {
+    const { live } = await connected()
+    socket.receive({ type: 'pilots', pilots: [PILOT] })
+    live.follow('guid-zip')
+    await nextTick()
+
+    socket.receive({ type: 'pilots', pilots: [{ ...PILOT, coalition: 1 }] })
+    await nextTick()
+
+    expect(live.following.value).toBe('guid-zip')
+    expect(live.coalition.value).toBe(1)
+    expect(lastTune()).toMatchObject({ coalition: 1 })
+  })
+
+  it('stops following when the user changes the coalition by hand', async () => {
+    const { live } = await connected()
+    socket.receive({ type: 'pilots', pilots: [PILOT] })
+    live.follow('guid-zip')
+    await nextTick()
+
+    live.coalition.value = 0
+    await nextTick()
+
+    expect(live.following.value).toBeNull()
+  })
+
+  it('waits for the end of a transmission to take his new frequencies', async () => {
+    const { live } = await connected()
+    tuneRadios(live, [{ freq_mhz: 251 }])
+    socket.receive({ type: 'pilots', pilots: [PILOT] })
+    live.follow('guid-zip')
+    socket.receive({ type: 'tuned', coalition: 2, radios: PILOT.radios.map((r) => ({ freq_mhz: r.freq_mhz, modulation: r.modulation, guard_mhz: r.guard_mhz })) })
+    await nextTick()
+    await live.startTx(0, false)
+    expect(live.txRadio.value).toBe(0)
+
+    socket.receive({ type: 'pilots', pilots: [{ ...PILOT, radios: [{ ...PILOT.radios[0], freq_mhz: 264 }] }] })
+    expect(live.radios[0].freq_mhz).toBe(251)
+
+    await live.stopTx()
+    expect(live.radios.map((r) => r.freq_mhz)).toEqual([264])
+    expect(live.following.value).toBe('guid-zip')
+  })
+
+  it('follows the same pilot again after the session expired and reconnected', async () => {
+    const { live } = await connected()
+    socket.receive({ type: 'pilots', pilots: [PILOT] })
+    live.follow('guid-zip')
+
+    socket.onclose?.({ code: 4408 })
+    await flushPromises()
+    socket.onopen?.()
+    socket.receive(HELLO)
+    socket.receive({ type: 'pilots', pilots: [PILOT] })
+
+    expect(live.following.value).toBe('guid-zip')
+    expect(live.followLost.value).toBeNull()
+  })
+
+  it("loads the airfields of the session's server, and says when they are out of reach", async () => {
+    const airbases = [{ name: 'Batumi', code: 'UGSB', coalition: 2, vhf_mhz: [131] }]
+    vi.mocked(getRadioAirbases).mockResolvedValueOnce(airbases)
+    const { live } = await connected()
+    await flushPromises()
+
+    expect(getRadioAirbases).toHaveBeenCalledWith('Privé 1')
+    expect(live.airbases.value).toEqual(airbases)
+
+    vi.mocked(getRadioAirbases).mockRejectedValueOnce(new Error('down'))
+    await live.refreshAirbases()
+    expect(live.airbasesError.value).toContain('indisponibles')
+
+    live.disconnect()
+    expect(live.airbases.value).toEqual([])
+  })
+
+  it('keeps the push-to-talk key in the browser, and refuses the keys 1 to 0', async () => {
+    const { live } = setup()
+    expect(live.pttKey.value).toBe(DEFAULT_PTT_KEY)
+
+    expect(live.setPttKey('Digit3')).toContain('déjà prise')
+    expect(live.pttKey.value).toBe('Space')
+    expect(live.setPttKey('KeyT')).toBeNull()
+    expect(live.pttKey.value).toBe('KeyT')
+    expect(localStorage.getItem(PTT_KEY)).toBe('KeyT')
+    expect(setup().live.pttKey.value).toBe('KeyT')
+  })
+
+  it('names the keys as the keyboard shows them', () => {
+    expect(keyLabel('Space')).toBe('Espace')
+    expect(keyLabel('KeyT')).toBe('T')
+    expect(keyLabel('Numpad0')).toBe('Pavé num. 0')
+    expect(validPttKey('Escape')).toBe(false)
+    expect(validPttKey('ControlRight')).toBe(true)
   })
 })

@@ -53,6 +53,21 @@ class RadioServerListOut(BaseModel):
     voices: list[RadioVoiceOut] = Field(default_factory=list)
 
 
+class RadioAirbaseOut(BaseModel):
+    """An airfield of the running mission and its VHF frequencies (AM), DCS's ATC defaults."""
+
+    name: str
+    code: str | None = None
+    # 0 neutral, 1 red, 2 blue; None when the bot does not say
+    coalition: int | None = None
+    vhf_mhz: list[float] = Field(default_factory=list)
+
+
+class RadioAirbaseListOut(BaseModel):
+    server_name: str
+    airbases: list[RadioAirbaseOut] = Field(default_factory=list)
+
+
 class RadioLiveIn(BaseModel):
     """Live radio: the DCS server whose SRS the browser joins."""
 

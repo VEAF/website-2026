@@ -1,5 +1,6 @@
 import apiClient from './client'
 import type {
+  RadioAirbase,
   RadioBan,
   RadioBanIn,
   RadioLiveTicket,
@@ -42,6 +43,14 @@ export async function createRadioBan(ban: RadioBanIn): Promise<RadioBan> {
 export async function liftRadioBan(id: number): Promise<RadioBan> {
   const { data } = await apiClient.post<RadioBan>(`/admin/radio-bans/${id}/lift`)
   return data
+}
+
+// VHF frequencies of the airfields of the server's running mission (live radio presets)
+export async function getRadioAirbases(serverName: string): Promise<RadioAirbase[]> {
+  const { data } = await apiClient.get<{ server_name: string; airbases: RadioAirbase[] }>('/radio/airbases', {
+    params: { server_name: serverName },
+  })
+  return data.airbases
 }
 
 // Ticket for the live radio WebSocket (single use, about 60 s)

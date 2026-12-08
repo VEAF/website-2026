@@ -18,7 +18,7 @@ from app.models.discord_role_mapping import DiscordRoleMapping
 from app.models.radio import RadioBan, RadioMessage
 from app.services import dcsbot as dcsbot_service
 from app.api import radio as radio_api
-from app.services import discord_role_sync, srs_gateway
+from app.services import discord_role_sync, radio_presets, srs_gateway
 from tests.factories import AdminFactory, ServerFactory, UserFactory
 
 PRIVATE_1 = "VEAF (www.veaf.org) [fr] - Privé 1"
@@ -894,3 +894,78 @@ async def test_a_ban_closes_the_live_radio_whatever_the_gateway_says(
     [kick] = gateway["requests"]
     assert str(kick.url) == "http://srs-gateway:8080/web/kick"
     assert json.loads(kick.content) == {"user": str(user.id)}
+
+
+# --- airfield presets of the live radio
+
+
+@pytest.fixture
+def airbases():
+    """What radio_presets.airbase_presets answers (None: the bot cannot say), and the servers asked."""
+    state = {"answer": [{"name": "Batumi", "code": "UGSB", "coalition": 2, "vhf_mhz": [131.0]}], "asked": []}
+
+    async def fake(server_name: str):
+        state["asked"].append(server_name)
+        return state["answer"]
+
+    with patch.object(radio_presets, "airbase_presets", new=fake):
+        yield state
+
+
+async def test_airbases_lists_the_vhf_of_the_running_mission(client: AsyncClient, db_session: AsyncSession, airbases):
+    # GIVEN
+    user = await _radio_user(db_session)
+
+    # WHEN
+    resp = await client.get("/api/radio/airbases", params={"server_name": PRIVATE_1}, headers=_auth(user))
+
+    # THEN
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "server_name": PRIVATE_1,
+        "airbases": [{"name": "Batumi", "code": "UGSB", "coalition": 2, "vhf_mhz": [131.0]}],
+    }
+    assert airbases["asked"] == [PRIVATE_1]
+
+
+async def test_airbases_needs_the_radio_right(client: AsyncClient, db_session: AsyncSession, airbases):
+    # GIVEN
+    member = await _radio_user(db_session, roles="ROLE_USER")
+    banned = await _radio_user(db_session)
+    db_session.add(RadioBan(user_id=banned.id, reason="Spam", created_at=datetime.now(UTC), created_by_nickname="x"))
+    await db_session.commit()
+
+    # WHEN
+    anonymous = await client.get("/api/radio/airbases", params={"server_name": PRIVATE_1})
+    without_role = await client.get("/api/radio/airbases", params={"server_name": PRIVATE_1}, headers=_auth(member))
+    while_banned = await client.get("/api/radio/airbases", params={"server_name": PRIVATE_1}, headers=_auth(banned))
+
+    # THEN
+    assert anonymous.status_code == 401
+    assert without_role.status_code == 403 and without_role.json()["detail"] == radio_api.NO_ACCESS
+    assert while_banned.status_code == 403 and while_banned.json()["detail"] == radio_api.NO_ACCESS
+    assert airbases["asked"] == []
+
+
+async def test_airbases_unavailable_is_a_503(client: AsyncClient, db_session: AsyncSession, airbases):
+    # GIVEN
+    user = await _radio_user(db_session)
+    airbases["answer"] = None
+
+    # WHEN
+    resp = await client.get("/api/radio/airbases", params={"server_name": PRIVATE_1}, headers=_auth(user))
+
+    # THEN
+    assert resp.status_code == 503
+    assert resp.json()["detail"] == radio_api.AIRBASES_DOWN
+
+
+async def test_airbases_needs_a_server_name(client: AsyncClient, db_session: AsyncSession, airbases):
+    # GIVEN
+    user = await _radio_user(db_session)
+
+    # WHEN
+    resp = await client.get("/api/radio/airbases", headers=_auth(user))
+
+    # THEN
+    assert resp.status_code == 422

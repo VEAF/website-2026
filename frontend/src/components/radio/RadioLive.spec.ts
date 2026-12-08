@@ -4,7 +4,9 @@ import { reactive, ref } from 'vue'
 import { mount } from '@vue/test-utils'
 import RadioLive from '@/components/radio/RadioLive.vue'
 
-vi.mock('@/api/radio', () => ({ openLiveRadio: vi.fn() }))
+vi.mock('@/api/radio', () => ({ openLiveRadio: vi.fn(), getRadioAirbases: vi.fn(async () => []) }))
+const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }
+vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
 const live = {
   state: ref('idle'),
   error: ref<string | null>(null),
@@ -29,6 +31,20 @@ const live = {
   effects: ref(true),
   agc: ref(true),
   echo: ref(false),
+  dirty: ref(false),
+  pttKey: ref('Space'),
+  pttCapture: ref(false),
+  setPttKey: vi.fn((code: string): string | null => {
+    live.pttKey.value = code
+    return null
+  }),
+  pilots: ref<Record<string, unknown>[]>([]),
+  following: ref<string | null>(null),
+  followLost: ref<string | null>(null),
+  follow: vi.fn(),
+  unfollow: vi.fn(),
+  airbases: ref<{ name: string; code: string; coalition: number; vhf_mhz: number[] }[]>([]),
+  airbasesError: ref<string | null>(null),
   connect: vi.fn(),
   disconnect: vi.fn(),
   tune: vi.fn(),
@@ -48,9 +64,9 @@ const live = {
   stopTx: vi.fn(),
 }
 let fakeLive = false
-vi.mock('@/composables/useLiveRadio', async (orig) => {
-  const real = await orig<typeof import('@/composables/useLiveRadio')>()
-  return { useLiveRadio: () => (fakeLive ? live : real.useLiveRadio()) }
+vi.mock('@/composables/useSharedLiveRadio', async (orig) => {
+  const real = await orig<typeof import('@/composables/useSharedLiveRadio')>()
+  return { useSharedLiveRadio: () => (fakeLive ? live : real.useSharedLiveRadio()) }
 })
 
 const SERVERS = [{ name: 'VEAF - Privé 1', label: 'Privé 1', srs_port: 5102 }]
@@ -98,6 +114,16 @@ describe('RadioLive while live', () => {
     live.server.value = 'VEAF - Privé 1'
     live.error.value = null
     live.hello.value = { callsign: 'WEB Zip', transmit: true, guard: false, max_radios: 10, max_tx_s: 60 }
+    Object.assign(live, { follow: vi.fn(), unfollow: vi.fn() })
+    live.setPttKey.mockClear()
+    live.pttKey.value = 'Space'
+    live.pttCapture.value = false
+    live.pilots.value = []
+    live.following.value = null
+    live.followLost.value = null
+    live.airbases.value = []
+    live.radios[0].freq_mhz = 251
+    live.radios[0].modulation = 'AM'
     const servers = [...SERVERS, { name: 'VEAF - Privé 2', label: 'Privé 2', srs_port: 5202 }]
     return mount(RadioLive, { props: { servers, serverName: 'VEAF - Privé 1' }, attachTo: document.body })
   }
@@ -176,5 +202,102 @@ describe('RadioLive while live', () => {
     field.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', bubbles: true }))
 
     expect(live.startTx).not.toHaveBeenCalled()
+  })
+
+  it('talks with the push-to-talk key the user chose, and leaves the space bar alone', async () => {
+    livePage()
+    live.pttKey.value = 'KeyT'
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }))
+    expect(live.startTx).not.toHaveBeenCalled()
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyT' }))
+    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyT' }))
+
+    expect(live.startTx).toHaveBeenCalledWith(0, false)
+    expect(live.stopTx).toHaveBeenCalled()
+  })
+
+  it('takes the next key pressed as the push-to-talk key, and refuses a radio key', async () => {
+    const wrapper = livePage()
+    live.setPttKey.mockImplementation((code: string) => (code.startsWith('Digit') ? 'La touche est déjà prise' : null))
+
+    await wrapper.find('[data-test="ptt-change"]').trigger('click')
+    expect(live.pttCapture.value).toBe(true)
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit4' }))
+
+    expect(live.setPttKey).toHaveBeenCalledWith('Digit4')
+    expect(toast.error).toHaveBeenCalledWith('La touche est déjà prise')
+    expect(live.pttCapture.value).toBe(false)
+    expect(live.startTx).not.toHaveBeenCalled()
+  })
+
+  it('gives the key choice up when a field has the focus, and leaves the letter to the field', async () => {
+    const wrapper = livePage()
+    live.pttCapture.value = true
+    const field = wrapper.find('input[type="number"]').element as HTMLInputElement
+    const key = new KeyboardEvent('keydown', { code: 'KeyT', bubbles: true, cancelable: true })
+
+    field.dispatchEvent(key)
+
+    expect(live.pttCapture.value).toBe(false)
+    expect(live.setPttKey).not.toHaveBeenCalled()
+    expect(key.defaultPrevented).toBe(false)
+  })
+
+  it("keeps Escape, while choosing the key, from reaching the page (the map's tools)", async () => {
+    const page = vi.fn()
+    window.addEventListener('keydown', page)
+    try {
+      livePage()
+      live.pttCapture.value = true
+
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape', bubbles: true }))
+
+      expect(live.pttCapture.value).toBe(false)
+      expect(live.setPttKey).not.toHaveBeenCalled()
+      expect(page).not.toHaveBeenCalled()
+    } finally {
+      window.removeEventListener('keydown', page)
+    }
+  })
+
+  it('stops waiting for a key when the radio leaves the page', () => {
+    const wrapper = livePage()
+    live.pttCapture.value = true
+
+    wrapper.unmount()
+
+    expect(live.pttCapture.value).toBe(false)
+  })
+
+  it('offers the pilots by side, and follows the one picked', async () => {
+    const wrapper = livePage()
+    live.pilots.value = [
+      { id: 'b', name: 'Zip', coalition: 2, unit: 'F-16C_50', radios: [] },
+      { id: 'r', name: 'Ivan', coalition: 1, unit: 'Su-27', radios: [] },
+    ]
+    await wrapper.vm.$nextTick()
+
+    const groups = wrapper.findAll('[data-test="follow-select"] optgroup').map((g) => g.attributes('label'))
+    expect(groups).toEqual(['Bleus', 'Rouges'])
+    await wrapper.find('[data-test="follow-select"]').setValue('r')
+    expect(live.follow).toHaveBeenCalledWith('r')
+
+    live.following.value = 'r'
+    await wrapper.vm.$nextTick()
+    await wrapper.find('[data-test="unfollow"]').trigger('click')
+    expect(live.unfollow).toHaveBeenCalled()
+  })
+
+  it("tunes a radio on an airfield's VHF frequency picked in the list", async () => {
+    const wrapper = livePage()
+    live.airbases.value = [{ name: 'Batumi', code: 'UGSB', coalition: 2, vhf_mhz: [131] }]
+    live.radios[0].modulation = 'FM'
+    await wrapper.vm.$nextTick()
+
+    await wrapper.find('[data-test="preset-0"]').setValue('131')
+
+    expect(live.radios[0].freq_mhz).toBe(131)
+    expect(live.radios[0].modulation).toBe('AM')
   })
 })
