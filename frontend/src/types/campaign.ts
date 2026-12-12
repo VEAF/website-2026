@@ -46,6 +46,15 @@ export interface CampaignZoneWeather {
   wind_kt?: number
   wind_mps?: number
   calm?: boolean // the ATIS says "calm": 0.5 m/s or less
+  runway?: string // the runway in service as the ATIS recommends it ("09"); absent when the ATIS gives none
+  clouds?: CampaignZoneClouds // the clouds as the ATIS gives them; absent with no clouds
+}
+
+// An airfield's clouds, as the ATIS's cloud line gives them: the coverage (FEW, SCT, BKN, OVC) and the base in feet
+// ABOVE THE GROUND, rounded to 500 ft; `{ coverage: 'CAVOK' }` when the ATIS says CAVOK instead (no base).
+export interface CampaignZoneClouds {
+  coverage?: string
+  base_ft?: number
 }
 
 export interface CampaignConvoy {

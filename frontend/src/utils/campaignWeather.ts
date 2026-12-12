@@ -4,7 +4,9 @@
 // - an airfield's `weather`, written by VMCT in its zone (`veafWeather.sitacWeather`): the ATIS's own figures, already
 //   rounded the way the ATIS prints them. The wind is the surface wind 10 m above the ground, given where it blows
 //   FROM, in degrees true and magnetic: the ATIS gives the magnetic one, so the popup does too. QNH and QFE in whole
-//   hPa and in inHg to two decimals; the temperature in whole °C, read at sea level (the ATIS's).
+//   hPa and in inHg to two decimals; the temperature in whole °C, read at sea level (the ATIS's). The runway in
+//   service is the number the ATIS recommends; the clouds are its cloud line as a code and a base in feet above the
+//   ground (AGL), in feet whatever the distance setting, as aviation does (`CAVOK` alone when the ATIS says it).
 // - the mission's weather, from the bot's REST API (`plugins/restapi`, `WeatherInfo`): the mission's settings, not a
 //   measure. Its wind is the ground layer, already turned into where it blows FROM (the .miz stores where it blows
 //   to), in degrees true and in whole knots; the cloud base in feet; the QNH in mmHg; the visibility in metres,
@@ -48,11 +50,18 @@ export function airfieldWeatherLines(weather: CampaignZoneWeather, unit: Distanc
         speed: speed(weather.wind_kt, weather.wind_mps, unit),
       }),
     )
+  if (weather.runway) lines.push(t('weather.runwayLine', { rwy: weather.runway }))
   if (weather.qnh_hpa != null && weather.qnh_inhg != null)
     lines.push(`QNH ${pressure(weather.qnh_hpa, weather.qnh_inhg)}`)
   if (weather.qfe_hpa != null && weather.qfe_inhg != null)
     lines.push(`QFE ${pressure(weather.qfe_hpa, weather.qfe_inhg)}`)
   if (weather.temperature_c != null) lines.push(t('weather.temperatureLine', { c: weather.temperature_c }))
+  const clouds = weather.clouds?.coverage
+    ? weather.clouds.base_ft != null
+      ? `${weather.clouds.coverage} ${weather.clouds.base_ft} ft`
+      : weather.clouds.coverage
+    : null
+  if (clouds) lines.push(t('weather.cloudsLine', { clouds }))
   return lines
 }
 
