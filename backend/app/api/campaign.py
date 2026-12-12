@@ -127,10 +127,12 @@ async def create_mapping(
     if data.role not in MAPPABLE_ROLES:
         raise HTTPException(status_code=422, detail=f"Role must be one of {', '.join(MAPPABLE_ROLES)}")
     existing = await db.execute(
-        select(DiscordRoleMapping).where(DiscordRoleMapping.discord_role_id == data.discord_role_id)
+        select(DiscordRoleMapping).where(
+            DiscordRoleMapping.discord_role_id == data.discord_role_id, DiscordRoleMapping.role == data.role
+        )
     )
     if existing.scalar_one_or_none():
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This Discord role is already mapped")
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This Discord role already gives this role")
     mapping = DiscordRoleMapping(discord_role_id=data.discord_role_id, label=data.label.strip(), role=data.role)
     db.add(mapping)
     await db.commit()

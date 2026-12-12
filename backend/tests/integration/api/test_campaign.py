@@ -762,6 +762,41 @@ async def test_admin_manages_the_mapping(client: AsyncClient, db_session: AsyncS
     assert deleted.status_code == 204
 
 
+async def test_a_discord_role_can_give_two_website_roles(client: AsyncClient, db_session: AsyncSession, discord):
+    # GIVEN
+    members, _ = discord
+    admin = AdminFactory.build()
+    member = UserFactory.build(discord_id="42")
+    await _save(db_session, admin)
+    await _save(db_session, member)
+    members["42"] = {ROLE_ID}
+
+    # WHEN
+    first = await client.post(
+        "/api/admin/discord-roles",
+        json={"discord_role_id": ROLE_ID, "role": "ROLE_RADIO"},
+        headers=_auth(admin),
+    )
+    second = await client.post(
+        "/api/admin/discord-roles",
+        json={"discord_role_id": ROLE_ID, "role": "ROLE_CAMPAIGN_MAP"},
+        headers=_auth(admin),
+    )
+    duplicate = await client.post(
+        "/api/admin/discord-roles",
+        json={"discord_role_id": ROLE_ID, "role": "ROLE_RADIO"},
+        headers=_auth(admin),
+    )
+    await discord_role_sync.sync_user_roles(db_session, member)
+
+    # THEN
+    assert first.status_code == 201
+    assert second.status_code == 201
+    assert duplicate.status_code == 409
+    assert member.has_role("ROLE_RADIO")
+    assert member.has_role("ROLE_CAMPAIGN_MAP")
+
+
 async def test_a_discord_role_cannot_be_mapped_to_admin(client: AsyncClient, db_session: AsyncSession):
     # GIVEN
     admin = AdminFactory.build()
