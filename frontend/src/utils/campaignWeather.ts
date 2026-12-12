@@ -11,7 +11,9 @@
 //   measure. Its wind is the ground layer, already turned into where it blows FROM (the .miz stores where it blows
 //   to), in degrees true and in whole knots; the cloud base in feet; the QNH in mmHg; the visibility in metres,
 //   10 000 at most; the temperature is the one the mission sets at sea level. The bot gives one wind layer only.
-import type { CampaignZoneWeather } from '@/types/campaign'
+//   Its clouds are empty under a DCS cloud preset: the panel then takes the mission's clouds from VMCT's sitac block
+//   (`weather.clouds`, the ATIS's coverage code and a base in feet above SEA LEVEL, not above the ground).
+import type { CampaignZoneClouds, CampaignZoneWeather } from '@/types/campaign'
 import type { WeatherInfo } from '@/types/api'
 import type { DistanceUnit } from '@/utils/mapTools'
 
@@ -70,8 +72,17 @@ export interface WeatherRow {
   value: string
 }
 
-/** The rows of the "Météo" panel, from the bot's weather of the server; a figure the bot does not give is left out. */
-export function missionWeatherRows(weather: WeatherInfo, unit: DistanceUnit, t: Translate): WeatherRow[] {
+/**
+ * The rows of the "Météo" panel, from the bot's weather of the server; a figure the bot does not give is left out.
+ * The mission's clouds come from the sitac when it has them (VMCT, base in feet ABOVE SEA LEVEL): the bot's are empty
+ * under a DCS cloud preset (density 0), which the ATIS knows.
+ */
+export function missionWeatherRows(
+  weather: WeatherInfo,
+  unit: DistanceUnit,
+  t: Translate,
+  sitacClouds?: CampaignZoneClouds | null,
+): WeatherRow[] {
   const rows: WeatherRow[] = []
   if (weather.wind_speed != null && weather.wind_direction != null) {
     const kt = Math.round(weather.wind_speed)
@@ -94,12 +105,19 @@ export function missionWeatherRows(weather: WeatherInfo, unit: DistanceUnit, t: 
   if (weather.temperature != null)
     rows.push({ label: t('weather.seaLevelTemperature'), value: `${Math.round(weather.temperature)} °C` })
   const clouds: string[] = []
-  if (weather.clouds_base) {
+  if (sitacClouds?.coverage) {
+    clouds.push(
+      sitacClouds.base_ft != null
+        ? t('weather.cloudsAsl', { clouds: `${sitacClouds.coverage} ${sitacClouds.base_ft} ft` })
+        : sitacClouds.coverage,
+    )
+  } else if (weather.clouds_base) {
     const ft = Math.round(weather.clouds_base)
     const m = Math.round(weather.clouds_base * METRES_PER_FOOT)
     clouds.push(t('weather.cloudBase', { base: unit === 'km' ? `${m} m (${ft} ft)` : `${ft} ft (${m} m)` }))
   }
-  if (weather.clouds_density) clouds.push(t('weather.cloudDensity', { n: weather.clouds_density }))
+  if (!sitacClouds?.coverage && weather.clouds_density)
+    clouds.push(t('weather.cloudDensity', { n: weather.clouds_density }))
   if (clouds.length) rows.push({ label: t('weather.clouds'), value: clouds.join(', ') })
   if (weather.visibility != null) {
     const km = `${(weather.visibility / 1000).toFixed(1)} km`

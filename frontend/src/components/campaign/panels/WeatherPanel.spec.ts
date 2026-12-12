@@ -53,6 +53,15 @@ describe('WeatherPanel', () => {
     expect(wrapper.find('[data-testid="weather-loading"]').exists()).toBe(false)
   })
 
+  it("shows the mission's clouds of the sitac when the bot has none (a DCS preset)", async () => {
+    answer({ ...WEATHER, clouds_base: 0, clouds_density: 0 })
+    const wrapper = mount(WeatherPanel, {
+      props: { serverName: 'VEAF Campaign', unit: 'nm', clouds: { coverage: 'BKN', base_ft: 7500 } },
+    })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="weather-rows"]').text()).toContain('BKN 7500 ft (niveau de la mer)')
+  })
+
   it('follows the distance setting', async () => {
     answer(WEATHER)
     const wrapper = mount(WeatherPanel, { props: { serverName: 'VEAF Campaign', unit: 'km' } })
