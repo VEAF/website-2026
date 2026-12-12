@@ -58,6 +58,13 @@ const live = auth.canSendRadio ? useSharedLiveRadio() : null
 const radioReady = computed(
   () => !!live && live.state.value === 'live' && !!props.data.server_name && live.server.value === props.data.server_name,
 )
+// who talks on the radios, for the map to light their pilot (#270): only what this radio hears on the campaign's
+// server; the live radio drops a speaker SPEAKING_MS after the last frame
+const speakers = computed(() =>
+  live && radioReady.value
+    ? live.radios.filter((r) => r.speaking).map((r) => ({ name: r.speaking as string, guard: r.speakingGuard }))
+    : [],
+)
 function onRadioTarget(target: MapRadioTarget) {
   if (!live) return
   const result = applyRadioTarget(live, target)
@@ -292,6 +299,7 @@ const sides = computed(() =>
           @markpoint-click="onMarkpointClick"
           :radio-ready="radioReady"
           @radio-target="onRadioTarget"
+          :speakers="speakers"
         />
 
         <!-- banners of today (stopped, paused, failed refresh), over the map -->
