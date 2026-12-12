@@ -74,6 +74,8 @@
 - CHANGED leaderboard - a pilot with a site account shows their site nickname, the DCS name in a tooltip
 - FIXED pages - markdown was shown without styles (flat headings, lists without bullets, no spacing): the `prose` class had no Tailwind typography plugin behind it; also fixes event descriptions and the editor preview
 - ADDED campaign - an airfield's popup gives the runway in service and the clouds as the ATIS says them: "Piste en service : 27" and "Nuages : BKN 3000 ft" (base above the ground, in feet whatever the distance setting; "CAVOK" alone when the ATIS says it), absent when the mission's VMCT does not write them (FEAT-CAMPAIGN-SITAC-WEATHER 03)
+- ADDED campaign - the "Météo" panel shows the mission's clouds when the mission uses a DCS cloud preset (the bot gives no clouds then, its density is 0): "Nuages : BKN 7500 ft (niveau de la mer)", from the `weather.clouds` VMCT writes in the sitac block, base above **sea level** (an airfield's popup gives it above the ground); "CAVOK" alone when the ATIS would say it; the bot's own clouds remain the fallback
+- FIXED campaign - the open zone popup no longer blinks at each data refresh: the redraw keeps the same popup, rebinds it to the zone's new marker and updates its content, with no close and no reopening (so no opening animation); it still closes when its zone is gone or its layer is switched off, stays closed once the user closed it, and never pans the map
 
 ## 2.4.0
 
