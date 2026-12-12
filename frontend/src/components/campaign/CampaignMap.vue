@@ -243,13 +243,44 @@ function applySpeaking() {
   })
 }
 
+// The popup that is open, by a key that survives a redraw (`draw` recreates every marker, and a popup goes with its
+// marker): only the zone markers bind a popup, the other layers carry hover tooltips, which close by themselves
+let openPopupKey: string | null = null
+// set while `draw` empties the layers: the popups it closes are not the user closing them
+let redrawing = false
+const popupMarkers = new Map<string, L.Marker>()
+
+function reopenPopup() {
+  const marker = openPopupKey ? popupMarkers.get(openPopupKey) : undefined
+  // the object is gone, or its layer is switched off: the popup stays closed
+  if (!marker || !map?.hasLayer(groups.zones)) return
+  const popup = marker.getPopup()
+  const autoPan = popup?.options.autoPan
+  // the map must not jump at every refresh because the popup sits near its edge
+  if (popup) popup.options.autoPan = false
+  marker.openPopup()
+  if (popup) popup.options.autoPan = autoPan
+}
+
 function draw() {
+  if (!map || !control) return
+  redrawing = true
+  try {
+    drawLayers()
+  } finally {
+    redrawing = false
+  }
+  reopenPopup()
+}
+
+function drawLayers() {
   if (!map || !control) return
   const model = buildMapModel(props.sitac)
   sleeping.value = model.zones.some((z) => z.awake === false)
   drawLegend()
 
   for (const group of Object.values(groups)) group.clearLayers()
+  popupMarkers.clear()
 
   model.territory.forEach((cell) =>
     L.polygon(cell.polygon, {
@@ -338,7 +369,12 @@ function draw() {
     })
       .bindPopup(rows.join('<br>'))
       .on('click', pick)
+      .on('popupopen', () => (openPopupKey = zone.name))
+      .on('popupclose', () => {
+        if (!redrawing && openPopupKey === zone.name) openPopupKey = null
+      })
       .addTo(groups.zones)
+    popupMarkers.set(zone.name, marker)
     // on hover: asleep, or why it is awake (the reason reaches the game master's view only)
     const hover = zoneHover(zone)
     if (hover) marker.bindTooltip(escapeHtml(hover), { direction: 'top', offset: [0, -12] })

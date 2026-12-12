@@ -454,3 +454,54 @@ describe('CampaignMap airfield weather (FEAT-CAMPAIGN-SITAC-WEATHER)', () => {
     wrapper.unmount()
   })
 })
+
+// Regression (2026-12-12): `draw()` recreates every marker on each data arrival, and an open popup went with its marker
+describe('CampaignMap keeps an open popup across a redraw', () => {
+  const zone = (name: string, extra: object = {}) => ({ name, kind: 'outpost', lat: 36.5, lon: 36.9, ...extra })
+  const content = (wrapper: ReturnType<typeof mount>) =>
+    wrapper.element.querySelector('.leaflet-popup-content')?.innerHTML ?? ''
+  const open = async (sitac: CampaignSitac) => {
+    const wrapper = mount(CampaignMap, { props: { sitac }, attachTo: document.body })
+    await wrapper.vm.$nextTick()
+    wrapper.find('.leaflet-marker-icon.campaign-icon').element.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await wrapper.vm.$nextTick()
+    return wrapper
+  }
+
+  it('reopens the popup of the same zone, with its new content', async () => {
+    // GIVEN a zone whose popup is open
+    const wrapper = await open({ zones: [zone('Minakh', { garrison: { alive: 3, total: 5 } })] })
+    expect(content(wrapper)).toContain('3')
+
+    // WHEN new data arrives
+    await wrapper.setProps({ sitac: { zones: [zone('Minakh', { garrison: { alive: 1, total: 5 } })] } })
+
+    // THEN the popup is still open and shows the new data
+    expect(wrapper.element.querySelectorAll('.leaflet-popup').length).toBe(1)
+    expect(content(wrapper)).toContain('Minakh')
+    expect(content(wrapper)).toContain('1')
+    expect(content(wrapper)).not.toContain('3 /')
+    wrapper.unmount()
+  })
+
+  it('stays closed when the zone is gone', async () => {
+    const wrapper = await open({ zones: [zone('Minakh')] })
+
+    await wrapper.setProps({ sitac: { zones: [zone('Afrin')] } })
+
+    expect(wrapper.element.querySelectorAll('.leaflet-popup').length).toBe(0)
+    wrapper.unmount()
+  })
+
+  it('does not reopen a popup the user closed', async () => {
+    const wrapper = await open({ zones: [zone('Minakh')] })
+    wrapper.find('.leaflet-popup-close-button').element.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await wrapper.vm.$nextTick()
+    expect(wrapper.element.querySelectorAll('.leaflet-popup').length).toBe(0)
+
+    await wrapper.setProps({ sitac: { zones: [zone('Minakh', { owner: 'blue' })] } })
+
+    expect(wrapper.element.querySelectorAll('.leaflet-popup').length).toBe(0)
+    wrapper.unmount()
+  })
+})
