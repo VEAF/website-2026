@@ -21,9 +21,10 @@ const MM_PER_INCH = 25.4
 const METRES_PER_FOOT = 0.3048
 const METRES_PER_NM = 1852
 
-/** Degrees on three digits, as a pilot reads a wind: 005, 085, 360. */
+/** Degrees on three digits, as a pilot reads a wind: 005, 085, and 360 for a north wind (the bot writes 0). */
 function degrees(value: number): string {
-  return String(Math.round(value)).padStart(3, '0')
+  const rounded = Math.round(value) % 360
+  return String(rounded === 0 ? 360 : rounded).padStart(3, '0')
 }
 
 /** A speed in both units, the one of the distance setting first: knots with the nautical miles. */

@@ -105,6 +105,10 @@ describe('missionWeatherRows', () => {
     expect(rows({ ...MISSION, visibility: 4000 })['Visibilité']).toBe('2.2 NM (4.0 km)')
   })
 
+  it('reads a north wind 360, as pilots say it, though the bot writes 0', () => {
+    expect(rows({ ...MISSION, wind_direction: 0 })['Vent au sol']).toBe('360° vrai / 12 kt (6 m/s)')
+  })
+
   it('says calm for no wind', () => {
     expect(rows({ ...MISSION, wind_speed: 0 })['Vent au sol']).toBe('Calme')
   })
