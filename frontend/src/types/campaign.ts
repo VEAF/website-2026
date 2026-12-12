@@ -170,6 +170,7 @@ export interface CampaignSitac {
   updated?: number
   player_side?: string // the side the players fly, `blue` or `red` (blue when absent)
   zones?: CampaignZone[]
+  weather?: { clouds?: CampaignZoneClouds } // the mission's clouds, base above SEA LEVEL (VMCT), for the weather panel
   connections?: [string, string][]
   convoys?: CampaignConvoy[]
   front?: [LatLon, LatLon][]

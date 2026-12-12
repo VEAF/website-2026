@@ -1,19 +1,25 @@
 <script setup lang="ts">
 // The "Météo" panel (FEAT-CAMPAIGN-SITAC-WEATHER): the mission's weather of the campaign's server, as the bot gives it
-// for the servers page, read when the panel opens. Each airfield's own weather (its ATIS) is in its zone's popup.
+// for the servers page, read when the panel opens;
+// its clouds come from the sitac when it has them (the bot's are empty under a DCS cloud preset). Each airfield's own weather (its ATIS) is in its zone's popup.
 import { computed, onMounted, ref } from 'vue'
 import { getDcsBotServer } from '@/api/servers'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import { missionWeatherRows } from '@/utils/campaignWeather'
 import type { DistanceUnit } from '@/utils/mapTools'
 import type { WeatherInfo } from '@/types/api'
+import type { CampaignZoneClouds } from '@/types/campaign'
 
-const props = defineProps<{ serverName: string | null | undefined; unit: DistanceUnit }>()
+const props = defineProps<{
+  serverName: string | null | undefined
+  unit: DistanceUnit
+  clouds?: CampaignZoneClouds | null // the mission's clouds from the sitac (a DCS preset leaves the bot's empty)
+}>()
 const { t } = useCampaignMessages()
 
 const state = ref<'loading' | 'ready' | 'unavailable'>('loading')
 const weather = ref<WeatherInfo | null>(null)
-const rows = computed(() => (weather.value ? missionWeatherRows(weather.value, props.unit, t) : []))
+const rows = computed(() => (weather.value ? missionWeatherRows(weather.value, props.unit, t, props.clouds) : []))
 
 onMounted(async () => {
   if (!props.serverName) return

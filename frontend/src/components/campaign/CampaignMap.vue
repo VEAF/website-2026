@@ -243,34 +243,26 @@ function applySpeaking() {
   })
 }
 
-// The popup that is open, by a key that survives a redraw (`draw` recreates every marker, and a popup goes with its
-// marker): only the zone markers bind a popup, the other layers carry hover tooltips, which close by themselves
+// The popup that is open, and the zone it belongs to by a key that survives a redraw (`draw` recreates every marker):
+// only the zone markers bind a popup, the other layers carry hover tooltips, which close by themselves.
+// The open popup is never closed and reopened by a redraw (Leaflet would replay its opening animation at every
+// refresh: a blink): `draw` detaches it from the old marker, and binds the same popup to the new marker of its zone.
 let openPopupKey: string | null = null
-// set while `draw` empties the layers: the popups it closes are not the user closing them
-let redrawing = false
+let openPopup: L.Popup | null = null
 const popupMarkers = new Map<string, L.Marker>()
-
-function reopenPopup() {
-  const marker = openPopupKey ? popupMarkers.get(openPopupKey) : undefined
-  // the object is gone, or its layer is switched off: the popup stays closed
-  if (!marker || !map?.hasLayer(groups.zones)) return
-  const popup = marker.getPopup()
-  const autoPan = popup?.options.autoPan
-  // the map must not jump at every refresh because the popup sits near its edge
-  if (popup) popup.options.autoPan = false
-  marker.openPopup()
-  if (popup) popup.options.autoPan = autoPan
-}
 
 function draw() {
   if (!map || !control) return
-  redrawing = true
-  try {
-    drawLayers()
-  } finally {
-    redrawing = false
+  // `unbindPopup` removes the marker's handlers without closing the popup: clearing the layers would close it
+  if (openPopupKey) popupMarkers.get(openPopupKey)?.unbindPopup()
+  drawLayers()
+  // the zone is gone, or its layer is switched off: the popup closes (and stays closed)
+  if (openPopup && (!openPopupKey || !popupMarkers.has(openPopupKey) || !map.hasLayer(groups.zones))) {
+    const popup = openPopup
+    openPopup = null
+    openPopupKey = null
+    popup.close()
   }
-  reopenPopup()
 }
 
 function drawLayers() {
@@ -367,13 +359,28 @@ function drawLayers() {
     const marker = L.marker([zone.lat, zone.lon], {
       icon: icon(KIND_ICONS[zone.kind ?? ''] ?? 'fa-circle', color, zoneLabel(zone), '', asleep),
     })
-      .bindPopup(rows.join('<br>'))
       .on('click', pick)
-      .on('popupopen', () => (openPopupKey = zone.name))
+      .on('popupopen', (e: L.PopupEvent) => {
+        openPopupKey = zone.name
+        openPopup = e.popup
+      })
       .on('popupclose', () => {
-        if (!redrawing && openPopupKey === zone.name) openPopupKey = null
+        if (openPopupKey === zone.name) {
+          openPopupKey = null
+          openPopup = null
+        }
       })
       .addTo(groups.zones)
+    if (openPopup && openPopupKey === zone.name) {
+      // the same popup, on the new marker: only its place and content change, and the map must not pan at a refresh
+      const autoPan = openPopup.options.autoPan
+      openPopup.options.autoPan = false
+      marker.bindPopup(openPopup)
+      openPopup.setLatLng(marker.getLatLng()).setContent(rows.join('<br>'))
+      openPopup.options.autoPan = autoPan
+    } else {
+      marker.bindPopup(rows.join('<br>'))
+    }
     popupMarkers.set(zone.name, marker)
     // on hover: asleep, or why it is awake (the reason reaches the game master's view only)
     const hover = zoneHover(zone)

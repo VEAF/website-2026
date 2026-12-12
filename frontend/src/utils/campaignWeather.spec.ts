@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { airfieldWeatherLines, missionWeatherRows } from '@/utils/campaignWeather'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
-import type { CampaignZoneWeather } from '@/types/campaign'
+import type { CampaignZoneClouds, CampaignZoneWeather } from '@/types/campaign'
 import type { WeatherInfo } from '@/types/api'
 
 const { t } = useCampaignMessages('fr')
@@ -113,8 +113,8 @@ const MISSION: WeatherInfo = {
   dust_visibility: null,
 }
 
-function rows(weather: WeatherInfo, unit: 'nm' | 'km' = 'nm') {
-  return Object.fromEntries(missionWeatherRows(weather, unit, t).map((r) => [r.label, r.value]))
+function rows(weather: WeatherInfo, unit: 'nm' | 'km' = 'nm', clouds?: CampaignZoneClouds | null) {
+  return Object.fromEntries(missionWeatherRows(weather, unit, t, clouds).map((r) => [r.label, r.value]))
 }
 
 describe('missionWeatherRows', () => {
@@ -151,6 +151,35 @@ describe('missionWeatherRows', () => {
     expect(wet['Poussière']).toBe('oui')
     expect(Object.keys(rows(MISSION))).not.toContain('Précipitations')
     expect(Object.keys(rows(MISSION))).not.toContain('Brouillard')
+  })
+
+  // FEAT-CAMPAIGN-SITAC-WEATHER 04: a DCS cloud preset has a density of 0 in the mission, the bot's clouds are empty
+  it("shows the mission's clouds from the sitac, above sea level, when it has them", () => {
+    const preset = { ...MISSION, clouds_base: 0, clouds_density: 0 }
+    expect(rows(preset, 'nm', { coverage: 'BKN', base_ft: 7500 })['Nuages']).toBe(
+      'BKN 7500 ft (niveau de la mer)',
+    )
+  })
+
+  it("prefers the sitac's clouds to the bot's", () => {
+    expect(rows(MISSION, 'nm', { coverage: 'FEW', base_ft: 3000 })['Nuages']).toBe('FEW 3000 ft (niveau de la mer)')
+  })
+
+  it('says CAVOK alone, with no base', () => {
+    expect(rows(MISSION, 'nm', { coverage: 'CAVOK' })['Nuages']).toBe('CAVOK')
+  })
+
+  it("falls back to the bot's clouds when the sitac has none", () => {
+    const bot = rows(MISSION)['Nuages']
+    expect(bot).toContain('8000 ft')
+    expect(rows(MISSION, 'nm', null)['Nuages']).toBe(bot)
+    expect(rows(MISSION, 'nm', {})['Nuages']).toBe(bot)
+  })
+
+  it('says it in English too', () => {
+    const en = useCampaignMessages('en').t
+    const r = missionWeatherRows({ ...MISSION, clouds_density: 0 }, 'nm', en, { coverage: 'OVC', base_ft: 2000 })
+    expect(r.find((x) => x.label === 'Clouds')?.value).toBe('OVC 2000 ft (sea level)')
   })
 
   it('leaves out the clouds when no layer is set, and any figure the bot does not give', () => {

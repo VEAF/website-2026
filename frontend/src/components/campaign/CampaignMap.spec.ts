@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
+import L from 'leaflet'
 import CampaignMap from '@/components/campaign/CampaignMap.vue'
 import type { CampaignSitac } from '@/types/campaign'
 import { PREFS_KEY, readPrefs } from '@/utils/campaignPrefs'
@@ -481,6 +482,47 @@ describe('CampaignMap keeps an open popup across a redraw', () => {
     expect(content(wrapper)).toContain('Minakh')
     expect(content(wrapper)).toContain('1')
     expect(content(wrapper)).not.toContain('3 /')
+    wrapper.unmount()
+  })
+
+  // Regression (2026-12-12, David): closing and reopening the popup replayed Leaflet's opening animation at every refresh
+  it('keeps the very same popup, never closed and reopened, while its zone stays', async () => {
+    const wrapper = await open({ zones: [zone('Minakh', { garrison: { alive: 3, total: 5 } })] })
+    const before = wrapper.element.querySelector('.leaflet-popup')
+    const closed = vi.fn()
+    // a close would remove the popup's element from the map: watch it go
+    const observer = new MutationObserver((records) => {
+      if (records.some((r) => [...r.removedNodes].includes(before as Node))) closed()
+    })
+    observer.observe(before!.parentElement!, { childList: true })
+
+    await wrapper.setProps({ sitac: { zones: [zone('Minakh', { garrison: { alive: 1, total: 5 } })] } })
+    await wrapper.setProps({ sitac: { zones: [zone('Minakh', { garrison: { alive: 2, total: 5 } })] } })
+    await Promise.resolve()
+
+    expect(wrapper.element.querySelector('.leaflet-popup')).toBe(before)
+    expect(closed).not.toHaveBeenCalled()
+    expect(content(wrapper)).toContain('2')
+    observer.disconnect()
+    wrapper.unmount()
+  })
+
+  it('still closes the popup when the user then clicks its close button after a redraw', async () => {
+    const wrapper = await open({ zones: [zone('Minakh')] })
+    await wrapper.setProps({ sitac: { zones: [zone('Minakh', { owner: 'blue' })] } })
+    wrapper.find('.leaflet-popup-close-button').element.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await wrapper.vm.$nextTick()
+    await wrapper.setProps({ sitac: { zones: [zone('Minakh', { owner: 'red' })] } })
+    expect(wrapper.element.querySelectorAll('.leaflet-popup').length).toBe(0)
+    wrapper.unmount()
+  })
+
+  it('does not pan the map at a redraw', async () => {
+    const wrapper = await open({ zones: [zone('Minakh')] })
+    const pan = vi.spyOn(L.Map.prototype, 'panBy')
+    await wrapper.setProps({ sitac: { zones: [zone('Minakh', { owner: 'blue' })] } })
+    expect(pan).not.toHaveBeenCalled()
+    pan.mockRestore()
     wrapper.unmount()
   })
 
