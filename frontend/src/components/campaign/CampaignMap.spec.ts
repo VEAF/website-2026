@@ -273,7 +273,29 @@ describe('CampaignMap sleeping zones (FEAT-CAMPAIGN-SITAC-PARITY 05)', () => {
     expect(wrapper.findAll('[data-asleep="true"]')).toHaveLength(1)
     const dashed = wrapper.findAll('path').filter((p) => p.attributes('stroke-dasharray') === '6, 6')
     expect(dashed).toHaveLength(1)
-    expect(wrapper.find('[data-testid="legend-asleep"]').text()).toContain('Zone endormie')
+    // the explanation lives in the layer control, not in a floating banner over the map
+    const legend = wrapper.find('.leaflet-control-layers [data-testid="legend-asleep"]')
+    expect(legend.exists()).toBe(true)
+    expect(legend.text()).toContain('Zone endormie')
+    expect(legend.find('.fa-moon').exists()).toBe(true)
+    expect(wrapper.findAll('[data-testid="legend-asleep"]')).toHaveLength(1)
+    expect(wrapper.find('.leaflet-control-layers').element.contains(wrapper.find('.campaign-map').element)).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('follows the data: the legend appears when a zone falls asleep and goes when none does', async () => {
+    const wrapper = mount(CampaignMap, {
+      props: { sitac: { zones: [{ name: 'Afrin', lat: 36.6, lon: 36.8, awake: true }] } },
+      attachTo: document.body,
+    })
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('[data-testid="legend-asleep"]').exists()).toBe(false)
+
+    await wrapper.setProps({ sitac: ZONES })
+    expect(wrapper.find('.leaflet-control-layers [data-testid="legend-asleep"]').exists()).toBe(true)
+
+    await wrapper.setProps({ sitac: { zones: [{ name: 'Afrin', lat: 36.6, lon: 36.8, awake: true }] } })
+    expect(wrapper.find('[data-testid="legend-asleep"]').exists()).toBe(false)
     wrapper.unmount()
   })
 
