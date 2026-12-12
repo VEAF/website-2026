@@ -89,6 +89,28 @@ const QuietLayers = L.Control.Layers.extend({
   overlays: L.Control.LayersObject,
   options?: L.Control.LayersOptions,
 ) => L.Control.Layers
+// The line of the control that explains a sleeping zone (dashed border, moon): there only while a zone sleeps. It sits
+// in the control's own panel, after the lists Leaflet rebuilds, so it survives their redraw.
+let legend: HTMLElement | null = null
+function drawLegend() {
+  if (!control) return
+  if (!sleeping.value) {
+    legend?.remove()
+    legend = null
+    return
+  }
+  if (!legend) {
+    const panel = control.getContainer()?.querySelector('.leaflet-control-layers-list')
+    if (!panel) return
+    legend = document.createElement('div')
+    legend.className = 'campaign-legend-asleep'
+    legend.dataset.testid = 'legend-asleep'
+    panel.appendChild(legend)
+  }
+  const moon = document.createElement('i')
+  moon.className = 'fa-solid fa-moon mr-1 text-indigo-500'
+  legend.replaceChildren(moon, document.createTextNode(t('legendAsleep')))
+}
 let buildControl: () => void = () => {}
 // the overlays the control offers now: Leaflet rebuilds the whole list at each add or remove, so only a change is sent
 const inControl = new Set<string>()
@@ -122,7 +144,7 @@ interface Selection {
   radio: MapRadioTarget | null
 }
 const selected = ref<Selection | null>(null)
-// a zone of the map is asleep: the legend says what its dashed border and its moon mean
+// a zone of the map is asleep: the layer control's legend line says what its dashed border and its moon mean
 const sleeping = ref(false)
 const copiedField = ref<'coords' | 'mgrs' | null>(null)
 let copiedTimer: ReturnType<typeof setTimeout> | null = null
@@ -225,6 +247,7 @@ function draw() {
   if (!map || !control) return
   const model = buildMapModel(props.sitac)
   sleeping.value = model.zones.some((z) => z.awake === false)
+  drawLegend()
 
   for (const group of Object.values(groups)) group.clearLayers()
 
@@ -598,6 +621,8 @@ onMounted(() => {
     // the overlays in the order of LAYERS, whichever came last (the base maps keep theirs: all equal here)
     const rank = (layer: L.Layer) => LAYERS.findIndex((name) => groups[name] === layer)
     control = new QuietLayers(bases, {}, { sortLayers: true, sortFunction: (a, b) => rank(a) - rank(b) }).addTo(map)
+    legend = null
+    drawLegend()
   }
   buildControl()
 
@@ -675,13 +700,6 @@ onBeforeUnmount(() => {
   >
     <div ref="container" class="campaign-map" :data-label-level="level"></div>
     <div
-      v-if="sleeping"
-      class="pointer-events-none absolute bottom-7 right-3 z-[1000] rounded bg-white/90 px-2 py-1 text-xs text-gray-700 shadow"
-      data-testid="legend-asleep"
-    >
-      <i class="fa-solid fa-moon mr-1 text-indigo-500"></i>{{ t('legendAsleep') }}
-    </div>
-    <div
       v-if="selected"
       class="absolute left-3 bottom-3 z-[1000] w-72 rounded-lg bg-white shadow-lg p-3 text-sm"
       data-testid="coordinate-panel"
@@ -738,6 +756,14 @@ onBeforeUnmount(() => {
   filter: drop-shadow(0 0 1.5px #000) drop-shadow(0 0 1.5px #000);
 }
 /* beats Leaflet's `.leaflet-grab` (the hand) on the container */
+.campaign-legend-asleep {
+  max-width: 14rem;
+  margin-top: 0.4rem;
+  padding-top: 0.4rem;
+  border-top: 1px solid #ddd;
+  font-size: 0.75rem;
+  color: #4b5563;
+}
 .campaign-map-tool > .campaign-map {
   cursor: crosshair;
 }
