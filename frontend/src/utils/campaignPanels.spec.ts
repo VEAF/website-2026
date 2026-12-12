@@ -89,6 +89,6 @@ describe('panelsFor', () => {
   })
 
   it('always gives the panels every view can fill', () => {
-    expect(panelsFor('public', {})).toEqual(['objectives', 'missions', 'pilots', 'ejected', 'markpoints', 'tables'])
+    expect(panelsFor('public', {})).toEqual(['objectives', 'missions', 'pilots', 'ejected', 'markpoints', 'weather', 'tables'])
   })
 })

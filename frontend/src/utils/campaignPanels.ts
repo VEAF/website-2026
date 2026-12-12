@@ -2,7 +2,8 @@
 // A panel the view's data cannot fill is not offered at all (no empty shell for a visitor).
 import type { CampaignSitac, CampaignView } from '@/types/campaign'
 
-export const PANELS = ['objectives', 'missions', 'pilots', 'ejected', 'supply', 'markpoints', 'tables'] as const
+// `weather`: the mission's weather of the campaign's server, for every view (the weather is no secret)
+export const PANELS = ['objectives', 'missions', 'pilots', 'ejected', 'supply', 'markpoints', 'weather', 'tables'] as const
 export type PanelId = (typeof PANELS)[number]
 
 export const PANEL_ICONS: Record<PanelId, string> = {
@@ -12,6 +13,7 @@ export const PANEL_ICONS: Record<PanelId, string> = {
   ejected: 'fa-parachute-box',
   supply: 'fa-truck-ramp-box',
   markpoints: 'fa-location-pin',
+  weather: 'fa-cloud-sun',
   tables: 'fa-table',
 }
 

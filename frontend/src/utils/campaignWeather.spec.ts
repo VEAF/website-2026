@@ -1,0 +1,129 @@
+// The weather of the campaign map (FEAT-CAMPAIGN-SITAC-WEATHER): an airfield's lines in its zone's popup, from the
+// `weather` VMCT writes in the zone, and the mission's weather in the "Météo" panel, from the bot's server answer.
+import { describe, expect, it } from 'vitest'
+import { airfieldWeatherLines, missionWeatherRows } from '@/utils/campaignWeather'
+import { useCampaignMessages } from '@/composables/useCampaignMessages'
+import type { CampaignZoneWeather } from '@/types/campaign'
+import type { WeatherInfo } from '@/types/api'
+
+const { t } = useCampaignMessages('fr')
+
+// what VMCT writes, already rounded the way the ATIS prints it
+const AIRFIELD: CampaignZoneWeather = {
+  qnh_hpa: 1016,
+  qnh_inhg: 30,
+  qfe_hpa: 1003,
+  qfe_inhg: 29.62,
+  temperature_c: 15,
+  wind_from_true: 90,
+  wind_from_mag: 85,
+  wind_kt: 15,
+  wind_mps: 8,
+  calm: false,
+}
+
+describe('airfieldWeatherLines', () => {
+  it('gives the wind as the ATIS does: magnetic, where it blows from, knots first with the nautical miles', () => {
+    // GIVEN the distances in nautical miles WHEN the lines are built
+    const lines = airfieldWeatherLines(AIRFIELD, 'nm', t)
+
+    // THEN
+    expect(lines).toEqual([
+      'Vent 085°M / 15 kt (8 m/s)',
+      'QNH 1016 hPa / 30.00 inHg',
+      'QFE 1003 hPa / 29.62 inHg',
+      'Température 15 °C',
+    ])
+  })
+
+  it('puts the metres per second first with the kilometres', () => {
+    expect(airfieldWeatherLines(AIRFIELD, 'km', t)[0]).toBe('Vent 085°M / 8 m/s (15 kt)')
+  })
+
+  it('says calm when the ATIS does', () => {
+    expect(airfieldWeatherLines({ ...AIRFIELD, calm: true, wind_kt: 1, wind_mps: 0 }, 'nm', t)[0]).toBe('Vent calme')
+  })
+
+  it('pads a wind from the north-east to three digits, and keeps 360 for a north wind', () => {
+    expect(airfieldWeatherLines({ ...AIRFIELD, wind_from_mag: 5 }, 'nm', t)[0]).toBe('Vent 005°M / 15 kt (8 m/s)')
+    expect(airfieldWeatherLines({ ...AIRFIELD, wind_from_mag: 360 }, 'nm', t)[0]).toBe('Vent 360°M / 15 kt (8 m/s)')
+  })
+
+  it('leaves out a figure the block does not carry', () => {
+    expect(airfieldWeatherLines({ qnh_hpa: 1016, qnh_inhg: 30 }, 'nm', t)).toEqual(['QNH 1016 hPa / 30.00 inHg'])
+    expect(airfieldWeatherLines({}, 'nm', t)).toEqual([])
+  })
+
+  it('speaks English when the page does', () => {
+    const en = useCampaignMessages('en').t
+    expect(airfieldWeatherLines(AIRFIELD, 'nm', en)).toEqual([
+      'Wind 085°M / 15 kt (8 m/s)',
+      'QNH 1016 hPa / 30.00 inHg',
+      'QFE 1003 hPa / 29.62 inHg',
+      'Temperature 15 °C',
+    ])
+  })
+})
+
+// what the bot's REST API answers for a server (`plugins/restapi`): wind FROM in degrees true and in whole knots,
+// the cloud base in feet, the QNH in mmHg, the visibility in metres (10 000 at most)
+const MISSION: WeatherInfo = {
+  temperature: 18,
+  wind_speed: 12,
+  wind_direction: 270,
+  pressure: 760,
+  visibility: 10000,
+  clouds_base: 8000,
+  clouds_density: 4,
+  precipitation: 0,
+  fog_enabled: false,
+  fog_visibility: null,
+  dust_enabled: false,
+  dust_visibility: null,
+}
+
+function rows(weather: WeatherInfo, unit: 'nm' | 'km' = 'nm') {
+  return Object.fromEntries(missionWeatherRows(weather, unit, t).map((r) => [r.label, r.value]))
+}
+
+describe('missionWeatherRows', () => {
+  it('reads the bot as it writes: the wind where it blows from, in knots; the QNH in mmHg', () => {
+    expect(rows(MISSION)).toEqual({
+      'Vent au sol': '270° vrai / 12 kt (6 m/s)',
+      QNH: '1013 hPa / 29.92 inHg',
+      'Température au niveau de la mer': '18 °C',
+      Nuages: 'base 8000 ft (2438 m), densité 4/10',
+      Visibilité: '10 km ou plus',
+    })
+  })
+
+  it('puts the metric units first with the kilometres', () => {
+    const metric = rows({ ...MISSION, visibility: 4000 }, 'km')
+    expect(metric['Vent au sol']).toBe('270° vrai / 6 m/s (12 kt)')
+    expect(metric.Nuages).toBe('base 2438 m (8000 ft), densité 4/10')
+    expect(metric['Visibilité']).toBe('4.0 km (2.2 NM)')
+    expect(rows({ ...MISSION, visibility: 4000 })['Visibilité']).toBe('2.2 NM (4.0 km)')
+  })
+
+  it('reads a north wind 360, as pilots say it, though the bot writes 0', () => {
+    expect(rows({ ...MISSION, wind_direction: 0 })['Vent au sol']).toBe('360° vrai / 12 kt (6 m/s)')
+  })
+
+  it('says calm for no wind', () => {
+    expect(rows({ ...MISSION, wind_speed: 0 })['Vent au sol']).toBe('Calme')
+  })
+
+  it('shows the precipitation, the fog and the dust only when they are on', () => {
+    const wet = rows({ ...MISSION, precipitation: 2, fog_enabled: true, dust_enabled: true })
+    expect(wet['Précipitations']).toBe('orage')
+    expect(wet['Brouillard']).toBe('oui')
+    expect(wet['Poussière']).toBe('oui')
+    expect(Object.keys(rows(MISSION))).not.toContain('Précipitations')
+    expect(Object.keys(rows(MISSION))).not.toContain('Brouillard')
+  })
+
+  it('leaves out the clouds when no layer is set, and any figure the bot does not give', () => {
+    const bare = rows({ ...MISSION, clouds_base: 0, clouds_density: 0, temperature: null, pressure: null })
+    expect(bare).toEqual({ 'Vent au sol': '270° vrai / 12 kt (6 m/s)', Visibilité: '10 km ou plus' })
+  })
+})
