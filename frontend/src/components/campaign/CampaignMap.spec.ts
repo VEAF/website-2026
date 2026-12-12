@@ -378,3 +378,57 @@ describe('CampaignMap pilot who talks on the radio (#270)', () => {
     wrapper.unmount()
   })
 })
+
+describe('CampaignMap airfield weather (FEAT-CAMPAIGN-SITAC-WEATHER)', () => {
+  const WEATHER = {
+    qnh_hpa: 1016,
+    qnh_inhg: 30,
+    qfe_hpa: 1003,
+    qfe_inhg: 29.62,
+    temperature_c: 15,
+    wind_from_true: 90,
+    wind_from_mag: 85,
+    wind_kt: 15,
+    wind_mps: 8,
+    calm: false,
+  }
+  const popup = async (sitac: CampaignSitac, unit: 'nm' | 'km' = 'nm') => {
+    const wrapper = mount(CampaignMap, { props: { sitac, unit }, attachTo: document.body })
+    await wrapper.vm.$nextTick()
+    wrapper.find('.leaflet-marker-icon.campaign-icon').element.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await wrapper.vm.$nextTick()
+    const text = wrapper.element.querySelector('.leaflet-popup-content')?.innerHTML ?? ''
+    return { wrapper, text }
+  }
+
+  it("shows an airfield's wind, QNH, QFE and temperature in its popup", async () => {
+    const { wrapper, text } = await popup({
+      zones: [{ name: 'Minakh', kind: 'airfield', lat: 36.5, lon: 36.9, weather: WEATHER }],
+    })
+    expect(text).toContain('Vent 085°M / 15 kt (8 m/s)')
+    expect(text).toContain('QNH 1016 hPa / 30.00 inHg')
+    expect(text).toContain('QFE 1003 hPa / 29.62 inHg')
+    expect(text).toContain('Température 15 °C')
+    wrapper.unmount()
+  })
+
+  it('shows no weather for a zone that carries none', async () => {
+    const { wrapper, text } = await popup({ zones: [{ name: 'Afrin', kind: 'outpost', lat: 36.6, lon: 36.8 }] })
+    expect(text).toContain('Afrin')
+    expect(text).not.toContain('QNH')
+    wrapper.unmount()
+  })
+
+  it('follows the distance setting for the wind speed, also once the map is drawn', async () => {
+    const { wrapper } = await popup({
+      zones: [{ name: 'Minakh', kind: 'airfield', lat: 36.5, lon: 36.9, weather: WEATHER }],
+    })
+    await wrapper.setProps({ unit: 'km' })
+    wrapper.find('.leaflet-marker-icon.campaign-icon').element.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await wrapper.vm.$nextTick()
+    expect(wrapper.element.querySelector('.leaflet-popup-content')?.innerHTML ?? '').toContain(
+      'Vent 085°M / 8 m/s (15 kt)',
+    )
+    wrapper.unmount()
+  })
+})

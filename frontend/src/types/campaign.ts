@@ -29,6 +29,23 @@ export interface CampaignZone {
   capture?: { side?: string; seconds?: number }
   garrison?: { alive?: number; total?: number }
   structures?: { standing?: number; total?: number }
+  weather?: CampaignZoneWeather // an airfield's weather, as its ATIS gives it (VMCT)
+}
+
+// An airfield's weather (VMCT, `veafWeather.sitacWeather`), rounded the way the ATIS prints it: the surface wind
+// 10 m above the ground, where it blows FROM, in degrees true and magnetic; QNH (at sea level) and QFE (on the
+// ground) in whole hPa and in inHg to two decimals; the temperature in whole °C, read at sea level like the ATIS's.
+export interface CampaignZoneWeather {
+  qnh_hpa?: number
+  qnh_inhg?: number
+  qfe_hpa?: number
+  qfe_inhg?: number
+  temperature_c?: number
+  wind_from_true?: number
+  wind_from_mag?: number
+  wind_kt?: number
+  wind_mps?: number
+  calm?: boolean // the ATIS says "calm": 0.5 m/s or less
 }
 
 export interface CampaignConvoy {

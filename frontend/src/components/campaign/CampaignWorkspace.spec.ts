@@ -9,9 +9,14 @@ import { buildMapModel } from '@/utils/campaign'
 import { MARKPOINTS_KEY, PREFS_KEY } from '@/utils/campaignPrefs'
 import type { CampaignData, CampaignSitac, LatLon } from '@/types/campaign'
 import realFull from '@/utils/fixtures/northern-syria-full.json'
+import { getDcsBotServer } from '@/api/servers'
 
 // the radio tool shows for the users the radio is open to: none here
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canSendRadio: false }) }))
+// the weather panel reads the server's weather from the bot
+vi.mock('@/api/servers', () => ({
+  getDcsBotServer: vi.fn(async () => ({ server: { weather: { wind_speed: 12, wind_direction: 270, pressure: 760 } } })),
+}))
 
 // Node's own (empty) `localStorage` global shadows the DOM one here: a plain in-memory one instead
 const store = new Map<string, string>()
@@ -133,6 +138,14 @@ describe('CampaignWorkspace', () => {
 
     await wrapper.find('[data-testid="rail-objectives"]').trigger('click')
     expect(wrapper.find('aside').exists()).toBe(false)
+  })
+
+  it("offers every view the weather panel, which reads the campaign's server", async () => {
+    wrapper = await mountWorkspace({ ...DATA, view: 'public' } as CampaignData)
+    await wrapper.find('[data-testid="rail-weather"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="drawer-weather"]').text()).toContain('270° vrai / 12 kt (6 m/s)')
+    expect(vi.mocked(getDcsBotServer)).toHaveBeenCalledWith(DATA.server_name)
   })
 
   it('gives a public view no supply panel, and a game master one', async () => {

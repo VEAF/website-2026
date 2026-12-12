@@ -18,6 +18,7 @@ import EjectedPanel from './panels/EjectedPanel.vue'
 import SupplyPanel from './panels/SupplyPanel.vue'
 import MarkpointsPanel from './panels/MarkpointsPanel.vue'
 import TablesPanel from './panels/TablesPanel.vue'
+import WeatherPanel from './panels/WeatherPanel.vue'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import { useSharedLiveRadio } from '@/composables/useSharedLiveRadio'
 import { useToast } from '@/composables/useToast'
@@ -370,6 +371,7 @@ const sides = computed(() =>
                 @focus="focus"
                 @add-tool="pickTool('markpoint')"
               />
+              <WeatherPanel v-else-if="shown === 'weather'" :server-name="data.server_name" :unit="settings.unit" />
               <TablesPanel v-else-if="shown === 'tables'" :sitac="sitac" :model="model" @focus="focus" />
             </div>
           </aside>

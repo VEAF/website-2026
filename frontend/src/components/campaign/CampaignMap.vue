@@ -30,6 +30,7 @@ import { readPrefs, writePrefs, type Markpoint } from '@/utils/campaignPrefs'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import type { MapRadioTarget } from '@/utils/radioShortcut'
 import { speakingPlayers, type Speaker } from '@/utils/campaignSpeaking'
+import { airfieldWeatherLines } from '@/utils/campaignWeather'
 
 // `fullscreen`: the map fills its parent (the workspace) instead of a fixed height. The tools: `tool` turns a click on the map into a
 // ruler point or a markpoint (`mapClick`), `rulerPoints` and `markpoints` are drawn, `coordFormat` and `unit`
@@ -307,6 +308,8 @@ function draw() {
         ),
       )
     if (asleep) rows.push(escapeHtml(t('asleep')))
+    // an airfield's weather, as its ATIS gives it (VMCT writes it in airfield zones only)
+    if (zone.weather) rows.push(...airfieldWeatherLines(zone.weather, props.unit, t).map(escapeHtml))
     const marker = L.marker([zone.lat, zone.lon], {
       icon: icon(KIND_ICONS[zone.kind ?? ''] ?? 'fa-circle', color, zoneLabel(zone), '', asleep),
     })
@@ -631,6 +634,8 @@ onMounted(() => {
 })
 
 watch(() => props.sitac, draw)
+// the popups write the wind speed in the unit of the distance setting
+watch(() => props.unit, draw)
 watch(() => props.speakers, applySpeaking, { deep: true })
 watch(locale, () => {
   buildControl()
