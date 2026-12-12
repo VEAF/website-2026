@@ -309,3 +309,21 @@ describe('CampaignMap sleeping zones (FEAT-CAMPAIGN-SITAC-PARITY 05)', () => {
 function marker_out(icons: ReturnType<ReturnType<typeof mount>['findAll']>, name: string) {
   icons.find((i) => i.text().includes(name))!.element.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
 }
+
+describe('CampaignMap zone label (FEAT-CAMPAIGN-SITAC-ZONE-WAYPOINT 01)', () => {
+  const labels = async (zones: object[]) => {
+    const wrapper = mount(CampaignMap, { props: { sitac: { zones } }, attachTo: document.body })
+    await wrapper.vm.$nextTick()
+    const texts = wrapper.findAll('.leaflet-marker-icon.campaign-icon .campaign-label').map((l) => l.text())
+    wrapper.unmount()
+    return texts
+  }
+
+  it('puts the waypoint number before the name when the zone has one', async () => {
+    expect(await labels([{ name: 'Minakh', waypoint: 2, lat: 36.5, lon: 36.9 }])).toEqual(['WP2 - Minakh'])
+  })
+
+  it('keeps the name alone when the zone has no waypoint', async () => {
+    expect(await labels([{ name: 'Afrin', lat: 36.6, lon: 36.8 }])).toEqual(['Afrin'])
+  })
+})

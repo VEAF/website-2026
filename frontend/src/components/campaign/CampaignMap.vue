@@ -226,6 +226,10 @@ function draw() {
     )
   })
 
+  // « WP2 - Minakh »: the waypoint of the pilots' flight plan before the name, the name alone without one
+  const zoneLabel = (zone: { name: string; waypoint?: number | null }) =>
+    zone.waypoint != null ? t('zoneLabel', { n: zone.waypoint, name: zone.name }) : zone.name
+
   model.zones.forEach((zone) => {
     const color = sideColor(zone.owner)
     const asleep = zone.awake === false
@@ -279,7 +283,7 @@ function draw() {
       )
     if (asleep) rows.push(escapeHtml(t('asleep')))
     const marker = L.marker([zone.lat, zone.lon], {
-      icon: icon(KIND_ICONS[zone.kind ?? ''] ?? 'fa-circle', color, zone.name, '', asleep),
+      icon: icon(KIND_ICONS[zone.kind ?? ''] ?? 'fa-circle', color, zoneLabel(zone), '', asleep),
     })
       .bindPopup(rows.join('<br>'))
       .on('click', pick)
