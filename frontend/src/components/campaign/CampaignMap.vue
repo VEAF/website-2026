@@ -29,6 +29,7 @@ import {
 import { readPrefs, writePrefs, type Markpoint } from '@/utils/campaignPrefs'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import type { MapRadioTarget } from '@/utils/radioShortcut'
+import { speakingPlayers, type Speaker } from '@/utils/campaignSpeaking'
 
 // `fullscreen`: the map fills its parent (the workspace) instead of a fixed height. The tools: `tool` turns a click on the map into a
 // ruler point or a markpoint (`mapClick`), `rulerPoints` and `markpoints` are drawn, `coordFormat` and `unit`
@@ -44,8 +45,18 @@ const props = withDefaults(
     coordFormat?: CoordFormat
     unit?: DistanceUnit
     radioReady?: boolean
+    // who is talking on the live radio's radios now (#270): their pilot's marker is highlighted
+    speakers?: Speaker[]
   }>(),
-  { tool: null, rulerPoints: () => [], markpoints: () => [], coordFormat: 'dms', unit: 'nm', radioReady: false },
+  {
+    tool: null,
+    rulerPoints: () => [],
+    markpoints: () => [],
+    coordFormat: 'dms',
+    unit: 'nm',
+    radioReady: false,
+    speakers: () => [],
+  },
 )
 
 const emit = defineEmits<{
@@ -169,16 +180,18 @@ function escapeHtml(value: unknown): string {
 
 // `label` shows from the middle zoom on, `detail` (a player's aircraft) up close only: see `labelLevel`.
 // `faClass` is a Font Awesome class, or an inline `<svg>` for a glyph Font Awesome has not (`unitGlyph`).
-function icon(faClass: string, color: string, label = '', detail = '', asleep = false): L.DivIcon {
+function icon(faClass: string, color: string, label = '', detail = '', asleep = false, mic = false): L.DivIcon {
   const more = detail ? `<span class="campaign-label-detail"> · ${escapeHtml(detail)}</span>` : ''
   const text = label ? `<span class="campaign-label">${escapeHtml(label)}${more}</span>` : ''
   // a sleeping zone wears a small moon on its icon, seen without a click (FEAT-CAMPAIGN-SITAC-PARITY 05)
+  // a pilot's microphone, shown by CSS while he talks on the radio (#270)
+  const micBadge = mic ? '<i class="fa-solid fa-microphone campaign-mic-badge"></i>' : ''
   const moon = asleep ? '<i class="fa-solid fa-moon campaign-sleep-badge" data-asleep="true"></i>' : ''
   return L.divIcon({
     className: 'campaign-icon',
     html: faClass.startsWith('<svg')
-      ? `<span style="color:${color}">${faClass}</span>${moon}${text}`
-      : `<i class="fa-solid ${faClass}" style="color:${color}"></i>${moon}${text}`,
+      ? `<span style="color:${color}">${faClass}</span>${moon}${micBadge}${text}`
+      : `<i class="fa-solid ${faClass}" style="color:${color}"></i>${moon}${micBadge}${text}`,
     iconSize: [28, 28],
     iconAnchor: [14, 14],
   })
@@ -193,6 +206,18 @@ function zoneHover(zone: { name: string; awake?: boolean; wake_reason?: string }
   if (zone.awake === false) return `${zone.name} · ${t('asleep')}`
   if (zone.wake_reason) return `${zone.name} · ${t(`wake.${zone.wake_reason}`, {}, t('wakeOther', { reason: zone.wake_reason }))}`
   return ''
+}
+
+// the markers of the pilots by name, to light the one who talks without redrawing the map every 400 ms
+const playerMarkers = new Map<string, L.Marker>()
+function applySpeaking() {
+  const talking = speakingPlayers([...playerMarkers.keys()], props.speakers)
+  playerMarkers.forEach((marker, name) => {
+    const el = marker.getElement()
+    if (!el) return
+    el.classList.toggle('campaign-speaking', talking.has(name))
+    el.classList.toggle('campaign-speaking-guard', talking.get(name) === true)
+  })
 }
 
 function draw() {
@@ -225,6 +250,10 @@ function draw() {
       groups.connections,
     )
   })
+
+  // « WP2 - Minakh »: the waypoint of the pilots' flight plan before the name, the name alone without one
+  const zoneLabel = (zone: { name: string; waypoint?: number | null }) =>
+    zone.waypoint != null ? t('zoneLabel', { n: zone.waypoint, name: zone.name }) : zone.name
 
   model.zones.forEach((zone) => {
     const color = sideColor(zone.owner)
@@ -279,7 +308,7 @@ function draw() {
       )
     if (asleep) rows.push(escapeHtml(t('asleep')))
     const marker = L.marker([zone.lat, zone.lon], {
-      icon: icon(KIND_ICONS[zone.kind ?? ''] ?? 'fa-circle', color, zone.name, '', asleep),
+      icon: icon(KIND_ICONS[zone.kind ?? ''] ?? 'fa-circle', color, zoneLabel(zone), '', asleep),
     })
       .bindPopup(rows.join('<br>'))
       .on('click', pick)
@@ -396,8 +425,9 @@ function draw() {
       .addTo(groups.support)
   })
 
-  model.players.forEach((p) =>
-    L.marker(p.pos, { icon: icon('fa-plane', p.color, p.name, p.unit) })
+  playerMarkers.clear()
+  model.players.forEach((p) => {
+    const marker = L.marker(p.pos, { icon: icon('fa-plane', p.color, p.name, p.unit, false, true) })
       .bindTooltip([escapeHtml(p.name), escapeHtml(p.unit), escapeHtml(feet(p.altitude))].filter(Boolean).join('<br>'))
       .on('click', () =>
         select(p.name, [p.unit, p.unitName].filter(Boolean).join(' · '), p.pos[0], p.pos[1], undefined, {
@@ -407,8 +437,12 @@ function draw() {
           side: p.side,
         }),
       )
-      .addTo(groups.players),
-  )
+      // the icon only exists once the marker is on the map (and again when its layer is switched on)
+      .on('add', applySpeaking)
+      .addTo(groups.players)
+    playerMarkers.set(p.name, marker)
+  })
+  applySpeaking()
 
   model.ejected.forEach((p) =>
     L.marker(p.pos, { icon: icon('fa-parachute-box', '#f59e0b', p.name) })
@@ -597,6 +631,7 @@ onMounted(() => {
 })
 
 watch(() => props.sitac, draw)
+watch(() => props.speakers, applySpeaking, { deep: true })
 watch(locale, () => {
   buildControl()
   draw()
@@ -754,6 +789,43 @@ onBeforeUnmount(() => {
 .campaign-ruler-label > span {
   display: inline-block;
   transform: translate(-50%, -150%);
+}
+.campaign-mic-badge {
+  display: none;
+  position: absolute;
+  top: -6px;
+  left: -6px;
+  font-size: 10px;
+  color: #fff;
+  background: #16a34a;
+  border-radius: 9999px;
+  padding: 2px 3px;
+}
+.campaign-speaking .campaign-mic-badge {
+  display: block;
+}
+.campaign-speaking.campaign-speaking-guard .campaign-mic-badge {
+  background: #dc2626;
+}
+/* a green halo while the pilot talks on the radio, red on the guard (the colours of the radio panel) */
+.campaign-speaking > i,
+.campaign-speaking > span:first-child {
+  border-radius: 9999px;
+  animation: campaign-speaking-pulse 0.8s ease-in-out infinite;
+  --speaking: 34, 197, 94;
+}
+.campaign-speaking-guard > i,
+.campaign-speaking-guard > span:first-child {
+  --speaking: 220, 38, 38;
+}
+@keyframes campaign-speaking-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 2px rgba(var(--speaking), 0.9), 0 0 6px 4px rgba(var(--speaking), 0.5);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(var(--speaking), 0.6), 0 0 12px 8px rgba(var(--speaking), 0.3);
+  }
 }
 .campaign-icon .campaign-label {
   display: block;

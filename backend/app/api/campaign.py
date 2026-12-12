@@ -4,6 +4,7 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_user_if_token, require_admin
@@ -127,13 +128,20 @@ async def create_mapping(
     if data.role not in MAPPABLE_ROLES:
         raise HTTPException(status_code=422, detail=f"Role must be one of {', '.join(MAPPABLE_ROLES)}")
     existing = await db.execute(
-        select(DiscordRoleMapping).where(DiscordRoleMapping.discord_role_id == data.discord_role_id)
+        select(DiscordRoleMapping).where(
+            DiscordRoleMapping.discord_role_id == data.discord_role_id, DiscordRoleMapping.role == data.role
+        )
     )
     if existing.scalar_one_or_none():
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This Discord role is already mapped")
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This Discord role already gives this role")
     mapping = DiscordRoleMapping(discord_role_id=data.discord_role_id, label=data.label.strip(), role=data.role)
     db.add(mapping)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        # a concurrent request inserted the same pair between the check and the insert
+        await db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This Discord role already gives this role")
     await db.refresh(mapping)
     return mapping
 

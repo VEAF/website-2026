@@ -39,12 +39,12 @@ async function load() {
 async function add() {
   try {
     await createDiscordRoleMapping({ ...form.value, discord_role_id: form.value.discord_role_id.trim() })
-    form.value.discord_role_id = ''
+    // the id stays: a second website role for the same Discord role is one click away
     form.value.label = ''
     await load()
     toast.success('Correspondance ajoutée')
   } catch (e: any) {
-    toast.error(e?.response?.status === 409 ? 'Ce rôle Discord est déjà associé' : "Impossible d'ajouter la correspondance")
+    toast.error(e?.response?.status === 409 ? 'Ce rôle Discord donne déjà ce rôle' : "Impossible d'ajouter la correspondance")
   }
 }
 

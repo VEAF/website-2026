@@ -309,3 +309,72 @@ describe('CampaignMap sleeping zones (FEAT-CAMPAIGN-SITAC-PARITY 05)', () => {
 function marker_out(icons: ReturnType<ReturnType<typeof mount>['findAll']>, name: string) {
   icons.find((i) => i.text().includes(name))!.element.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
 }
+
+describe('CampaignMap zone label (FEAT-CAMPAIGN-SITAC-ZONE-WAYPOINT 01)', () => {
+  const labels = async (zones: NonNullable<CampaignSitac['zones']>) => {
+    const wrapper = mount(CampaignMap, { props: { sitac: { zones } }, attachTo: document.body })
+    await wrapper.vm.$nextTick()
+    const texts = wrapper.findAll('.leaflet-marker-icon.campaign-icon .campaign-label').map((l) => l.text())
+    wrapper.unmount()
+    return texts
+  }
+
+  it('puts the waypoint number before the name when the zone has one', async () => {
+    expect(await labels([{ name: 'Minakh', waypoint: 2, lat: 36.5, lon: 36.9 }])).toEqual(['WP2 - Minakh'])
+  })
+
+  it('keeps the name alone when the zone has no waypoint', async () => {
+    expect(await labels([{ name: 'Afrin', lat: 36.6, lon: 36.8 }])).toEqual(['Afrin'])
+  })
+})
+
+describe('CampaignMap pilot who talks on the radio (#270)', () => {
+  const PLAYERS = {
+    zones: [{ name: 'Minakh', lat: 36.5, lon: 36.9 }],
+    players: [
+      { playerName: 'Zip', coalition: 'blue', unitType: 'A-10C_2', latitude: 36.5, longitude: 36.9 },
+      { playerName: 'Rico', coalition: 'blue', unitType: 'F-16C', latitude: 36.6, longitude: 36.8 },
+    ],
+  }
+  const pilotIcon = (wrapper: ReturnType<typeof mount>, name: string) =>
+    wrapper.findAll('.leaflet-marker-icon.campaign-icon').find((i) => i.find('.campaign-label').text().startsWith(`${name} ·`))!
+
+  it('highlights the pilot while he talks, in red on the guard, and back to normal when he stops', async () => {
+    const wrapper = mount(CampaignMap, { props: { sitac: PLAYERS, speakers: [] }, attachTo: document.body })
+    await wrapper.vm.$nextTick()
+    expect(pilotIcon(wrapper, 'Zip').classes()).not.toContain('campaign-speaking')
+
+    // WHEN a radio hears Zip (the name's case and edge spaces differ)
+    await wrapper.setProps({ speakers: [{ name: ' zip ', guard: false }] })
+
+    // THEN only Zip is highlighted, in green
+    expect(pilotIcon(wrapper, 'Zip').classes()).toContain('campaign-speaking')
+    expect(pilotIcon(wrapper, 'Zip').classes()).not.toContain('campaign-speaking-guard')
+    expect(pilotIcon(wrapper, 'Rico').classes()).not.toContain('campaign-speaking')
+
+    // WHEN he is heard on the guard
+    await wrapper.setProps({ speakers: [{ name: 'Zip', guard: true }] })
+    expect(pilotIcon(wrapper, 'Zip').classes()).toContain('campaign-speaking-guard')
+
+    // WHEN the radio stops showing a speaker (the live radio clears it after SPEAKING_MS)
+    await wrapper.setProps({ speakers: [] })
+    expect(pilotIcon(wrapper, 'Zip').classes()).not.toContain('campaign-speaking')
+    expect(pilotIcon(wrapper, 'Zip').classes()).not.toContain('campaign-speaking-guard')
+    wrapper.unmount()
+  })
+
+  it('keeps the highlight when the data refreshes, and ignores a speaker who is not on the map', async () => {
+    const wrapper = mount(CampaignMap, {
+      props: { sitac: PLAYERS, speakers: [{ name: 'Zip', guard: false }, { name: 'Controller', guard: false }] },
+      attachTo: document.body,
+    })
+    await wrapper.vm.$nextTick()
+    expect(pilotIcon(wrapper, 'Zip').classes()).toContain('campaign-speaking')
+
+    await wrapper.setProps({ sitac: { ...PLAYERS } })
+
+    expect(pilotIcon(wrapper, 'Zip').classes()).toContain('campaign-speaking')
+    expect(wrapper.findAll('.campaign-speaking')).toHaveLength(1)
+    wrapper.unmount()
+  })
+})

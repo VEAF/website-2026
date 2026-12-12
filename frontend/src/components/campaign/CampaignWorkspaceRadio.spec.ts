@@ -3,7 +3,7 @@
 // campaign's server, and its result reaches the user as a toast.
 import { describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { ref } from 'vue'
+import { reactive, ref } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { campaignRoutes } from '@/router/campaignRoutes'
 import CampaignWorkspace from '@/components/campaign/CampaignWorkspace.vue'
@@ -21,6 +21,7 @@ const live = {
   txRadio: ref<number | null>(null),
   airbases: ref([{ name: 'Hama', code: null, coalition: 2, vhf_mhz: [118.05] }]),
   channels: ref([]),
+  radios: reactive([{ speaking: null as string | null, speakingGuard: false }, { speaking: null as string | null, speakingGuard: false }]),
   pilots: ref([]),
   follow: vi.fn(),
   setRadio: vi.fn((): string | null => null),
@@ -31,7 +32,7 @@ vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeIt
 const DATA = realFull as unknown as CampaignData
 const MapStub = {
   name: 'CampaignMap',
-  props: ['sitac', 'fullscreen', 'tool', 'rulerPoints', 'markpoints', 'coordFormat', 'unit', 'radioReady'],
+  props: ['sitac', 'fullscreen', 'tool', 'rulerPoints', 'markpoints', 'coordFormat', 'unit', 'radioReady', 'speakers'],
   emits: ['cursor', 'mapClick', 'markpointClick', 'radioTarget'],
   methods: { focus: vi.fn() },
   template: '<div class="map-stub" />',
@@ -89,6 +90,44 @@ describe('CampaignWorkspace radio shortcuts', () => {
     expect(live.setRadio).toHaveBeenCalledWith(0, 118.05, 'AM')
     expect(toast.success).toHaveBeenCalledWith('Radio 1 : Hama (VHF), 118.050 AM.')
     expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining('Incirlik'))
+    wrapper.unmount()
+  })
+})
+
+describe('CampaignWorkspace pilot who talks (#270)', () => {
+  it("gives the map the speakers of the radios, only while the radio listens to the campaign's server", async () => {
+    // GIVEN a radio listening to the campaign's server, with a pilot talking on radio 1 and another on the guard
+    live.server.value = DATA.server_name ?? null
+    const wrapper = await mountWorkspace()
+    const speakers = () => wrapper.findComponent({ name: 'CampaignMap' }).props('speakers')
+    expect(speakers()).toEqual([])
+
+    // WHEN the radios hear them
+    live.radios[0].speaking = 'Zip'
+    live.radios[1].speaking = 'Rico'
+    live.radios[1].speakingGuard = true
+    await flushPromises()
+
+    // THEN the map is told, guard included
+    expect(speakers()).toEqual([
+      { name: 'Zip', guard: false },
+      { name: 'Rico', guard: true },
+    ])
+
+    // WHEN the live radio clears them (SPEAKING_MS after the last frame)
+    live.radios.forEach((r) => {
+      r.speaking = null
+      r.speakingGuard = false
+    })
+    await flushPromises()
+    expect(speakers()).toEqual([])
+
+    // WHEN the radio listens to another server, a talking pilot is not ours
+    live.radios[0].speaking = 'Zip'
+    live.server.value = 'Another server'
+    await flushPromises()
+    expect(speakers()).toEqual([])
+    live.radios[0].speaking = null
     wrapper.unmount()
   })
 })
