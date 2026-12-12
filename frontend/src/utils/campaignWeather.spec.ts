@@ -54,6 +54,33 @@ describe('airfieldWeatherLines', () => {
     expect(airfieldWeatherLines({}, 'nm', t)).toEqual([])
   })
 
+  it('gives the runway in service and the clouds as the ATIS does', () => {
+    const lines = airfieldWeatherLines({ ...AIRFIELD, runway: '27', clouds: { coverage: 'BKN', base_ft: 3000 } }, 'nm', t)
+    expect(lines).toEqual([
+      'Vent 085°M / 15 kt (8 m/s)',
+      'Piste en service : 27',
+      'QNH 1016 hPa / 30.00 inHg',
+      'QFE 1003 hPa / 29.62 inHg',
+      'Température 15 °C',
+      'Nuages : BKN 3000 ft',
+    ])
+  })
+
+  it('keeps the clouds in feet with the kilometres too', () => {
+    const lines = airfieldWeatherLines({ clouds: { coverage: 'OVC', base_ft: 500 } }, 'km', t)
+    expect(lines).toEqual(['Nuages : OVC 500 ft'])
+  })
+
+  it('says CAVOK alone when the ATIS does', () => {
+    expect(airfieldWeatherLines({ clouds: { coverage: 'CAVOK' } }, 'nm', t)).toEqual(['Nuages : CAVOK'])
+  })
+
+  it('leaves out the runway and the clouds when the block does not carry them', () => {
+    const lines = airfieldWeatherLines(AIRFIELD, 'nm', t)
+    expect(lines.join('\n')).not.toMatch(/Piste|Nuages/)
+    expect(airfieldWeatherLines({ runway: '', clouds: {} }, 'nm', t)).toEqual([])
+  })
+
   it('speaks English when the page does', () => {
     const en = useCampaignMessages('en').t
     expect(airfieldWeatherLines(AIRFIELD, 'nm', en)).toEqual([
@@ -61,6 +88,10 @@ describe('airfieldWeatherLines', () => {
       'QNH 1016 hPa / 30.00 inHg',
       'QFE 1003 hPa / 29.62 inHg',
       'Temperature 15 °C',
+    ])
+    expect(airfieldWeatherLines({ runway: '09', clouds: { coverage: 'FEW', base_ft: 2500 } }, 'nm', en)).toEqual([
+      'Runway in service: 09',
+      'Clouds: FEW 2500 ft',
     ])
   })
 })

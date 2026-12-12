@@ -73,7 +73,7 @@
 - CHANGED login - after a login with Discord that creates a new account, the site tells the user to log in with their password and link Discord from their profile if they already had an account
 - CHANGED leaderboard - a pilot with a site account shows their site nickname, the DCS name in a tooltip
 - FIXED pages - markdown was shown without styles (flat headings, lists without bullets, no spacing): the `prose` class had no Tailwind typography plugin behind it; also fixes event descriptions and the editor preview
-
+- ADDED campaign - an airfield's popup gives the runway in service and the clouds as the ATIS says them: "Piste en service : 27" and "Nuages : BKN 3000 ft" (base above the ground, in feet whatever the distance setting; "CAVOK" alone when the ATIS says it), absent when the mission's VMCT does not write them (FEAT-CAMPAIGN-SITAC-WEATHER 03)
 
 ## 2.4.0
 
