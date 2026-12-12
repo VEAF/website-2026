@@ -57,6 +57,22 @@ export interface CampaignZoneClouds {
   base_ft?: number
 }
 
+// The mission's weather (VMCT, `veafWeather.sitacMissionWeather`): what the ATIS would give at a point at sea level,
+// rounded as an airfield's weather is. The visibility in metres, 10 000 meaning 10 km or more; the clouds' base in feet
+// ABOVE SEA LEVEL (an airfield's is above the ground).
+export interface CampaignMissionWeather {
+  qnh_hpa?: number
+  qnh_inhg?: number
+  temperature_c?: number
+  wind_from_true?: number
+  wind_from_mag?: number
+  wind_kt?: number
+  wind_mps?: number
+  calm?: boolean
+  visibility_m?: number
+  clouds?: CampaignZoneClouds
+}
+
 export interface CampaignConvoy {
   side?: string
   from: string
@@ -170,7 +186,7 @@ export interface CampaignSitac {
   updated?: number
   player_side?: string // the side the players fly, `blue` or `red` (blue when absent)
   zones?: CampaignZone[]
-  weather?: { clouds?: CampaignZoneClouds } // the mission's clouds, base above SEA LEVEL (VMCT), for the weather panel
+  weather?: CampaignMissionWeather // the mission's weather, the ATIS at sea level (VMCT): the weather panel's one source
   connections?: [string, string][]
   convoys?: CampaignConvoy[]
   front?: [LatLon, LatLon][]
