@@ -140,12 +140,15 @@ describe('CampaignWorkspace', () => {
     expect(wrapper.find('aside').exists()).toBe(false)
   })
 
-  it("offers every view the weather panel, which reads the campaign's server", async () => {
-    wrapper = await mountWorkspace({ ...DATA, view: 'public' } as CampaignData)
+  it("offers every view the weather panel, which reads the sitac's mission weather alone", async () => {
+    const weather = { wind_from_mag: 270, wind_kt: 12, wind_mps: 6, clouds: { coverage: 'FEW', base_ft: 3000 } }
+    wrapper = await mountWorkspace({ ...DATA, view: 'public', sitac: { ...SITAC, weather } } as CampaignData)
     await wrapper.find('[data-testid="rail-weather"]').trigger('click')
     await flushPromises()
-    expect(wrapper.find('[data-testid="drawer-weather"]').text()).toContain('270° vrai / 12 kt (6 m/s)')
-    expect(vi.mocked(getDcsBotServer)).toHaveBeenCalledWith(DATA.server_name)
+    const text = wrapper.find('[data-testid="drawer-weather"]').text()
+    expect(text).toContain('270°M / 12 kt (6 m/s)')
+    expect(text).toContain('FEW 3000 ft MSL')
+    expect(vi.mocked(getDcsBotServer)).not.toHaveBeenCalled()
   })
 
   it('gives a public view no supply panel, and a game master one', async () => {

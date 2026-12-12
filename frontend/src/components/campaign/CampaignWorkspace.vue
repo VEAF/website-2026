@@ -371,12 +371,7 @@ const sides = computed(() =>
                 @focus="focus"
                 @add-tool="pickTool('markpoint')"
               />
-              <WeatherPanel
-                v-else-if="shown === 'weather'"
-                :server-name="data.server_name"
-                :unit="settings.unit"
-                :clouds="sitac.weather?.clouds"
-              />
+              <WeatherPanel v-else-if="shown === 'weather'" :weather="sitac.weather" :unit="settings.unit" />
               <TablesPanel v-else-if="shown === 'tables'" :sitac="sitac" :model="model" @focus="focus" />
             </div>
           </aside>
