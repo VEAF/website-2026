@@ -27,10 +27,15 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # Rows sharing a Discord role cannot satisfy the old constraint: keep the oldest one
-    op.execute(
-        "DELETE FROM discord_role_mapping WHERE id NOT IN "
-        "(SELECT MIN(id) FROM discord_role_mapping GROUP BY discord_role_id)"
-    )
+    # The old constraint cannot hold two rows for one Discord role, and no row is deleted here: the admin chooses
+    shared = op.get_bind().exec_driver_sql(
+        "SELECT discord_role_id FROM discord_role_mapping GROUP BY discord_role_id HAVING COUNT(*) > 1"
+    ).fetchall()
+    if shared:
+        raise RuntimeError(
+            f"Cannot downgrade: {len(shared)} Discord role(s) give several website roles "
+            f"({', '.join(r[0] for r in shared)}). Remove the extra rows by hand "
+            "(Administration > Rôles Discord), one per Discord role, then downgrade again."
+        )
     op.drop_constraint(NEW_NAME, 'discord_role_mapping', type_='unique')
     op.create_unique_constraint(OLD_NAME, 'discord_role_mapping', ['discord_role_id'])
