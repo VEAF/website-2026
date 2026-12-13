@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     API_DCSSERVERBOT_URL: str = "http://dcs.veaf.org:9876"
     API_DCSSERVERBOT_KEY: SecretStr = ""
 
+    # The campaign save history the bot writes (Storage Box share, mounted read-only). Empty = no history page.
+    CAMPAIGN_SAVES_DIR: str = ""
+
     # API key accepted (X-API-Key header) on the pages admin endpoints only. Empty = disabled.
     API_PAGES_KEY: SecretStr = ""
 
