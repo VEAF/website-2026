@@ -1,7 +1,7 @@
 """Which campaign view a user gets, and what a view may carry.
 
 The bot builds each view, but the site does not rely on it alone: a block is trimmed here to what the
-view allows before it leaves the server, so a visitor never receives `units`, `supply` or the enemy's resources
+view allows before it leaves the server, so a visitor never receives `units`, `losses`, `supply` or the enemy's resources
 even if the bot (or its cache) answered with more. The players' side is the block's `player_side` (`blue` or
 `red`), blue when absent or unknown.
 """
@@ -39,13 +39,13 @@ def view_for(user: User | None) -> str:
 def restrict_sitac(sitac: dict, view: str) -> dict:
     """A copy of the block holding only what *view* allows (the input, which may be cached, is not changed).
 
-    `full` keeps everything; `advanced` keeps `units` and the players' `supply`; anything else (the public view,
-    or an unknown name) drops `units` and `supply` altogether; below `full`, `sides` keeps only the players' side
+    `full` keeps everything; `advanced` keeps `units`, `losses` and the players' `supply`; anything else (the public
+    view, or an unknown name) drops `units`, `losses` and `supply` altogether; below `full`, `sides` keeps only the players' side
     and a zone loses `wake_reason` (why the dormancy keeps it awake: the game master's information).
     """
     if view == "full":
         return sitac
-    advanced_only = ("units", "supply")
+    advanced_only = ("units", "losses", "supply")
     own = player_side(sitac)
     out = {k: v for k, v in sitac.items() if k not in advanced_only or view == "advanced"}
     for key in SIDE_KEYED:

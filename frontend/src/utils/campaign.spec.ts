@@ -18,6 +18,8 @@ import {
   applyProfile,
   defaultProfile,
   profileCapabilities,
+  lossAge,
+  lossGlyph,
   freshnessLevel,
   labelLevel,
   missionsOnMap,
@@ -252,6 +254,47 @@ describe('units and supply (advanced pilot and above)', () => {
   })
 })
 
+describe('losses (FEAT-CAMPAIGN-SITAC-LOSSES)', () => {
+  const sitac = {
+    updated: 5400,
+    losses: [
+      { side: 'red', kind: 'garrison', type: 'T-72B', role: 'heavy_armor', group: 'G1', lat: 36.3, lon: 36.4,
+        mgrs: '37S BA 0001 0002', zone: 'Minakh', at: 4800, by: 'Zip' },
+      { side: 'red', kind: 'aircraft', type: 'Mi-24P', role: 'helicopter', group: 'Helos', lat: 36.2, lon: 36.5, by: 'ai' },
+      { side: 'blue', kind: 'convoy', type: 'M-939', group: 'Convoi 1', lat: 'x', lon: 36.5 } as never,
+    ],
+  } as unknown as CampaignSitac
+
+  it('places each loss with its fields, and skips one without a position', () => {
+    const model = buildMapModel(sitac)
+    expect(model.losses).toHaveLength(2)
+    expect(model.losses[0]).toMatchObject({
+      side: 'red', kind: 'garrison', type: 'T-72B', role: 'heavy_armor', group: 'G1', pos: [36.3, 36.4],
+      mgrs: '37S BA 0001 0002', zone: 'Minakh', at: 4800, by: 'Zip',
+    })
+    expect(model.losses[1].at).toBeUndefined()
+    expect(model.updated).toBe(5400)
+  })
+
+  it('has no losses when the view does not carry them', () => {
+    expect(buildMapModel({ zones: [] }).losses).toEqual([])
+    expect(buildMapModel({ losses: {} } as unknown as CampaignSitac).losses).toEqual([])
+  })
+
+  it('tells how long ago a unit was lost, from the save it comes with', () => {
+    expect(lossAge(4800, 5400)).toBe(600)
+    expect(lossAge(5500, 5400)).toBe(0)
+    expect(lossAge(undefined, 5400)).toBeNull()
+    expect(lossAge(4800, undefined)).toBeNull()
+  })
+
+  it('draws a loss with its family icon, an aircraft as a plane or a helicopter', () => {
+    expect(lossGlyph('heavy_armor', 'garrison')).toEqual(unitGlyph('heavy_armor', 'garrison'))
+    expect(lossGlyph('helicopter', 'aircraft')).toEqual({ fa: 'fa-helicopter' })
+    expect(lossGlyph('fighter', 'aircraft')).toEqual({ fa: 'fa-plane' })
+  })
+})
+
 describe('formatDuration', () => {
   it('formats seconds', () => {
     expect(formatDuration(45)).toBe('45 s')
@@ -343,6 +386,7 @@ describe('profiles: what a profile shows of the block the server sent', () => {
     zones: [{ name: 'Minakh', lat: 36.5, lon: 36.9, wake_reason: 'player' }, { name: 'Tabqa', lat: 35.8, lon: 38.5 }],
     sides: { blue: { credits: 100, resources: 50 }, red: { credits: 200, resources: 80 } },
     units: [unit('blue', 'B1', true), unit('blue', 'B2'), unit('red', 'seen', true), unit('red', 'hidden', false), unit('red', 'unknown')],
+    losses: [unit('blue', 'B lost', true), unit('red', 'seen lost', true), unit('red', 'hidden lost', false)],
     supply: {
       blue: { stock: 10, per_hour: 2, factories: [{ zone: 'A', standing: 1, total: 1 }], routes: [{ zone: 'Minakh', source: 'A' }], deliveries: [{ zone: 'Minakh', route: [[1, 1], [2, 2]] }] },
       red: { stock: 20, per_hour: 3, factories: [{ zone: 'B', standing: 1, total: 2 }], routes: [{ zone: 'Tabqa', source: 'B' }], deliveries: [{ zone: 'Tabqa', route: [[3, 3], [4, 4]] }] },
@@ -357,9 +401,11 @@ describe('profiles: what a profile shows of the block the server sent', () => {
     const out: Record<string, unknown> = { ...s }
     if (view === 'public') {
       delete out.units
+      delete out.losses
       delete out.supply
     } else {
       out.units = s.units!.filter((u) => u.side === own || u.detected === true)
+      out.losses = s.losses!.filter((u) => u.side === own || u.detected === true)
     }
     for (const key of ['sides', 'supply']) {
       const value = out[key] as Record<string, unknown> | undefined
@@ -422,6 +468,10 @@ describe('profiles: what a profile shows of the block the server sent', () => {
     const advanced = backend(FULL, 'advanced')
 
     expect(groups(applyProfile(FULL, 'advanced', new Set(['ownUnits'])))).toEqual(['seen'])
+    const lost = (s: CampaignSitac) => s.losses!.map((u) => u.group)
+    expect(lost(applyProfile(FULL, 'advanced', new Set(['ownUnits'])))).toEqual(['seen lost'])
+    expect(lost(applyProfile(FULL, 'advanced', new Set(['enemyDetectedUnits'])))).toEqual(['B lost'])
+    expect(lost(applyProfile(FULL, 'full', new Set(['enemyHiddenUnits'])))).toEqual(['B lost', 'seen lost'])
     expect(groups(applyProfile(FULL, 'advanced', new Set(['enemyDetectedUnits'])))).toEqual(['B1', 'B2'])
     const noSupply = applyProfile(FULL, 'advanced', new Set(['ownSupply']))
     expect(noSupply.supply).toEqual({})

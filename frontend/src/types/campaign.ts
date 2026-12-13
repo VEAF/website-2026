@@ -163,6 +163,13 @@ export interface CampaignUnit {
   speed?: number
 }
 
+// `losses` (advanced pilot and above, FEAT-CAMPAIGN-SITAC-LOSSES): a destroyed unit, where its wreck is; `at` the
+// simulation time of the loss (seconds, as `updated`), `by` the player who destroyed it or `ai`, each when known
+export interface CampaignLoss extends CampaignUnit {
+  at?: number
+  by?: string
+}
+
 // A zone no source reaches comes as `{ zone, cut_off: true }`, with no source, kind or delay
 export interface CampaignSupplyRoute {
   zone?: string
@@ -204,6 +211,7 @@ export interface CampaignSitac {
   territory?: CampaignTerritoryCell[]
   sides?: Record<string, { credits?: number; resources?: number }>
   units?: CampaignUnit[]
+  losses?: CampaignLoss[]
   supply?: Record<string, CampaignSideSupply>
   players?: CampaignPlayer[]
   playerStats?: Record<string, Record<string, number>>

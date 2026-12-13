@@ -17,6 +17,8 @@ import {
   playerSide,
   sideColor,
   unitGlyph,
+  lossGlyph,
+  lossAge,
   zoneIntelLines,
   zoneRadius,
 } from '@/utils/campaign'
@@ -137,6 +139,7 @@ const LAYERS = [
   'zones',
   'convoys',
   'supply',
+  'losses',
   'units',
   'aircraft',
   'support',
@@ -246,6 +249,31 @@ function aircraftIcon(color: string, heading: number | undefined, type: string):
     iconSize: [28, 28],
     iconAnchor: [14, 14],
   })
+}
+
+// A destroyed unit (FEAT-CAMPAIGN-SITAC-LOSSES): its family's glyph, grey and half transparent; its marker goes in a
+// pane under the markers' one, so that a living unit is always drawn above a wreck
+const LOSS_COLOR = '#6b7280'
+function lossIcon(glyph: { fa?: string; svg?: string }, label: string): L.DivIcon {
+  const text = label ? `<span class="campaign-label">${escapeHtml(label)}</span>` : ''
+  const style = `color:${LOSS_COLOR};opacity: 0.5`
+  return L.divIcon({
+    className: 'campaign-icon',
+    html: glyph.svg
+      ? `<span data-loss="true" style="${style}">${glyph.svg}</span>${text}`
+      : `<i data-loss="true" class="fa-solid ${glyph.fa ?? 'fa-crosshairs'}" style="${style}"></i>${text}`,
+    iconSize: [28, 28],
+    iconAnchor: [14, 14],
+  })
+}
+
+/** « il y a 12 min », as the freshness widget says it; empty when the age is unknown. */
+function agoText(seconds: number | null): string {
+  if (seconds == null) return ''
+  const s = Math.round(seconds)
+  if (s < 60) return t('agoSeconds', { n: s })
+  const m = Math.floor(s / 60)
+  return m < 60 ? t('agoMinutes', { n: m }) : t('agoHours', { n: Math.floor(m / 60) })
 }
 
 function feet(meters?: number): string {
@@ -477,6 +505,33 @@ function drawLayers() {
           .addTo(groups.supply)
     }),
   )
+
+  model.losses.forEach((u) => {
+    const family = u.role ? t(`role.${u.role}`, {}, u.role) : ''
+    const label = [u.type, u.group].filter(Boolean).join(' · ')
+    const by = u.by === 'ai' ? t('lossByAi') : u.by ? t('lossBy', { by: u.by }) : ''
+    L.marker(u.pos, { icon: lossIcon(lossGlyph(u.role, u.kind), ''), pane: 'campaignLossesPane' })
+      .bindTooltip([label || u.kind, t('lossDestroyed')].filter(Boolean).map(escapeHtml).join(' — '))
+      .on('click', () =>
+        select(
+          label || u.kind,
+          [
+            t(`side.${u.side}`, {}, u.side),
+            family,
+            t('lossDestroyed'),
+            agoText(lossAge(u.at, model.updated)),
+            by,
+            u.zone ? t('unitIn', { zone: u.zone }) : '',
+          ]
+            .filter(Boolean)
+            .join(' · '),
+          u.pos[0],
+          u.pos[1],
+          u.mgrs,
+        ),
+      )
+      .addTo(groups.losses)
+  })
 
   model.units.forEach((u) => {
     const color = sideColor(u.side)
@@ -747,6 +802,8 @@ onMounted(() => {
 
   map.createPane('territoryPane').style.zIndex = '350'
   map.createPane('frontPane').style.zIndex = '450'
+  // the wrecks, under the markers' pane (600): a living unit is always drawn above a wreck
+  map.createPane('campaignLossesPane').style.zIndex = '590'
   groups = Object.fromEntries(LAYERS.map((name) => [name, L.layerGroup()]))
   map.on('overlayremove', (e: L.LayersControlEvent) => {
     const name = LAYERS.find((n) => groups[n] === e.layer)

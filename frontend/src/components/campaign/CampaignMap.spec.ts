@@ -584,3 +584,64 @@ describe('CampaignMap enemy aircraft', () => {
     wrapper.unmount()
   })
 })
+
+describe('CampaignMap losses', () => {
+  const wreck = (group: string, extra: object = {}) => ({
+    side: 'red', kind: 'garrison', type: 'T-72B', role: 'heavy_armor', group, lat: 36.4, lon: 37.1,
+    mgrs: '37S BV 12345 67890', zone: 'Minakh', ...extra,
+  })
+
+  it('draws each loss grey and half transparent on its own « Pertes » layer, under the living units', () => {
+    const wrapper = mount(CampaignMap, {
+      props: {
+        sitac: {
+          zones: SITAC.zones,
+          units: [{ side: 'red', kind: 'garrison', type: 'T-72B', role: 'heavy_armor', group: 'alive', lat: 36.4, lon: 37.1 }],
+          losses: [wreck('G1', { at: 4800, by: 'Zip' })],
+          updated: 5400,
+        } as unknown as CampaignSitac,
+      },
+      attachTo: document.body,
+    })
+    const labels = wrapper.findAll('.leaflet-control-layers-overlays label').map((l) => l.text())
+    expect(labels).toContain('Pertes')
+    const lost = wrapper.findAll('[data-loss="true"]')
+    expect(lost).toHaveLength(1)
+    expect(lost[0].attributes('style')).toContain('opacity: 0.5')
+    expect(lost[0].attributes('style')).toContain('#6b7280')
+    // the wrecks' pane sits under the markers' pane: a living unit is always drawn above a wreck
+    const pane = lost[0].element.closest('.leaflet-pane') as HTMLElement
+    expect(pane.classList).toContain('leaflet-campaignLosses-pane')
+    expect(Number(pane.style.zIndex)).toBeLessThan(600)
+    wrapper.unmount()
+  })
+
+  it('says on hover the type and « Détruit », and in the panel when and by whom', async () => {
+    const wrapper = mount(CampaignMap, {
+      props: { sitac: { zones: SITAC.zones, losses: [wreck('G1', { at: 4680, by: 'Zip' }), wreck('G2', { by: 'ai' })], updated: 5400 } as unknown as CampaignSitac },
+      attachTo: document.body,
+    })
+    const markers = wrapper.findAll('[data-loss="true"]').map((m) => m.element.closest('.leaflet-marker-icon') as HTMLElement)
+    markers[0].dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    const tip = document.querySelector('.leaflet-tooltip')?.textContent ?? ''
+    expect(tip).toContain('T-72B')
+    expect(tip).toContain('Détruit')
+    markers[0].dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await wrapper.vm.$nextTick()
+    const panel = wrapper.text()
+    expect(panel).toContain('il y a 12 min')
+    expect(panel).toContain('par Zip')
+    expect(panel).toContain('37S BV 12345 67890')
+    markers[1].dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await wrapper.vm.$nextTick()
+    expect(wrapper.text()).toContain('par IA')
+    wrapper.unmount()
+  })
+
+  it('has no « Pertes » layer when the view carries none', () => {
+    const wrapper = mount(CampaignMap, { props: { sitac: SITAC }, attachTo: document.body })
+    const labels = wrapper.findAll('.leaflet-control-layers-overlays label').map((l) => l.text())
+    expect(labels).not.toContain('Pertes')
+    wrapper.unmount()
+  })
+})
