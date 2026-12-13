@@ -164,7 +164,8 @@ async def live_ticket(payload: dict) -> TicketResult:
 
 
 async def live_kick(user_id: int) -> int | None:
-    """POST /web/kick: closes the user's live radio session, if any (after a radio ban). Never raises.
+    """POST /web/kick: closes the user's live radio session, if any (after a radio ban, so that a new ticket
+    comes listen-only). Never raises.
 
     Returns the number of sessions closed, None when the gateway could not be told.
     """

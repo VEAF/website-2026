@@ -732,6 +732,118 @@ async def test_sync_all_users(db_session: AsyncSession, discord):
     assert not loses.has_role("ROLE_CAMPAIGN_MAP")
 
 
+# --- « Invité »: the virtual Discord role every user holds ---
+
+GUEST = discord_role_sync.GUEST_ROLE_ID
+
+
+async def test_guest_mapping_reaches_a_member_with_no_discord_role(db_session: AsyncSession, discord):
+    # GIVEN a Discord member holding no Discord role
+    members, _ = discord
+    user = UserFactory.build(discord_id="42", roles="ROLE_USER")
+    await _save(db_session, user)
+    await _map(db_session, role_id=GUEST, role="ROLE_RADIO_LISTEN")
+    members["42"] = set()
+
+    # WHEN
+    changed = await discord_role_sync.sync_user_roles(db_session, user)
+
+    # THEN
+    assert changed is True
+    assert user.has_role("ROLE_RADIO_LISTEN")
+
+
+async def test_guest_mapping_adds_to_the_real_discord_roles(db_session: AsyncSession, discord):
+    # GIVEN
+    members, _ = discord
+    user = UserFactory.build(discord_id="42", roles="ROLE_USER")
+    await _save(db_session, user)
+    await _map(db_session)
+    await _map(db_session, role_id=GUEST, role="ROLE_RADIO_LISTEN")
+    members["42"] = {ROLE_ID}
+
+    # WHEN
+    await discord_role_sync.sync_user_roles(db_session, user)
+
+    # THEN both
+    assert user.has_role("ROLE_CAMPAIGN_MAP")
+    assert user.has_role("ROLE_RADIO_LISTEN")
+
+
+async def test_guest_mapping_reaches_a_user_without_discord_and_touches_nothing_else(db_session: AsyncSession, discord):
+    # GIVEN a user who never linked Discord, with a role given by hand that a Discord role also manages
+    user = UserFactory.build(roles="ROLE_USER,ROLE_CAMPAIGN_MAP")
+    await _save(db_session, user)
+    await _map(db_session)
+    await _map(db_session, role_id=GUEST, role="ROLE_RADIO_LISTEN")
+
+    # WHEN
+    changed = await discord_role_sync.sync_user_roles(db_session, user)
+
+    # THEN he gets the guest's role, and keeps the hand-given one
+    assert changed is True
+    assert user.has_role("ROLE_RADIO_LISTEN")
+    assert user.has_role("ROLE_CAMPAIGN_MAP")
+
+
+async def test_guest_mapping_leaves_a_role_no_mapping_manages(db_session: AsyncSession, discord):
+    # GIVEN a member who got ROLE_RADIO_LISTEN from « Invité », whose mapping is gone; another mapping remains
+    members, _ = discord
+    user = UserFactory.build(discord_id="42", roles="ROLE_USER,ROLE_RADIO_LISTEN")
+    await _save(db_session, user)
+    await _map(db_session)
+    await _map(db_session, role_id=GUEST, role="ROLE_CAMPAIGN_MAP")
+    members["42"] = set()
+
+    # WHEN
+    await discord_role_sync.sync_user_roles(db_session, user)
+
+    # THEN a role no mapping manages stays; the guest's is given
+    assert user.has_role("ROLE_RADIO_LISTEN")
+    assert user.has_role("ROLE_CAMPAIGN_MAP")
+
+
+async def test_sync_all_users_gives_the_guest_roles_to_every_user(db_session: AsyncSession, discord):
+    # GIVEN
+    members, _ = discord
+    linked = UserFactory.build(discord_id="1")
+    unlinked = UserFactory.build()
+    await _save(db_session, linked, unlinked)
+    await _map(db_session, role_id=GUEST, role="ROLE_RADIO_LISTEN")
+    members["1"] = set()
+
+    # WHEN
+    changed = await discord_role_sync.sync_all_users(db_session)
+
+    # THEN
+    assert changed == 2
+    assert linked.has_role("ROLE_RADIO_LISTEN")
+    assert unlinked.has_role("ROLE_RADIO_LISTEN")
+
+
+async def test_admin_maps_the_guest_entry(client: AsyncClient, db_session: AsyncSession):
+    # GIVEN
+    admin = AdminFactory.build()
+    await _save(db_session, admin)
+
+    # WHEN
+    created = await client.post(
+        "/api/admin/discord-roles",
+        json={"discord_role_id": GUEST, "label": "Invité", "role": "ROLE_RADIO_LISTEN"},
+        headers=_auth(admin),
+    )
+    bad = await client.post(
+        "/api/admin/discord-roles",
+        json={"discord_role_id": "guests", "role": "ROLE_RADIO_LISTEN"},
+        headers=_auth(admin),
+    )
+
+    # THEN
+    assert created.status_code == 201
+    assert created.json()["discord_role_id"] == GUEST
+    assert bad.status_code == 422
+
+
 # --- Admin table ---
 
 

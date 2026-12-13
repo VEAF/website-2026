@@ -37,7 +37,8 @@ class RadioMessage(Base):
 class RadioBan(Base):
     """A user banned from radio messages by an admin, for good (`ends_at` empty) or until `ends_at`.
 
-    The ban wins over ROLE_RADIO, wherever the role comes from (by hand or from Discord). A ban stops counting once
+    The ban wins over ROLE_RADIO, wherever the role comes from (by hand or from Discord); it takes sending away, not
+    listening (`permissions.can_listen_radio`). A ban stops counting once
     `ends_at` is past or an admin lifts it (`lifted_at`); rows are kept as history.
     """
 

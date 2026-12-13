@@ -402,7 +402,8 @@ async def create_radio_ban(data: RadioBanIn, admin: User = Depends(require_admin
     await db.commit()
     await db.refresh(ban)
     logger.info("Radio ban %s: user %s banned by admin %s until %s", ban.id, target.id, admin.id, ends_at or "ever")
-    # A live radio session already open would outlive the ban: the gateway closes it
+    # A live radio session already open keeps its ticket's right to talk: the gateway closes it. The user may listen
+    # still, and reconnects with a listen-only ticket
     if srs_gateway.is_enabled():
         await srs_gateway.live_kick(target.id)
     return _ban_out(ban, target.nickname, now)
