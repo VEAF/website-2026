@@ -547,3 +547,40 @@ describe('CampaignMap keeps an open popup across a redraw', () => {
     wrapper.unmount()
   })
 })
+
+describe('CampaignMap enemy aircraft', () => {
+  const plane = (group: string, detected: boolean, heading = 270) => ({
+    side: 'red', kind: 'aircraft', type: 'MiG-29A', role: 'fighter', group, lat: 36.4, lon: 37.1,
+    mgrs: '37S BV 12345 67890', altitude: 7000, heading, speed: 250, detected,
+  })
+
+  it('draws each aircraft pointed along its heading, with its own layer in the control', async () => {
+    const wrapper = mount(CampaignMap, {
+      props: { sitac: { zones: SITAC.zones, units: [plane('CAP 1', true, 90), plane('CAP 2', false, 0)] } },
+      attachTo: document.body,
+    })
+    const labels = wrapper.findAll('.leaflet-control-layers-overlays label').map((l) => l.text())
+    expect(labels).toContain('Avions ennemis')
+    const icons = wrapper.findAll('i.fa-plane')
+    expect(icons.map((i) => i.attributes('data-heading'))).toEqual(['90', '0'])
+    expect(icons[0].attributes('style')).toContain('rotate(0deg)') // east: the plane's own direction
+    expect(icons[1].attributes('style')).toContain('rotate(-90deg)')
+    wrapper.unmount()
+  })
+
+  it('says « Non détecté » on hover for an aircraft no radar sees, and gives type, altitude, speed and heading', () => {
+    const wrapper = mount(CampaignMap, {
+      props: { sitac: { zones: SITAC.zones, units: [plane('CAP 2', false)] } },
+      attachTo: document.body,
+    })
+    const marker = wrapper.find('i.fa-plane').element.closest('.leaflet-marker-icon') as HTMLElement
+    marker.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    const tip = document.querySelector('.leaflet-tooltip')?.textContent ?? ''
+    expect(tip).toContain('MiG-29A · CAP 2')
+    expect(tip).toContain('23 000 ft'.replace(' ', '')) // 7000 m, to 100 ft
+    expect(tip).toContain('486 kt')
+    expect(tip).toContain('cap 270°')
+    expect(tip).toContain('Non détecté')
+    wrapper.unmount()
+  })
+})

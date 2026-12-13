@@ -150,6 +150,10 @@ export interface CampaignUnit {
   zone?: string
   detected?: boolean
   route?: LatLon[] // convoys
+  // an enemy AI aircraft (`kind = 'aircraft'`): metres above sea level, degrees from the map's north, m/s
+  altitude?: number
+  heading?: number
+  speed?: number
 }
 
 // A zone no source reaches comes as `{ zone, cut_off: true }`, with no source, kind or delay
@@ -223,6 +227,8 @@ export interface CampaignLive {
   lease_seconds_left: number
   players: (CampaignPlayer & { name?: string; heading?: number; speed?: number })[]
   players_age_seconds: number | null
+  // the enemy AI aircraft in flight (same shape as a `units` entry of `kind = 'aircraft'`), served with the players
+  aircraft?: (CampaignUnit & { name?: string })[]
   units: (CampaignUnit & { name?: string })[]
   units_age_seconds: number | null
   units_pass: number | null

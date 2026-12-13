@@ -243,6 +243,7 @@ export interface MapModel {
   }[]
   bullseyes: { side: string; pos: LatLon }[]
   units: MapUnit[]
+  aircraft: MapAircraft[]
   supply: MapSupply[]
   playerSide: string
   center: LatLon | null
@@ -282,6 +283,20 @@ export interface MapUnit {
   zone?: string
   detected?: boolean
   route: LatLon[]
+}
+
+/** An enemy AI aircraft in flight: altitude in metres, heading in degrees from the north, speed in m/s. */
+export interface MapAircraft {
+  side: string
+  type: string
+  role?: string
+  group: string
+  pos: LatLon
+  mgrs: string | null
+  detected?: boolean
+  altitude?: number
+  heading?: number
+  speed?: number
 }
 
 /** Everything the map draws, with malformed entries skipped and absent keys as empty lists. */
@@ -365,8 +380,26 @@ export function buildMapModel(sitac: CampaignSitac | null | undefined): MapModel
   }
 
   // Units (advanced pilot and above): an entry without a numeric lat and lon cannot be placed and is skipped
-  const units = list<NonNullable<CampaignSitac['units']>[number]>(block.units)
-    .filter((u) => isNumber(u?.lat) && isNumber(u?.lon))
+  const placed = list<NonNullable<CampaignSitac['units']>[number]>(block.units).filter(
+    (u) => isNumber(u?.lat) && isNumber(u?.lon),
+  )
+  // the enemy AI aircraft (`kind = 'aircraft'`) have their own layer and their own marker
+  const aircraft: MapAircraft[] = placed
+    .filter((u) => u.kind === 'aircraft')
+    .map((u) => ({
+      side: u.side ?? 'neutral',
+      type: u.type ?? '',
+      role: u.role,
+      group: u.group ?? '',
+      pos: [u.lat, u.lon] as LatLon,
+      mgrs: mgrsAsWritten(u.mgrs),
+      detected: u.detected,
+      altitude: isNumber(u.altitude) ? u.altitude : undefined,
+      heading: isNumber(u.heading) ? u.heading : undefined,
+      speed: isNumber(u.speed) ? u.speed : undefined,
+    }))
+  const units = placed
+    .filter((u) => u.kind !== 'aircraft')
     .map((u) => ({
       side: u.side ?? 'neutral',
       kind: u.kind ?? '',
@@ -415,6 +448,7 @@ export function buildMapModel(sitac: CampaignSitac | null | undefined): MapModel
     support,
     bullseyes,
     units,
+    aircraft,
     supply,
     playerSide: own,
     center,

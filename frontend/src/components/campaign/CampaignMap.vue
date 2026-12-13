@@ -125,6 +125,7 @@ const LAYERS = [
   'convoys',
   'supply',
   'units',
+  'aircraft',
   'support',
   'players',
   'ejected',
@@ -215,6 +216,19 @@ function icon(faClass: string, color: string, label = '', detail = '', asleep = 
     html: faClass.startsWith('<svg')
       ? `<span style="color:${color}">${faClass}</span>${moon}${micBadge}${text}`
       : `<i class="fa-solid ${faClass}" style="color:${color}"></i>${moon}${micBadge}${text}`,
+    iconSize: [28, 28],
+    iconAnchor: [14, 14],
+  })
+}
+
+// An enemy aircraft: Font Awesome's plane points to the east, turned so that its nose follows the heading (degrees
+// from the north, clockwise); no heading, no turn. The label is the type, from the middle zoom on.
+function aircraftIcon(color: string, heading: number | undefined, type: string): L.DivIcon {
+  const turn = heading == null ? 0 : heading - 90
+  const text = type ? `<span class="campaign-label">${escapeHtml(type)}</span>` : ''
+  return L.divIcon({
+    className: 'campaign-icon',
+    html: `<i class="fa-solid fa-plane" style="color:${color};transform:rotate(${turn}deg);display:inline-block" data-heading="${heading ?? ''}"></i>${text}`,
     iconSize: [28, 28],
     iconAnchor: [14, 14],
   })
@@ -455,6 +469,36 @@ function drawLayers() {
         ),
       )
       .addTo(groups.units)
+  })
+
+  // enemy AI aircraft: a plane pointed along its heading, in the side's colour; what it says on hover is what a
+  // controller reads (type, group, altitude, speed, heading), and « Non détecté » when no radar of ours sees it
+  model.aircraft.forEach((a) => {
+    const color = sideColor(a.side)
+    const label = [a.type, a.group].filter(Boolean).join(' · ')
+    const family = a.role ? t(`role.${a.role}`, {}, a.role) : ''
+    const ft = a.altitude == null ? '' : t('aircraftAltitude', { ft: Math.round((a.altitude * 3.28084) / 100) * 100 })
+    const kt = a.speed == null ? '' : t('aircraftSpeed', { kt: Math.round(a.speed * 1.943844) })
+    const deg = a.heading == null ? '' : t('aircraftHeading', { deg: Math.round(a.heading) })
+    const flight = [ft, kt, deg].filter(Boolean).join(' · ')
+    L.marker(a.pos, { icon: aircraftIcon(color, a.heading, a.type) })
+      .bindTooltip(
+        [`<b>${escapeHtml(label || family)}</b>`, escapeHtml(family), escapeHtml(flight), a.detected === false ? escapeHtml(t('unitDetected')) : '']
+          .filter(Boolean)
+          .join('<br>'),
+      )
+      .on('click', () =>
+        select(
+          label || family,
+          [t(`side.${a.side}`, {}, a.side), family, flight, a.detected === false ? t('unitDetected') : '']
+            .filter(Boolean)
+            .join(' · '),
+          a.pos[0],
+          a.pos[1],
+          a.mgrs,
+        ),
+      )
+      .addTo(groups.aircraft)
   })
 
   model.support.forEach((s) => {

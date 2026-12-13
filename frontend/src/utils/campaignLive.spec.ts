@@ -53,6 +53,30 @@ describe('mergeLive', () => {
   })
 })
 
+describe('mergeLive, enemy aircraft', () => {
+  const plane = (name: string) => ({ name, side: 'red', kind: 'aircraft', type: 'MiG-29A', lat: 36, lon: 37 })
+  const ground = { side: 'red', kind: 'garrison', type: 'T-72B', lat: 36, lon: 37 }
+
+  it('puts the live aircraft with the live ground units', () => {
+    const out = mergeLive(SITAC, live({ aircraft: [plane('CAP-1')], units: [ground as never] }))
+    expect(out.units?.map((u) => u.kind)).toEqual(['garrison', 'aircraft'])
+  })
+
+  it('keeps the saved aircraft when the players table is not fresh, and the saved ground units when theirs is not', () => {
+    const saved = { ...SITAC, units: [ground, plane('Saved')] }
+    const a = mergeLive(saved, live({ aircraft: [plane('Live')], units: [], units_age_seconds: null }))
+    expect(a.units?.map((u) => (u as { name?: string }).name ?? u.kind)).toEqual(['garrison', 'Live'])
+    const b = mergeLive(saved, live({ players_age_seconds: null, aircraft: [plane('Live')], units: [] }))
+    expect(b.units?.map((u) => u.kind)).toEqual(['aircraft'])
+    expect((b.units?.[0] as { name?: string }).name).toBe('Saved')
+  })
+
+  it('leaves the saved aircraft when the bot serves no aircraft table', () => {
+    const saved = { ...SITAC, units: [ground, plane('Saved')] }
+    expect(mergeLive(saved, live({ units: [], units_age_seconds: null })).units).toBe(saved.units)
+  })
+})
+
 describe('isLiveFresh', () => {
   it('is fresh when either table is', () => {
     expect(isLiveFresh(live())).toBe(true)
