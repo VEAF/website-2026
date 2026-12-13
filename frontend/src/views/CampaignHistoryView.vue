@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import axios from 'axios'
 import {
   getCampaignCopies,
@@ -57,14 +57,27 @@ const tiered = computed(() => copies.value.filter((c) => c.tier !== 'before-rest
 const beforeRestore = computed(() => copies.value.filter((c) => c.tier === 'before-restore'))
 
 const detail = ref<CampaignCopyDetail | null>(null)
+const detailCard = ref<HTMLElement | null>(null)
 const warn = ref(false)
 const delayMinutes = ref(2)
 const restoring = ref(false)
 
+// a copy every 6 minutes at most: the seconds say nothing, and without them the date fits on one line
 function formatDate(iso: string): string {
-  return new Date(iso).toLocaleString('fr-FR')
+  return new Date(iso).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })
 }
 
+// `copies/20261213T101500Z` → the date of the save, what a reader of the restore log wants to see
+function copyLabel(copy: string): string {
+  const match = /(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(copy)
+  if (!match) return copy
+  const [, y, mo, d, h, mi, s] = match
+  const date = formatDate(`${y}-${mo}-${d}T${h}:${mi}:${s}Z`)
+  return copy.startsWith('before-restore/') ? `${date} (avant restauration)` : date
+}
+
+// the mission's own clock (`timer.getTime()` when the save was written): the time since the mission started,
+// back to 0 h 00 at each start or restore
 function formatMissionTime(seconds: number | null): string {
   if (seconds === null || seconds === undefined) return '—'
   const h = Math.floor(seconds / 3600)
@@ -81,9 +94,19 @@ function zones(c: CampaignCopy): string {
 function changes(c: CampaignCopy): string {
   const changed = c.since_previous?.zones_changed ?? []
   const lost = Object.entries(c.since_previous?.units_lost ?? {})
-  const parts = changed.map((z) => `${z.zone} : ${SIDES[z.from ?? ''] ?? z.from ?? '?'} → ${SIDES[z.to ?? ''] ?? z.to ?? '?'}`)
+  // the bot writes no owner (null) for a neutral zone, as it counts them
+  const owner = (side: string | null) => SIDES[side ?? 'neutral'] ?? side
+  const parts = changed.map((z) => `${z.zone} : ${owner(z.from)} → ${owner(z.to)}`)
   for (const [side, n] of lost) parts.push(`${SIDES[side] ?? side} : ${n} unité(s) perdue(s)`)
   return parts.join(', ')
+}
+
+// what the « since the previous copy » cell says: the bot compares only the zone owners and the unit counts, so an
+// empty comparison means neither changed (the stocks, the convoys or the clock may have). No comparison at all: the
+// first copy of the campaign, or a « before restore » one (compared with nothing)
+function changesText(c: CampaignCopy): string {
+  if (!c.since_previous) return c.kind === 'before-restore' ? '—' : 'Première copie'
+  return changes(c) || 'Aucun changement de zone ni perte'
 }
 
 function sideText(values: { resources?: number; stock?: number; credits?: number }): string {
@@ -135,6 +158,9 @@ async function open(c: CampaignCopy) {
     detail.value = await getCampaignCopy(props.campaignKey, c.copy)
     warn.value = false
     delayMinutes.value = 2
+    // under the lists on a narrow screen: bring it into view (side by side, it is already there)
+    await nextTick()
+    detailCard.value?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
   } catch (e) {
     showError(e)
   }
@@ -179,6 +205,7 @@ const STATUSES: Record<string, string> = { scheduled: 'Programmée', done: 'Fait
 onMounted(load)
 </script>
 
+
 <template>
   <div>
     <AppBreadcrumb />
@@ -190,24 +217,25 @@ onMounted(load)
       un administrateur de campagne restaure même avec des joueurs, et peut les prévenir avant.
     </p>
 
-    <div class="grid gap-4 lg:grid-cols-2">
-      <div class="space-y-4">
+    <!-- the lists and the open copy side by side on a wide screen (the copy stays in view while the list scrolls),
+         one under the other below -->
+    <div class="grid gap-4 xl:grid-cols-5 items-start">
+      <div class="space-y-4 min-w-0 xl:col-span-3">
         <div class="card overflow-x-auto">
           <h2 class="font-semibold p-2"><i class="fa-solid fa-clock-rotate-left mr-1"></i>Copies</h2>
           <table class="w-full text-sm">
             <thead>
-              <tr class="border-b text-left">
-                <th class="p-2">Date</th>
-                <th class="p-2">Palier</th>
-                <th class="p-2">Heure de mission</th>
-                <th class="p-2">Zones</th>
-                <th class="p-2">Depuis la précédente</th>
+              <tr class="border-b text-left whitespace-nowrap">
+                <th class="p-2">Sauvegarde</th>
+                <th class="p-2 hidden sm:table-cell">Temps de mission</th>
+                <th class="p-2 hidden sm:table-cell">Zones</th>
+                <th class="p-2 hidden md:table-cell">Depuis la précédente</th>
                 <th class="p-2"></th>
               </tr>
             </thead>
             <tbody>
               <tr v-if="!tiered.length && !loading">
-                <td colspan="6" class="p-4 text-center text-gray-500">Aucune copie</td>
+                <td colspan="5" class="p-4 text-center text-gray-500">Aucune copie</td>
               </tr>
               <tr
                 v-for="c in tiered"
@@ -215,13 +243,26 @@ onMounted(load)
                 :class="['border-b hover:bg-gray-50 align-top', detail?.copy === c.copy ? 'bg-veaf-50' : '']"
                 data-test="copy-row"
               >
-                <td class="p-2 whitespace-nowrap">{{ formatDate(c.saved_at) }}</td>
-                <td class="p-2 whitespace-nowrap">{{ TIERS[c.tier ?? ''] ?? '—' }}</td>
-                <td class="p-2 whitespace-nowrap">{{ formatMissionTime(c.mission_time) }}</td>
-                <td class="p-2 whitespace-nowrap">{{ zones(c) }}</td>
-                <td class="p-2 text-xs">{{ changes(c) }}</td>
                 <td class="p-2">
-                  <button type="button" class="btn-secondary text-xs" data-test="open" @click="open(c)">
+                  <div class="whitespace-nowrap">{{ formatDate(c.saved_at) }}</div>
+                  <div class="text-xs text-gray-500">{{ TIERS[c.tier ?? ''] ?? '—' }}</div>
+                  <!-- the columns a narrow screen hides -->
+                  <div class="sm:hidden text-xs text-gray-600 mt-1">
+                    Mission {{ formatMissionTime(c.mission_time) }} · {{ zones(c) }}
+                  </div>
+                  <div class="md:hidden text-xs text-gray-500 mt-1">{{ changesText(c) }}</div>
+                </td>
+                <td class="p-2 whitespace-nowrap hidden sm:table-cell">{{ formatMissionTime(c.mission_time) }}</td>
+                <td class="p-2 hidden sm:table-cell">
+                  <span v-for="(n, side) in c.zones" :key="side" class="whitespace-nowrap mr-2">
+                    {{ SIDES[side] ?? side }} {{ n }}
+                  </span>
+                </td>
+                <td class="p-2 text-xs hidden md:table-cell" :class="{ 'text-gray-500': !changes(c) }" data-test="changes">
+                  {{ changesText(c) }}
+                </td>
+                <td class="p-2 text-right">
+                  <button type="button" class="btn-secondary text-xs whitespace-nowrap" data-test="open" @click="open(c)">
                     <i class="fa-solid fa-map mr-1"></i>Voir
                   </button>
                 </td>
@@ -233,6 +274,14 @@ onMounted(load)
         <div class="card overflow-x-auto">
           <h2 class="font-semibold p-2"><i class="fa-solid fa-life-ring mr-1"></i>Copies « avant restauration »</h2>
           <table class="w-full text-sm">
+            <thead v-if="beforeRestore.length">
+              <tr class="border-b text-left whitespace-nowrap">
+                <th class="p-2">Sauvegarde</th>
+                <th class="p-2 hidden sm:table-cell">Temps de mission</th>
+                <th class="p-2 hidden sm:table-cell">Zones</th>
+                <th class="p-2"></th>
+              </tr>
+            </thead>
             <tbody>
               <tr v-if="!beforeRestore.length && !loading">
                 <td class="p-4 text-center text-gray-500">Aucune restauration n’a encore eu lieu</td>
@@ -240,14 +289,23 @@ onMounted(load)
               <tr
                 v-for="c in beforeRestore"
                 :key="c.copy"
-                :class="['border-b hover:bg-gray-50', detail?.copy === c.copy ? 'bg-veaf-50' : '']"
+                :class="['border-b hover:bg-gray-50 align-top', detail?.copy === c.copy ? 'bg-veaf-50' : '']"
                 data-test="before-restore-row"
               >
-                <td class="p-2 whitespace-nowrap">{{ formatDate(c.saved_at) }}</td>
-                <td class="p-2 whitespace-nowrap">{{ formatMissionTime(c.mission_time) }}</td>
-                <td class="p-2 whitespace-nowrap">{{ zones(c) }}</td>
                 <td class="p-2">
-                  <button type="button" class="btn-secondary text-xs" data-test="open" @click="open(c)">
+                  <div class="whitespace-nowrap">{{ formatDate(c.saved_at) }}</div>
+                  <div class="sm:hidden text-xs text-gray-600 mt-1">
+                    Mission {{ formatMissionTime(c.mission_time) }} · {{ zones(c) }}
+                  </div>
+                </td>
+                <td class="p-2 whitespace-nowrap hidden sm:table-cell">{{ formatMissionTime(c.mission_time) }}</td>
+                <td class="p-2 hidden sm:table-cell">
+                  <span v-for="(n, side) in c.zones" :key="side" class="whitespace-nowrap mr-2">
+                    {{ SIDES[side] ?? side }} {{ n }}
+                  </span>
+                </td>
+                <td class="p-2 text-right">
+                  <button type="button" class="btn-secondary text-xs whitespace-nowrap" data-test="open" @click="open(c)">
                     <i class="fa-solid fa-map mr-1"></i>Voir
                   </button>
                 </td>
@@ -255,104 +313,116 @@ onMounted(load)
             </tbody>
           </table>
         </div>
-
-        <div class="card overflow-x-auto" data-test="restore-log">
-          <h2 class="font-semibold p-2"><i class="fa-solid fa-list mr-1"></i>Journal des restaurations</h2>
-          <table class="w-full text-sm">
-            <thead>
-              <tr class="border-b text-left">
-                <th class="p-2">Date</th>
-                <th class="p-2">Par</th>
-                <th class="p-2">Copie</th>
-                <th class="p-2">Joueurs</th>
-                <th class="p-2">État</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-if="!restores.length && !loading">
-                <td colspan="5" class="p-4 text-center text-gray-500">Aucune restauration</td>
-              </tr>
-              <tr v-for="(r, i) in restores" :key="`${r.at}-${r.status}-${i}`" class="border-b align-top">
-                <td class="p-2 whitespace-nowrap">{{ formatDate(r.at) }}</td>
-                <td class="p-2">
-                  {{ r.by }}
-                  <div class="text-xs text-gray-500">{{ r.role === 'admin' ? 'Administrateur' : 'Maître de jeu' }}</div>
-                </td>
-                <td class="p-2 font-mono text-xs">{{ r.copy }}</td>
-                <td class="p-2">
-                  {{ r.players ?? '—' }}
-                  <div v-if="r.warned" class="text-xs text-amber-700"><i class="fa-solid fa-bullhorn mr-1"></i>Prévenus</div>
-                </td>
-                <td class="p-2">
-                  <span :class="r.status === 'failed' ? 'text-red-700' : r.status === 'done' ? 'text-green-700' : ''">
-                    {{ STATUSES[r.status] ?? r.status }}
-                  </span>
-                  <div v-if="r.step" class="text-xs text-gray-500">Étape : {{ r.step }}</div>
-                  <div v-if="r.error" class="text-xs text-gray-500">{{ r.error }}</div>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-          <div v-if="restoresPages > 1" class="flex items-center justify-between p-3 border-t">
-            <span class="text-sm text-gray-600">{{ restoresTotal }} ligne(s) au total</span>
-            <div class="flex items-center space-x-2">
-              <button class="btn-secondary text-sm" :disabled="restoresPage <= 1" @click="goToRestoresPage(restoresPage - 1)">
-                <i class="fa-solid fa-chevron-left mr-1"></i>Précédent
-              </button>
-              <span class="text-sm text-gray-600">Page {{ restoresPage }} sur {{ restoresPages }}</span>
-              <button
-                class="btn-secondary text-sm"
-                :disabled="restoresPage >= restoresPages"
-                @click="goToRestoresPage(restoresPage + 1)"
-              >
-                Suivant<i class="fa-solid fa-chevron-right ml-1"></i>
-              </button>
-            </div>
-          </div>
-        </div>
       </div>
 
-      <div v-if="detail" class="card p-3 space-y-3" data-test="copy-detail">
-        <h2 class="font-semibold">
-          <i class="fa-solid fa-map-location-dot mr-1"></i>Copie du {{ formatDate(detail.summary.saved_at) }}
-          <span class="text-sm font-normal text-gray-500">({{ detail.summary.kind === 'before-restore' ? 'avant restauration' : 'copie' }})</span>
-        </h2>
-        <dl class="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
-          <dt class="text-gray-500">Heure de mission</dt>
-          <dd>{{ formatMissionTime(detail.summary.mission_time) }}</dd>
-          <dt class="text-gray-500">Zones</dt>
-          <dd>{{ zones(detail.summary) }}</dd>
-          <template v-for="(values, side) in detail.summary.sides" :key="side">
-            <dt class="text-gray-500">Camp {{ SIDES[side] ?? side }}</dt>
-            <dd>{{ sideText(values) }}</dd>
-          </template>
-          <dt class="text-gray-500">Depuis la précédente</dt>
-          <dd>{{ changes(detail.summary) || '—' }}</dd>
-        </dl>
+      <!-- capped to the window so the restore button stays reachable while it follows the scroll -->
+      <div class="min-w-0 xl:col-span-2 xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto">
+        <div v-if="detail" ref="detailCard" class="card p-3 space-y-3" data-test="copy-detail">
+          <h2 class="font-semibold">
+            <i class="fa-solid fa-map-location-dot mr-1"></i>Copie du {{ formatDate(detail.summary.saved_at) }}
+            <span class="text-sm font-normal text-gray-500">({{ detail.summary.kind === 'before-restore' ? 'avant restauration' : 'copie' }})</span>
+          </h2>
+          <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+            <dt class="text-gray-500">Temps de mission</dt>
+            <dd>{{ formatMissionTime(detail.summary.mission_time) }}</dd>
+            <dt class="text-gray-500">Zones</dt>
+            <dd>{{ zones(detail.summary) }}</dd>
+            <template v-for="(values, side) in detail.summary.sides" :key="side">
+              <dt class="text-gray-500">Camp {{ SIDES[side] ?? side }}</dt>
+              <dd>{{ sideText(values) }}</dd>
+            </template>
+            <dt class="text-gray-500">Depuis la précédente</dt>
+            <dd>{{ changesText(detail.summary) }}</dd>
+          </dl>
 
-        <!-- the campaign map frozen on this copy: the whole block, as a game master sees it -->
-        <div class="h-[28rem] rounded overflow-hidden border">
-          <CampaignMap :sitac="detail.sitac" />
+          <!-- the campaign map frozen on this copy: the whole block, as a game master sees it -->
+          <div class="h-[24rem] rounded overflow-hidden border">
+            <CampaignMap :sitac="detail.sitac" />
+          </div>
+
+          <div class="border-t pt-3 space-y-2">
+            <template v-if="isCampaignAdmin">
+              <label class="flex items-center gap-2 text-sm">
+                <input v-model="warn" type="checkbox" autocomplete="off" data-1p-ignore data-test="warn" />
+                Prévenir les joueurs avant (message DCS, Discord et garde SRS répété)
+              </label>
+              <label v-if="warn" class="flex items-center gap-2 text-sm">
+                Délai avant la restauration
+                <input v-model.number="delayMinutes" type="number" min="0" max="15" step="1" class="input w-20" autocomplete="off" data-1p-ignore data-test="delay" />
+                min
+              </label>
+            </template>
+            <p v-else class="text-xs text-gray-500">
+              <i class="fa-solid fa-circle-info mr-1"></i>En tant que maître de jeu, la restauration est refusée tant
+              qu’un joueur est connecté.
+            </p>
+            <button type="button" class="btn-danger" :disabled="restoring" data-test="restore" @click="restore">
+              <i class="fa-solid fa-clock-rotate-left mr-1"></i>Restaurer cette copie
+            </button>
+          </div>
         </div>
+        <!-- side by side, the column would be empty until a copy is opened: say what goes there -->
+        <div v-else class="card p-6 text-center text-sm text-gray-500 hidden xl:block" data-test="copy-placeholder">
+          <i class="fa-solid fa-map-location-dot text-3xl mb-2 text-gray-400"></i>
+          <p>Choisissez une copie avec <strong>Voir</strong> : sa carte s’affiche ici, avec le bouton pour la restaurer.</p>
+        </div>
+      </div>
+    </div>
 
-        <div class="border-t pt-3 space-y-2">
-          <template v-if="isCampaignAdmin">
-            <label class="flex items-center gap-2 text-sm">
-              <input v-model="warn" type="checkbox" autocomplete="off" data-1p-ignore data-test="warn" />
-              Prévenir les joueurs avant (message DCS, Discord et garde SRS répété)
-            </label>
-            <label v-if="warn" class="flex items-center gap-2 text-sm">
-              Délai avant la restauration
-              <input v-model.number="delayMinutes" type="number" min="0" max="15" step="1" class="input w-20" autocomplete="off" data-1p-ignore data-test="delay" />
-              min
-            </label>
-          </template>
-          <p v-else class="text-xs text-gray-500">
-            <i class="fa-solid fa-circle-info mr-1"></i>En tant que maître de jeu, la restauration est refusée tant
-            qu’un joueur est connecté.
-          </p>
-          <button type="button" class="btn-danger" :disabled="restoring" data-test="restore" @click="restore">
-            <i class="fa-solid fa-clock-rotate-left mr-1"></i>Restaurer cette copie
+    <div class="card overflow-x-auto mt-4" data-test="restore-log">
+      <h2 class="font-semibold p-2"><i class="fa-solid fa-list mr-1"></i>Journal des restaurations</h2>
+      <table class="w-full text-sm">
+        <thead>
+          <tr class="border-b text-left whitespace-nowrap">
+            <th class="p-2">Date</th>
+            <th class="p-2 hidden sm:table-cell">Par</th>
+            <th class="p-2">Copie</th>
+            <th class="p-2 hidden sm:table-cell">Joueurs</th>
+            <th class="p-2">État</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-if="!restores.length && !loading">
+            <td colspan="5" class="p-4 text-center text-gray-500">Aucune restauration</td>
+          </tr>
+          <tr v-for="(r, i) in restores" :key="`${r.at}-${r.status}-${i}`" class="border-b align-top">
+            <td class="p-2">
+              <div class="whitespace-nowrap">{{ formatDate(r.at) }}</div>
+              <!-- the column a narrow screen hides -->
+              <div class="sm:hidden text-xs text-gray-500">par {{ r.by }}</div>
+            </td>
+            <td class="p-2 hidden sm:table-cell">
+              {{ r.by }}
+              <div class="text-xs text-gray-500">{{ r.role === 'admin' ? 'Administrateur' : 'Maître de jeu' }}</div>
+            </td>
+            <td class="p-2" :title="r.copy">{{ copyLabel(r.copy) }}</td>
+            <td class="p-2 hidden sm:table-cell">
+              {{ r.players ?? '—' }}
+              <div v-if="r.warned" class="text-xs text-amber-700"><i class="fa-solid fa-bullhorn mr-1"></i>Prévenus</div>
+            </td>
+            <td class="p-2">
+              <span :class="r.status === 'failed' ? 'text-red-700' : r.status === 'done' ? 'text-green-700' : ''">
+                {{ STATUSES[r.status] ?? r.status }}
+              </span>
+              <div v-if="r.step" class="text-xs text-gray-500">Étape : {{ r.step }}</div>
+              <div v-if="r.error" class="text-xs text-gray-500">{{ r.error }}</div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <div v-if="restoresPages > 1" class="flex flex-wrap items-center justify-between gap-2 p-3 border-t">
+        <span class="text-sm text-gray-600">{{ restoresTotal }} ligne(s) au total</span>
+        <div class="flex items-center space-x-2">
+          <button class="btn-secondary text-sm" :disabled="restoresPage <= 1" @click="goToRestoresPage(restoresPage - 1)">
+            <i class="fa-solid fa-chevron-left mr-1"></i>Précédent
+          </button>
+          <span class="text-sm text-gray-600">Page {{ restoresPage }} sur {{ restoresPages }}</span>
+          <button
+            class="btn-secondary text-sm"
+            :disabled="restoresPage >= restoresPages"
+            @click="goToRestoresPage(restoresPage + 1)"
+          >
+            Suivant<i class="fa-solid fa-chevron-right ml-1"></i>
           </button>
         </div>
       </div>
