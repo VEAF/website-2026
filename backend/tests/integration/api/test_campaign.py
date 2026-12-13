@@ -537,6 +537,41 @@ def test_the_losses_leave_from_the_advanced_view_up(view, kept):
     assert "losses" in block
 
 
+@pytest.mark.parametrize(
+    ("view", "player_side", "assaults", "bans"),
+    [
+        ("public", "blue", ["blue"], False),
+        ("advanced", "blue", ["blue"], False),
+        ("advanced", "red", ["red"], False),
+        ("full", "blue", ["blue", "red"], True),
+    ],
+)
+def test_below_the_game_master_a_zone_keeps_its_players_assaults_and_no_ban(view, player_side, assaults, bans):
+    # GIVEN: VMCT writes the end of each campaign timer on a zone (FEAT-CAMPAIGN-REX-FEEDBACK-2026-12-12 08)
+    from app.services.campaign_view import restrict_sitac
+
+    zone = {
+        "name": "Minakh",
+        "capture_ends": 4100,
+        "rebuilt_at": 6400,
+        "rebuild_kind": "depot",
+        "assaults": [{"side": "blue", "from": "Tabqa", "at": 4600}, {"side": "red", "from": "Aleppo", "at": 4300}],
+        "bans": [{"kind": "convoy", "side": "red", "ends": 7600}],
+    }
+    block = {**RICH, "player_side": player_side, "zones": [zone, {"name": "Tabqa", "assaults": "odd"}]}
+
+    # WHEN
+    out = restrict_sitac(block, view)
+
+    # THEN: the capture and the rebuild stay in every view, the assaults of the players' side only below the game
+    # master, the bans in the full view only; the cached input is untouched
+    first = out["zones"][0]
+    assert (first["capture_ends"], first["rebuilt_at"], first["rebuild_kind"]) == (4100, 6400, "depot")
+    assert [a["side"] for a in first["assaults"]] == assaults
+    assert ("bans" in first) is bans
+    assert len(block["zones"][0]["assaults"]) == 2 and "bans" in block["zones"][0]
+
+
 @pytest.mark.parametrize("player_side", [None, "green", "", 3])
 def test_no_or_unknown_player_side_reads_as_blue(player_side):
     # GIVEN: an older block, or a value the site does not know

@@ -35,6 +35,14 @@ export interface CampaignZone {
   composition?: { type?: string; count?: number }[]
   structures?: { standing?: number; total?: number }
   weather?: CampaignZoneWeather // an airfield's weather, as its ATIS gives it (VMCT)
+  // FEAT-CAMPAIGN-REX-FEEDBACK-2026-12-12 08: the mission time each running timer ends at, on the clock of `updated`.
+  // A capture and a depot or factory building rebuilt: every view. An assault convoy announced: the players' side's
+  // below the game master, every side's for him. A sortie given up after failures (`bans`): the game master's only.
+  capture_ends?: number
+  rebuilt_at?: number
+  rebuild_kind?: 'depot' | 'factory'
+  assaults?: { side?: string; from?: string; at?: number }[]
+  bans?: { kind?: string; side?: string; ends?: number }[]
 }
 
 // An airfield's weather (VMCT, `veafWeather.sitacWeather`), rounded the way the ATIS prints it: the surface wind

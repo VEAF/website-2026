@@ -739,3 +739,74 @@ describe('CampaignMap losses', () => {
     wrapper.unmount()
   })
 })
+
+// FEAT-CAMPAIGN-REX-FEEDBACK-2026-12-12 08: the zone popup tells the time left on the campaign's timers
+describe('CampaignMap counts the campaign timers down in the zone popup', () => {
+  const SAVED_AT = 1_700_000_000_000
+  const block = {
+    updated: 4000,
+    zones: [
+      {
+        name: 'Senaki', kind: 'depot', lat: 42.2, lon: 42.0, capture: { side: 'red', seconds: 20 }, capture_ends: 4100,
+        rebuilt_at: 4000 + 23 * 60, rebuild_kind: 'depot', assaults: [{ side: 'blue', from: 'Kutaisi', at: 4360 }],
+      },
+    ],
+  } as unknown as CampaignSitac
+  const content = (wrapper: ReturnType<typeof mount>) =>
+    wrapper.element.querySelector('.leaflet-popup-content')?.innerHTML ?? ''
+  const open = async (clock: object) => {
+    const wrapper = mount(CampaignMap, { props: { sitac: block, clock }, attachTo: document.body })
+    await wrapper.vm.$nextTick()
+    wrapper.find('.leaflet-marker-icon.campaign-icon').element.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await wrapper.vm.$nextTick()
+    return wrapper
+  }
+
+  it('tells every timer from the mission time of the save, aged while the mission runs, and counts down', async () => {
+    vi.useFakeTimers({ now: SAVED_AT, toFake: ['Date', 'setInterval', 'clearInterval'] })
+    try {
+      // GIVEN a save 30 s old when read, the mission running
+      const wrapper = await open({ ageSeconds: 30, fetchedAt: SAVED_AT, running: true })
+
+      // THEN the popup tells the time left at the mission time now (4030)
+      expect(content(wrapper)).toContain('Prise dans 1 min 10 s')
+      expect(content(wrapper)).toContain('Dépôt reconstruit dans 22 min 30 s')
+      expect(content(wrapper)).toContain("Colonne d'assaut du camp bleu au départ de Kutaisi dans 5 min 30 s")
+
+      // WHEN 10 s pass with the popup open THEN it counts down
+      vi.advanceTimersByTime(10_000)
+      expect(content(wrapper)).toContain('Prise dans 1 min')
+      expect(content(wrapper)).not.toContain('Prise dans 1 min 10 s')
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  // the countdown rewrites the open popup every second: Leaflet would pan the map back to it each time
+  it('does not pan the map when the countdown rewrites the popup', async () => {
+    vi.useFakeTimers({ now: SAVED_AT, toFake: ['Date', 'setInterval', 'clearInterval'] })
+    try {
+      const wrapper = await open({ ageSeconds: 0, fetchedAt: SAVED_AT, running: true })
+      const autoPanAtWrite: unknown[] = []
+      const setContent = L.Popup.prototype.setContent
+      const spy = vi.spyOn(L.Popup.prototype, 'setContent').mockImplementation(function (this: L.Popup, html) {
+        autoPanAtWrite.push(this.options.autoPan)
+        return setContent.call(this, html)
+      })
+      vi.advanceTimersByTime(3_000)
+      expect(autoPanAtWrite.length).toBeGreaterThan(0)
+      expect(autoPanAtWrite.every((v) => v === false)).toBe(true)
+      spy.mockRestore()
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps the time left of the save while the mission does not run', async () => {
+    const wrapper = await open({ ageSeconds: 600, fetchedAt: Date.now(), running: false })
+    expect(content(wrapper)).toContain('Prise dans 1 min 40 s')
+    wrapper.unmount()
+  })
+})

@@ -411,7 +411,14 @@ describe('profiles: what a profile shows of the block the server sent', () => {
   // what the `full` view carries: everything of both sides
   const FULL = {
     player_side: 'blue',
-    zones: [{ name: 'Minakh', lat: 36.5, lon: 36.9, wake_reason: 'player' }, { name: 'Tabqa', lat: 35.8, lon: 38.5 }],
+    zones: [
+      {
+        name: 'Minakh', lat: 36.5, lon: 36.9, wake_reason: 'player', capture_ends: 4100,
+        assaults: [{ side: 'blue', from: 'Tabqa', at: 4600 }, { side: 'red', from: 'Aleppo', at: 4300 }],
+        bans: [{ kind: 'convoy', side: 'red', ends: 7600 }],
+      },
+      { name: 'Tabqa', lat: 35.8, lon: 38.5 },
+    ],
     sides: { blue: { credits: 100, resources: 50 }, red: { credits: 200, resources: 80 } },
     units: [unit('blue', 'B1', true), unit('blue', 'B2'), unit('red', 'seen', true), unit('red', 'hidden', false), unit('red', 'unknown')],
     losses: [unit('blue', 'B lost', true), unit('red', 'seen lost', true), unit('red', 'hidden lost', false)],
@@ -439,7 +446,11 @@ describe('profiles: what a profile shows of the block the server sent', () => {
       const value = out[key] as Record<string, unknown> | undefined
       if (value) out[key] = Object.fromEntries(Object.entries(value).filter(([side]) => side === own))
     }
-    out.zones = s.zones!.map((z) => Object.fromEntries(Object.entries(z).filter(([k]) => k !== 'wake_reason')))
+    out.zones = s.zones!.map((z) => {
+      const zone = Object.fromEntries(Object.entries(z).filter(([k]) => k !== 'wake_reason' && k !== 'bans'))
+      if (Array.isArray(zone.assaults)) zone.assaults = zone.assaults.filter((a: { side?: string }) => a.side === own)
+      return zone
+    })
     return out as CampaignSitac
   }
 
@@ -483,6 +494,22 @@ describe('profiles: what a profile shows of the block the server sent', () => {
       expect(zones.map((z) => z.name)).toEqual(['Minakh', 'Tabqa'])
     }
     expect(FULL.zones![0].wake_reason).toBe('player')
+  })
+
+  it('below the game master, a zone keeps its timers but only the players\' assaults and no ban', () => {
+    for (const [side, kept] of [['blue', ['blue']], ['red', ['red']]] as const) {
+      const block = { ...FULL, player_side: side } as CampaignSitac
+      for (const profile of ['public', 'advanced'] as const) {
+        const zone = applyProfile(block, profile, none).zones![0]
+        expect(zone.capture_ends).toBe(4100)
+        expect(zone.assaults!.map((a) => a.side)).toEqual(kept)
+        expect('bans' in zone).toBe(false)
+      }
+    }
+    const full = applyProfile(FULL, 'full', none).zones![0]
+    expect(full.assaults).toHaveLength(2)
+    expect(full.bans).toHaveLength(1)
+    expect(FULL.zones![0].assaults).toHaveLength(2)
   })
 
   it('follows player_side: red players make blue the enemy', () => {
