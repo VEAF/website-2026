@@ -35,7 +35,8 @@ class CampaignSitacOut(BaseModel):
 
 
 class DiscordRoleMappingIn(BaseModel):
-    discord_role_id: str = Field(pattern=r"^\d{15,25}$")
+    # A Discord role id, or "guest" for « Invité », which every user holds (discord_role_sync.GUEST_ROLE_ID)
+    discord_role_id: str = Field(pattern=r"^(\d{15,25}|guest)$")
     label: str = Field(default="", max_length=100)
     role: str
 

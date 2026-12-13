@@ -9,10 +9,10 @@ can never hand out ROLE_ADMIN.
 import logging
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.permissions import ROLE_RADIO
+from app.auth.permissions import ROLE_RADIO, ROLE_RADIO_LISTEN
 from app.models.discord_role_mapping import DiscordRoleMapping
 from app.models.user import User
 from app.services.discord_roles import DiscordUnavailableError, get_member_role_ids
@@ -24,7 +24,10 @@ ROLE_CAMPAIGN_MAP = "ROLE_CAMPAIGN_MAP"
 ROLE_CAMPAIGN_ADVANCED = "ROLE_CAMPAIGN_ADVANCED"
 ROLE_CAMPAIGN_GAMEMASTER = "ROLE_CAMPAIGN_GAMEMASTER"
 CAMPAIGN_ROLES = (ROLE_CAMPAIGN_MAP, ROLE_CAMPAIGN_ADVANCED, ROLE_CAMPAIGN_GAMEMASTER)
-MAPPABLE_ROLES = (*CAMPAIGN_ROLES, ROLE_RADIO)
+MAPPABLE_ROLES = (*CAMPAIGN_ROLES, ROLE_RADIO, ROLE_RADIO_LISTEN)
+# « Invité »: a virtual Discord role every user holds, Discord role or not, linked to Discord or not. Stored in
+# `discord_role_mapping.discord_role_id` like a Discord role id (never all digits, so never a real one).
+GUEST_ROLE_ID = "guest"
 
 
 def _split(roles: str) -> list[str]:
@@ -34,39 +37,58 @@ def _split(roles: str) -> list[str]:
 async def sync_user_roles(db: AsyncSession, user: User, mappings: list[DiscordRoleMapping] | None = None) -> bool:
     """Bring the user's Discord-managed website roles in line with their Discord roles.
 
-    Returns True when the roles changed (the caller commits). A user without a linked Discord id,
-    no mapping, or an unreachable Discord changes nothing: an outage never removes a role.
+    Returns True when the roles changed (the caller commits). Every user also holds « Invité » (GUEST_ROLE_ID).
+    What the sync takes back:
+    - from a Discord member, every role a mapping manages and that his Discord roles no longer give, even one given by
+      hand (a role listed in the mappings is Discord's), and every role it gave itself whose mapping is gone;
+    - from a user without a linked Discord id, only the roles it gave itself (`discord_synced_roles`): the roles of
+      « Invité » come and go with its mapping, a role given by hand stays.
+    An unreachable Discord changes nothing: an outage never removes a role.
     """
-    if not user.discord_id:
-        return False
     if mappings is None:
         mappings = list((await db.execute(select(DiscordRoleMapping))).scalars())
-    if not mappings:
+    synced = set(_split(user.discord_synced_roles))
+    if not mappings and not synced:
         return False
-    try:
-        held = await get_member_role_ids(user.discord_id)
-    except DiscordUnavailableError as exc:
-        logger.warning("Discord role sync skipped for user %s: %s", user.id, exc)
-        return False
-
-    managed = {m.role for m in mappings}
-    granted = {m.role for m in mappings if m.discord_role_id in held}
+    guest = {m.role for m in mappings if m.discord_role_id == GUEST_ROLE_ID}
+    if not user.discord_id:
+        granted = guest
+        removable = synced
+    else:
+        try:
+            held = await get_member_role_ids(user.discord_id)
+        except DiscordUnavailableError as exc:
+            logger.warning("Discord role sync skipped for user %s: %s", user.id, exc)
+            return False
+        granted = guest | {m.role for m in mappings if m.discord_role_id in held}
+        removable = {m.role for m in mappings} | synced
     current = _split(user.roles)
-    new = [r for r in current if r not in managed] + sorted(granted)
-    if set(new) == set(current):
+    new = [r for r in current if r not in removable or r in granted]
+    new += sorted(granted - set(new))
+    # What the sync gave: what it added now, and what it had given and still gives (a role held by hand before is
+    # not the sync's)
+    new_synced = ",".join(sorted((synced & granted) | (granted - set(current))))
+    changed = set(new) != set(current)
+    if not changed and new_synced == user.discord_synced_roles:
         return False
-    user.roles = ",".join(new)
-    user.updated_at = datetime.now(UTC)
-    logger.info("Discord role sync: user %s roles %s -> %s", user.id, current, new)
+    user.discord_synced_roles = new_synced
+    if changed:
+        user.roles = ",".join(new)
+        user.updated_at = datetime.now(UTC)
+        logger.info("Discord role sync: user %s roles %s -> %s", user.id, current, new)
     return True
 
 
 async def sync_all_users(db: AsyncSession) -> int:
-    """Sync every user with a linked Discord id; returns how many changed."""
+    """Sync every user with a linked Discord id or roles the sync gave, every user when « Invité » is mapped.
+
+    Returns how many changed.
+    """
     mappings = list((await db.execute(select(DiscordRoleMapping))).scalars())
-    if not mappings:
-        return 0
-    users = (await db.execute(select(User).where(User.discord_id.is_not(None), User.disabled.is_(False)))).scalars()
+    query = select(User).where(User.disabled.is_(False))
+    if not any(m.discord_role_id == GUEST_ROLE_ID for m in mappings):
+        query = query.where(or_(User.discord_id.is_not(None), User.discord_synced_roles != ""))
+    users = (await db.execute(query)).scalars()
     changed = 0
     for user in users:
         if await sync_user_roles(db, user, mappings):

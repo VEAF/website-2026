@@ -83,7 +83,9 @@ onMounted(load)
     <p class="text-gray-600 mb-4 text-sm">
       Journal des messages envoyés sur SRS depuis le site (page « Message radio »), avec la réponse de la passerelle.
       Le droit d'émettre est le rôle « Radio » (ROLE_RADIO), donné à la main ou par un rôle Discord ; les administrateurs
-      l'ont d'office. « Bannir » retire ce droit à l'auteur, même si Discord lui redonne le rôle ; la liste des bans est
+      l'ont d'office. Le rôle « Radio : écouter » (ROLE_RADIO_LISTEN) entend la radio en direct sur la carte de campagne
+      sans pouvoir émettre. « Bannir » retire le droit d'émettre à l'auteur, pas celui d'écouter, même si Discord lui
+      redonne le rôle ; la liste des bans est
       dans <RouterLink :to="{ name: 'admin-radio-bans' }" class="text-veaf-600 hover:underline">Bannis radio</RouterLink>.
     </p>
 

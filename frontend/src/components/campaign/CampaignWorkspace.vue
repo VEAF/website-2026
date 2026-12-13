@@ -49,13 +49,14 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ refresh: [] }>()
 const { t } = useCampaignMessages()
-// the live radio tool: for the users the radio is open to (the backend checks the same)
+// the live radio tool: for the users who may listen (ROLE_RADIO_LISTEN or more; the backend checks the same). What
+// they may send is the live ticket's `transmit`: the talk buttons follow it
 const auth = useAuthStore()
 const toast = useToast()
 
 // --- the radio shortcuts of the map: the "Radio" button of an airfield, an aircraft or a support aircraft's panel,
 // offered while the live radio listens to the campaign's server
-const live = auth.canSendRadio ? useSharedLiveRadio() : null
+const live = auth.canListenRadio ? useSharedLiveRadio() : null
 const radioReady = computed(
   () => !!live && live.state.value === 'live' && !!props.data.server_name && live.server.value === props.data.server_name,
 )
@@ -254,7 +255,7 @@ const sides = computed(() =>
             @change="changeSettings"
             @close="settingsOpen = false"
           />
-          <RadioTool v-if="auth.canSendRadio" :server-name="data.server_name" :area="mapArea" />
+          <RadioTool v-if="auth.canListenRadio" :server-name="data.server_name" :area="mapArea" />
         </div>
         <!-- reserved: the real-time switch of FEAT-CAMPAIGN-SITAC-REALTIME goes here -->
         <div class="flex items-center" data-testid="toolbar-realtime-slot"><slot name="realtime" /></div>

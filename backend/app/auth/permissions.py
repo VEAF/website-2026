@@ -85,8 +85,19 @@ def is_granted_to_level(user: User | None, level: int) -> bool:
     return False
 
 
-# Send typed radio messages on SRS through the VEAF SRS gateway; ROLE_ADMIN includes it
+# Send typed radio messages on SRS through the VEAF SRS gateway, and talk on the live radio; includes listening.
+# ROLE_ADMIN includes it.
 ROLE_RADIO = "ROLE_RADIO"
+# Hear the live radio (campaign map, radio panel) without sending: a game master, a guest controller
+ROLE_RADIO_LISTEN = "ROLE_RADIO_LISTEN"
+
+
+def can_listen_radio(user: User) -> bool:
+    """Hear the live radio: ROLE_RADIO_LISTEN, or ROLE_RADIO, or ROLE_ADMIN.
+
+    A radio ban does not count here: it takes sending away, not listening.
+    """
+    return user.is_admin or user.has_role(ROLE_RADIO) or user.has_role(ROLE_RADIO_LISTEN)
 
 
 def can_send_radio(user: User, *, banned: bool) -> bool:

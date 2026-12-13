@@ -146,6 +146,23 @@ describe('RadioLive while live', () => {
     document.body.innerHTML = ''
   })
 
+  it('hides the talk buttons, the text-to-speech and the push-to-talk key on a listen-only ticket', async () => {
+    // GIVEN a listener's ticket
+    const wrapper = livePage()
+    live.hello.value = { callsign: 'WEB Zip', transmit: false, guard: false, max_radios: 10, max_tx_s: 60 }
+    await flushPromises()
+
+    // WHEN the push-to-talk key is pressed
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }))
+
+    // THEN nothing to send with, and no transmission
+    expect(wrapper.find('[data-test="talk-0"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="tts-0"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="ptt"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="live-disconnect"]').exists()).toBe(true)
+    expect(live.startTx).not.toHaveBeenCalled()
+  })
+
   it('shows the server listened to', () => {
     const wrapper = livePage()
 

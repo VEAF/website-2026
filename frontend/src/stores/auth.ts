@@ -13,6 +13,8 @@ export const useAuthStore = defineStore('auth', () => {
   // Radio messages on SRS: ROLE_RADIO, which ROLE_ADMIN includes, and no active radio ban. The backend decides
   // (`can_send_radio` of /users/me): a ban does not show in the roles.
   const canSendRadio = computed(() => user.value?.can_send_radio ?? false)
+  // Hearing the live radio: ROLE_RADIO_LISTEN, ROLE_RADIO or admin; a radio ban takes sending away, not listening
+  const canListenRadio = computed(() => user.value?.can_listen_radio ?? false)
   const isMember = computed(() => {
     if (!user.value) return false
     const memberStatuses = [2, 3, 4, 5, 6, 7, 8]
@@ -62,5 +64,5 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  return { token, user, isAuthenticated, isAdmin, canSendRadio, isMember, login, register, completeDiscord, logout, fetchUser }
+  return { token, user, isAuthenticated, isAdmin, canSendRadio, canListenRadio, isMember, login, register, completeDiscord, logout, fetchUser }
 })

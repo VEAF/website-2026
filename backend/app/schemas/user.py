@@ -49,6 +49,8 @@ class UserMe(UserPublic):
     modules: list[UserModuleOut] = Field(default_factory=list)
     # ROLE_RADIO (or admin) and no active radio ban: the site shows the radio page and its link
     can_send_radio: bool = False
+    # ROLE_RADIO_LISTEN, ROLE_RADIO or admin, ban or not: the campaign map opens the live radio
+    can_listen_radio: bool = False
 
 
 class UserUpdate(BaseModel):

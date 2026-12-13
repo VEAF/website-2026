@@ -30,7 +30,8 @@ function detailOf(e: unknown, fallback: string): string {
 }
 
 onMounted(async () => {
-  // No role, or banned: the backend would answer the same 403
+  // No right to send (no role, listen-only, or banned): the page is the send form; a listener hears the radio from the
+  // campaign map's radio tool
   if (auth.user && !auth.canSendRadio) {
     unavailable.value = NO_ACCESS
     loading.value = false

@@ -15,6 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user, require_admin
+from app.auth.permissions import can_listen_radio
 from app.config import settings
 from app.database import get_db
 from app.models.dcs import Server
@@ -75,7 +76,15 @@ GATEWAY_ERRORS: dict[int | None, tuple[int, str]] = {
 
 
 async def _require_radio(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> User:
+    """Sending: ROLE_RADIO (or admin) and no active radio ban."""
     if not await radio_rules.may_send_radio(db, user):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=NO_ACCESS)
+    return user
+
+
+async def _require_listen(user: User = Depends(get_current_user)) -> User:
+    """Listening: ROLE_RADIO_LISTEN, ROLE_RADIO or admin; a radio ban does not take it away."""
+    if not can_listen_radio(user):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=NO_ACCESS)
     return user
 
@@ -121,7 +130,7 @@ def _take_live_ticket(user_id: int) -> bool:
 
 
 @router.get("/servers", response_model=RadioServerListOut)
-async def list_radio_servers(user: User = Depends(_require_radio), db: AsyncSession = Depends(get_db)):
+async def list_radio_servers(user: User = Depends(_require_listen), db: AsyncSession = Depends(get_db)):
     """The DCS servers a message can go to (503 when the feature is not configured or the bot is down)."""
     if not srs_gateway.is_enabled():
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=DISABLED)
@@ -215,11 +224,11 @@ async def send_radio_message(
 
 @router.get("/airbases", response_model=RadioAirbaseListOut)
 async def list_radio_airbases(
-    server_name: str = Query(min_length=1, max_length=255), user: User = Depends(_require_radio)
+    server_name: str = Query(min_length=1, max_length=255), user: User = Depends(_require_listen)
 ):
     """The VHF frequencies of the airfields of the server's running mission, the live radio's presets.
 
-    Same right as the radio. The bot's answer is kept 15 s; a bot that cannot answer gives a 503, a server the bot
+    Same right as listening to the radio. The bot's answer is kept 15 s; a bot that cannot answer gives a 503, a server the bot
     does not know a 404, and the page keeps its manual tuning.
     """
     try:
@@ -233,11 +242,11 @@ async def list_radio_airbases(
 
 @router.get("/presets", response_model=RadioChannelListOut)
 async def list_radio_channels(
-    server_name: str = Query(min_length=1, max_length=255), user: User = Depends(_require_radio)
+    server_name: str = Query(min_length=1, max_length=255), user: User = Depends(_require_listen)
 ):
     """The named channels of the server's mission (Magic, Texaco, the flights...), the live radio's channel list.
 
-    Same right as the radio. Every side: the page filters by the coalition chosen, a comfort and no secret, since SRS
+    Same right as listening to the radio. Every side: the page filters by the coalition chosen, a comfort and no secret, since SRS
     lets any client hear every frequency. The bot's answer is kept 15 s; a bot that cannot answer gives a 503, a server
     the bot does not know a 404, and the page keeps its manual tuning.
     """
@@ -256,10 +265,11 @@ async def list_radio_channels(
 
 
 @router.post("/live", response_model=RadioLiveTicketOut, status_code=status.HTTP_201_CREATED)
-async def open_live_radio(data: RadioLiveIn, user: User = Depends(_require_radio)):
+async def open_live_radio(data: RadioLiveIn, user: User = Depends(_require_listen), db: AsyncSession = Depends(get_db)):
     """A ticket for the gateway's web client: listen and talk on SRS from the browser.
 
-    Same right as radio messages (ROLE_RADIO, not banned). The gateway enforces what the ticket says: guard
+    Open to listeners (ROLE_RADIO_LISTEN, ROLE_RADIO or admin, ban or not); talking needs the right to send
+    (ROLE_RADIO, not banned), else the ticket is listen-only. The gateway enforces what the ticket says: guard
     frequencies for admins only, RADIO_RATE_LIMIT_PER_MINUTE transmissions a minute for non-admins.
     """
     if not srs_gateway.is_enabled():
@@ -272,12 +282,13 @@ async def open_live_radio(data: RadioLiveIn, user: User = Depends(_require_radio
     port = next((s["srs_port"] for s in found if s["name"] == data.server_name), None)
     if port is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=UNKNOWN_SERVER)
+    transmit = await radio_rules.may_send_radio(db, user)
     tx_per_minute = 0 if user.is_admin else max(settings.RADIO_RATE_LIMIT_PER_MINUTE, 0)
     payload = {
         "user": str(user.id),
         "nickname": user.nickname,
         "srs_port": port,
-        "transmit": True,
+        "transmit": transmit,
         "guard": user.is_admin,
         "tx_per_minute": tx_per_minute,
     }
@@ -294,7 +305,7 @@ async def open_live_radio(data: RadioLiveIn, user: User = Depends(_require_radio
         ws_path=srs_gateway.LIVE_WS_PATH,
         callsign=result.callsign or f"WEB {user.nickname}",
         srs_port=port,
-        transmit=True,
+        transmit=transmit,
         guard=user.is_admin,
         tx_per_minute=tx_per_minute,
     )
@@ -391,7 +402,8 @@ async def create_radio_ban(data: RadioBanIn, admin: User = Depends(require_admin
     await db.commit()
     await db.refresh(ban)
     logger.info("Radio ban %s: user %s banned by admin %s until %s", ban.id, target.id, admin.id, ends_at or "ever")
-    # A live radio session already open would outlive the ban: the gateway closes it
+    # A live radio session already open keeps its ticket's right to talk: the gateway closes it. The user may listen
+    # still, and reconnects with a listen-only ticket
     if srs_gateway.is_enabled():
         await srs_gateway.live_kick(target.id)
     return _ban_out(ban, target.nickname, now)

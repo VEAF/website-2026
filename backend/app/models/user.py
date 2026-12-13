@@ -56,6 +56,9 @@ class User(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     email: Mapped[str] = mapped_column(String(180), unique=True, nullable=False)
     roles: Mapped[str] = mapped_column(String(255), nullable=False, default="")  # comma-separated
+    # The roles of `roles` the Discord role sync gave (comma-separated): it takes back only these, never a role
+    # given by hand, once no mapping gives them any more (services.discord_role_sync)
+    discord_synced_roles: Mapped[str] = mapped_column(String(255), nullable=False, default="", server_default="")
     password: Mapped[str | None] = mapped_column(String(255), nullable=True)
     password_request_token: Mapped[str | None] = mapped_column(String(255), nullable=True)
     password_request_expired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

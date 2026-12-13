@@ -100,6 +100,8 @@ async def update_user(
     target.email = data.email
     target.nickname = data.nickname
     target.roles = ",".join(data.roles) if data.roles else ""
+    # A role the admin removes is no longer the Discord sync's: given back by hand later, the sync must not take it
+    target.discord_synced_roles = ",".join(r for r in target.discord_synced_roles.split(",") if r and r in data.roles)
     target.status = data.status
     target.discord = data.discord
     target.forum = data.forum

@@ -40,6 +40,8 @@ export interface UserMe extends UserPublic {
   discord_linked: boolean
   // ROLE_RADIO (or admin) and no active radio ban
   can_send_radio?: boolean
+  // ROLE_RADIO_LISTEN, ROLE_RADIO or admin, ban or not: hears the live radio on the campaign map
+  can_listen_radio?: boolean
 }
 
 export interface UserModuleUpdateResponse {

@@ -289,6 +289,30 @@ async def test_update_user_success(client: AsyncClient, db_session: AsyncSession
 
 
 @pytest.mark.asyncio
+async def test_update_user_drops_the_removed_roles_from_the_discord_sync(client: AsyncClient, db_session: AsyncSession):
+    # GIVEN a user holding two roles the Discord sync gave
+    _, headers = await _create_admin(db_session)
+    target = UserFactory.build(
+        roles="ROLE_USER,ROLE_RADIO,ROLE_RADIO_LISTEN", discord_synced_roles="ROLE_RADIO,ROLE_RADIO_LISTEN"
+    )
+    db_session.add(target)
+    await db_session.commit()
+    await db_session.refresh(target)
+
+    # WHEN the admin removes one
+    response = await client.put(
+        f"/api/admin/users/{target.id}",
+        json={"email": target.email, "nickname": target.nickname, "roles": ["ROLE_USER", "ROLE_RADIO_LISTEN"],
+              "status": target.status},
+        headers=headers,
+    )
+
+    # THEN it is no longer the sync's: given back by hand later, the sync will not take it
+    assert response.status_code == 200
+    await db_session.refresh(target)
+    assert target.discord_synced_roles == "ROLE_RADIO_LISTEN"
+
+
 async def test_update_user_not_found(client: AsyncClient, db_session: AsyncSession):
     # GIVEN
     _, headers = await _create_admin(db_session)

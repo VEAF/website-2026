@@ -176,6 +176,7 @@ describe('RadioTool', () => {
     live.state.value = 'live'
     live.server.value = FOOTHOLD
     live.coalition.value = 2
+    live.hello.value = { callsign: 'WEB Zip', transmit: true, max_radios: 10, max_tx_s: 60 }
     live.radios.push({ freq_mhz: 124, modulation: 'FM', volume: 0.8, pan: 0, guard: false, simul: false, speaking: null, speakingGuard: false })
     const wrapper = await opened()
 
