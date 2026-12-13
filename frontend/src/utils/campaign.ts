@@ -109,11 +109,12 @@ export function lossGlyph(role: string | undefined, kind: string): { fa?: string
   return unitGlyph(role, kind)
 }
 
-/** How long ago a unit was lost, in seconds, from the simulation time of the save it comes with; null when either is
- * unknown (a loss of an earlier mission has no `at`). Never negative. */
-export function lossAge(at: unknown, updated: unknown): number | null {
+/** How long ago a unit was lost, in seconds: from the simulation time of the save it comes with, plus the seconds since
+ * that save was written (`sinceSave`, 0 when unknown); null when either time is unknown (a loss of an earlier mission
+ * has no `at`). Never negative. */
+export function lossAge(at: unknown, updated: unknown, sinceSave = 0): number | null {
   if (!isNumber(at) || !isNumber(updated)) return null
-  return Math.max(0, updated - at)
+  return Math.max(0, updated - at) + Math.max(0, sinceSave)
 }
 
 // How a supply travels (VMCT `sitacSupply`): a road convoy, a staged convoy standing in view, a supply

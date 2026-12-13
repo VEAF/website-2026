@@ -296,6 +296,7 @@ const sides = computed(() =>
           :markpoints="markpoints"
           :coord-format="settings.coordFormat"
           :unit="settings.unit"
+          :saved-at="data.age_seconds == null ? null : fetchedAt - data.age_seconds * 1000"
           @cursor="cursor = $event"
           @map-click="onMapClick"
           @markpoint-click="onMarkpointClick"

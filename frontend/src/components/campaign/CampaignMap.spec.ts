@@ -638,6 +638,21 @@ describe('CampaignMap losses', () => {
     wrapper.unmount()
   })
 
+  it('ages a loss from now when it knows when the save was written', async () => {
+    const wrapper = mount(CampaignMap, {
+      props: {
+        sitac: { zones: SITAC.zones, losses: [wreck('G1', { at: 4680 })], updated: 5400 } as unknown as CampaignSitac,
+        savedAt: Date.now() - 10 * 60 * 1000, // the save is 10 min old: the loss, 12 min before it, is 22 min old
+      },
+      attachTo: document.body,
+    })
+    const marker = wrapper.find('[data-loss="true"]').element.closest('.leaflet-marker-icon') as HTMLElement
+    marker.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await wrapper.vm.$nextTick()
+    expect(wrapper.text()).toContain('il y a 22 min')
+    wrapper.unmount()
+  })
+
   it('has no « Pertes » layer when the view carries none', () => {
     const wrapper = mount(CampaignMap, { props: { sitac: SITAC }, attachTo: document.body })
     const labels = wrapper.findAll('.leaflet-control-layers-overlays label').map((l) => l.text())

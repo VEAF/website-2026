@@ -52,6 +52,8 @@ const props = withDefaults(
     radioReady?: boolean
     // who is talking on the live radio's radios now (#270): their pilot's marker is highlighted
     speakers?: Speaker[]
+    // when the save was written (ms since the epoch), to age a loss from now; null: from the save itself
+    savedAt?: number | null
   }>(),
   {
     tool: null,
@@ -61,6 +63,7 @@ const props = withDefaults(
     unit: 'nm',
     radioReady: false,
     speakers: () => [],
+    savedAt: null,
   },
 )
 
@@ -519,7 +522,7 @@ function drawLayers() {
             t(`side.${u.side}`, {}, u.side),
             family,
             t('lossDestroyed'),
-            agoText(lossAge(u.at, model.updated)),
+            agoText(lossAge(u.at, model.updated, props.savedAt == null ? 0 : (Date.now() - props.savedAt) / 1000)),
             by,
             u.zone ? t('unitIn', { zone: u.zone }) : '',
           ]

@@ -286,6 +286,9 @@ describe('losses (FEAT-CAMPAIGN-SITAC-LOSSES)', () => {
     expect(lossAge(5500, 5400)).toBe(0)
     expect(lossAge(undefined, 5400)).toBeNull()
     expect(lossAge(4800, undefined)).toBeNull()
+    // the save was written 120 s ago: the loss is that much older now
+    expect(lossAge(4800, 5400, 120)).toBe(720)
+    expect(lossAge(4800, 5400, -5)).toBe(600)
   })
 
   it('draws a loss with its family icon, an aircraft as a plane or a helicopter', () => {
