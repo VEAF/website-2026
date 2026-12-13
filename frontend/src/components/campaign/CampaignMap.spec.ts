@@ -683,6 +683,32 @@ describe('CampaignMap losses', () => {
       again.unmount()
     })
 
+    it('on a map frozen on a save copy, ages each loss from the copy and shows them all, with no slider', async () => {
+      store.set(PREFS_KEY, JSON.stringify({ lossesSince: 15 })) // the live map's choice must not hide the copy's losses
+      const copyAt = Date.now() - 2 * 86400 * 1000 // a copy of two days ago
+      const wrapper = mount(CampaignMap, {
+        props: {
+          sitac: {
+            zones: SITAC.zones,
+            losses: [wreck('real time', { time: Math.floor(copyAt / 1000) - 600 }), wreck('mission time', { at: 4800 })],
+            updated: 5400,
+          } as unknown as CampaignSitac,
+          frozenAt: copyAt,
+        },
+        attachTo: document.body,
+      })
+      await wrapper.vm.$nextTick()
+      expect(drawn(wrapper)).toBe(2)
+      expect(wrapper.find('[data-testid="losses-timeline"]').exists()).toBe(false)
+      const markers = wrapper.findAll('[data-loss="true"]').map((m) => m.element.closest('.leaflet-marker-icon') as HTMLElement)
+      for (const marker of markers) {
+        marker.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+        await wrapper.vm.$nextTick()
+        expect(wrapper.text()).toContain('il y a 10 min') // both from the copy, not from now
+      }
+      wrapper.unmount()
+    })
+
     it('has no slider when the view carries no loss', async () => {
       const wrapper = mount(CampaignMap, { props: { sitac: SITAC }, attachTo: document.body })
       await wrapper.vm.$nextTick()

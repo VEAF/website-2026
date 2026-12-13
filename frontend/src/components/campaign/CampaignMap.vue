@@ -55,6 +55,9 @@ const props = withDefaults(
     speakers?: Speaker[]
     // when the save was written (ms since the epoch), to age a loss from now; null: from the save itself
     savedAt?: number | null
+    // the map frozen on a save copy (the save history): when it was written (ms since the epoch); the losses are aged
+    // from it, all of them shown, with no timeline slider (the live map's choice is not this copy's)
+    frozenAt?: number | null
   }>(),
   {
     tool: null,
@@ -65,6 +68,7 @@ const props = withDefaults(
     radioReady: false,
     speakers: () => [],
     savedAt: null,
+    frozenAt: null,
   },
 )
 
@@ -511,11 +515,12 @@ function drawLayers() {
   )
 
   hasLosses.value = model.losses.length > 0
-  const nowSeconds = Date.now() / 1000
-  const sinceSave = props.savedAt == null ? 0 : (Date.now() - props.savedAt) / 1000
+  const frozen = props.frozenAt != null
+  const nowSeconds = (props.frozenAt ?? Date.now()) / 1000
+  const sinceSave = frozen || props.savedAt == null ? 0 : (Date.now() - props.savedAt) / 1000
   model.losses.forEach((u) => {
     const age = lossAgeOf(u, model.updated, sinceSave, nowSeconds)
-    if (!withinLossWindow(age, lossWindow.value)) return
+    if (!frozen && !withinLossWindow(age, lossWindow.value)) return
     const family = u.role ? t(`role.${u.role}`, {}, u.role) : ''
     const label = [u.type, u.group].filter(Boolean).join(' · ')
     const by = u.by === 'ai' ? t('lossByAi') : u.by ? t('lossBy', { by: u.by }) : ''
@@ -928,7 +933,7 @@ onBeforeUnmount(() => {
       </button>
     </div>
     <div
-      v-if="hasLosses"
+      v-if="hasLosses && frozenAt == null"
       class="absolute right-3 bottom-8 z-[1000] rounded-lg bg-white/90 px-3 py-2 text-xs shadow"
       :title="t('lossesAlwaysHint')"
       data-testid="losses-timeline"

@@ -337,7 +337,7 @@ onMounted(load)
 
           <!-- the campaign map frozen on this copy: the whole block, as a game master sees it -->
           <div class="h-[24rem] rounded overflow-hidden border">
-            <CampaignMap :sitac="detail.sitac" />
+            <CampaignMap :sitac="detail.sitac" :frozen-at="Date.parse(detail.summary.saved_at) || null" />
           </div>
 
           <div class="border-t pt-3 space-y-2">

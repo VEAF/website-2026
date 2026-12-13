@@ -127,6 +127,8 @@ describe('CampaignHistoryView', () => {
 
     expect(getCampaignCopy).toHaveBeenCalledWith(KEY, 'copies/20261213T100000Z')
     expect(wrapper.findComponent({ name: 'CampaignMap' }).exists()).toBe(true)
+    // frozen on the copy: its losses are aged from when it was written, not from now
+    expect(wrapper.findComponent({ name: 'CampaignMap' }).props('frozenAt')).toBe(Date.parse('2026-12-13T10:00:00Z'))
     expect(wrapper.find('[data-test="copy-detail"]').text()).toContain('Minakh')
     // each side's stock and credits (a v-for variable once shadowed the function that writes them)
     expect(wrapper.find('[data-test="copy-detail"]').text()).toContain('Crédits 1200')
