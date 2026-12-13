@@ -257,6 +257,7 @@ export interface MapConvoy {
   toName: string
   units: number
   group?: string
+  informed: boolean // the players' side knows of it (FEAT-CAMPAIGN-SITAC-ENEMY-VISIBILITY); false in the public view
   pos: LatLon // where its truck is drawn
   placed: boolean // `pos` comes from its vehicles; false: two thirds of the line, a stand-in
   ambiguous: boolean // another convoy of its side heads for the same zone and neither names its group
@@ -320,7 +321,18 @@ export function buildMapModel(sitac: CampaignSitac | null | undefined): MapModel
     const from = at(c?.from)
     const to = at(c?.to)
     return from && to
-      ? [{ from, to, side: c.side ?? 'neutral', fromName: c.from, toName: c.to, units: c.units ?? 0, group: c.group }]
+      ? [
+          {
+            from,
+            to,
+            side: c.side ?? 'neutral',
+            fromName: c.from,
+            toName: c.to,
+            units: c.units ?? 0,
+            group: c.group,
+            informed: c.informed === true,
+          },
+        ]
       : []
   })
 
@@ -677,4 +689,25 @@ export function serverMapLink(
     return { kind: 'external', href: sitacUrl, title: 'SITAC Foothold' }
   }
   return { kind: 'campaign', to: { name: 'campaigns' }, title: 'Carte de campagne' }
+}
+
+type Translate = (key: string, params?: Record<string, string | number>, fallback?: string) => string
+
+/**
+ * The lines a zone's popup shows of what the players' side knows (FEAT-CAMPAIGN-SITAC-ENEMY-VISIBILITY): the level on an
+ * enemy zone, « Renseigné » (its garrison known) or « Détecté » (its units on the map), with the minutes left; then the
+ * composition of a zone it knows, a line per type. Nothing when the view carries neither (the public one).
+ */
+export function zoneIntelLines(zone: CampaignZone, t: Translate): string[] {
+  const lines: string[] = []
+  const level = zone.intel?.level
+  if (level === 'informed' || level === 'detected')
+    lines.push(
+      t(level === 'detected' ? 'intelDetected' : 'intelInformed', {
+        min: Math.max(1, Math.ceil((zone.intel?.seconds ?? 0) / 60)),
+      }),
+    )
+  for (const line of list<NonNullable<CampaignZone['composition']>[number]>(zone.composition))
+    if (line?.type) lines.push(t('compositionLine', { type: line.type, n: line.count ?? 0 }))
+  return lines
 }

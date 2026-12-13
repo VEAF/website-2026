@@ -14,8 +14,10 @@ import {
   labelLevel,
   missionsOnMap,
   olympusBasemap,
+  playerSide,
   sideColor,
   unitGlyph,
+  zoneIntelLines,
   zoneRadius,
 } from '@/utils/campaign'
 import { mgrsAsWritten } from '@/utils/coordinates'
@@ -354,6 +356,7 @@ function drawLayers() {
     if (zone.waypoint != null) rows.push(escapeHtml(t('waypoint', { n: zone.waypoint })))
     if (zone.garrison?.total != null)
       rows.push(escapeHtml(t('garrison', { alive: zone.garrison.alive ?? 0, total: zone.garrison.total })))
+    rows.push(...zoneIntelLines(zone, t).map(escapeHtml))
     if (zone.structures?.total != null)
       rows.push(
         escapeHtml(t('buildings', { standing: zone.structures.standing ?? 0, total: zone.structures.total })),
@@ -408,6 +411,7 @@ function drawLayers() {
     const lines = [
       t('convoy', { side: t(`side.${c.side}`, {}, c.side), from: c.fromName, to: c.toName, n: c.units }),
       c.ambiguous ? t('convoyPlaceUnknown') : '',
+      c.informed && c.side !== playerSide(props.sitac) ? t('convoyInformed') : '',
     ]
     L.marker(c.pos, { icon: icon('fa-truck-moving', sideColor(c.side)) })
       .bindTooltip(lines.filter(Boolean).map(escapeHtml).join('<br>'))

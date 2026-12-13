@@ -28,6 +28,11 @@ export interface CampaignZone {
   wake_reason?: string // why it is kept awake (VMCT): the game master's view only
   capture?: { side?: string; seconds?: number }
   garrison?: { alive?: number; total?: number }
+  // FEAT-CAMPAIGN-SITAC-ENEMY-VISIBILITY: what the players' side knows of an enemy zone, « informed » (its garrison) or
+  // « detected » (each unit on the map), and for how many seconds more; the composition of a zone it knows (its own, or
+  // an enemy one under intelligence). Advanced pilot and above.
+  intel?: { level?: 'informed' | 'detected'; seconds?: number }
+  composition?: { type?: string; count?: number }[]
   structures?: { standing?: number; total?: number }
   weather?: CampaignZoneWeather // an airfield's weather, as its ATIS gives it (VMCT)
 }
@@ -79,6 +84,8 @@ export interface CampaignConvoy {
   to: string
   units?: number
   group?: string // the group its vehicles name in `units` (when VMCT writes it)
+  informed?: boolean // the players' side knows of it: its own, or an enemy one reported (advanced pilot and above)
+  route?: [number, number][] // its axis, when informed
 }
 
 export interface CampaignTerritoryCell {

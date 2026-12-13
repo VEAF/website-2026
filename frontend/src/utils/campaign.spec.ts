@@ -21,6 +21,7 @@ import {
   freshnessLevel,
   labelLevel,
   missionsOnMap,
+  zoneIntelLines,
 } from '@/utils/campaign'
 import type { CampaignSitac } from '@/types/campaign'
 import type { Capability } from '@/utils/campaign'
@@ -644,5 +645,42 @@ describe('enemy aircraft (kind = aircraft)', () => {
     expect(kinds('full')).toEqual([true, false])
     expect(kinds('full', ['enemyHiddenUnits'])).toEqual([true])
     expect(kinds('full', ['enemyDetectedUnits'])).toEqual([false])
+  })
+})
+
+describe('zoneIntelLines (FEAT-CAMPAIGN-SITAC-ENEMY-VISIBILITY)', () => {
+  const t = (key: string, params?: Record<string, string | number>) => `${key}:${JSON.stringify(params ?? {})}`
+  const zone = { name: 'Kafr Naya', lat: 36, lon: 37 }
+
+  it('says nothing without intel nor composition (the public view)', () => {
+    expect(zoneIntelLines(zone, t)).toEqual([])
+  })
+
+  it('says informed with the minutes left and lists the composition', () => {
+    const lines = zoneIntelLines(
+      { ...zone, intel: { level: 'informed', seconds: 601 }, composition: [{ type: 'T-72B', count: 3 }, {}] },
+      t,
+    )
+    expect(lines).toEqual(['intelInformed:{"min":11}', 'compositionLine:{"type":"T-72B","n":3}'])
+  })
+
+  it('says detected', () => {
+    expect(zoneIntelLines({ ...zone, intel: { level: 'detected', seconds: 10 } }, t)).toEqual(['intelDetected:{"min":1}'])
+  })
+})
+
+describe('convoys informed', () => {
+  it('carries the informed flag from the block, false when absent', () => {
+    const model = buildMapModel({
+      zones: [
+        { name: 'A', lat: 36, lon: 37 },
+        { name: 'B', lat: 36.5, lon: 37 },
+      ],
+      convoys: [
+        { side: 'red', from: 'A', to: 'B', informed: true },
+        { side: 'red', from: 'B', to: 'A' },
+      ],
+    } as CampaignSitac)
+    expect(model.convoys.map((c) => c.informed)).toEqual([true, false])
   })
 })
