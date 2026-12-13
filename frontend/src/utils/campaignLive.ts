@@ -14,6 +14,18 @@ export function mergeLive(sitac: CampaignSitac, live: CampaignLive | null): Camp
   if (!live || !isLiveFresh(live)) return sitac
   const out: CampaignSitac = { ...sitac }
   if (live.players_age_seconds !== null) out.players = live.players
-  if (live.units_age_seconds !== null) out.units = live.units
+  // the units of the sitac are the ground ones and the enemy aircraft: each part comes from its own live table (the
+  // aircraft travel with the players); the part whose table is not fresh keeps its saved entries. A bot that does
+  // not serve `aircraft` yet leaves the saved ones.
+  const liveGround = live.units_age_seconds !== null
+  const liveAircraft = live.players_age_seconds !== null && Array.isArray(live.aircraft)
+  if (liveGround || liveAircraft) {
+    const saved = Array.isArray(sitac.units) ? sitac.units : []
+    const isAircraft = (u: { kind?: string }) => u?.kind === 'aircraft'
+    out.units = [
+      ...(liveGround ? live.units : saved.filter((u) => !isAircraft(u))),
+      ...(liveAircraft ? live.aircraft! : saved.filter(isAircraft)),
+    ]
+  }
   return out
 }

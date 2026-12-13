@@ -23,6 +23,7 @@ import {
   missionsOnMap,
 } from '@/utils/campaign'
 import type { CampaignSitac } from '@/types/campaign'
+import type { Capability } from '@/utils/campaign'
 import realPublic from './fixtures/northern-syria-public.json'
 import realFull from './fixtures/northern-syria-full.json'
 
@@ -609,5 +610,39 @@ describe('unitGlyph', () => {
     expect(unitGlyph(undefined, 'convoy')).toEqual({ fa: 'fa-truck-moving' })
     expect(unitGlyph(undefined, 'garrison')).toEqual({ fa: 'fa-crosshairs' })
     expect(unitGlyph('a family not known yet', 'convoy')).toEqual({ fa: 'fa-truck-moving' })
+  })
+})
+
+describe('enemy aircraft (kind = aircraft)', () => {
+  const plane = (detected: boolean, extra = {}) => ({
+    side: 'red', kind: 'aircraft', type: 'MiG-29A', role: 'fighter', group: 'CAP 1', lat: 36.4, lon: 37.1,
+    mgrs: '37S BV 12345 67890', altitude: 7000, heading: 270, speed: 250, detected, ...extra,
+  })
+  const sitac: CampaignSitac = {
+    player_side: 'blue',
+    units: [{ side: 'red', kind: 'garrison', type: 'T-72B', lat: 36, lon: 37, detected: true }, plane(true), plane(false)],
+  }
+
+  it('draws them on their own list, apart from the ground units', () => {
+    const model = buildMapModel(sitac)
+    expect(model.units).toHaveLength(1)
+    expect(model.aircraft).toHaveLength(2)
+    expect(model.aircraft[0]).toMatchObject({ type: 'MiG-29A', group: 'CAP 1', altitude: 7000, heading: 270, speed: 250 })
+  })
+
+  it('reads a missing or malformed flight field as absent', () => {
+    const model = buildMapModel({ units: [plane(true, { heading: 'north', speed: undefined })] })
+    expect(model.aircraft[0].heading).toBeUndefined()
+    expect(model.aircraft[0].speed).toBeUndefined()
+  })
+
+  it('follows the detected and hidden enemy capabilities, like the ground units', () => {
+    const kinds = (profile: 'public' | 'advanced' | 'full', off: Capability[] = []) =>
+      (applyProfile(sitac, profile, new Set(off)).units ?? []).filter((u) => u.kind === 'aircraft').map((u) => u.detected)
+    expect(kinds('public')).toEqual([])
+    expect(kinds('advanced')).toEqual([true])
+    expect(kinds('full')).toEqual([true, false])
+    expect(kinds('full', ['enemyHiddenUnits'])).toEqual([true])
+    expect(kinds('full', ['enemyDetectedUnits'])).toEqual([false])
   })
 })
