@@ -85,6 +85,14 @@ function changes(c: CampaignCopy): string {
   return parts.join(', ')
 }
 
+function sideText(values: { resources?: number; stock?: number; credits?: number }): string {
+  const parts: string[] = []
+  if (values.resources !== undefined) parts.push(`Ressources ${values.resources}`)
+  if (values.stock !== undefined) parts.push(`Stock ${values.stock}`)
+  if (values.credits !== undefined) parts.push(`Crédits ${values.credits}`)
+  return parts.join(' · ')
+}
+
 function reasonOf(e: unknown): string | null {
   if (!axios.isAxiosError(e) && !(e as { isAxiosError?: boolean })?.isAxiosError) return null
   const detailBody = (e as { response?: { data?: { detail?: { reason?: string } } } }).response?.data?.detail
@@ -139,7 +147,7 @@ async function restore() {
   const message = withWarning
     ? `Restaurer la sauvegarde du ${formatDate(summary.saved_at)} ? Les joueurs seront prévenus (DCS, Discord, garde SRS), puis la mission s’arrêtera dans ${delayMinutes.value} min et redémarrera sur cette sauvegarde. L’état actuel sera gardé comme copie « avant restauration ».`
     : `Restaurer la sauvegarde du ${formatDate(summary.saved_at)} ? La mission s’arrêtera tout de suite et redémarrera sur cette sauvegarde. L’état actuel sera gardé comme copie « avant restauration ».`
-  if (!(await confirm(message))) return
+  if (!(await confirm(message, { button: { label: 'Restaurer', icon: 'fa-solid fa-clock-rotate-left' } }))) return
   restoring.value = true
   try {
     await restoreCampaignCopy(props.campaignKey, { copy: detail.value.copy, warn: withWarning, delay })
@@ -173,8 +181,7 @@ onMounted(load)
 <template>
   <div>
     <AppBreadcrumb />
-    <h1 class="text-2xl font-bold mb-2">Historique des sauvegardes</h1>
-    <p class="text-gray-600 mb-4 text-sm">
+    <p class="card text-gray-600 mb-4 text-sm">
       Le bot garde une copie de la sauvegarde de la campagne <strong>{{ campaignKey }}</strong> après chaque
       sauvegarde complète : une toutes les 6 minutes sur l’heure en cours, une par heure sur les 12 dernières heures,
       une par jour sur les 30 derniers jours. Une restauration garde d’abord l’état actuel comme copie « avant
@@ -316,11 +323,7 @@ onMounted(load)
           <dd>{{ zones(detail.summary) }}</dd>
           <template v-for="(values, side) in detail.summary.sides" :key="side">
             <dt class="text-gray-500">Camp {{ SIDES[side] ?? side }}</dt>
-            <dd>
-              <span v-if="values.resources !== undefined">Ressources {{ values.resources }} </span>
-              <span v-if="values.stock !== undefined">Stock {{ values.stock }} </span>
-              <span v-if="values.credits !== undefined">Crédits {{ values.credits }}</span>
-            </dd>
+            <dd>{{ sideText(values) }}</dd>
           </template>
           <dt class="text-gray-500">Depuis la précédente</dt>
           <dd>{{ changes(detail.summary) || '—' }}</dd>

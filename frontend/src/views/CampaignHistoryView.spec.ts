@@ -93,6 +93,8 @@ describe('CampaignHistoryView', () => {
     expect(getCampaignCopy).toHaveBeenCalledWith(KEY, 'copies/20261213T100000Z')
     expect(wrapper.findComponent({ name: 'CampaignMap' }).exists()).toBe(true)
     expect(wrapper.find('[data-test="copy-detail"]').text()).toContain('Minakh')
+    // each side's stock and credits (a v-for variable once shadowed the function that writes them)
+    expect(wrapper.find('[data-test="copy-detail"]').text()).toContain('Crédits 1200')
   })
 
   it('a game master restores without the warning option, after a confirmation', async () => {
@@ -104,7 +106,7 @@ describe('CampaignHistoryView', () => {
     await wrapper.find('[data-test="restore"]').trigger('click')
     await flushPromises()
 
-    expect(confirm).toHaveBeenCalled()
+    expect(confirm).toHaveBeenCalledWith(expect.any(String), { button: expect.objectContaining({ label: 'Restaurer' }) })
     expect(restoreCampaignCopy).toHaveBeenCalledWith(KEY, { copy: 'copies/20261213T100000Z', warn: false, delay: 0 })
     expect(toast.success).toHaveBeenCalled()
   })
