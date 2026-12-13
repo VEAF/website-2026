@@ -19,6 +19,7 @@ const roleOptions = [
   { value: 'ROLE_CAMPAIGN_ADVANCED', label: 'Carte de campagne : pilote avancé' },
   { value: 'ROLE_CAMPAIGN_GAMEMASTER', label: 'Carte de campagne : maître de jeu' },
   { value: 'ROLE_RADIO', label: 'Radio : envoyer des messages sur SRS' },
+  { value: 'ROLE_RADIO_LISTEN', label: 'Radio : écouter la radio en direct, sans émettre' },
 ]
 
 const mappings = ref<DiscordRoleMapping[]>([])

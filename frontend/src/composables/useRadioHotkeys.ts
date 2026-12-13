@@ -64,7 +64,8 @@ export function useRadioHotkeys(live: LiveRadio, onCaptureError?: (message: stri
       live.selected.value = digit
       return
     }
-    if (e.code !== live.pttKey.value) return
+    // A listen-only ticket leaves the push-to-talk key to the page
+    if (e.code !== live.pttKey.value || !live.hello.value?.transmit) return
     e.preventDefault()
     press(live.selected.value)
   }

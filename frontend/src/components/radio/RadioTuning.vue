@@ -57,6 +57,8 @@ const {
 
 const isLive = computed(() => state.value === 'live')
 const ptt = computed(() => keyLabel(pttKey.value))
+// A listen-only ticket (ROLE_RADIO_LISTEN, or a radio ban): no talk button, no text-to-speech, no push-to-talk key
+const mayTransmit = computed(() => !!hello.value?.transmit)
 
 // The pilots, by side: blue, red, then the others (the gateway sorts them so already)
 const pilotGroups = computed(() => {
@@ -317,7 +319,7 @@ function pickChannel(i: number, event: Event) {
               </optgroup>
             </select>
           </div>
-          <div class="flex flex-wrap items-center gap-1">
+          <div v-if="mayTransmit" class="flex flex-wrap items-center gap-1">
             <button
               type="button"
               class="btn-secondary select-none px-2 py-1 text-sm"
@@ -361,7 +363,7 @@ function pickChannel(i: number, event: Event) {
             </button>
           </div>
           <RadioTts
-            v-if="ttsReady && ttsOpen === i"
+            v-if="mayTransmit && ttsReady && ttsOpen === i"
             :server-name="server as string"
             :coalition="coalition"
             :freq="r.freq_mhz"
@@ -472,7 +474,7 @@ function pickChannel(i: number, event: Event) {
         >
           <i class="fa-solid fa-sliders mr-1"></i>Appliquer
         </button>
-        <span class="flex items-center gap-1 text-sm" data-test="ptt">
+        <span v-if="mayTransmit" class="flex items-center gap-1 text-sm" data-test="ptt">
           <span class="text-gray-700">Touche pour parler :</span>
           <kbd class="rounded border border-gray-300 bg-gray-50 px-1.5 font-mono text-xs" data-test="ptt-key">{{ ptt }}</kbd>
           <button
@@ -489,7 +491,7 @@ function pickChannel(i: number, event: Event) {
           <i class="fa-solid fa-power-off mr-1"></i>Se déconnecter
         </button>
       </div>
-      <p class="text-xs text-gray-500">
+      <p v-if="mayTransmit" class="text-xs text-gray-500">
         Touche {{ ptt }} : parler sur la radio choisie et sur les radios en simultané, même panneau fermé. Touches 1 à
         0 : choisir la radio 1 à 10. Sans effet pendant la saisie dans un champ. Émission limitée à
         {{ hello?.max_tx_s }} s.

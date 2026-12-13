@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // The map's radio shortcuts in the workspace: the "Radio" button is offered only while the live radio listens to the
 // campaign's server, and its result reaches the user as a toast.
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { reactive, ref } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -11,7 +11,8 @@ import { buildMapModel } from '@/utils/campaign'
 import type { CampaignData, CampaignSitac } from '@/types/campaign'
 import realFull from '@/utils/fixtures/northern-syria-full.json'
 
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canSendRadio: true }) }))
+const auth = { canSendRadio: true, canListenRadio: true }
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
 const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }
 vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
 const live = {
@@ -58,6 +59,34 @@ async function mountWorkspace() {
 }
 
 describe('CampaignWorkspace radio shortcuts', () => {
+  afterEach(() => Object.assign(auth, { canSendRadio: true, canListenRadio: true }))
+
+  it('opens the live radio to a listener who may not send (ROLE_RADIO_LISTEN)', async () => {
+    // GIVEN a listener
+    Object.assign(auth, { canSendRadio: false, canListenRadio: true })
+    live.server.value = DATA.server_name ?? null
+
+    // WHEN
+    const wrapper = await mountWorkspace()
+
+    // THEN the radio tool is there, and the map hears the campaign's server
+    expect(wrapper.findComponent({ name: 'RadioTool' }).exists()).toBe(true)
+    expect(wrapper.findComponent({ name: 'CampaignMap' }).props('radioReady')).toBe(true)
+  })
+
+  it('gives no radio to a user who may not listen', async () => {
+    // GIVEN
+    Object.assign(auth, { canSendRadio: false, canListenRadio: false })
+    live.server.value = DATA.server_name ?? null
+
+    // WHEN
+    const wrapper = await mountWorkspace()
+
+    // THEN
+    expect(wrapper.findComponent({ name: 'RadioTool' }).exists()).toBe(false)
+    expect(wrapper.findComponent({ name: 'CampaignMap' }).props('radioReady')).toBe(false)
+  })
+
   it("offers the radio on the map only while the live radio listens to the campaign's server", async () => {
     // GIVEN a radio open on another server
     live.server.value = 'Another server'
