@@ -91,7 +91,6 @@ These can be set in a `.env` file next to `docker-compose.yml` or exported in yo
 |---|---|---|
 | `TAG` | `latest` | Docker image tag to use |
 | `VIRTUAL_HOST` | `veaf.org` | Hostname for reverse proxy auto-discovery |
-| `CAMPAIGN_SAVES_HOST_DIR` | `./campaign-saves` | Host folder of the bot's campaign save copies, mounted read-only in the backend as `/campaign-saves` |
 
 ### Discord Bot (Voice Channels)
 
@@ -158,8 +157,13 @@ The number of simultaneous listeners is limited on the gateway (`[web] max_sessi
 ### Campaign save history
 
 The bot copies each campaign save to a Storage Box folder outside the public CDN (`cdn/campaign-saves`); the page `/campaign/<key>/history` lists them and asks the bot to restore one.
-The backend only reads that folder: `CAMPAIGN_SAVES_HOST_DIR` (in `.env`) names it on the host, the compose file mounts it read-only as `/campaign-saves`, and `CAMPAIGN_SAVES_DIR=/campaign-saves` (in `backend.env`) points the backend at it.
-Left unset, the mount is an empty `./campaign-saves` and the page lists no campaign. The steps on docker2 are in the VEAF-Servers repository, `docs/HISTORIQUE-CAMPAGNES.md`.
+The backend only reads that folder. The compose file mounts it read-only as `/campaign-saves` from the external Docker volume `cdn_storage_box`, the CDN's Storage Box share (CIFS), created by the CDN's compose file in `/home/debian/docker/cdn` on docker2; `volume.subpath: cdn/campaign-saves` keeps the backend to that folder, so it never sees `cdn/public`.
+`CAMPAIGN_SAVES_DIR=/campaign-saves` (in `backend.env`) points the backend at it; left empty, the page says the history is not configured.
+The volume and its credentials belong to the CDN: nothing about the Storage Box goes in this folder's `.env` or `backend.env`.
+
+The compose file needs that volume, and the folder `cdn/campaign-saves` in it: `docker compose up` fails on a host without them ("external volume not found", or a missing subpath).
+`subpath` needs Docker Engine 26 or later; docker2 has it, since the CDN's nginx mounts the same volume that way.
+The steps on docker2 and on the bot's machine are in the VEAF-Servers repository, `docs/HISTORIQUE-CAMPAGNES.md`.
 
 ### Map tile cache
 
