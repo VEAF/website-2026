@@ -783,6 +783,27 @@ describe('CampaignMap counts the campaign timers down in the zone popup', () => 
     }
   })
 
+  // the countdown rewrites the open popup every second: Leaflet would pan the map back to it each time
+  it('does not pan the map when the countdown rewrites the popup', async () => {
+    vi.useFakeTimers({ now: SAVED_AT, toFake: ['Date', 'setInterval', 'clearInterval'] })
+    try {
+      const wrapper = await open({ ageSeconds: 0, fetchedAt: SAVED_AT, running: true })
+      const autoPanAtWrite: unknown[] = []
+      const setContent = L.Popup.prototype.setContent
+      const spy = vi.spyOn(L.Popup.prototype, 'setContent').mockImplementation(function (this: L.Popup, html) {
+        autoPanAtWrite.push(this.options.autoPan)
+        return setContent.call(this, html)
+      })
+      vi.advanceTimersByTime(3_000)
+      expect(autoPanAtWrite.length).toBeGreaterThan(0)
+      expect(autoPanAtWrite.every((v) => v === false)).toBe(true)
+      spy.mockRestore()
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('keeps the time left of the save while the mission does not run', async () => {
     const wrapper = await open({ ageSeconds: 600, fetchedAt: Date.now(), running: false })
     expect(content(wrapper)).toContain('Prise dans 1 min 40 s')

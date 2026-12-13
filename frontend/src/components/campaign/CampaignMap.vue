@@ -345,7 +345,16 @@ function tickOpenPopup() {
   const content = openPopupKey ? popupContents.get(openPopupKey) : undefined
   if (!openPopup || !content?.timed) return
   const html = content.build()
-  if (openPopup.getContent() !== html) openPopup.setContent(html)
+  if (openPopup.getContent() !== html) setContentInPlace(openPopup, html)
+}
+
+/** New content for a popup that stays open: Leaflet's `setContent` pans the map to it, which must not happen at a
+ * refresh nor at each second of a countdown (the user may have moved the map since the popup opened). */
+function setContentInPlace(popup: L.Popup, html: string) {
+  const autoPan = popup.options.autoPan
+  popup.options.autoPan = false
+  popup.setContent(html)
+  popup.options.autoPan = autoPan
 }
 
 function draw() {
@@ -480,8 +489,9 @@ function drawLayers() {
       const autoPan = openPopup.options.autoPan
       openPopup.options.autoPan = false
       marker.bindPopup(openPopup)
-      openPopup.setLatLng(marker.getLatLng()).setContent(build())
+      openPopup.setLatLng(marker.getLatLng())
       openPopup.options.autoPan = autoPan
+      setContentInPlace(openPopup, build())
     } else {
       marker.bindPopup(build())
     }
