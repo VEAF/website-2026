@@ -394,8 +394,10 @@ async def test_banned_user_is_refused_without_the_reason(client: AsyncClient, db
     assert send.status_code == 403
     assert send.json()["detail"] == "Vous n'avez pas accès à la radio."
     assert "Spam" not in send.text
-    assert servers.status_code == 403
+    # the ban takes sending away, not listening
+    assert servers.status_code == 200
     assert me.json()["can_send_radio"] is False
+    assert me.json()["can_listen_radio"] is True
     assert gateway["requests"] == []
     assert await _log(db_session) == []
 
@@ -783,24 +785,61 @@ async def test_admin_live_ticket_has_the_guard_and_no_limit(client: AsyncClient,
     assert sent["guard"] is True and sent["tx_per_minute"] == 0
 
 
-async def test_live_radio_needs_the_radio_right(client: AsyncClient, db_session: AsyncSession, gateway):
+async def test_live_radio_needs_the_listen_right(client: AsyncClient, db_session: AsyncSession, gateway):
     # GIVEN
     member = await _radio_user(db_session, roles="ROLE_USER")
-    banned = await _radio_user(db_session)
-    db_session.add(RadioBan(user_id=banned.id, reason="Spam", created_at=datetime.now(UTC), created_by_nickname="x"))
-    await db_session.commit()
 
     # WHEN
     no_role = await client.post("/api/radio/live", json=LIVE, headers=_auth(member))
-    ban = await client.post("/api/radio/live", json=LIVE, headers=_auth(banned))
     anonymous = await client.post("/api/radio/live", json=LIVE)
 
     # THEN
     assert no_role.status_code == 403
-    assert ban.status_code == 403
-    assert ban.json()["detail"] == "Vous n'avez pas accès à la radio."
+    assert no_role.json()["detail"] == "Vous n'avez pas accès à la radio."
     assert anonymous.status_code == 401
     assert gateway["requests"] == []
+
+
+@pytest.mark.parametrize("banned", [False, True])
+async def test_listener_or_banned_sender_gets_a_listen_only_ticket(
+    client: AsyncClient, db_session: AsyncSession, gateway, banned
+):
+    # GIVEN a listener, or a sender whose ban takes sending away but not listening
+    if banned:
+        user = await _radio_user(db_session)
+        db_session.add(RadioBan(user_id=user.id, reason="Spam", created_at=datetime.now(UTC), created_by_nickname="x"))
+        await db_session.commit()
+    else:
+        user = await _radio_user(db_session, roles="ROLE_USER,ROLE_RADIO_LISTEN")
+    gateway["answer"] = (201, TICKET)
+
+    # WHEN
+    resp = await client.post("/api/radio/live", json=LIVE, headers=_auth(user))
+
+    # THEN
+    assert resp.status_code == 201
+    assert resp.json()["transmit"] is False
+    assert resp.json()["guard"] is False
+    sent = json.loads(gateway["requests"][0].content)
+    assert sent["transmit"] is False and sent["guard"] is False
+
+
+async def test_listener_cannot_send_a_radio_message(client: AsyncClient, db_session: AsyncSession, gateway):
+    # GIVEN
+    user = await _radio_user(db_session, roles="ROLE_USER,ROLE_RADIO_LISTEN")
+
+    # WHEN
+    send = await client.post("/api/radio/messages", json=MESSAGE, headers=_auth(user))
+    servers = await client.get("/api/radio/servers", headers=_auth(user))
+    me = await client.get("/api/users/me", headers=_auth(user))
+
+    # THEN
+    assert send.status_code == 403
+    assert servers.status_code == 200
+    assert me.json()["can_send_radio"] is False
+    assert me.json()["can_listen_radio"] is True
+    assert gateway["requests"] == []
+    assert await _log(db_session) == []
 
 
 async def test_live_radio_refuses_an_unknown_server_before_the_gateway(
@@ -930,9 +969,10 @@ async def test_airbases_lists_the_vhf_of_the_running_mission(client: AsyncClient
     assert airbases["asked"] == [PRIVATE_1]
 
 
-async def test_airbases_needs_the_radio_right(client: AsyncClient, db_session: AsyncSession, airbases):
+async def test_airbases_needs_the_listen_right(client: AsyncClient, db_session: AsyncSession, airbases):
     # GIVEN
     member = await _radio_user(db_session, roles="ROLE_USER")
+    listener = await _radio_user(db_session, roles="ROLE_USER,ROLE_RADIO_LISTEN")
     banned = await _radio_user(db_session)
     db_session.add(RadioBan(user_id=banned.id, reason="Spam", created_at=datetime.now(UTC), created_by_nickname="x"))
     await db_session.commit()
@@ -940,13 +980,16 @@ async def test_airbases_needs_the_radio_right(client: AsyncClient, db_session: A
     # WHEN
     anonymous = await client.get("/api/radio/airbases", params={"server_name": PRIVATE_1})
     without_role = await client.get("/api/radio/airbases", params={"server_name": PRIVATE_1}, headers=_auth(member))
+    listening = await client.get("/api/radio/airbases", params={"server_name": PRIVATE_1}, headers=_auth(listener))
     while_banned = await client.get("/api/radio/airbases", params={"server_name": PRIVATE_1}, headers=_auth(banned))
 
     # THEN
     assert anonymous.status_code == 401
     assert without_role.status_code == 403 and without_role.json()["detail"] == radio_api.NO_ACCESS
-    assert while_banned.status_code == 403 and while_banned.json()["detail"] == radio_api.NO_ACCESS
-    assert airbases["asked"] == []
+    # a ban takes sending away, not listening
+    assert listening.status_code == 200
+    assert while_banned.status_code == 200
+    assert airbases["asked"] == [PRIVATE_1, PRIVATE_1]
 
 
 async def test_airbases_unavailable_is_a_503(client: AsyncClient, db_session: AsyncSession, airbases):
@@ -1043,9 +1086,10 @@ async def test_presets_lists_the_channels_of_the_running_mission(
     assert channels["asked"] == [PRIVATE_1]
 
 
-async def test_presets_needs_the_radio_right(client: AsyncClient, db_session: AsyncSession, channels):
+async def test_presets_needs_the_listen_right(client: AsyncClient, db_session: AsyncSession, channels):
     # GIVEN
     member = await _radio_user(db_session, roles="ROLE_USER")
+    listener = await _radio_user(db_session, roles="ROLE_USER,ROLE_RADIO_LISTEN")
     banned = await _radio_user(db_session)
     db_session.add(RadioBan(user_id=banned.id, reason="Spam", created_at=datetime.now(UTC), created_by_nickname="x"))
     await db_session.commit()
@@ -1053,13 +1097,16 @@ async def test_presets_needs_the_radio_right(client: AsyncClient, db_session: As
     # WHEN
     anonymous = await client.get("/api/radio/presets", params={"server_name": PRIVATE_1})
     without_role = await client.get("/api/radio/presets", params={"server_name": PRIVATE_1}, headers=_auth(member))
+    listening = await client.get("/api/radio/presets", params={"server_name": PRIVATE_1}, headers=_auth(listener))
     while_banned = await client.get("/api/radio/presets", params={"server_name": PRIVATE_1}, headers=_auth(banned))
 
     # THEN
     assert anonymous.status_code == 401
     assert without_role.status_code == 403 and without_role.json()["detail"] == radio_api.NO_ACCESS
-    assert while_banned.status_code == 403 and while_banned.json()["detail"] == radio_api.NO_ACCESS
-    assert channels["asked"] == []
+    # a ban takes sending away, not listening
+    assert listening.status_code == 200
+    assert while_banned.status_code == 200
+    assert channels["asked"] == [PRIVATE_1, PRIVATE_1]
 
 
 async def test_presets_without_channels_is_an_empty_list(client: AsyncClient, db_session: AsyncSession, channels):

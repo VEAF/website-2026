@@ -6,6 +6,7 @@ from app.auth.permissions import (
     can_add_event,
     can_control_server,
     can_edit_event,
+    can_listen_radio,
     can_send_radio,
     can_vote_event,
     is_granted_to_level,
@@ -127,6 +128,8 @@ def test_is_granted_level_member():
         ("ROLE_USER,ROLE_CAMPAIGN_GAMEMASTER", False),
         ("ROLE_USER,ROLE_RADIO", True),
         ("ROLE_USER,ROLE_ADMIN", True),
+        # listening only: no sending
+        ("ROLE_USER,ROLE_RADIO_LISTEN", False),
     ],
 )
 def test_can_send_radio(roles, allowed):
@@ -152,3 +155,22 @@ def test_can_send_radio_when_banned(roles, allowed):
 
     # WHEN / THEN
     assert can_send_radio(user, banned=True) is allowed
+
+
+@pytest.mark.parametrize(
+    "roles,allowed",
+    [
+        ("ROLE_USER", False),
+        ("ROLE_USER,ROLE_CAMPAIGN_GAMEMASTER", False),
+        ("ROLE_USER,ROLE_RADIO_LISTEN", True),
+        # sending includes listening
+        ("ROLE_USER,ROLE_RADIO", True),
+        ("ROLE_USER,ROLE_ADMIN", True),
+    ],
+)
+def test_can_listen_radio(roles, allowed):
+    # GIVEN
+    user = UserFactory.build(roles=roles)
+
+    # WHEN / THEN
+    assert can_listen_radio(user) is allowed
