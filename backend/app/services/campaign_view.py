@@ -41,7 +41,8 @@ def restrict_sitac(sitac: dict, view: str) -> dict:
 
     `full` keeps everything; `advanced` keeps `units`, `losses` and the players' `supply`; anything else (the public
     view, or an unknown name) drops `units`, `losses` and `supply` altogether; below `full`, `sides` keeps only the players' side
-    and a zone loses `wake_reason` (why the dormancy keeps it awake: the game master's information).
+    and a zone loses `wake_reason` (why the dormancy keeps it awake: the game master's information), its `bans`,
+    and the `assaults` of the other side.
     """
     if view == "full":
         return sitac
@@ -54,5 +55,15 @@ def restrict_sitac(sitac: dict, view: str) -> dict:
             out[key] = {side: v for side, v in value.items() if side == own}
     zones = out.get("zones")
     if isinstance(zones, list):
-        out["zones"] = [{k: v for k, v in z.items() if k != "wake_reason"} if isinstance(z, dict) else z for z in zones]
+        out["zones"] = [_restrict_zone(z, own) if isinstance(z, dict) else z for z in zones]
+    return out
+
+
+def _restrict_zone(zone: dict, own: str) -> dict:
+    """A zone below the game master: no `wake_reason` nor `bans` (sorties the AI gave up), and only the assault
+    convoys of the players' side announced on it (FEAT-CAMPAIGN-REX-FEEDBACK-2026-12-12 08)."""
+    out = {k: v for k, v in zone.items() if k not in ("wake_reason", "bans")}
+    assaults = out.get("assaults")
+    if isinstance(assaults, list):
+        out["assaults"] = [a for a in assaults if isinstance(a, dict) and a.get("side") == own]
     return out

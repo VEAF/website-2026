@@ -689,7 +689,8 @@ export function defaultProfile(_view?: string | null): Profile {
  * The block as the profile shows it, its unticked capabilities (`disabled`) taken out. Own = the players' side.
  * Public: no `units`, no `losses`, no `supply`, only the players' entry of `sides`. `losses` follow the capabilities
  * of `units` (FEAT-CAMPAIGN-SITAC-LOSSES). A capability the profile lacks is ignored.
- * Below Maître de jeu, a zone loses `wake_reason`, as the bot's lower views drop it.
+ * Below Maître de jeu, a zone loses `wake_reason` and `bans`, and keeps the `assaults` of the players' side only, as the
+ * bot's lower views do.
  * What the players' side knows (FEAT-CAMPAIGN-SITAC-ENEMY-VISIBILITY): Public drops a zone's `intel` and `composition`
  * and a convoy's `informed` and `route`, as the bot's public view does; above it, an enemy zone keeps them with
  * `enemyDetectedUnits`, a zone of the players' side keeps its composition with `ownUnits`.
@@ -707,7 +708,12 @@ export function applyProfile(
     out.zones = sitac.zones.map((z) => {
       if (!z || typeof z !== 'object') return z
       const zone = { ...z }
-      if (profile !== 'full') delete zone.wake_reason
+      if (profile !== 'full') {
+        delete zone.wake_reason
+        // a sortie the AI gave up is the game master's; an assault convoy announced, its side's (the bot's lower views)
+        delete zone.bans
+        if (Array.isArray(zone.assaults)) zone.assaults = zone.assaults.filter((a) => a?.side === own)
+      }
       const known =
         profile !== 'public' && has.has(zone.owner === own ? 'ownUnits' : 'enemyDetectedUnits')
       if (!known) {

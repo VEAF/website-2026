@@ -36,6 +36,7 @@ import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import type { MapRadioTarget } from '@/utils/radioShortcut'
 import { speakingPlayers, type Speaker } from '@/utils/campaignSpeaking'
 import { airfieldWeatherLines } from '@/utils/campaignWeather'
+import { hasTimers, missionNow, zoneTimerLines, type MissionClock } from '@/utils/campaignTimers'
 
 // `fullscreen`: the map fills its parent (the workspace) instead of a fixed height. The tools: `tool` turns a click on the map into a
 // ruler point or a markpoint (`mapClick`), `rulerPoints` and `markpoints` are drawn, `coordFormat` and `unit`
@@ -58,6 +59,9 @@ const props = withDefaults(
     // the map frozen on a save copy (the save history): when it was written (ms since the epoch); the losses are aged
     // from it, all of them shown, with no timeline slider (the live map's choice is not this copy's)
     frozenAt?: number | null
+    // the mission's clock since the save (its age, when it was read, whether it runs): a zone popup counts its
+    // timers down from it; without it, the time left is the one of the save
+    clock?: MissionClock
   }>(),
   {
     tool: null,
@@ -69,6 +73,7 @@ const props = withDefaults(
     speakers: () => [],
     savedAt: null,
     frozenAt: null,
+    clock: () => ({}),
   },
 )
 
@@ -324,6 +329,24 @@ function applySpeaking() {
 let openPopupKey: string | null = null
 let openPopup: L.Popup | null = null
 const popupMarkers = new Map<string, L.Marker>()
+// what each zone's popup says, rebuilt on demand: a zone with a running timer has its open popup rewritten every second
+const popupContents = new Map<string, { timed: boolean; build: () => string }>()
+const TIMER_TICK_MS = 1000
+let timerTick: ReturnType<typeof setInterval> | null = null
+
+/** The lines of a zone's running timers, with their time left now; none when the block has no mission time. */
+function timerLines(zone: Parameters<typeof zoneTimerLines>[0]): string[] {
+  const now = missionNow(props.sitac.updated, props.clock, Date.now())
+  return now == null ? [] : zoneTimerLines(zone, now, t)
+}
+
+/** Rewrites the open popup when its zone counts a timer down (only then: nothing runs while no such popup is open). */
+function tickOpenPopup() {
+  const content = openPopupKey ? popupContents.get(openPopupKey) : undefined
+  if (!openPopup || !content?.timed) return
+  const html = content.build()
+  if (openPopup.getContent() !== html) openPopup.setContent(html)
+}
 
 function draw() {
   if (!map || !control) return
@@ -348,6 +371,7 @@ function drawLayers() {
 
   for (const group of Object.values(groups)) group.clearLayers()
   popupMarkers.clear()
+  popupContents.clear()
 
   model.territory.forEach((cell) =>
     L.polygon(cell.polygon, {
@@ -429,9 +453,13 @@ function drawLayers() {
           }),
         ),
       )
+    // the time left on its campaign timers, after the capture: counted down while the popup is open
+    const timersAt = rows.length
     if (asleep) rows.push(escapeHtml(t('asleep')))
     // an airfield's weather, as its ATIS gives it (VMCT writes it in airfield zones only)
     if (zone.weather) rows.push(...airfieldWeatherLines(zone.weather, props.unit, t).map(escapeHtml))
+    const build = () => [...rows.slice(0, timersAt), ...timerLines(zone).map(escapeHtml), ...rows.slice(timersAt)].join('<br>')
+    popupContents.set(zone.name, { timed: hasTimers(zone), build })
     const marker = L.marker([zone.lat, zone.lon], {
       icon: icon(KIND_ICONS[zone.kind ?? ''] ?? 'fa-circle', color, zoneLabel(zone), '', asleep),
     })
@@ -452,10 +480,10 @@ function drawLayers() {
       const autoPan = openPopup.options.autoPan
       openPopup.options.autoPan = false
       marker.bindPopup(openPopup)
-      openPopup.setLatLng(marker.getLatLng()).setContent(rows.join('<br>'))
+      openPopup.setLatLng(marker.getLatLng()).setContent(build())
       openPopup.options.autoPan = autoPan
     } else {
-      marker.bindPopup(rows.join('<br>'))
+      marker.bindPopup(build())
     }
     popupMarkers.set(zone.name, marker)
     // on hover: asleep, or why it is awake (the reason reaches the game master's view only)
@@ -861,6 +889,7 @@ onMounted(() => {
     if (map) level.value = labelLevel(map.getZoom())
   })
   draw()
+  timerTick = setInterval(tickOpenPopup, TIMER_TICK_MS)
 })
 
 watch(() => props.sitac, draw)
@@ -886,6 +915,7 @@ function focus(pos: [number, number], minZoom = 10) {
 defineExpose({ focus })
 
 onBeforeUnmount(() => {
+  if (timerTick) clearInterval(timerTick)
   resizeObserver?.disconnect()
   if (copiedTimer) clearTimeout(copiedTimer)
   closing = true

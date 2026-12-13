@@ -49,6 +49,12 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ refresh: [] }>()
 const { t } = useCampaignMessages()
+// the mission's clock since the save, for the countdown of the zone timers: it ran only while the server runs the mission
+const clock = computed(() => ({
+  ageSeconds: props.data.age_seconds,
+  fetchedAt: props.fetchedAt,
+  running: props.data.server_status === 'Running',
+}))
 // the live radio tool: for the users who may listen (ROLE_RADIO_LISTEN or more; the backend checks the same). What
 // they may send is the live ticket's `transmit`: the talk buttons follow it
 const auth = useAuthStore()
@@ -291,6 +297,7 @@ const sides = computed(() =>
           ref="map"
           :sitac="sitac"
           fullscreen
+          :clock="clock"
           :tool="tool"
           :ruler-points="rulerPoints"
           :markpoints="markpoints"
