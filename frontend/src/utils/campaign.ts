@@ -257,6 +257,8 @@ export interface MapConvoy {
   toName: string
   units: number
   group?: string
+  informed: boolean // the players' side knows of it (FEAT-CAMPAIGN-SITAC-ENEMY-VISIBILITY); false in the public view
+  route: LatLon[] // its axis, when informed; empty otherwise
   pos: LatLon // where its truck is drawn
   placed: boolean // `pos` comes from its vehicles; false: two thirds of the line, a stand-in
   ambiguous: boolean // another convoy of its side heads for the same zone and neither names its group
@@ -320,7 +322,19 @@ export function buildMapModel(sitac: CampaignSitac | null | undefined): MapModel
     const from = at(c?.from)
     const to = at(c?.to)
     return from && to
-      ? [{ from, to, side: c.side ?? 'neutral', fromName: c.from, toName: c.to, units: c.units ?? 0, group: c.group }]
+      ? [
+          {
+            from,
+            to,
+            side: c.side ?? 'neutral',
+            fromName: c.from,
+            toName: c.to,
+            units: c.units ?? 0,
+            group: c.group,
+            informed: c.informed === true,
+            route: toPoints(c.route),
+          },
+        ]
       : []
   })
 
@@ -604,6 +618,9 @@ export function defaultProfile(_view?: string | null): Profile {
  * The block as the profile shows it, its unticked capabilities (`disabled`) taken out. Own = the players' side.
  * Public: no `units`, no `supply`, only the players' entry of `sides`. A capability the profile lacks is ignored.
  * Below Maître de jeu, a zone loses `wake_reason`, as the bot's lower views drop it.
+ * What the players' side knows (FEAT-CAMPAIGN-SITAC-ENEMY-VISIBILITY): Public drops a zone's `intel` and `composition`
+ * and a convoy's `informed` and `route`, as the bot's public view does; above it, an enemy zone keeps them with
+ * `enemyDetectedUnits`, a zone of the players' side keeps its composition with `ownUnits`.
  */
 export function applyProfile(
   sitac: CampaignSitac,
@@ -614,10 +631,24 @@ export function applyProfile(
   const own = playerSide(sitac)
   const out: CampaignSitac = { ...sitac }
 
-  if (profile !== 'full' && Array.isArray(sitac.zones))
+  if (Array.isArray(sitac.zones))
     out.zones = sitac.zones.map((z) => {
-      if (!z || typeof z !== 'object' || !('wake_reason' in z)) return z
-      const { wake_reason: _dropped, ...rest } = z
+      if (!z || typeof z !== 'object') return z
+      const zone = { ...z }
+      if (profile !== 'full') delete zone.wake_reason
+      const known =
+        profile !== 'public' && has.has(zone.owner === own ? 'ownUnits' : 'enemyDetectedUnits')
+      if (!known) {
+        delete zone.intel
+        delete zone.composition
+      }
+      return zone
+    })
+
+  if (profile === 'public' && Array.isArray(sitac.convoys))
+    out.convoys = sitac.convoys.map((c) => {
+      if (!c || typeof c !== 'object') return c
+      const { informed: _informed, route: _route, ...rest } = c
       return rest
     })
 
@@ -677,4 +708,25 @@ export function serverMapLink(
     return { kind: 'external', href: sitacUrl, title: 'SITAC Foothold' }
   }
   return { kind: 'campaign', to: { name: 'campaigns' }, title: 'Carte de campagne' }
+}
+
+type Translate = (key: string, params?: Record<string, string | number>, fallback?: string) => string
+
+/**
+ * The lines a zone's popup shows of what the players' side knows (FEAT-CAMPAIGN-SITAC-ENEMY-VISIBILITY): the level on an
+ * enemy zone, « Renseigné » (its garrison known) or « Détecté » (its units on the map), with the minutes left; then the
+ * composition of a zone it knows, a line per type. Nothing when the view carries neither (the public one).
+ */
+export function zoneIntelLines(zone: CampaignZone, t: Translate): string[] {
+  const lines: string[] = []
+  const level = zone.intel?.level
+  if (level === 'informed' || level === 'detected')
+    lines.push(
+      t(level === 'detected' ? 'intelDetected' : 'intelInformed', {
+        min: Math.max(1, Math.ceil((zone.intel?.seconds ?? 0) / 60)),
+      }),
+    )
+  for (const line of list<NonNullable<CampaignZone['composition']>[number]>(zone.composition))
+    if (line?.type) lines.push(t('compositionLine', { type: line.type, n: line.count ?? 0 }))
+  return lines
 }

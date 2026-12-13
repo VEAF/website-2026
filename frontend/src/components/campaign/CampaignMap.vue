@@ -14,8 +14,10 @@ import {
   labelLevel,
   missionsOnMap,
   olympusBasemap,
+  playerSide,
   sideColor,
   unitGlyph,
+  zoneIntelLines,
   zoneRadius,
 } from '@/utils/campaign'
 import { mgrsAsWritten } from '@/utils/coordinates'
@@ -94,7 +96,7 @@ const QuietLayers = L.Control.Layers.extend({
 let legend: HTMLElement | null = null
 function drawLegend() {
   if (!control) return
-  if (!sleeping.value) {
+  if (!sleeping.value && !intelShown.value) {
     legend?.remove()
     legend = null
     return
@@ -107,9 +109,20 @@ function drawLegend() {
     legend.dataset.testid = 'legend-asleep'
     panel.appendChild(legend)
   }
-  const moon = document.createElement('i')
-  moon.className = 'fa-solid fa-moon mr-1 text-indigo-500'
-  legend.replaceChildren(moon, document.createTextNode(t('legendAsleep')))
+  const lines: Node[] = []
+  if (sleeping.value) {
+    const moon = document.createElement('i')
+    moon.className = 'fa-solid fa-moon mr-1 text-indigo-500'
+    lines.push(moon, document.createTextNode(t('legendAsleep')))
+  }
+  // the two levels of what the players' side knows of an enemy zone (FEAT-CAMPAIGN-SITAC-ENEMY-VISIBILITY)
+  if (intelShown.value) {
+    const intel = document.createElement('div')
+    intel.dataset.testid = 'legend-intel'
+    intel.textContent = t('legendIntel')
+    lines.push(intel)
+  }
+  legend.replaceChildren(...lines)
 }
 let buildControl: () => void = () => {}
 // the overlays the control offers now: Leaflet rebuilds the whole list at each add or remove, so only a change is sent
@@ -147,6 +160,7 @@ interface Selection {
 const selected = ref<Selection | null>(null)
 // a zone of the map is asleep: the layer control's legend line says what its dashed border and its moon mean
 const sleeping = ref(false)
+const intelShown = ref(false)
 const copiedField = ref<'coords' | 'mgrs' | null>(null)
 let copiedTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -239,9 +253,19 @@ function feet(meters?: number): string {
 }
 
 /** The line a zone shows on hover: asleep, or why the dormancy keeps it awake; empty when neither is known. */
-function zoneHover(zone: { name: string; awake?: boolean; wake_reason?: string }): string {
-  if (zone.awake === false) return `${zone.name} · ${t('asleep')}`
-  if (zone.wake_reason) return `${zone.name} · ${t(`wake.${zone.wake_reason}`, {}, t('wakeOther', { reason: zone.wake_reason }))}`
+function zoneHover(zone: {
+  name: string
+  awake?: boolean
+  wake_reason?: string
+  intel?: { level?: string }
+}): string {
+  // what the players' side knows of an enemy zone, the same words as its popup and the legend
+  const level = zone.intel?.level
+  const intel = level === 'informed' || level === 'detected' ? ` · ${t(level === 'detected' ? 'hoverDetected' : 'hoverInformed')}` : ''
+  if (zone.awake === false) return `${zone.name} · ${t('asleep')}${intel}`
+  if (intel && !zone.wake_reason) return `${zone.name}${intel}`
+  if (zone.wake_reason)
+    return `${zone.name} · ${t(`wake.${zone.wake_reason}`, {}, t('wakeOther', { reason: zone.wake_reason }))}${intel}`
   return ''
 }
 
@@ -283,6 +307,7 @@ function drawLayers() {
   if (!map || !control) return
   const model = buildMapModel(props.sitac)
   sleeping.value = model.zones.some((z) => z.awake === false)
+  intelShown.value = model.zones.some((z) => z.intel?.level === 'informed' || z.intel?.level === 'detected')
   drawLegend()
 
   for (const group of Object.values(groups)) group.clearLayers()
@@ -354,6 +379,7 @@ function drawLayers() {
     if (zone.waypoint != null) rows.push(escapeHtml(t('waypoint', { n: zone.waypoint })))
     if (zone.garrison?.total != null)
       rows.push(escapeHtml(t('garrison', { alive: zone.garrison.alive ?? 0, total: zone.garrison.total })))
+    rows.push(...zoneIntelLines(zone, t).map(escapeHtml))
     if (zone.structures?.total != null)
       rows.push(
         escapeHtml(t('buildings', { standing: zone.structures.standing ?? 0, total: zone.structures.total })),
@@ -403,11 +429,17 @@ function drawLayers() {
 
   model.convoys.forEach((c) => {
     L.polyline([c.from, c.to], { color: sideColor(c.side), weight: 4, opacity: 0.9 }).addTo(groups.convoys)
+    // its axis, when the players' side knows of it (FEAT-CAMPAIGN-SITAC-ENEMY-VISIBILITY): thin and dashed
+    if (c.route.length >= 2)
+      L.polyline(c.route, { color: sideColor(c.side), weight: 2, opacity: 0.8, dashArray: '6, 6', interactive: false }).addTo(
+        groups.convoys,
+      )
     // the truck sits at the convoy's progress when the view carries its vehicles (`units`), else two thirds of
     // the way, and its tooltip then says that place is a stand-in
     const lines = [
       t('convoy', { side: t(`side.${c.side}`, {}, c.side), from: c.fromName, to: c.toName, n: c.units }),
       c.ambiguous ? t('convoyPlaceUnknown') : '',
+      c.informed && c.side !== playerSide(props.sitac) ? t('convoyInformed') : '',
     ]
     L.marker(c.pos, { icon: icon('fa-truck-moving', sideColor(c.side)) })
       .bindTooltip(lines.filter(Boolean).map(escapeHtml).join('<br>'))
