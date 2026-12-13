@@ -16,6 +16,20 @@ export const campaignRoutes: RouteRecordRaw[] = [
     props: true,
   },
   {
+    // the save history of a campaign (game master or campaign admin; the backend refuses anyone else)
+    path: '/campaign/:campaignKey/history',
+    name: 'campaign-history',
+    component: () => import('@/views/CampaignHistoryView.vue'),
+    props: true,
+    meta: {
+      requiresAuth: true,
+      breadcrumb: [
+        { label: 'Campagnes', to: 'campaigns', icon: 'fa-solid fa-map-location-dot' },
+        { label: 'Historique des sauvegardes', icon: 'fa-solid fa-clock-rotate-left' },
+      ],
+    },
+  },
+  {
     // the same page widened: the site header stays, the map workspace takes all the rest of the window (same
     // component as above, so switching keeps the data, the tools and the open panel); the path is kept from the
     // old full-screen tab so its links still work

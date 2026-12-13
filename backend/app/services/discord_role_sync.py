@@ -24,7 +24,10 @@ ROLE_CAMPAIGN_MAP = "ROLE_CAMPAIGN_MAP"
 ROLE_CAMPAIGN_ADVANCED = "ROLE_CAMPAIGN_ADVANCED"
 ROLE_CAMPAIGN_GAMEMASTER = "ROLE_CAMPAIGN_GAMEMASTER"
 CAMPAIGN_ROLES = (ROLE_CAMPAIGN_MAP, ROLE_CAMPAIGN_ADVANCED, ROLE_CAMPAIGN_GAMEMASTER)
-MAPPABLE_ROLES = (*CAMPAIGN_ROLES, ROLE_RADIO, ROLE_RADIO_LISTEN)
+# Campaign admin: restores a campaign save even with players connected (a game master only without). Not on the map
+# ladder above: it changes what a user may do with the save history, not what the map shows.
+ROLE_CAMPAIGN_ADMIN = "ROLE_CAMPAIGN_ADMIN"
+MAPPABLE_ROLES = (*CAMPAIGN_ROLES, ROLE_CAMPAIGN_ADMIN, ROLE_RADIO, ROLE_RADIO_LISTEN)
 # « Invité »: a virtual Discord role every user holds, Discord role or not, linked to Discord or not. Stored in
 # `discord_role_mapping.discord_role_id` like a Discord role id (never all digits, so never a real one).
 GUEST_ROLE_ID = "guest"

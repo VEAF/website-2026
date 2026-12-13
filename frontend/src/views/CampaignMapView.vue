@@ -9,6 +9,7 @@ import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import { useCampaignRealtime } from '@/composables/useCampaignRealtime'
 import { buildMapModel, freshnessState, applyProfile } from '@/utils/campaign'
 import { mergeLive } from '@/utils/campaignLive'
+import { useAuthStore } from '@/stores/auth'
 import type { CampaignData } from '@/types/campaign'
 
 // One workspace, two sizes: the width of a site page, or `wide`, the whole page under the site header (route
@@ -18,6 +19,12 @@ const props = defineProps<{ campaignKey: string; wide?: boolean }>()
 const REFRESH_MS = 30_000 // the bot saves every minute and the backend caches for 30 s
 
 const { t, locale } = useCampaignMessages()
+const auth = useAuthStore()
+// the save history is the game master's and the campaign admin's (the backend checks it again)
+const canSeeHistory = computed(() => {
+  const roles = auth.user?.roles ?? []
+  return ['ROLE_ADMIN', 'ROLE_CAMPAIGN_ADMIN', 'ROLE_CAMPAIGN_GAMEMASTER'].some((role) => roles.includes(role))
+})
 
 const data = ref<CampaignData | null>(null)
 const loading = ref(true)
@@ -141,6 +148,17 @@ watch(
           <!-- the word only on a wide screen: the bar is full at the width of a page -->
           <span class="hidden xl:inline">{{ t('realtime') }}</span>
         </button>
+        <RouterLink
+          v-if="canSeeHistory"
+          :to="{ name: 'campaign-history', params: { campaignKey } }"
+          class="ml-2 flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md bg-black/20 px-2 text-sm text-white/80 hover:bg-white/15 hover:text-white"
+          :title="t('saveHistory')"
+          :aria-label="t('saveHistory')"
+          data-testid="save-history-link"
+        >
+          <i class="fa-solid fa-clock-rotate-left"></i>
+          <span class="hidden xl:inline">{{ t('saveHistory') }}</span>
+        </RouterLink>
       </template>
       <template #banners>
         <div v-if="realtime.error.value" class="rounded bg-amber-50 px-3 py-1 text-amber-800 shadow" data-testid="realtime-error">

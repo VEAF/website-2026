@@ -91,6 +91,7 @@ These can be set in a `.env` file next to `docker-compose.yml` or exported in yo
 |---|---|---|
 | `TAG` | `latest` | Docker image tag to use |
 | `VIRTUAL_HOST` | `veaf.org` | Hostname for reverse proxy auto-discovery |
+| `CAMPAIGN_SAVES_HOST_DIR` | `./campaign-saves` | Host folder of the bot's campaign save copies, mounted read-only in the backend as `/campaign-saves` |
 
 ### Discord Bot (Voice Channels)
 
@@ -153,6 +154,12 @@ The "Radio en direct" block of the radio page needs, on top of the radio message
 
 nginx resolves `srs-gateway` at request time (Docker DNS `127.0.0.11`), so it starts even when the gateway is down; the live radio then fails to connect and the rest of the site is unaffected.
 The number of simultaneous listeners is limited on the gateway (`[web] max_sessions`, 20 by default); beyond, users see "Trop d'auditeurs sur la radio en direct".
+
+### Campaign save history
+
+The bot copies each campaign save to a Storage Box folder outside the public CDN (`cdn/campaign-saves`); the page `/campaign/<key>/history` lists them and asks the bot to restore one.
+The backend only reads that folder: `CAMPAIGN_SAVES_HOST_DIR` (in `.env`) names it on the host, the compose file mounts it read-only as `/campaign-saves`, and `CAMPAIGN_SAVES_DIR=/campaign-saves` (in `backend.env`) points the backend at it.
+Left unset, the mount is an empty `./campaign-saves` and the page lists no campaign. The steps on docker2 are in the VEAF-Servers repository, `docs/HISTORIQUE-CAMPAGNES.md`.
 
 ### Map tile cache
 

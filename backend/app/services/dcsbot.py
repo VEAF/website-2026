@@ -341,7 +341,7 @@ async def _campaign_get(path: str, params: dict[str, str] | None = None) -> dict
 
 
 async def _campaign_request(method: str, path: str, params: dict[str, str] | None = None) -> dict | list:
-    """One call to /serverapi/campaign/<path>; any answer but a 200 raises CampaignBotError.
+    """One call to /serverapi/campaign/<path>; any answer but a 200 (or the 202 of an accepted restore) raises CampaignBotError.
 
     404 and 409 (the server is not running) keep the bot's status and reason; any other refusal becomes 503.
     """
@@ -359,7 +359,7 @@ async def _campaign_request(method: str, path: str, params: dict[str, str] | Non
         raise CampaignBotError(409, _bot_reason(resp, "server_not_running"))
     if resp.status_code == 503:
         raise CampaignBotError(503, _bot_reason(resp, "bot_error"))
-    if resp.status_code != 200:
+    if resp.status_code not in (200, 202):
         logger.warning("DCSServerBot /campaign/%s answered HTTP %s", path, resp.status_code)
         raise CampaignBotError(503, "bot_error")
     try:
@@ -391,6 +391,26 @@ async def get_campaign_sitac(key: str, view: str) -> dict:
     if not isinstance(data, dict) or not isinstance(data.get("sitac"), dict):
         raise CampaignBotError(503, "bot_error")
     campaign_sitac_cache[cache_key] = data
+    return data
+
+
+async def restore_campaign_copy(key: str, copy: str, *, role: str, by: str, warn: bool, delay: int) -> dict:
+    """Ask the bot to restore a copy of a campaign's save history (it answers 202 and runs it in the background).
+
+    `role` is `game_master` or `admin`, as the site decided it. Raises CampaignBotError (409 `players_connected`,
+    `restore_running` or `server_unknown`, 404 `unknown_copy`, 503 `history_disabled`...).
+    """
+    params = {
+        "key": key,
+        "copy": copy,
+        "role": role,
+        "by": by,
+        "warn": "true" if warn else "false",
+        "delay": str(delay),
+    }
+    data = await _campaign_request("POST", "history/restore", params)
+    if not isinstance(data, dict):
+        raise CampaignBotError(503, "bot_error")
     return data
 
 
