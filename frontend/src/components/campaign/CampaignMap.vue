@@ -2,7 +2,7 @@
 // Leaflet map of one campaign: draws what buildMapModel() gives, redrawing the layers (not the view)
 // whenever the data changes. Layers the data does not carry (every member-only one in the public view)
 // are neither drawn nor offered in the layer control.
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import type { CampaignSitac, LatLon } from '@/types/campaign'
@@ -18,7 +18,8 @@ import {
   sideColor,
   unitGlyph,
   lossGlyph,
-  lossAge,
+  lossAgeOf,
+  withinLossWindow,
   zoneIntelLines,
   zoneRadius,
 } from '@/utils/campaign'
@@ -30,7 +31,7 @@ import {
   type CoordFormat,
   type DistanceUnit,
 } from '@/utils/mapTools'
-import { readPrefs, writePrefs, type Markpoint } from '@/utils/campaignPrefs'
+import { LOSS_WINDOWS, readPrefs, writePrefs, type LossWindow, type Markpoint } from '@/utils/campaignPrefs'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import type { MapRadioTarget } from '@/utils/radioShortcut'
 import { speakingPlayers, type Speaker } from '@/utils/campaignSpeaking'
@@ -509,7 +510,12 @@ function drawLayers() {
     }),
   )
 
+  hasLosses.value = model.losses.length > 0
+  const nowSeconds = Date.now() / 1000
+  const sinceSave = props.savedAt == null ? 0 : (Date.now() - props.savedAt) / 1000
   model.losses.forEach((u) => {
+    const age = lossAgeOf(u, model.updated, sinceSave, nowSeconds)
+    if (!withinLossWindow(age, lossWindow.value)) return
     const family = u.role ? t(`role.${u.role}`, {}, u.role) : ''
     const label = [u.type, u.group].filter(Boolean).join(' · ')
     const by = u.by === 'ai' ? t('lossByAi') : u.by ? t('lossBy', { by: u.by }) : ''
@@ -522,7 +528,7 @@ function drawLayers() {
             t(`side.${u.side}`, {}, u.side),
             family,
             t('lossDestroyed'),
-            agoText(lossAge(u.at, model.updated, props.savedAt == null ? 0 : (Date.now() - props.savedAt) / 1000)),
+            agoText(age),
             by,
             u.zone ? t('unitIn', { zone: u.zone }) : '',
           ]
@@ -747,6 +753,21 @@ const level = ref<'icon' | 'name' | 'detail'>('name')
 
 // layers the user switched off stay off across refreshes and reloads (browser `localStorage`, every campaign)
 const hidden = new Set<string>((readPrefs().hidden ?? []).filter((name) => LAYERS.includes(name)))
+
+// the losses timeline (FEAT-CAMPAIGN-SITAC-LOSSES, PRD decision 4): a slider from « aucune » to « toujours » (every
+// loss the save still carries, the default), its position kept with the other map preferences
+const lossWindowIndex = ref(Math.max(0, (LOSS_WINDOWS as readonly LossWindow[]).indexOf(readPrefs().lossesSince ?? 'always')))
+const lossWindow = computed<LossWindow>(() => LOSS_WINDOWS[lossWindowIndex.value] ?? 'always')
+const hasLosses = ref(false)
+function lossWindowText(window: LossWindow): string {
+  if (window === 'always') return t('lossesAlways')
+  if (window === 0) return t('lossesNone')
+  return window < 60 ? `${window} min` : `${window / 60} h`
+}
+watch(lossWindowIndex, () => {
+  writePrefs({ lossesSince: lossWindow.value })
+  draw()
+})
 // set while the map closes: Leaflet then removes every layer, which is not the user switching them off
 let closing = false
 // the workspace changes size (page width / whole page) without a window resize: Leaflet must measure again, or
@@ -905,6 +926,28 @@ onBeforeUnmount(() => {
       >
         <i class="fa-solid fa-headset mr-1"></i>{{ t(`radio.${selected.radio.kind}`) }}
       </button>
+    </div>
+    <div
+      v-if="hasLosses"
+      class="absolute right-3 bottom-8 z-[1000] rounded-lg bg-white/90 px-3 py-2 text-xs shadow"
+      :title="t('lossesAlwaysHint')"
+      data-testid="losses-timeline"
+    >
+      <label class="flex items-center gap-2">
+        <span>{{ t('lossesSince') }}</span>
+        <input
+          v-model.number="lossWindowIndex"
+          type="range"
+          min="0"
+          :max="LOSS_WINDOWS.length - 1"
+          step="1"
+          class="w-32"
+          autocomplete="off"
+          data-1p-ignore
+          :aria-valuetext="lossWindowText(lossWindow)"
+        />
+        <span class="w-14 font-semibold" data-testid="losses-timeline-value">{{ lossWindowText(lossWindow) }}</span>
+      </label>
     </div>
   </div>
 </template>

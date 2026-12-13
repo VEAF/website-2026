@@ -638,6 +638,59 @@ describe('CampaignMap losses', () => {
     wrapper.unmount()
   })
 
+  describe('the losses timeline', () => {
+    beforeEach(() => store.clear())
+    const now = () => Math.floor(Date.now() / 1000)
+    const timeline = () => ({
+      zones: SITAC.zones,
+      // ten minutes, three hours and two days old, and one of unknown age (an older save)
+      losses: [wreck('recent', { time: now() - 600 }), wreck('evening', { time: now() - 3 * 3600 }), wreck('old', { time: now() - 2 * 86400 }), wreck('unknown')],
+      updated: 5400,
+    }) as unknown as CampaignSitac
+    const drawn = (wrapper: ReturnType<typeof mount>) => wrapper.findAll('[data-loss="true"]').length
+
+    it('shows every loss by default, « toujours » meaning all the save still carries', async () => {
+      const wrapper = mount(CampaignMap, { props: { sitac: timeline() }, attachTo: document.body })
+      await wrapper.vm.$nextTick()
+      expect(drawn(wrapper)).toBe(4)
+      const box = wrapper.find('[data-testid="losses-timeline"]')
+      expect(box.text()).toContain('Pertes depuis')
+      expect(box.text()).toContain('toujours')
+      expect(box.attributes('title')).toContain('que la sauvegarde garde encore')
+      wrapper.unmount()
+    })
+
+    it('keeps only the losses younger than the chosen time, and remembers the choice', async () => {
+      const wrapper = mount(CampaignMap, { props: { sitac: timeline() }, attachTo: document.body })
+      await wrapper.vm.$nextTick()
+      const slider = wrapper.find('[data-testid="losses-timeline"] input[type="range"]')
+      await slider.setValue('1') // 15 min
+      expect(drawn(wrapper)).toBe(1)
+      expect(wrapper.find('[data-testid="losses-timeline-value"]').text()).toBe('15 min')
+      expect(readPrefs().lossesSince).toBe(15)
+      await slider.setValue('5') // 6 h
+      expect(drawn(wrapper)).toBe(2)
+      await slider.setValue('0')
+      expect(drawn(wrapper)).toBe(0)
+      expect(wrapper.find('[data-testid="losses-timeline-value"]').text()).toBe('aucune')
+      wrapper.unmount()
+      // a new page starts where the slider was left
+      store.set(PREFS_KEY, JSON.stringify({ lossesSince: 1440 }))
+      const again = mount(CampaignMap, { props: { sitac: timeline() }, attachTo: document.body })
+      await again.vm.$nextTick()
+      expect(drawn(again)).toBe(2)
+      expect(again.find('[data-testid="losses-timeline-value"]').text()).toBe('24 h')
+      again.unmount()
+    })
+
+    it('has no slider when the view carries no loss', async () => {
+      const wrapper = mount(CampaignMap, { props: { sitac: SITAC }, attachTo: document.body })
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('[data-testid="losses-timeline"]').exists()).toBe(false)
+      wrapper.unmount()
+    })
+  })
+
   it('ages a loss from now when it knows when the save was written', async () => {
     const wrapper = mount(CampaignMap, {
       props: {

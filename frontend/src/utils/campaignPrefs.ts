@@ -10,6 +10,11 @@ export const PREFS_KEY = 'campaign-map-prefs'
 export const MARKPOINTS_KEY = 'campaign-map-markpoints'
 
 export type PrefsLocale = 'fr' | 'en'
+
+// The steps of the losses timeline's slider, in minutes back from now: from « aucune » to « toujours » (every loss the
+// save still carries, the default)
+export const LOSS_WINDOWS = [0, 15, 30, 60, 120, 360, 1440, 'always'] as const
+export type LossWindow = (typeof LOSS_WINDOWS)[number]
 const LOCALES: PrefsLocale[] = ['fr', 'en']
 
 export interface MapPrefs {
@@ -19,6 +24,7 @@ export interface MapPrefs {
   speed?: number // cruise speed of the ruler, knots
   unit?: DistanceUnit // the distance unit shown first
   locale?: PrefsLocale
+  lossesSince?: LossWindow // the losses timeline's slider
 }
 
 const strings = (value: unknown): string[] | undefined =>
@@ -51,6 +57,7 @@ export function readPrefs(): MapPrefs {
   if (unit) out.unit = unit
   const locale = oneOf(raw.locale, LOCALES)
   if (locale) out.locale = locale
+  if ((LOSS_WINDOWS as readonly unknown[]).includes(raw.lossesSince)) out.lossesSince = raw.lossesSince as LossWindow
   return out
 }
 

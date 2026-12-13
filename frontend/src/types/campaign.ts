@@ -167,6 +167,7 @@ export interface CampaignUnit {
 // simulation time of the loss (seconds, as `updated`), `by` the player who destroyed it or `ai`, each when known
 export interface CampaignLoss extends CampaignUnit {
   at?: number
+  time?: number // the real time of the loss, seconds since 1970 (UTC), for the timeline; absent when DCS gave no clock
   by?: string
 }
 

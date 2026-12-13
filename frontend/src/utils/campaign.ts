@@ -14,6 +14,7 @@ import type {
   LatLon,
 } from '@/types/campaign'
 import { mgrsAsWritten } from '@/utils/coordinates'
+import type { LossWindow } from '@/utils/campaignPrefs'
 
 export const SIDE_COLORS: Record<string, string> = {
   blue: '#3b82f6',
@@ -115,6 +116,25 @@ export function lossGlyph(role: string | undefined, kind: string): { fa?: string
 export function lossAge(at: unknown, updated: unknown, sinceSave = 0): number | null {
   if (!isNumber(at) || !isNumber(updated)) return null
   return Math.max(0, updated - at) + Math.max(0, sinceSave)
+}
+
+/** How long ago a loss happened, in seconds, at `now` (seconds since 1970): from its real time (`time`) when it has one,
+ * which a restart does not reset; else from its mission time (`lossAge`). Null when neither is known. */
+export function lossAgeOf(
+  loss: { at?: unknown; time?: unknown },
+  updated: unknown,
+  sinceSave: number,
+  now: number,
+): number | null {
+  if (isNumber(loss.time)) return Math.max(0, now - loss.time)
+  return lossAge(loss.at, updated, sinceSave)
+}
+
+/** Whether the losses timeline keeps a loss of age `age` (seconds) for the window chosen on its slider: `always` keeps
+ * every loss the save still carries, 0 (« aucune ») none; a loss of unknown age only at `always`. */
+export function withinLossWindow(age: number | null, window: LossWindow): boolean {
+  if (window === 'always') return true
+  return window > 0 && age != null && age <= window * 60
 }
 
 // How a supply travels (VMCT `sitacSupply`): a road convoy, a staged convoy standing in view, a supply
@@ -315,6 +335,7 @@ export interface MapLoss {
   mgrs: string | null
   zone?: string
   at?: number
+  time?: number
   by?: string
 }
 
@@ -473,6 +494,7 @@ export function buildMapModel(sitac: CampaignSitac | null | undefined): MapModel
       mgrs: mgrsAsWritten(u.mgrs),
       zone: u.zone,
       at: isNumber(u.at) ? u.at : undefined,
+      time: isNumber(u.time) ? u.time : undefined,
       by: typeof u.by === 'string' && u.by ? u.by : undefined,
     }))
 

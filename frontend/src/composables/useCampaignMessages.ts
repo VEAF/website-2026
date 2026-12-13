@@ -112,6 +112,11 @@ const fr = {
   lossDestroyed: 'Détruit',
   lossBy: 'par {by}',
   lossByAi: 'par IA',
+  lossesSince: 'Pertes depuis',
+  lossesNone: 'aucune',
+  lossesAlways: 'toujours',
+  lossesAlwaysHint:
+    "Toujours : toutes les pertes que la sauvegarde garde encore (une unité de garnison jusqu'à sa remise en état, un véhicule de convoi ou un avion jusqu'à la fin de la mission). Une perte dont l'heure n'est pas connue n'apparaît qu'à « toujours ».",
   intelInformed: 'Renseigné ({min} min) : garnison connue, unités non placées',
   intelDetected: 'Détecté ({min} min) : unités sur la carte',
   compositionLine: '{type} × {n}',
@@ -410,6 +415,11 @@ const en: Record<CampaignMessageKey, string> = {
   lossDestroyed: 'Destroyed',
   lossBy: 'by {by}',
   lossByAi: 'by AI',
+  lossesSince: 'Losses since',
+  lossesNone: 'none',
+  lossesAlways: 'always',
+  lossesAlwaysHint:
+    'Always: every loss the save still carries (a garrison unit until it is repaired, a convoy vehicle or an aircraft until the end of the mission). A loss whose time is not known appears only at « always ».',
   intelInformed: 'Informed ({min} min): garrison known, units not placed',
   intelDetected: 'Detected ({min} min): units on the map',
   compositionLine: '{type} × {n}',

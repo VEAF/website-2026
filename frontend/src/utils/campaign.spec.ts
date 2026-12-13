@@ -19,6 +19,8 @@ import {
   defaultProfile,
   profileCapabilities,
   lossAge,
+  lossAgeOf,
+  withinLossWindow,
   lossGlyph,
   freshnessLevel,
   labelLevel,
@@ -289,6 +291,29 @@ describe('losses (FEAT-CAMPAIGN-SITAC-LOSSES)', () => {
     // the save was written 120 s ago: the loss is that much older now
     expect(lossAge(4800, 5400, 120)).toBe(720)
     expect(lossAge(4800, 5400, -5)).toBe(600)
+  })
+
+  it('ages a loss from its real time when it has one, else from its mission time', () => {
+    const now = 1765648800
+    expect(lossAgeOf({ time: now - 3600, at: 100 }, 5400, 0, now)).toBe(3600)
+    expect(lossAgeOf({ time: now + 30 }, 5400, 0, now)).toBe(0)
+    expect(lossAgeOf({ at: 4800 }, 5400, 120, now)).toBe(720)
+    expect(lossAgeOf({}, 5400, 0, now)).toBeNull()
+  })
+
+  it('keeps a loss on the timeline when it is younger than the chosen window', () => {
+    expect(withinLossWindow(600, 15)).toBe(true)
+    expect(withinLossWindow(900, 15)).toBe(true)
+    expect(withinLossWindow(901, 15)).toBe(false)
+    expect(withinLossWindow(0, 0)).toBe(false) // « aucune »
+    expect(withinLossWindow(null, 1440)).toBe(false) // unknown age: only at « toujours »
+    expect(withinLossWindow(null, 'always')).toBe(true)
+    expect(withinLossWindow(10 * 86400, 'always')).toBe(true)
+  })
+
+  it('carries the real time of a loss into the model', () => {
+    const model = buildMapModel({ losses: [{ side: 'red', kind: 'garrison', type: 'T-72B', lat: 1, lon: 2, time: 1765648800 }] } as unknown as CampaignSitac)
+    expect(model.losses[0].time).toBe(1765648800)
   })
 
   it('draws a loss with its family icon, an aircraft as a plane or a helicopter', () => {
