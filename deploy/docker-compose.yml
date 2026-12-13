@@ -23,6 +23,8 @@ services:
     env_file: ./backend.env
     volumes:
       - ./uploads:/app/uploads
+      # Campaign save history written by the bot, read-only (CAMPAIGN_SAVES_DIR=/campaign-saves in backend.env)
+      - ${CAMPAIGN_SAVES_HOST_DIR:-./campaign-saves}:/campaign-saves:ro
     networks:
       - default
       - postgres
