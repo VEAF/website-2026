@@ -39,3 +39,13 @@ describe('wide campaign map route', () => {
     expect(props).toEqual({ campaignKey: KEY, wide: true })
   })
 })
+
+describe('campaign save history route', () => {
+  it('is the campaign page path with /history, behind a login, the key kept whole', () => {
+    const resolved = router().resolve({ name: 'campaign-history', params: { campaignKey: KEY } })
+
+    expect(resolved.href).toBe('/campaign/foothold2_server@Bouclier%20de%20l_Oronte/history')
+    expect(resolved.params.campaignKey).toBe(KEY)
+    expect(resolved.meta.requiresAuth).toBe(true)
+  })
+})

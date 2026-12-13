@@ -60,6 +60,7 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 │   │   │   ├── discord_voice.py      # Discord voice channels (Gateway bot)
 │   │   │   ├── srs_gateway.py        # VEAF SRS gateway client (radio messages, SRS port from the bot)
 │   │   │   ├── radio_rules.py        # Who may send (role + ban), radio bans, send limit, guard frequencies
+│   │   │   ├── campaign_history.py   # Campaign save history read from the bot's folder (CAMPAIGN_SAVES_DIR, read-only)
 │   │   │   └── sun_position.py       # Sun position calculations
 │   │   ├── commands/                  # CLI commands (Typer)
 │   │   │   ├── database.py           # create, fixtures
