@@ -81,8 +81,8 @@ onMounted(load)
       toutes les heures. Un rôle du site listé ici est géré par Discord : il est retiré à celui qui perd le rôle Discord,
       même s'il a été donné à la main. Il faut que le membre ait lié son compte Discord.
       « Invité » est un rôle Discord virtuel que tout le monde porte, même sans rôle Discord : ses rôles du site sont
-      donnés à tous, en plus de ceux des vrais rôles Discord. Un utilisateur sans compte Discord lié les reçoit aussi,
-      mais ne les perd pas si on les retire ici.
+      donnés à tous, en plus de ceux des vrais rôles Discord. Un utilisateur sans compte Discord lié les reçoit aussi, et
+      les perd quand on les retire ici ; un rôle qui lui a été donné à la main lui reste.
     </p>
 
     <form class="card mb-6 grid gap-3 md:grid-cols-4 items-end" @submit.prevent="add">
