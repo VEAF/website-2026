@@ -41,14 +41,21 @@ class User(Base):
 
     STATUSES_GUEST = [STATUS_UNKNOWN, STATUS_GUEST]
     STATUSES_MEMBER = [
-        STATUS_MEMBER, STATUS_SECRETARY_DEPUTY, STATUS_SECRETARY,
-        STATUS_TREASURER_DEPUTY, STATUS_TREASURER,
-        STATUS_PRESIDENT_DEPUTY, STATUS_PRESIDENT,
+        STATUS_MEMBER,
+        STATUS_SECRETARY_DEPUTY,
+        STATUS_SECRETARY,
+        STATUS_TREASURER_DEPUTY,
+        STATUS_TREASURER,
+        STATUS_PRESIDENT_DEPUTY,
+        STATUS_PRESIDENT,
     ]
     STATUSES_OFFICE = [
-        STATUS_SECRETARY_DEPUTY, STATUS_SECRETARY,
-        STATUS_TREASURER_DEPUTY, STATUS_TREASURER,
-        STATUS_PRESIDENT_DEPUTY, STATUS_PRESIDENT,
+        STATUS_SECRETARY_DEPUTY,
+        STATUS_SECRETARY,
+        STATUS_TREASURER_DEPUTY,
+        STATUS_TREASURER,
+        STATUS_PRESIDENT_DEPUTY,
+        STATUS_PRESIDENT,
     ]
 
     CADET_MIN_FLIGHTS = 5
@@ -56,12 +63,17 @@ class User(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     email: Mapped[str] = mapped_column(String(180), unique=True, nullable=False)
     roles: Mapped[str] = mapped_column(String(255), nullable=False, default="")  # comma-separated
+    # The roles of `roles` the Discord role sync gave (comma-separated): it takes back only these, never a role
+    # given by hand, once no mapping gives them any more (services.discord_role_sync)
+    discord_synced_roles: Mapped[str] = mapped_column(String(255), nullable=False, default="", server_default="")
     password: Mapped[str | None] = mapped_column(String(255), nullable=True)
     password_request_token: Mapped[str | None] = mapped_column(String(255), nullable=True)
     password_request_expired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     nickname: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC)
+    )
     sim_bms: Mapped[bool] = mapped_column(Boolean, default=False)
     sim_dcs: Mapped[bool] = mapped_column(Boolean, default=False)
     status: Mapped[int] = mapped_column(Integer, default=STATUS_UNKNOWN)
@@ -77,9 +89,13 @@ class User(Base):
     player_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("player.id"), nullable=True)
     player: Mapped["Player | None"] = relationship("Player", back_populates="user", foreign_keys=[player_id])
 
-    modules: Mapped[list["UserModule"]] = relationship("UserModule", back_populates="user", cascade="all, delete-orphan")
+    modules: Mapped[list["UserModule"]] = relationship(
+        "UserModule", back_populates="user", cascade="all, delete-orphan"
+    )
     files: Mapped[list["File"]] = relationship("File", back_populates="owner")
-    recruitment_events: Mapped[list["RecruitmentEvent"]] = relationship("RecruitmentEvent", back_populates="user", foreign_keys="RecruitmentEvent.user_id")
+    recruitment_events: Mapped[list["RecruitmentEvent"]] = relationship(
+        "RecruitmentEvent", back_populates="user", foreign_keys="RecruitmentEvent.user_id"
+    )
 
     def get_roles_list(self) -> list[str]:
         roles = [r.strip() for r in self.roles.split(",") if r.strip()] if self.roles else []
@@ -136,9 +152,7 @@ class User(Base):
 
 class UserModule(Base):
     __tablename__ = "user_module"
-    __table_args__ = (
-        UniqueConstraint("user_id", "module_id", name="usermodule_idx"),
-    )
+    __table_args__ = (UniqueConstraint("user_id", "module_id", name="usermodule_idx"),)
 
     LEVEL_UNKNOWN = 0
     LEVEL_ROOKIE = 1

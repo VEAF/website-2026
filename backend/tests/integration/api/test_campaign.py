@@ -10,6 +10,7 @@ import httpx
 import pytest
 from httpx import AsyncClient
 from jose import jwt
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.jwt import create_access_token
@@ -770,37 +771,67 @@ async def test_guest_mapping_adds_to_the_real_discord_roles(db_session: AsyncSes
     assert user.has_role("ROLE_RADIO_LISTEN")
 
 
-async def test_guest_mapping_reaches_a_user_without_discord_and_touches_nothing_else(db_session: AsyncSession, discord):
-    # GIVEN a user who never linked Discord, with a role given by hand that a Discord role also manages
-    user = UserFactory.build(roles="ROLE_USER,ROLE_CAMPAIGN_MAP")
+async def test_guest_role_comes_and_goes_with_its_mapping_for_a_user_without_discord(db_session: AsyncSession, discord):
+    # GIVEN a user who never linked Discord, with roles given by hand: one a Discord role also manages, one not
+    user = UserFactory.build(roles="ROLE_USER,ROLE_RECRUITER,ROLE_CAMPAIGN_MAP")
     await _save(db_session, user)
     await _map(db_session)
-    await _map(db_session, role_id=GUEST, role="ROLE_RADIO_LISTEN")
+    await _save(db_session, DiscordRoleMapping(discord_role_id=GUEST, label="Invité", role="ROLE_RADIO_LISTEN"))
+
+    # WHEN the guest mapping exists
+    added = await discord_role_sync.sync_user_roles(db_session, user)
+
+    # THEN he gets its role, and keeps the hand-given ones
+    assert added is True
+    assert user.has_role("ROLE_RADIO_LISTEN")
+    assert user.has_role("ROLE_CAMPAIGN_MAP") and user.has_role("ROLE_RECRUITER")
+
+    # WHEN the guest mapping is removed
+    guest = (
+        await db_session.execute(select(DiscordRoleMapping).where(DiscordRoleMapping.discord_role_id == GUEST))
+    ).scalar_one()
+    await db_session.delete(guest)
+    await db_session.commit()
+    removed = await discord_role_sync.sync_user_roles(db_session, user)
+
+    # THEN the role the sync gave goes; the hand-given ones stay
+    assert removed is True
+    assert not user.has_role("ROLE_RADIO_LISTEN")
+    assert user.has_role("ROLE_CAMPAIGN_MAP") and user.has_role("ROLE_RECRUITER")
+
+
+async def test_a_removed_mapping_takes_its_role_back_from_a_discord_member(db_session: AsyncSession, discord):
+    # GIVEN a member who got ROLE_RADIO_LISTEN from « Invité », the only mapping, which is then removed
+    members, _ = discord
+    user = UserFactory.build(discord_id="42", roles="ROLE_USER")
+    await _save(db_session, user)
+    await _save(db_session, DiscordRoleMapping(discord_role_id=GUEST, label="Invité", role="ROLE_RADIO_LISTEN"))
+    members["42"] = set()
+    await discord_role_sync.sync_user_roles(db_session, user)
+    assert user.has_role("ROLE_RADIO_LISTEN")
+    guest = (await db_session.execute(select(DiscordRoleMapping))).scalar_one()
+    await db_session.delete(guest)
+    await db_session.commit()
 
     # WHEN
     changed = await discord_role_sync.sync_user_roles(db_session, user)
 
-    # THEN he gets the guest's role, and keeps the hand-given one
+    # THEN
     assert changed is True
-    assert user.has_role("ROLE_RADIO_LISTEN")
-    assert user.has_role("ROLE_CAMPAIGN_MAP")
+    assert not user.has_role("ROLE_RADIO_LISTEN")
 
 
-async def test_guest_mapping_leaves_a_role_no_mapping_manages(db_session: AsyncSession, discord):
-    # GIVEN a member who got ROLE_RADIO_LISTEN from « Invité », whose mapping is gone; another mapping remains
-    members, _ = discord
-    user = UserFactory.build(discord_id="42", roles="ROLE_USER,ROLE_RADIO_LISTEN")
+async def test_sync_all_users_takes_back_a_removed_guest_role(db_session: AsyncSession, discord):
+    # GIVEN a user without Discord who got the guest's role, and no mapping left
+    user = UserFactory.build(roles="ROLE_USER,ROLE_RADIO_LISTEN", discord_synced_roles="ROLE_RADIO_LISTEN")
     await _save(db_session, user)
-    await _map(db_session)
-    await _map(db_session, role_id=GUEST, role="ROLE_CAMPAIGN_MAP")
-    members["42"] = set()
 
     # WHEN
-    await discord_role_sync.sync_user_roles(db_session, user)
+    changed = await discord_role_sync.sync_all_users(db_session)
 
-    # THEN a role no mapping manages stays; the guest's is given
-    assert user.has_role("ROLE_RADIO_LISTEN")
-    assert user.has_role("ROLE_CAMPAIGN_MAP")
+    # THEN
+    assert changed == 1
+    assert not user.has_role("ROLE_RADIO_LISTEN")
 
 
 async def test_sync_all_users_gives_the_guest_roles_to_every_user(db_session: AsyncSession, discord):
