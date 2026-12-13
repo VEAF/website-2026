@@ -132,7 +132,7 @@ The "Message radio" page sends typed messages to the VEAF SRS gateway, which spe
 
 1. Set in `backend.env` the gateway URL and its key: `SRS_GATEWAY_URL=<url>` and `SRS_GATEWAY_KEY=<key>`. The key is one of the gateway's API keys; the gateway's configuration must declare the `web` channel, or every message gets a `400`.
 2. Restart the backend.
-3. Give the right to send: role "Radio" (`ROLE_RADIO`) in Administration > Utilisateurs, or map Discord roles to it in Administration > Rôles Discord. Admins can always send. To let someone hear the live radio on the campaign map without sending (a game master, a guest controller), give `ROLE_RADIO_LISTEN` the same ways.
+3. Give the right to send: role "Radio" (`ROLE_RADIO`) in Administration > Utilisateurs, or map Discord roles to it in Administration > Rôles Discord. Admins can always send. To let someone hear the live radio on the campaign map without sending (a game master, a guest controller), give `ROLE_RADIO_LISTEN` the same ways; mapped to « Invité » in Administration > Rôles Discord, it goes to every user.
 4. Optional: add a menu entry. In Administration > Menu, create an item of type "Message radio": it opens `/radio` and only shows to users who may send, whatever its restriction. Without it, the page is reached from the radio icon of each server on the servers page.
 5. Check Administration > Messages radio after a first message: the "Résultat" column shows the gateway's answer.
 6. Optional: change the send limit with `RADIO_RATE_LIMIT_PER_MINUTE` (default 5 messages a minute per user, admins exempt; `0` = no limit).
