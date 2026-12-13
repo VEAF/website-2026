@@ -341,7 +341,7 @@ async def _campaign_get(path: str, params: dict[str, str] | None = None) -> dict
 
 
 async def _campaign_request(method: str, path: str, params: dict[str, str] | None = None) -> dict | list:
-    """One call to /serverapi/campaign/<path>; any answer but a 200 raises CampaignBotError.
+    """One call to /serverapi/campaign/<path>; any answer but a 200 (or the 202 of an accepted restore) raises CampaignBotError.
 
     404 and 409 (the server is not running) keep the bot's status and reason; any other refusal becomes 503.
     """

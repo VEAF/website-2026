@@ -38,6 +38,7 @@ const REASONS: Record<string, string> = {
   players_connected:
     'Des joueurs sont connectés : seul un administrateur de campagne peut restaurer maintenant.',
   restore_running: 'Une restauration de cette campagne est déjà en cours.',
+  server_not_running: 'Le serveur de cette campagne n’est pas lancé.',
   unknown_copy: 'Cette copie n’existe plus (elle a pu être éclaircie depuis).',
   history_disabled: 'L’historique des sauvegardes n’est pas configuré.',
   server_unknown: 'Le serveur de cette campagne est inconnu du bot.',

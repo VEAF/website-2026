@@ -2,9 +2,12 @@
 
 Game masters and campaign admins only. A game master restores only while no player is connected (the bot checks);
 an admin restores even with players, and may warn them first.
+The folder is a network share that may hang: every read runs in a worker thread, never in the event loop.
 """
 
 import time
+
+from starlette.concurrency import run_in_threadpool
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import JSONResponse
@@ -45,7 +48,7 @@ def _page(items: list, skip: int, limit: int) -> dict:
 async def list_campaigns(user: User = Depends(get_current_user)) -> dict:
     _role(user)
     try:
-        return {"campaigns": history.list_campaigns()}
+        return {"campaigns": await run_in_threadpool(history.list_campaigns)}
     except history.HistoryError as exc:
         raise _error(exc) from exc
 
@@ -59,7 +62,7 @@ async def list_copies(
 ) -> dict:
     _role(user)
     try:
-        return _page(history.list_copies(key, time.time()), skip, limit)
+        return _page(await run_in_threadpool(history.list_copies, key, time.time()), skip, limit)
     except history.HistoryError as exc:
         raise _error(exc) from exc
 
@@ -68,7 +71,7 @@ async def list_copies(
 async def get_copy(key: str, copy: str = Query(..., max_length=64), user: User = Depends(get_current_user)) -> dict:
     _role(user)
     try:
-        return history.read_copy(key, copy)
+        return await run_in_threadpool(history.read_copy, key, copy)
     except history.HistoryError as exc:
         raise _error(exc) from exc
 
@@ -82,7 +85,7 @@ async def list_restores(
 ) -> dict:
     _role(user)
     try:
-        return _page(history.read_restores(key), skip, limit)
+        return _page(await run_in_threadpool(history.read_restores, key), skip, limit)
     except history.HistoryError as exc:
         raise _error(exc) from exc
 
@@ -91,7 +94,7 @@ async def list_restores(
 async def restore(key: str, data: RestoreIn, user: User = Depends(get_current_user)):
     role = _role(user)
     try:
-        if not history.copy_exists(key, data.copy_id):
+        if not await run_in_threadpool(history.copy_exists, key, data.copy_id):
             raise history.HistoryError(404, "unknown_copy")
     except history.HistoryError as exc:
         raise _error(exc) from exc
