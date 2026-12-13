@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  LOSS_WINDOWS,
   MARKPOINTS_KEY,
   PREFS_KEY,
   readMarkpoints,
@@ -94,6 +95,31 @@ describe('tool settings (same key)', () => {
   it('gives the defaults of the old SITAC: DMS, 250 kt, nautical miles', () => {
     expect(toolSettings({})).toEqual({ coordFormat: 'dms', speed: 250, unit: 'nm' })
     expect(toolSettings({ speed: 480, unit: 'km' })).toEqual({ coordFormat: 'dms', speed: 480, unit: 'km' })
+  })
+})
+
+describe('the losses timeline (same key)', () => {
+  beforeEach(() => store.clear())
+
+  it('keeps the position of the slider, a number of minutes or « always »', () => {
+    writePrefs({ lossesSince: 60 })
+    expect(readPrefs()).toEqual({ lossesSince: 60 })
+    writePrefs({ lossesSince: 'always' })
+    expect(readPrefs()).toEqual({ lossesSince: 'always' })
+    writePrefs({ lossesSince: 0 })
+    expect(readPrefs()).toEqual({ lossesSince: 0 })
+  })
+
+  it('drops a position the slider does not have', () => {
+    store.set(PREFS_KEY, JSON.stringify({ lossesSince: 45 }))
+    expect(readPrefs()).toEqual({})
+    store.set(PREFS_KEY, JSON.stringify({ lossesSince: 'never' }))
+    expect(readPrefs()).toEqual({})
+  })
+
+  it('runs from none to always', () => {
+    expect(LOSS_WINDOWS[0]).toBe(0)
+    expect(LOSS_WINDOWS[LOSS_WINDOWS.length - 1]).toBe('always')
   })
 })
 

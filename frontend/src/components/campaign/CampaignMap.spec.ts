@@ -584,3 +584,158 @@ describe('CampaignMap enemy aircraft', () => {
     wrapper.unmount()
   })
 })
+
+describe('CampaignMap losses', () => {
+  const wreck = (group: string, extra: object = {}) => ({
+    side: 'red', kind: 'garrison', type: 'T-72B', role: 'heavy_armor', group, lat: 36.4, lon: 37.1,
+    mgrs: '37S BV 12345 67890', zone: 'Minakh', ...extra,
+  })
+
+  it('draws each loss grey and half transparent on its own « Pertes » layer, under the living units', () => {
+    const wrapper = mount(CampaignMap, {
+      props: {
+        sitac: {
+          zones: SITAC.zones,
+          units: [{ side: 'red', kind: 'garrison', type: 'T-72B', role: 'heavy_armor', group: 'alive', lat: 36.4, lon: 37.1 }],
+          losses: [wreck('G1', { at: 4800, by: 'Zip' })],
+          updated: 5400,
+        } as unknown as CampaignSitac,
+      },
+      attachTo: document.body,
+    })
+    const labels = wrapper.findAll('.leaflet-control-layers-overlays label').map((l) => l.text())
+    expect(labels).toContain('Pertes')
+    const lost = wrapper.findAll('[data-loss="true"]')
+    expect(lost).toHaveLength(1)
+    expect(lost[0].attributes('style')).toContain('opacity: 0.5')
+    expect(lost[0].attributes('style')).toContain('#6b7280')
+    // the wrecks' pane sits under the markers' pane: a living unit is always drawn above a wreck
+    const pane = lost[0].element.closest('.leaflet-pane') as HTMLElement
+    expect(pane.classList).toContain('leaflet-campaignLosses-pane')
+    expect(Number(pane.style.zIndex)).toBeLessThan(600)
+    wrapper.unmount()
+  })
+
+  it('says on hover the type and « Détruit », and in the panel when and by whom', async () => {
+    const wrapper = mount(CampaignMap, {
+      props: { sitac: { zones: SITAC.zones, losses: [wreck('G1', { at: 4680, by: 'Zip' }), wreck('G2', { by: 'ai' })], updated: 5400 } as unknown as CampaignSitac },
+      attachTo: document.body,
+    })
+    const markers = wrapper.findAll('[data-loss="true"]').map((m) => m.element.closest('.leaflet-marker-icon') as HTMLElement)
+    markers[0].dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    const tip = document.querySelector('.leaflet-tooltip')?.textContent ?? ''
+    expect(tip).toContain('T-72B')
+    expect(tip).toContain('Détruit')
+    markers[0].dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await wrapper.vm.$nextTick()
+    const panel = wrapper.text()
+    expect(panel).toContain('il y a 12 min')
+    expect(panel).toContain('par Zip')
+    expect(panel).toContain('37S BV 12345 67890')
+    markers[1].dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await wrapper.vm.$nextTick()
+    expect(wrapper.text()).toContain('par IA')
+    wrapper.unmount()
+  })
+
+  describe('the losses timeline', () => {
+    beforeEach(() => store.clear())
+    const now = () => Math.floor(Date.now() / 1000)
+    const timeline = () => ({
+      zones: SITAC.zones,
+      // ten minutes, three hours and two days old, and one of unknown age (an older save)
+      losses: [wreck('recent', { time: now() - 600 }), wreck('evening', { time: now() - 3 * 3600 }), wreck('old', { time: now() - 2 * 86400 }), wreck('unknown')],
+      updated: 5400,
+    }) as unknown as CampaignSitac
+    const drawn = (wrapper: ReturnType<typeof mount>) => wrapper.findAll('[data-loss="true"]').length
+
+    it('shows every loss by default, « toujours » meaning all the save still carries', async () => {
+      const wrapper = mount(CampaignMap, { props: { sitac: timeline() }, attachTo: document.body })
+      await wrapper.vm.$nextTick()
+      expect(drawn(wrapper)).toBe(4)
+      const box = wrapper.find('[data-testid="losses-timeline"]')
+      expect(box.text()).toContain('Pertes depuis')
+      expect(box.text()).toContain('toujours')
+      expect(box.attributes('title')).toContain('que la sauvegarde garde encore')
+      wrapper.unmount()
+    })
+
+    it('keeps only the losses younger than the chosen time, and remembers the choice', async () => {
+      const wrapper = mount(CampaignMap, { props: { sitac: timeline() }, attachTo: document.body })
+      await wrapper.vm.$nextTick()
+      const slider = wrapper.find('[data-testid="losses-timeline"] input[type="range"]')
+      await slider.setValue('1') // 15 min
+      expect(drawn(wrapper)).toBe(1)
+      expect(wrapper.find('[data-testid="losses-timeline-value"]').text()).toBe('15 min')
+      expect(readPrefs().lossesSince).toBe(15)
+      await slider.setValue('5') // 6 h
+      expect(drawn(wrapper)).toBe(2)
+      await slider.setValue('0')
+      expect(drawn(wrapper)).toBe(0)
+      expect(wrapper.find('[data-testid="losses-timeline-value"]').text()).toBe('aucune')
+      wrapper.unmount()
+      // a new page starts where the slider was left
+      store.set(PREFS_KEY, JSON.stringify({ lossesSince: 1440 }))
+      const again = mount(CampaignMap, { props: { sitac: timeline() }, attachTo: document.body })
+      await again.vm.$nextTick()
+      expect(drawn(again)).toBe(2)
+      expect(again.find('[data-testid="losses-timeline-value"]').text()).toBe('24 h')
+      again.unmount()
+    })
+
+    it('on a map frozen on a save copy, ages each loss from the copy and shows them all, with no slider', async () => {
+      store.set(PREFS_KEY, JSON.stringify({ lossesSince: 15 })) // the live map's choice must not hide the copy's losses
+      const copyAt = Date.now() - 2 * 86400 * 1000 // a copy of two days ago
+      const wrapper = mount(CampaignMap, {
+        props: {
+          sitac: {
+            zones: SITAC.zones,
+            losses: [wreck('real time', { time: Math.floor(copyAt / 1000) - 600 }), wreck('mission time', { at: 4800 })],
+            updated: 5400,
+          } as unknown as CampaignSitac,
+          frozenAt: copyAt,
+        },
+        attachTo: document.body,
+      })
+      await wrapper.vm.$nextTick()
+      expect(drawn(wrapper)).toBe(2)
+      expect(wrapper.find('[data-testid="losses-timeline"]').exists()).toBe(false)
+      const markers = wrapper.findAll('[data-loss="true"]').map((m) => m.element.closest('.leaflet-marker-icon') as HTMLElement)
+      for (const marker of markers) {
+        marker.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+        await wrapper.vm.$nextTick()
+        expect(wrapper.text()).toContain('il y a 10 min') // both from the copy, not from now
+      }
+      wrapper.unmount()
+    })
+
+    it('has no slider when the view carries no loss', async () => {
+      const wrapper = mount(CampaignMap, { props: { sitac: SITAC }, attachTo: document.body })
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('[data-testid="losses-timeline"]').exists()).toBe(false)
+      wrapper.unmount()
+    })
+  })
+
+  it('ages a loss from now when it knows when the save was written', async () => {
+    const wrapper = mount(CampaignMap, {
+      props: {
+        sitac: { zones: SITAC.zones, losses: [wreck('G1', { at: 4680 })], updated: 5400 } as unknown as CampaignSitac,
+        savedAt: Date.now() - 10 * 60 * 1000, // the save is 10 min old: the loss, 12 min before it, is 22 min old
+      },
+      attachTo: document.body,
+    })
+    const marker = wrapper.find('[data-loss="true"]').element.closest('.leaflet-marker-icon') as HTMLElement
+    marker.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await wrapper.vm.$nextTick()
+    expect(wrapper.text()).toContain('il y a 22 min')
+    wrapper.unmount()
+  })
+
+  it('has no « Pertes » layer when the view carries none', () => {
+    const wrapper = mount(CampaignMap, { props: { sitac: SITAC }, attachTo: document.body })
+    const labels = wrapper.findAll('.leaflet-control-layers-overlays label').map((l) => l.text())
+    expect(labels).not.toContain('Pertes')
+    wrapper.unmount()
+  })
+})

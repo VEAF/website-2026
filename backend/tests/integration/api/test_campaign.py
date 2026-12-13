@@ -522,6 +522,21 @@ def test_only_the_game_master_sees_why_a_zone_is_awake(view, kept):
     assert block["zones"][0]["wake_reason"] == "player"
 
 
+@pytest.mark.parametrize(("view", "kept"), [("public", False), ("advanced", True), ("full", True)])
+def test_the_losses_leave_from_the_advanced_view_up(view, kept):
+    # GIVEN: VMCT writes the destroyed units (FEAT-CAMPAIGN-SITAC-LOSSES), the bot filters them per view
+    from app.services.campaign_view import restrict_sitac
+
+    block = {**RICH, "losses": [{"side": "red", "kind": "garrison", "type": "T-72B", "lat": 36.4, "lon": 37.1}]}
+
+    # WHEN
+    out = restrict_sitac(block, view)
+
+    # THEN: a visitor never receives them, whatever the bot answered
+    assert ("losses" in out) is kept
+    assert "losses" in block
+
+
 @pytest.mark.parametrize("player_side", [None, "green", "", 3])
 def test_no_or_unknown_player_side_reads_as_blue(player_side):
     # GIVEN: an older block, or a value the site does not know

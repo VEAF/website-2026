@@ -14,6 +14,7 @@ import type {
   LatLon,
 } from '@/types/campaign'
 import { mgrsAsWritten } from '@/utils/coordinates'
+import type { LossWindow } from '@/utils/campaignPrefs'
 
 export const SIDE_COLORS: Record<string, string> = {
   blue: '#3b82f6',
@@ -100,6 +101,40 @@ export function unitGlyph(role: string | undefined, kind: string): { fa?: string
   if (role && ROLE_SVGS[role]) return { svg: ROLE_SVGS[role] }
   if (role && ROLE_ICONS[role]) return { fa: ROLE_ICONS[role] }
   return { fa: UNIT_ICONS[kind] ?? 'fa-crosshairs' }
+}
+
+/** A destroyed unit's glyph (FEAT-CAMPAIGN-SITAC-LOSSES): its family's, as a living unit's; an aircraft (whose family is
+ * an aircraft's, `fighter`, `helicopter`...) a plane or a helicopter. */
+export function lossGlyph(role: string | undefined, kind: string): { fa?: string; svg?: string } {
+  if (kind === 'aircraft') return { fa: role === 'helicopter' ? 'fa-helicopter' : 'fa-plane' }
+  return unitGlyph(role, kind)
+}
+
+/** How long ago a unit was lost, in seconds: from the simulation time of the save it comes with, plus the seconds since
+ * that save was written (`sinceSave`, 0 when unknown); null when either time is unknown (a loss of an earlier mission
+ * has no `at`). Never negative. */
+export function lossAge(at: unknown, updated: unknown, sinceSave = 0): number | null {
+  if (!isNumber(at) || !isNumber(updated)) return null
+  return Math.max(0, updated - at) + Math.max(0, sinceSave)
+}
+
+/** How long ago a loss happened, in seconds, at `now` (seconds since 1970): from its real time (`time`) when it has one,
+ * which a restart does not reset; else from its mission time (`lossAge`). Null when neither is known. */
+export function lossAgeOf(
+  loss: { at?: unknown; time?: unknown },
+  updated: unknown,
+  sinceSave: number,
+  now: number,
+): number | null {
+  if (isNumber(loss.time)) return Math.max(0, now - loss.time)
+  return lossAge(loss.at, updated, sinceSave)
+}
+
+/** Whether the losses timeline keeps a loss of age `age` (seconds) for the window chosen on its slider: `always` keeps
+ * every loss the save still carries, 0 (« aucune ») none; a loss of unknown age only at `always`. */
+export function withinLossWindow(age: number | null, window: LossWindow): boolean {
+  if (window === 'always') return true
+  return window > 0 && age != null && age <= window * 60
 }
 
 // How a supply travels (VMCT `sitacSupply`): a road convoy, a staged convoy standing in view, a supply
@@ -244,8 +279,10 @@ export interface MapModel {
   bullseyes: { side: string; pos: LatLon }[]
   units: MapUnit[]
   aircraft: MapAircraft[]
+  losses: MapLoss[]
   supply: MapSupply[]
   playerSide: string
+  updated?: number // the save's simulation time, which a loss's `at` is counted in
   center: LatLon | null
 }
 
@@ -285,6 +322,21 @@ export interface MapUnit {
   zone?: string
   detected?: boolean
   route: LatLon[]
+}
+
+/** A destroyed unit (FEAT-CAMPAIGN-SITAC-LOSSES): `at` the simulation time of the loss, `by` a player's name or `ai`. */
+export interface MapLoss {
+  side: string
+  kind: string
+  role?: string
+  type: string
+  group: string
+  pos: LatLon
+  mgrs: string | null
+  zone?: string
+  at?: number
+  time?: number
+  by?: string
 }
 
 /** An enemy AI aircraft in flight: altitude in metres, heading in degrees from the north, speed in m/s. */
@@ -429,6 +481,23 @@ export function buildMapModel(sitac: CampaignSitac | null | undefined): MapModel
 
   const convoys = rawConvoys.map((c) => ({ ...c, ...convoyTruck(c, rawConvoys, units) }))
 
+  // Losses (advanced pilot and above): the destroyed units, drawn in grey; one without a position is skipped
+  const losses: MapLoss[] = list<NonNullable<CampaignSitac['losses']>[number]>(block.losses)
+    .filter((u) => isNumber(u?.lat) && isNumber(u?.lon))
+    .map((u) => ({
+      side: u.side ?? 'neutral',
+      kind: u.kind ?? '',
+      role: u.role,
+      type: u.type ?? '',
+      group: u.group ?? '',
+      pos: [u.lat, u.lon] as LatLon,
+      mgrs: mgrsAsWritten(u.mgrs),
+      zone: u.zone,
+      at: isNumber(u.at) ? u.at : undefined,
+      time: isNumber(u.time) ? u.time : undefined,
+      by: typeof u.by === 'string' && u.by ? u.by : undefined,
+    }))
+
   // Supply per side, the players' side first; an empty Lua table comes as `[]`, so only an object is read
   const rawSupply = block.supply && !Array.isArray(block.supply) ? block.supply : {}
   const supply = Object.entries(rawSupply)
@@ -463,8 +532,10 @@ export function buildMapModel(sitac: CampaignSitac | null | undefined): MapModel
     bullseyes,
     units,
     aircraft,
+    losses,
     supply,
     playerSide: own,
+    updated: isNumber(block.updated) ? block.updated : undefined,
     center,
   }
 }
@@ -616,7 +687,8 @@ export function defaultProfile(_view?: string | null): Profile {
 
 /**
  * The block as the profile shows it, its unticked capabilities (`disabled`) taken out. Own = the players' side.
- * Public: no `units`, no `supply`, only the players' entry of `sides`. A capability the profile lacks is ignored.
+ * Public: no `units`, no `losses`, no `supply`, only the players' entry of `sides`. `losses` follow the capabilities
+ * of `units` (FEAT-CAMPAIGN-SITAC-LOSSES). A capability the profile lacks is ignored.
  * Below Maître de jeu, a zone loses `wake_reason`, as the bot's lower views drop it.
  * What the players' side knows (FEAT-CAMPAIGN-SITAC-ENEMY-VISIBILITY): Public drops a zone's `intel` and `composition`
  * and a convoy's `informed` and `route`, as the bot's public view does; above it, an enemy zone keeps them with
@@ -652,12 +724,14 @@ export function applyProfile(
       return rest
     })
 
+  const shown = (u: { side?: string; detected?: boolean } | null | undefined) => {
+    if (u?.side === own) return has.has('ownUnits')
+    return has.has(u?.detected === true ? 'enemyDetectedUnits' : 'enemyHiddenUnits')
+  }
   if (profile === 'public') delete out.units
-  else if (Array.isArray(sitac.units))
-    out.units = sitac.units.filter((u) => {
-      if (u?.side === own) return has.has('ownUnits')
-      return has.has(u?.detected === true ? 'enemyDetectedUnits' : 'enemyHiddenUnits')
-    })
+  else if (Array.isArray(sitac.units)) out.units = sitac.units.filter(shown)
+  if (profile === 'public') delete out.losses
+  else if (Array.isArray(sitac.losses)) out.losses = sitac.losses.filter(shown)
 
   if (sitac.sides && typeof sitac.sides === 'object' && !Array.isArray(sitac.sides))
     out.sides = Object.fromEntries(
