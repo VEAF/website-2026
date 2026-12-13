@@ -5,6 +5,7 @@ name: ${COMPOSE_PROJECT_NAME:-veaf-website}
 # Deploy from pre-built images. Requires:
 #   - An external PostgreSQL database (accessible via the "postgres" network)
 #   - An external reverse proxy (e.g. nginx-proxy) on the "webproxy" network
+#   - The external volume "cdn_storage_box" holding cdn/campaign-saves (campaign save history, see README.md)
 #
 # Quick start:
 #   cp .env.dist .env                 # edit with your values
@@ -23,8 +24,14 @@ services:
     env_file: ./backend.env
     volumes:
       - ./uploads:/app/uploads
-      # Campaign save history written by the bot, read-only (CAMPAIGN_SAVES_DIR=/campaign-saves in backend.env)
-      - ${CAMPAIGN_SAVES_HOST_DIR:-./campaign-saves}:/campaign-saves:ro
+      # Campaign save history written by the bot, read-only (CAMPAIGN_SAVES_DIR=/campaign-saves in backend.env):
+      # the folder cdn/campaign-saves of the CDN's Storage Box volume, never cdn/public.
+      - type: volume
+        source: cdn_storage_box
+        target: /campaign-saves
+        read_only: true
+        volume:
+          subpath: cdn/campaign-saves
     networks:
       - default
       - postgres
@@ -78,6 +85,12 @@ services:
     networks:
       - default
       - webproxy
+
+volumes:
+  # The CDN's Storage Box share (CIFS), created by the CDN's compose file (/home/debian/docker/cdn on docker2).
+  cdn_storage_box:
+    name: cdn_storage_box
+    external: true
 
 networks:
   webproxy:
