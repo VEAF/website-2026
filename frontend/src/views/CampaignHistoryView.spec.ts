@@ -61,7 +61,7 @@ describe('CampaignHistoryView', () => {
       total: 3,
     })
     vi.mocked(getCampaignRestores).mockResolvedValue({
-      items: [{ at: '2026-12-13T09:58:00Z', by: 'Zip', role: 'admin', copy: 'copies/x', status: 'done', warned: true, players: 2 }],
+      items: [{ at: '2026-12-13T09:58:00Z', by: 'Zip', role: 'admin', copy: 'copies/20261213T095000Z', status: 'done', warned: true, players: 2 }],
       total: 1,
     })
     vi.mocked(getCampaignCopy).mockResolvedValue({
@@ -82,6 +82,41 @@ describe('CampaignHistoryView', () => {
     expect(tiered[1].text()).toContain('12 dernières heures')
     expect(wrapper.findAll('[data-test="before-restore-row"]')).toHaveLength(1)
     expect(wrapper.find('[data-test="restore-log"]').text()).toContain('Zip')
+  })
+
+  it('says what changed since the previous copy, and says so when nothing did', async () => {
+    vi.mocked(getCampaignCopies).mockResolvedValue({
+      items: [
+        copy({ since_previous: { previous: 'a', zones_changed: [], units_lost: {} } }),
+        copy({ id: 'b', copy: 'copies/b', since_previous: null }),
+        copy({
+          id: 'c',
+          copy: 'copies/c',
+          since_previous: { previous: 'd', zones_changed: [{ zone: 'Minakh', from: 'red', to: null }], units_lost: { blue: 3 } },
+        }),
+      ],
+      total: 3,
+    })
+    const wrapper = await page(['ROLE_USER', 'ROLE_CAMPAIGN_GAMEMASTER'])
+
+    const cells = wrapper.findAll('[data-test="changes"]').map((c) => c.text())
+    // the bot compares the zone owners and the unit counts: an empty comparison is not a missing one
+    expect(cells[0]).toBe('Aucun changement de zone ni perte')
+    expect(cells[1]).toBe('Première copie')
+    // a zone left without owner is neutral, as the bot counts it
+    expect(cells[2]).toBe('Minakh : Rouge → Neutre, Bleu : 3 unité(s) perdue(s)')
+  })
+
+  it('shows where the open copy goes until one is opened, and the restored copy by its date', async () => {
+    const wrapper = await page(['ROLE_USER', 'ROLE_CAMPAIGN_GAMEMASTER'])
+
+    expect(wrapper.find('[data-test="copy-placeholder"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="restore-log"]').text()).not.toContain('copies/')
+
+    await wrapper.find('[data-test="copy-row"] [data-test="open"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="copy-placeholder"]').exists()).toBe(false)
   })
 
   it('opens a copy on the frozen campaign map', async () => {
