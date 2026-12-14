@@ -836,3 +836,94 @@ describe('CampaignMap priority base (VMCT FEAT-CAMPAIGN-AIR-ECONOMY)', () => {
     wrapper.unmount()
   })
 })
+
+describe('CampaignMap terrain elevation (VMCT FEAT-CAMPAIGN-SITAC-ELEVATION)', () => {
+  const HEIGHT_SITAC = {
+    zones: [{ name: 'Minakh', kind: 'airfield', lat: 36.5, lon: 36.9, elevation: 384 }],
+    units: [{ side: 'red', kind: 'garrison', type: 'T-72B', role: 'heavy_armor', group: 'G1', lat: 36.4, lon: 37.1, elevation: 412 }],
+  } as unknown as CampaignSitac
+
+  function mountMap(sitac: CampaignSitac = HEIGHT_SITAC) {
+    return mount(CampaignMap, { props: { sitac }, attachTo: document.body })
+  }
+  async function clickIconOf(wrapper: ReturnType<typeof mount>, find: (el: HTMLElement) => boolean) {
+    const icon = wrapper.findAll('.leaflet-marker-icon').map((m) => m.element as HTMLElement).find(find)
+    if (!icon) throw new Error('no such icon')
+    icon.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await wrapper.vm.$nextTick()
+  }
+  const height = (wrapper: ReturnType<typeof mount>) => wrapper.find('[data-testid="panel-height"]').text()
+
+  it('shows the terrain elevation in the panel of an airfield and of a ground unit, in feet and metres', async () => {
+    const wrapper = mountMap()
+    await clickIconOf(wrapper, (el) => el.textContent?.includes('Minakh') ?? false)
+    expect(height(wrapper)).toContain('Élévation du terrain')
+    expect(height(wrapper)).toContain('1260 ft (384 m)')
+    // the unit's icon is a bare glyph: found by the tooltip it opens
+    await clickIconOf(wrapper, (el) => {
+      el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      return [...document.querySelectorAll('.leaflet-tooltip')].some((tip) => tip.textContent?.includes('T-72B'))
+    })
+    expect(height(wrapper)).toContain('1352 ft (412 m)')
+    expect(height(wrapper)).toContain('Élévation du terrain')
+    wrapper.unmount()
+  })
+
+  it('shows no height for what carries none (a save written before the elevation)', async () => {
+    const wrapper = mountMap({ zones: [{ name: 'Minakh', kind: 'airfield', lat: 36.5, lon: 36.9 }] } as unknown as CampaignSitac)
+    await clickIconOf(wrapper, (el) => el.textContent?.includes('Minakh') ?? false)
+    expect(wrapper.find('[data-testid="panel-height"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it("shows DCS's answer for an empty point: pending first, then its MGRS, elevation and lat/lon", async () => {
+    const wrapper = mountMap()
+    let answer: (value: unknown) => void = () => {}
+    const pending = (wrapper.vm as unknown as { showPoint: (lat: number, lon: number, a: Promise<unknown>) => Promise<void> }).showPoint(
+      36.2,
+      37.1,
+      new Promise((resolve) => (answer = resolve)),
+    )
+    await wrapper.vm.$nextTick()
+    expect(wrapper.text()).toContain('Point de la carte')
+    expect(height(wrapper)).toContain('demandée à DCS…')
+
+    answer({ elevation: 384, mgrs: '37S BV 12345 67890', latitude: 36.2, longitude: 37.1, theatre: 'Syria' })
+    await pending
+    await wrapper.vm.$nextTick()
+    expect(height(wrapper)).toContain('1260 ft (384 m)')
+    expect(wrapper.text()).toContain('37S BV 12345 67890')
+    expect(wrapper.find('[data-testid="panel-site-coords"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it("keeps the site's coordinates and says « altitude indisponible » when DCS does not answer", async () => {
+    const wrapper = mountMap()
+    await (wrapper.vm as unknown as { showPoint: (lat: number, lon: number, a: Promise<unknown>) => Promise<void> }).showPoint(
+      36.2,
+      37.1,
+      Promise.reject(new Error('409')),
+    )
+    await wrapper.vm.$nextTick()
+    expect(height(wrapper)).toContain('altitude indisponible')
+    expect(wrapper.find('[data-testid="panel-site-coords"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('drops a stale answer when an object was clicked meanwhile', async () => {
+    const wrapper = mountMap()
+    let answer: (value: unknown) => void = () => {}
+    const pending = (wrapper.vm as unknown as { showPoint: (lat: number, lon: number, a: Promise<unknown>) => Promise<void> }).showPoint(
+      36.2,
+      37.1,
+      new Promise((resolve) => (answer = resolve)),
+    )
+    await clickIconOf(wrapper, (el) => el.textContent?.includes('Minakh') ?? false)
+    answer({ elevation: 1, mgrs: '37S BV 1 1', latitude: 36.2, longitude: 37.1 })
+    await pending
+    await wrapper.vm.$nextTick()
+    expect(wrapper.text()).toContain('Minakh')
+    expect(height(wrapper)).toContain('1260 ft (384 m)')
+    wrapper.unmount()
+  })
+})

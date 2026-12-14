@@ -146,4 +146,26 @@ describe('markpoints (one key, by campaign)', () => {
     store.set(MARKPOINTS_KEY, '{nope')
     expect(readMarkpoints('a@x')).toEqual([])
   })
+
+  it("keeps DCS's answer with a markpoint only whole, and the site's mark as it is (VMCT FEAT-CAMPAIGN-SITAC-ELEVATION)", () => {
+    store.set(
+      MARKPOINTS_KEY,
+      JSON.stringify({
+        'a@x': [
+          { lat: 36, lon: 37, label: 'dcs', source: 'dcs', elevation: 384, mgrs: '37S BV 1 2', extra: 1 },
+          { lat: 36, lon: 37, label: 'no mgrs', source: 'dcs', elevation: 12 },
+          { lat: 36, lon: 37, label: 'broken', source: 'dcs', elevation: 'high', mgrs: '37S BV 1 2' },
+          { lat: 36, lon: 37, label: 'site', source: 'site', elevation: 5 },
+          { lat: 36, lon: 37, label: 'other', source: 'moon' },
+        ],
+      }),
+    )
+    expect(readMarkpoints('a@x')).toEqual([
+      { lat: 36, lon: 37, label: 'dcs', source: 'dcs', elevation: 384, mgrs: '37S BV 1 2' },
+      { lat: 36, lon: 37, label: 'no mgrs', source: 'dcs', elevation: 12 },
+      { lat: 36, lon: 37, label: 'broken' },
+      { lat: 36, lon: 37, label: 'site', source: 'site' },
+      { lat: 36, lon: 37, label: 'other' },
+    ])
+  })
 })

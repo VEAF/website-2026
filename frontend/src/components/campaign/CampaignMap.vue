@@ -5,12 +5,13 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import type { CampaignSitac, LatLon } from '@/types/campaign'
+import type { CampaignPoint, CampaignSitac, LatLon } from '@/types/campaign'
 import {
   DELIVERY_ICONS,
   KIND_ICONS,
   MISSION_ICONS,
   buildMapModel,
+  formatHeight,
   labelLevel,
   missionAuthor,
   missionsOnMap,
@@ -183,12 +184,17 @@ interface Selection {
   // what the "Radio" button tunes (an airfield, an aircraft, a support aircraft); none for other objects
   radio: MapRadioTarget | null
   lines: string[] // more about it (a ground unit's name, speed and heading), each left out when the view lacks it
+  // its height (VMCT FEAT-CAMPAIGN-SITAC-ELEVATION): an aircraft's `altitude`, the terrain's `elevation` under anything
+  // else, in feet and metres; null when the block carries none. `pending` while DCS is asked for an empty point,
+  // `unavailable` when it could not answer: the coordinates are then the site's own (`siteCoords`)
+  height: { kind: 'altitude' | 'elevation'; text: string | null; pending?: boolean } | null
+  siteCoords: boolean
 }
 const selected = ref<Selection | null>(null)
 // a zone of the map is asleep: the layer control's legend line says what its dashed border and its moon mean
 const sleeping = ref(false)
 const intelShown = ref(false)
-const copiedField = ref<'coords' | 'mgrs' | null>(null)
+const copiedField = ref<'coords' | 'mgrs' | 'height' | null>(null)
 let copiedTimer: ReturnType<typeof setTimeout> | null = null
 
 function select(
@@ -199,9 +205,11 @@ function select(
   mgrs?: unknown,
   radio: MapRadioTarget | null = null,
   lines: string[] = [],
+  height: { kind: 'altitude' | 'elevation'; meters?: number } | null = null,
 ) {
   // a click meant for a tool is not a selection
   if (props.tool) return
+  pointAsked++
   selected.value = {
     title,
     subtitle,
@@ -211,8 +219,53 @@ function select(
     mgrs: mgrsAsWritten(mgrs),
     radio,
     lines,
+    height: height && typeof height.meters === 'number' ? { kind: height.kind, text: formatHeight(height.meters) } : null,
+    siteCoords: false,
   }
   copiedField.value = null
+}
+
+// the empty point asked last: a later click, or a click on an object, makes an earlier answer stale
+let pointAsked = 0
+
+/** An empty point of the map in the panel (VMCT FEAT-CAMPAIGN-SITAC-ELEVATION 04): at once with the clicked
+ * coordinates, then with DCS's own lat/lon, MGRS and terrain elevation when `answer` resolves; when it fails, the
+ * site's own coordinates, said so, and « altitude indisponible ». */
+async function showPoint(lat: number, lon: number, answer: Promise<CampaignPoint>): Promise<void> {
+  if (props.tool) return
+  const asked = ++pointAsked
+  selected.value = {
+    title: t('pointTitle'),
+    subtitle: '',
+    lat,
+    lon,
+    coords: formatCoordinates(lat, lon, props.coordFormat),
+    mgrs: null,
+    radio: null,
+    lines: [],
+    height: { kind: 'elevation', text: null, pending: true },
+    siteCoords: false,
+  }
+  copiedField.value = null
+  let point: CampaignPoint | null = null
+  try {
+    point = await answer
+  } catch {
+    point = null
+  }
+  if (asked !== pointAsked || !selected.value) return
+  if (point) {
+    selected.value = {
+      ...selected.value,
+      lat: point.latitude,
+      lon: point.longitude,
+      coords: formatCoordinates(point.latitude, point.longitude, props.coordFormat),
+      mgrs: mgrsAsWritten(point.mgrs),
+      height: { kind: 'elevation', text: formatHeight(point.elevation) },
+    }
+  } else {
+    selected.value = { ...selected.value, height: { kind: 'elevation', text: null }, siteCoords: true }
+  }
 }
 
 watch(
@@ -222,8 +275,8 @@ watch(
   },
 )
 
-async function copy(field: 'coords' | 'mgrs') {
-  const text = selected.value?.[field]
+async function copy(field: 'coords' | 'mgrs' | 'height') {
+  const text = field === 'height' ? selected.value?.height?.text : selected.value?.[field]
   if (!text) return
   try {
     await navigator.clipboard.writeText(text)
@@ -450,6 +503,8 @@ function drawLayers() {
         zone.lon,
         zone.mgrs,
         zone.kind === 'airfield' ? { kind: 'airfield', name: zone.name } : null,
+        [],
+        { kind: 'elevation', meters: zone.elevation },
       )
     L.circle([zone.lat, zone.lon], {
       radius: zoneRadius(zone),
@@ -458,6 +513,8 @@ function drawLayers() {
       fillColor: color,
       fillOpacity: asleep ? 0.12 : 0.3,
       dashArray: asleep ? '6, 6' : undefined,
+      // a click on the zone is the zone's, never an empty point of the map as well
+      bubblingMouseEvents: false,
     })
       .on('click', pick)
       .addTo(groups.zones)
@@ -475,6 +532,7 @@ function drawLayers() {
     if (zone.kind) rows.push(escapeHtml(t(`kind.${zone.kind}`, {}, zone.kind)))
     if (zone.owner) rows.push(escapeHtml(t(`side.${zone.owner}`, {}, zone.owner)))
     if (zone.waypoint != null) rows.push(escapeHtml(t('waypoint', { n: zone.waypoint })))
+    if (typeof zone.elevation === 'number') rows.push(escapeHtml(t('heightLine.elevation', { h: formatHeight(zone.elevation) })))
     if (zone.garrison?.total != null)
       rows.push(escapeHtml(t('garrison', { alive: zone.garrison.alive ?? 0, total: zone.garrison.total })))
     rows.push(...zoneIntelLines(zone, t).map(escapeHtml))
@@ -611,6 +669,9 @@ function drawLayers() {
           u.pos[0],
           u.pos[1],
           u.mgrs,
+          null,
+          [],
+          { kind: 'elevation', meters: u.elevation },
         ),
       )
       .addTo(groups.losses)
@@ -649,6 +710,7 @@ function drawLayers() {
           u.mgrs,
           null,
           lines,
+          { kind: 'elevation', meters: u.elevation },
         ),
       )
       .addTo(groups.units)
@@ -700,6 +762,9 @@ function drawLayers() {
           a.pos[0],
           a.pos[1],
           a.mgrs,
+          null,
+          [],
+          { kind: 'altitude', meters: a.altitude },
         ),
       )
       .addTo(groups.aircraft)
@@ -737,6 +802,8 @@ function drawLayers() {
           pos[1],
           undefined,
           s.frequency != null ? { kind: 'support', name: s.name, frequency: s.frequency } : null,
+          [],
+          { kind: 'altitude', meters: s.altitude },
         ),
       )
       .addTo(groups.support)
@@ -747,12 +814,16 @@ function drawLayers() {
     const marker = L.marker(p.pos, { icon: icon('fa-plane', p.color, p.name, p.unit, false, true) })
       .bindTooltip([escapeHtml(p.name), escapeHtml(p.unit), escapeHtml(feet(p.altitude))].filter(Boolean).join('<br>'))
       .on('click', () =>
-        select(p.name, [p.unit, p.unitName].filter(Boolean).join(' · '), p.pos[0], p.pos[1], undefined, {
-          kind: 'aircraft',
-          player: p.name,
-          unitName: p.unitName,
-          side: p.side,
-        }),
+        select(
+          p.name,
+          [p.unit, p.unitName].filter(Boolean).join(' · '),
+          p.pos[0],
+          p.pos[1],
+          undefined,
+          { kind: 'aircraft', player: p.name, unitName: p.unitName, side: p.side },
+          [],
+          { kind: 'altitude', meters: p.altitude },
+        ),
       )
       // the icon only exists once the marker is on the map (and again when its layer is switched on)
       .on('add', applySpeaking)
@@ -761,10 +832,20 @@ function drawLayers() {
   })
   applySpeaking()
 
+  // an ejected pilot on the ground: the terrain under him, when the block carries it (VMCT FEAT-CAMPAIGN-SITAC-ELEVATION)
   model.ejected.forEach((p) =>
     L.marker(p.pos, { icon: icon('fa-parachute-box', '#f59e0b', p.name) })
       .bindTooltip(
-        `${escapeHtml(p.name)}<br>${escapeHtml(t('ejected', { alt: Math.round(p.altitude ?? 0) }))}`,
+        [
+          escapeHtml(p.name),
+          escapeHtml(t('ejected', { alt: Math.round(p.altitude ?? 0) })),
+          typeof p.elevation === 'number' ? escapeHtml(t('heightLine.elevation', { h: formatHeight(p.elevation) })) : '',
+        ]
+          .filter(Boolean)
+          .join('<br>'),
+      )
+      .on('click', () =>
+        select(p.name, t('ejectedPilot'), p.pos[0], p.pos[1], undefined, null, [], { kind: 'elevation', meters: p.elevation }),
       )
       .addTo(groups.ejected),
   )
@@ -827,6 +908,13 @@ function drawLayers() {
   }
 }
 
+/** A markpoint's height line: DCS's terrain elevation, « altitude indisponible » when DCS could not answer, nothing
+ * while it is asked (or on a markpoint kept from before the elevation). */
+function markpointHeight(m: Markpoint): string {
+  if (m.source === 'dcs' && typeof m.elevation === 'number') return t('heightLine.elevation', { h: formatHeight(m.elevation) })
+  return m.source === 'site' ? t('heightUnavailable') : ''
+}
+
 // The user's own drawings (ruler, markpoints): a layer of their own, outside the layer control
 let tools: L.LayerGroup | null = null
 
@@ -836,7 +924,9 @@ function drawTools() {
   layer.clearLayers()
   props.markpoints.forEach((m, index) =>
     L.marker([m.lat, m.lon], { icon: icon('fa-location-pin', '#a855f7', m.label) })
-      .bindTooltip(escapeHtml(formatCoordinates(m.lat, m.lon, props.coordFormat)))
+      .bindTooltip(
+        [formatCoordinates(m.lat, m.lon, props.coordFormat), markpointHeight(m)].filter(Boolean).map(escapeHtml).join('<br>'),
+      )
       .on('click', () => emit('markpointClick', index))
       .addTo(layer),
   )
@@ -1007,7 +1097,7 @@ watch(
 function focus(pos: [number, number], minZoom = 10) {
   map?.setView(pos, Math.max(map.getZoom(), minZoom))
 }
-defineExpose({ focus })
+defineExpose({ focus, showPoint })
 
 onBeforeUnmount(() => {
   if (timerTick) clearInterval(timerTick)
@@ -1058,6 +1148,20 @@ onBeforeUnmount(() => {
         <span><span class="text-xs text-gray-500 mr-1">{{ t('coordMgrs') }}</span><span class="font-mono text-xs">{{ selected.mgrs }}</span></span>
         <i :class="['fa-solid text-xs', copiedField === 'mgrs' ? 'fa-check text-green-600' : 'fa-copy text-gray-400']"></i>
       </button>
+      <button
+        v-if="selected.height?.text"
+        class="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left hover:bg-gray-100"
+        :title="t('copy')"
+        data-testid="panel-height"
+        @click="copy('height')"
+      >
+        <span><span class="text-xs text-gray-500 mr-1">{{ t(`height.${selected.height.kind}`) }}</span><span class="font-mono text-xs">{{ selected.height.text }}</span></span>
+        <i :class="['fa-solid text-xs', copiedField === 'height' ? 'fa-check text-green-600' : 'fa-copy text-gray-400']"></i>
+      </button>
+      <div v-else-if="selected.height" class="px-2 py-1 text-xs text-gray-500" data-testid="panel-height">
+        <span class="mr-1">{{ t(`height.${selected.height.kind}`) }}</span>{{ selected.height.pending ? t('heightPending') : t('heightUnavailable') }}
+      </div>
+      <div v-if="selected.siteCoords" class="px-2 text-xs italic text-gray-500" data-testid="panel-site-coords">{{ t('coordsBySite') }}</div>
       <button
         v-if="radioReady && selected.radio"
         class="btn-secondary mt-2 w-full text-xs"

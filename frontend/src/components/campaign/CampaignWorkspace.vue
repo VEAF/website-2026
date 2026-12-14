@@ -23,7 +23,7 @@ import SupplyPanel from './panels/SupplyPanel.vue'
 import MarkpointsPanel from './panels/MarkpointsPanel.vue'
 import TablesPanel from './panels/TablesPanel.vue'
 import WeatherPanel from './panels/WeatherPanel.vue'
-import { runCampaignAction, type CampaignAction } from '@/api/campaign'
+import { getCampaignPoint, runCampaignAction, type CampaignAction } from '@/api/campaign'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import { useConfirm } from '@/composables/useConfirm'
 import { useSharedLiveRadio } from '@/composables/useSharedLiveRadio'
@@ -151,16 +151,44 @@ function setMarkpoints(list: Markpoint[]) {
   writeMarkpoints(props.data.key, list)
 }
 
+// DCS's own answer for a point (VMCT FEAT-CAMPAIGN-SITAC-ELEVATION): its terrain elevation, MGRS and lat/lon, asked
+// to the campaign's server through the bot, from the advanced pilot up (the backend checks the role again)
+const asksDcs = computed(() => actionRole(auth.user?.roles) !== null)
+
+/** Ask DCS for a new markpoint and keep its answer with it; without one (a visitor, no server, another map), the
+ * markpoint keeps the site's own coordinates and says its altitude is unavailable. */
+async function askMarkpoint(placed: Markpoint) {
+  let answer: Markpoint
+  try {
+    if (!asksDcs.value) throw new Error('no campaign role')
+    const point = await getCampaignPoint(props.data.key, placed.lat, placed.lon)
+    answer = { ...placed, lat: point.latitude, lon: point.longitude, source: 'dcs', elevation: point.elevation }
+    if (point.mgrs) answer.mgrs = point.mgrs
+  } catch {
+    answer = { ...placed, source: 'site' }
+  }
+  // the markpoint may have been renamed or removed meanwhile: found again by its place
+  const index = markpoints.value.findIndex((m) => m.lat === placed.lat && m.lon === placed.lon && m.source === undefined)
+  if (index < 0) return
+  setMarkpoints(markpoints.value.map((m, i) => (i === index ? { ...answer, label: m.label } : m)))
+}
+
 function onMapClick(pos: LatLon) {
-  // a click elsewhere on the map closes the menu of a point
+  // a click elsewhere on the map closes the menu of a point, and does nothing else
+  const menuWasOpen = menu.value !== null
   menu.value = null
   if (tool.value === 'ruler') rulerPoints.value = [...rulerPoints.value, pos]
   else if (tool.value === 'markpoint') {
-    setMarkpoints([...markpoints.value, { lat: pos[0], lon: pos[1], label: t('markpointDefault', { n: markpoints.value.length + 1 }) }])
+    const placed: Markpoint = { lat: pos[0], lon: pos[1], label: t('markpointDefault', { n: markpoints.value.length + 1 }) }
+    setMarkpoints([...markpoints.value, placed])
     highlighted.value = markpoints.value.length - 1
     open.value = 'markpoints'
     // one click, one markpoint: the tool lets go so the next click explores the map again
     tool.value = null
+    void askMarkpoint(placed)
+  } else if (!menuWasOpen && asksDcs.value) {
+    // an empty point of the map: its coordinates and terrain elevation, from DCS (a visitor's click does nothing)
+    void map.value?.showPoint(pos[0], pos[1], getCampaignPoint(props.data.key, pos[0], pos[1]))
   }
 }
 function onMarkpointClick(index: number) {
@@ -246,9 +274,12 @@ const sides = computed(() =>
     data-testid="campaign-workspace"
   >
     <!-- (`isolate`: the z-indexes inside stay under the site header's menus) -->
-    <!-- top bar: the site's header colours; on a phone it wraps on two lines rather than pushing its right end out -->
+    <!-- top bar: the site's header colours. It wraps on two lines rather than pushing its right end out of the
+         workspace, whose `overflow-hidden` would cut it: at the width of a page the bar is 1 248 px at most whatever
+         the window, and a game master's controls take more than that with their words (measured 2026-12-14) -->
     <header
-      class="relative z-[1100] flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1 text-white shadow-md sm:h-12 sm:flex-nowrap sm:py-0"
+      class="relative z-[1100] flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1 text-white shadow-md"
+      data-testid="campaign-bar"
       style="background: linear-gradient(#04519b, #033c73 60%, #02325f)"
     >
       <RouterLink
@@ -260,7 +291,8 @@ const sides = computed(() =>
       >
         <i class="fa-solid fa-arrow-left"></i>
       </RouterLink>
-      <div class="min-w-0 leading-tight">
+      <!-- the campaign's name keeps some room: the bar wraps before it is crushed to nothing -->
+      <div class="min-w-[8rem] max-w-xs leading-tight" data-testid="campaign-name">
         <div class="truncate text-sm font-bold">{{ data.campaign || t('title') }}</div>
         <div class="truncate text-[11px] text-white/60">
           {{ data.theatre }}<template v-if="data.server_name"> · {{ data.server_name }}</template>
@@ -272,7 +304,7 @@ const sides = computed(() =>
         tabindex="0"
         aria-describedby="campaign-view-level-hint"
         data-testid="view-level"
-      ><i class="fa-solid fa-eye text-[10px]"></i><span class="sr-only xl:not-sr-only">{{ t(`level.${data.view}`, {}, data.view) }}</span><span
+      ><i class="fa-solid fa-eye text-[10px]"></i><span class="bar-label">{{ t(`level.${data.view}`, {}, data.view) }}</span><span
           id="campaign-view-level-hint"
           role="tooltip"
           class="pointer-events-none invisible absolute right-0 top-full z-[1200] mt-2 w-72 sm:left-0 sm:right-auto rounded-md bg-gray-900 px-3 py-2 text-xs font-normal leading-snug text-white opacity-0 shadow-lg transition-opacity group-hover:visible group-hover:opacity-100 group-focus:visible group-focus:opacity-100"
@@ -301,7 +333,7 @@ const sides = computed(() =>
         </span>
       </div>
 
-      <div class="ml-auto flex flex-wrap items-center justify-end gap-1 sm:flex-nowrap">
+      <div class="ml-auto flex flex-wrap items-center justify-end gap-1">
         <!-- map tools -->
         <div class="relative flex items-center rounded-md bg-black/20 p-0.5" role="toolbar" :aria-label="t('tools')">
           <button
@@ -517,6 +549,17 @@ const sides = computed(() =>
 
 <style>
 /* the controls of the top bar, shared with the components placed in it (profile menu, language) */
+/* a control's word beside its icon (« Temps réel », « Radar », « Historique des sauvegardes », the view): only on the
+   whole page of a very wide screen, where the bar has room for it; elsewhere the icon alone, its name in its tooltip
+   and for screen readers. A window's width says nothing of the bar's at the width of a page (1 248 px at most). */
+.bar-label {
+  @apply sr-only;
+}
+@media (min-width: 1800px) {
+  [data-size='wide'] .bar-label {
+    @apply not-sr-only;
+  }
+}
 .tool-button {
   @apply flex h-8 w-8 items-center justify-center rounded text-sm text-white/80 hover:bg-white/15 hover:text-white;
 }

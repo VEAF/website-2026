@@ -458,6 +458,29 @@ async def run_campaign_action(key: str, user: str, role: str, action: dict) -> d
     return data
 
 
+# --- Campaign map, DCS's answer for a point (/serverapi/campaign/point) ---
+#
+# VMCT FEAT-CAMPAIGN-SITAC-ELEVATION: a markpoint or a click on an empty point of the map asks the bot, which asks the
+# hook environment of the campaign's server for the terrain elevation, DCS's MGRS and its lat/lon. The site has no
+# terrain of its own. Nothing is cached: a point is asked once, and the page keeps the answer.
+
+#: Seconds the site waits for a point: longer than the bot waits for DCS (5 s)
+POINT_TIMEOUT = 10.0
+
+
+async def get_campaign_point(key: str, user: str, role: str, lat: float, lon: float) -> dict:
+    """DCS's `elevation` (m), `mgrs`, `latitude`, `longitude` and `theatre` for a point of a campaign's map.
+
+    Raises CampaignBotError: the bot's 403, 404, 409 (`server_not_running`, `other_theatre`), 422 (`outside_theatre`),
+    429 (`rate_limited`), 502 (`dcs_error`) and 504 (`no_answer`) keep their status and reason; anything else becomes 503.
+    """
+    params = {"key": key, "user": user, "role": role, "lat": repr(float(lat)), "lon": repr(float(lon))}
+    data = await _campaign_request("GET", "point", params, keep=(403, 422, 429, 502, 504), timeout=POINT_TIMEOUT)
+    if not isinstance(data, dict) or not isinstance(data.get("elevation"), (int, float)):
+        raise CampaignBotError(503, "bot_error")
+    return data
+
+
 # --- Campaign map, real time (/serverapi/campaign/live*) ---
 #
 # The "Temps réel" switch of the game master (view `full`) and the controller (view `advanced`, cut by the bot to the

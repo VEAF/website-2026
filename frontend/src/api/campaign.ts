@@ -4,6 +4,7 @@ import type {
   CampaignData,
   CampaignListItem,
   CampaignLive,
+  CampaignPoint,
   DiscordRoleMapping,
 } from '@/types/campaign'
 
@@ -41,6 +42,16 @@ export type CampaignAction =
 
 export async function runCampaignAction(key: string, action: CampaignAction): Promise<CampaignActionResult> {
   const { data } = await apiClient.post<CampaignActionResult>(`/dcsbot/campaigns/${encodeURIComponent(key)}/action`, action)
+  return data
+}
+
+// --- DCS's answer for a point of the map (advanced pilot, controller, game master) ---
+
+/** The terrain elevation, DCS's MGRS and lat/lon of a point, from the campaign's server; any refusal throws. */
+export async function getCampaignPoint(key: string, lat: number, lon: number): Promise<CampaignPoint> {
+  const { data } = await apiClient.get<CampaignPoint>(`/dcsbot/campaigns/${encodeURIComponent(key)}/point`, {
+    params: { lat, lon },
+  })
   return data
 }
 
