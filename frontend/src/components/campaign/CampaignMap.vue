@@ -122,12 +122,15 @@ const QuietLayers = L.Control.Layers.extend({
   _addItem(this: L.Control.Layers, obj: ControlItem): HTMLElement {
     const proto = L.Control.Layers.prototype as unknown as { _addItem(o: ControlItem): HTMLElement }
     const label = proto._addItem.call(this, obj)
+    // the slider sits beside the <label>, not in it: a click on it can never tick the layer's box
     const key = obj.overlay ? overlayKey(obj.layer) : null
+    const line = key ? document.createElement('div') : label
     if (key) {
-      label.classList.add('campaign-layer-row')
-      label.appendChild(opacitySlider(key, obj.name))
+      line.className = 'campaign-layer-row'
+      label.replaceWith(line)
+      line.append(label, opacitySlider(key, obj.name))
     }
-    label.querySelectorAll('input').forEach((input) => {
+    line.querySelectorAll('input').forEach((input) => {
       input.setAttribute('autocomplete', 'off')
       input.setAttribute('data-1p-ignore', '')
     })
@@ -262,10 +265,7 @@ function opacitySlider(key: string, name: string): HTMLElement {
     describe()
   })
   input.addEventListener('change', () => writePrefs({ opacity: { ...opacities } }))
-  // the slider sits in the layer's <label>: a click beside it must not tick the box, nor reach the map (pan, zoom)
-  wrap.addEventListener('click', (e) => {
-    if (e.target !== input) e.preventDefault()
-  })
+  // a click, a drag or the wheel on the slider must not reach the map (pan, zoom)
   L.DomEvent.disableClickPropagation(wrap)
   L.DomEvent.disableScrollPropagation(wrap)
   wrap.appendChild(input)
@@ -1509,9 +1509,11 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 0.5rem;
 }
+.campaign-layer-row > label {
+  flex: 1;
+}
 .campaign-layer-opacity {
   display: inline-flex;
-  margin-left: auto;
 }
 .campaign-layer-opacity input {
   width: 4.5rem;
