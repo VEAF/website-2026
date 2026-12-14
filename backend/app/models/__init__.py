@@ -6,6 +6,7 @@ from app.models.dcs import Server, Player, DcsBotSyncState
 from app.models.recruitment import RecruitmentEvent
 from app.models.discord_role_mapping import DiscordRoleMapping
 from app.models.radio import RadioBan, RadioMessage
+from app.models.campaign_control import CampaignContactCard, CampaignContactNote, CampaignZone, VeafFlight
 
 __all__ = [
     "User",
@@ -34,4 +35,8 @@ __all__ = [
     "DiscordRoleMapping",
     "RadioBan",
     "RadioMessage",
+    "CampaignContactCard",
+    "CampaignContactNote",
+    "CampaignZone",
+    "VeafFlight",
 ]
