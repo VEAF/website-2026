@@ -1128,3 +1128,17 @@ def test_the_air_stock_goes_with_the_side_and_the_priority_base_to_the_game_mast
     assert ("priority_base" in out["sides"]["blue"]) is priority
     assert ("red" in out["sides"]) is priority
     assert block["sides"]["blue"]["priority_base"] == "Hatay"
+
+
+@pytest.mark.parametrize(("view", "kept"), [("public", False), ("advanced", True), ("full", True)])
+def test_the_campaign_shop_is_for_the_advanced_pilot_and_above(view, kept):
+    # GIVEN: the players' campaign menu (VMCT FEAT-CAMPAIGN-SITAC-GAME-MASTER 08)
+    from app.services.campaign_view import restrict_sitac
+
+    block = {**RICH, "shop": {"items": [{"id": "cap", "title": "CAP", "price": 500}], "upgrades": []}}
+
+    # WHEN
+    out = restrict_sitac(block, view)
+
+    # THEN
+    assert ("shop" in out) is kept

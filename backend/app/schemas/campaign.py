@@ -1,4 +1,6 @@
-from pydantic import BaseModel, Field
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class CampaignOut(BaseModel):
@@ -33,6 +35,29 @@ class CampaignSitacOut(BaseModel):
     stale: bool = False
     server_status: str | None = None
     sitac: dict
+
+
+class CampaignActionIn(BaseModel):
+    """A website user's action in a running campaign (VMCT FEAT-CAMPAIGN-SITAC-GAME-MASTER).
+
+    `marker`: a VEAF marker command (`text`, such as `-smoke, color red`) at the point `lat`/`lon`. `campaign`: an
+    action of the players' campaign menu (`action` `buy`, `upgrade` or `assault`, with its `item` and `target`, its
+    `upgrade` and `zone`, or its `from` and `to`). Anything else in the body is dropped; the mission checks the rest.
+    """
+
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
+
+    kind: Literal["marker", "campaign"]
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lon: float | None = Field(default=None, ge=-180, le=180)
+    text: str | None = Field(default=None, max_length=200)
+    action: Literal["buy", "upgrade", "assault"] | None = None
+    item: str | None = Field(default=None, max_length=200)
+    target: str | None = Field(default=None, max_length=200)
+    upgrade: str | None = Field(default=None, max_length=200)
+    zone: str | None = Field(default=None, max_length=200)
+    from_: str | None = Field(default=None, alias="from", max_length=200)
+    to: str | None = Field(default=None, max_length=200)
 
 
 class DiscordRoleMappingIn(BaseModel):

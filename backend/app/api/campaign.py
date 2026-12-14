@@ -13,6 +13,7 @@ from app.models.dcs import Server
 from app.models.discord_role_mapping import DiscordRoleMapping
 from app.models.user import User
 from app.schemas.campaign import (
+    CampaignActionIn,
     CampaignListOut,
     CampaignOut,
     CampaignSitacOut,
@@ -22,7 +23,7 @@ from app.schemas.campaign import (
 )
 from app.services import dcsbot as dcsbot_service
 from app.services.dcsbot import CampaignBotError
-from app.services.campaign_view import live_view_for, restrict_sitac, view_for
+from app.services.campaign_view import action_role, live_view_for, restrict_sitac, view_for
 from app.services.discord_role_sync import MAPPABLE_ROLES
 
 logger = logging.getLogger(__name__)
@@ -87,6 +88,25 @@ async def get_campaign_live(key: str, user: User | None = Depends(get_user_if_to
     view = _require_live_view(user)
     try:
         return await dcsbot_service.get_campaign_live(key, view)
+    except CampaignBotError as exc:
+        raise _bot_error(exc) from exc
+
+
+@router.post("/dcsbot/campaigns/{key:path}/action")
+async def run_campaign_action(
+    key: str, action: CampaignActionIn, user: User | None = Depends(get_user_if_token)
+) -> dict:
+    """Run a marker command or a campaign menu action in the campaign's mission, for the user's campaign role.
+
+    The answer is the mission's: `ok` true when it ran, else `reason` and the `message` it told the side.
+    """
+    role = action_role(user)
+    if user is None or role is None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail={"reason": "campaign_role_needed"})
+    try:
+        return await dcsbot_service.run_campaign_action(
+            key, user.nickname, role, action.model_dump(by_alias=True, exclude_none=True)
+        )
     except CampaignBotError as exc:
         raise _bot_error(exc) from exc
 

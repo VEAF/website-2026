@@ -1,0 +1,172 @@
+"""A website user's action in a running campaign (VMCT FEAT-CAMPAIGN-SITAC-GAME-MASTER): the site maps the user's
+campaign role to the bot's, and the mission decides everything else."""
+
+import json
+from unittest.mock import patch
+
+import httpx
+import pytest
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth.jwt import create_access_token
+from app.services import dcsbot as dcsbot_service
+from tests.factories import UserFactory
+
+KEY = "foothold2_server@Bouclier de l_Oronte"
+SMOKE = {"kind": "marker", "lat": 42.1, "lon": 41.7, "text": "-smoke, color red"}
+ANSWER = {"key": KEY, "id": "abc", "ok": True, "reason": None, "message": "-smoke, color red"}
+
+
+class Bot:
+    """A bot that records the action requests and answers (status, body)."""
+
+    def __init__(self, status_code: int = 200, body: dict | None = None):
+        self.requests: list[tuple[dict, dict]] = []
+        self.status_code = status_code
+        self.body = body if body is not None else ANSWER
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        assert (request.method, request.url.path) == ("POST", "/serverapi/campaign/action")
+        self.requests.append((dict(request.url.params), json.loads(request.content)))
+        return httpx.Response(self.status_code, json=self.body)
+
+
+def _patch(fake: Bot):
+    return patch.object(
+        dcsbot_service, "_client", lambda: httpx.AsyncClient(transport=httpx.MockTransport(fake.handler))
+    )
+
+
+@pytest.fixture
+def bot():
+    fake = Bot()
+    with _patch(fake):
+        yield fake
+
+
+def _auth(user) -> dict:
+    return {"Authorization": f"Bearer {create_access_token(user.id, user.get_roles_list())}"}
+
+
+async def _user(db: AsyncSession, roles: str, nickname: str = "Zip"):
+    user = UserFactory.build(roles=roles, nickname=nickname)
+    db.add(user)
+    await db.commit()
+    return user
+
+
+@pytest.mark.parametrize(
+    ("roles", "role"),
+    [
+        ("ROLE_USER,ROLE_CAMPAIGN_GAMEMASTER", "game_master"),
+        ("ROLE_USER,ROLE_CAMPAIGN_CONTROLLER", "controller"),
+        ("ROLE_USER,ROLE_CAMPAIGN_ADVANCED", "advanced"),
+        ("ROLE_USER,ROLE_CAMPAIGN_ADVANCED,ROLE_CAMPAIGN_GAMEMASTER", "game_master"),
+    ],
+)
+async def test_the_bot_gets_the_users_campaign_role(
+    client: AsyncClient, db_session: AsyncSession, bot, roles: str, role: str
+):
+    # GIVEN
+    user = await _user(db_session, roles)
+
+    # WHEN
+    resp = await client.post(f"/api/dcsbot/campaigns/{KEY}/action", json=SMOKE, headers=_auth(user))
+
+    # THEN
+    assert resp.status_code == 200
+    assert resp.json() == ANSWER
+    assert bot.requests == [({"key": KEY, "user": "Zip", "role": role}, SMOKE)]
+
+
+@pytest.mark.parametrize("roles", ["ROLE_USER", "ROLE_USER,ROLE_CAMPAIGN_MAP"])
+async def test_a_visitor_acts_on_nothing(client: AsyncClient, db_session: AsyncSession, bot, roles: str):
+    # GIVEN
+    user = await _user(db_session, roles)
+
+    # WHEN
+    resp = await client.post(f"/api/dcsbot/campaigns/{KEY}/action", json=SMOKE, headers=_auth(user))
+
+    # THEN
+    assert resp.status_code == 403
+    assert resp.json()["detail"] == {"reason": "campaign_role_needed"}
+    assert bot.requests == []
+
+
+async def test_an_anonymous_visitor_acts_on_nothing(client: AsyncClient, bot):
+    # WHEN
+    resp = await client.post(f"/api/dcsbot/campaigns/{KEY}/action", json=SMOKE)
+
+    # THEN
+    assert resp.status_code == 403
+    assert bot.requests == []
+
+
+async def test_only_the_actions_fields_reach_the_bot(client: AsyncClient, db_session: AsyncSession, bot):
+    # GIVEN a body with a level and a role of its own
+    user = await _user(db_session, "ROLE_USER,ROLE_CAMPAIGN_ADVANCED")
+    body = {"kind": "campaign", "action": "buy", "item": "cap", "target": "Kutaisi", "level": 90, "role": "game_master"}
+
+    # WHEN
+    resp = await client.post(f"/api/dcsbot/campaigns/{KEY}/action", json=body, headers=_auth(user))
+
+    # THEN the site's role stands, and the level never leaves the site
+    assert resp.status_code == 200
+    params, sent = bot.requests[0]
+    assert params["role"] == "advanced"
+    assert sent == {"kind": "campaign", "action": "buy", "item": "cap", "target": "Kutaisi"}
+
+
+async def test_a_body_that_is_no_action_is_refused(client: AsyncClient, db_session: AsyncSession, bot):
+    # GIVEN
+    user = await _user(db_session, "ROLE_USER,ROLE_CAMPAIGN_ADVANCED")
+
+    # WHEN
+    resp = await client.post(f"/api/dcsbot/campaigns/{KEY}/action", json={"kind": "nuke"}, headers=_auth(user))
+
+    # THEN
+    assert resp.status_code == 422
+    assert bot.requests == []
+
+
+@pytest.mark.parametrize(
+    ("status_code", "reason"),
+    [
+        (403, "forbidden"),
+        (404, "unknown_campaign"),
+        (409, "server_not_running"),
+        (422, "bad_request"),
+        (429, "rate_limited"),
+        (504, "no_answer"),
+    ],
+)
+async def test_the_bots_refusal_keeps_its_status_and_reason(
+    client: AsyncClient, db_session: AsyncSession, status_code: int, reason: str
+):
+    # GIVEN
+    user = await _user(db_session, "ROLE_USER,ROLE_CAMPAIGN_ADVANCED")
+    fake = Bot(status_code, {"reason": reason, "detail": "..."})
+
+    # WHEN
+    with _patch(fake):
+        resp = await client.post(f"/api/dcsbot/campaigns/{KEY}/action", json=SMOKE, headers=_auth(user))
+
+    # THEN
+    assert resp.status_code == status_code
+    assert resp.json()["detail"] == {"reason": reason}
+
+
+async def test_a_refusal_of_the_mission_is_an_answer(client: AsyncClient, db_session: AsyncSession):
+    # GIVEN the mission refused: the bot answers 200 with ok false
+    user = await _user(db_session, "ROLE_USER,ROLE_CAMPAIGN_ADVANCED")
+    refused = {**ANSWER, "ok": False, "reason": "level", "message": "Commande refusée : niveau insuffisant"}
+    fake = Bot(200, refused)
+
+    # WHEN
+    with _patch(fake):
+        resp = await client.post(f"/api/dcsbot/campaigns/{KEY}/action", json=SMOKE, headers=_auth(user))
+
+    # THEN
+    assert resp.status_code == 200
+    assert resp.json() == refused
