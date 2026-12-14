@@ -594,6 +594,9 @@ async def _read_campaign_live(key: str, view: str) -> dict:
     # game master, never for the controller
     if data.get("view", "full") != view:
         raise CampaignBotError(503, "bot_outdated")
+    # the weapons in flight are the game master's only (VMCT FEAT-CAMPAIGN-SITAC-WEAPONS), whatever the bot answered
+    if view != "full":
+        data = {**data, "weapons": []}
     refresh = data.get("refresh")
     seq = refresh.get("seq") if isinstance(refresh, dict) else None
     if isinstance(seq, int):

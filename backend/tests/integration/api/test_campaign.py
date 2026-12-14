@@ -582,6 +582,21 @@ def test_only_the_game_master_sees_why_a_zone_is_awake(view, kept):
     assert block["zones"][0]["wake_reason"] == "player"
 
 
+@pytest.mark.parametrize(("view", "kept"), [("public", False), ("advanced", False), ("full", True)])
+def test_the_impacts_leave_in_the_full_view_only(view, kept):
+    # GIVEN: VMCT writes where the weapons of the running mission ended (FEAT-CAMPAIGN-SITAC-WEAPONS), the game master's
+    from app.services.campaign_view import restrict_sitac
+
+    block = {**RICH, "impacts": [{"type": "AGM_88", "category": "missile", "side": "blue", "lat": 36.4, "lon": 37.1}]}
+
+    # WHEN
+    out = restrict_sitac(block, view)
+
+    # THEN: a pilot or a visitor never receives them, whatever the bot answered; the cached block keeps them
+    assert ("impacts" in out) is kept
+    assert "impacts" in block
+
+
 @pytest.mark.parametrize(("view", "kept"), [("public", False), ("advanced", True), ("full", True)])
 def test_the_losses_leave_from_the_advanced_view_up(view, kept):
     # GIVEN: VMCT writes the destroyed units (FEAT-CAMPAIGN-SITAC-LOSSES), the bot filters them per view
