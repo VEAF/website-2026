@@ -82,12 +82,13 @@ const state = computed(() => (data.value ? freshnessState(data.value) : null))
 // server sent for the user's real level: it can show less than that level, never more
 const profiles = useCampaignProfile(computed(() => data.value?.view))
 const { profile, allowed, capabilities, disabled } = profiles
-// The game master's real-time switch: the live players and ground units take the place of the saved ones, before
-// the profile filters the block; a capture pushed by the mission reloads the SITAC (zones)
+// The real-time switch of the game master and the controller (`realtime`, the backend's choice): the live players and
+// ground units take the place of the saved ones, before the profile filters the block; a capture pushed by the mission
+// reloads the SITAC (zones)
 const realtime = useCampaignRealtime(() => props.campaignKey, () => load())
 const sitac = computed(() => {
   if (!data.value) return null
-  const block = data.value.view === 'full' ? mergeLive(data.value.sitac, realtime.live.value) : data.value.sitac
+  const block = data.value.realtime ? mergeLive(data.value.sitac, realtime.live.value) : data.value.sitac
   return allowed.value.length ? applyProfile(block, profile.value, disabled.value) : block
 })
 const model = computed(() => buildMapModel(sitac.value))
@@ -133,7 +134,7 @@ watch(
       </template>
       <template #realtime>
         <button
-          v-if="data.view === 'full'"
+          v-if="data.realtime"
           :class="[
             'ml-2 flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-sm',
             realtime.on.value ? 'bg-white text-veaf-900' : 'bg-black/20 text-white/80 hover:bg-white/15 hover:text-white',

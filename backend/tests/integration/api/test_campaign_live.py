@@ -1,4 +1,5 @@
-"""Campaign map, real time: the game master opens the bot's lease and reads its live positions; nobody else may."""
+"""Campaign map, real time: the game master (`full`) and the controller (`advanced`) open the bot's lease and read its
+live positions; nobody else may."""
 
 from unittest.mock import patch
 
@@ -80,7 +81,7 @@ async def test_the_game_master_opens_the_lease(client: AsyncClient, db_session: 
     # THEN
     assert resp.status_code == 200
     assert resp.json() == {"key": KEY, "lease_seconds": 60}
-    assert bot.requests == [("POST", "/serverapi/campaign/live/lease", {"key": KEY})]
+    assert bot.requests == [("POST", "/serverapi/campaign/live/lease", {"key": KEY, "view": "full"})]
 
 
 async def test_the_game_master_reads_the_live_positions(client: AsyncClient, db_session: AsyncSession, bot):
@@ -96,12 +97,40 @@ async def test_the_game_master_reads_the_live_positions(client: AsyncClient, db_
     assert body["players"][0]["playerName"] == "Zip"
     assert body["units"][0]["name"] == "u1"
     assert body["units_pass"] == 7
-    assert bot.requests == [("GET", "/serverapi/campaign/live", {"key": KEY})]
+    assert bot.requests == [("GET", "/serverapi/campaign/live", {"key": KEY, "view": "full"})]
+
+
+@pytest.mark.parametrize(
+    ("roles", "view"),
+    [
+        ("ROLE_USER,ROLE_CAMPAIGN_CONTROLLER", "advanced"),
+        ("ROLE_USER,ROLE_CAMPAIGN_ADVANCED,ROLE_CAMPAIGN_CONTROLLER", "advanced"),
+        ("ROLE_USER,ROLE_CAMPAIGN_CONTROLLER,ROLE_CAMPAIGN_GAMEMASTER", "full"),
+    ],
+)
+@pytest.mark.parametrize("method", ["POST", "GET"])
+async def test_the_controller_asks_the_bot_for_the_advanced_view(
+    client: AsyncClient, db_session: AsyncSession, bot, roles, view, method
+):
+    # GIVEN
+    user = await _user(db_session, roles)
+
+    # WHEN
+    if method == "POST":
+        resp = await client.post(f"/api/dcsbot/campaigns/{KEY}/live/lease", headers=_auth(user))
+    else:
+        resp = await client.get(f"/api/dcsbot/campaigns/{KEY}/live", headers=_auth(user))
+
+    # THEN: never `full` for a controller; a game master who is also a controller keeps `full`
+    assert resp.status_code == 200
+    assert [r[2]["view"] for r in bot.requests] == [view]
 
 
 @pytest.mark.parametrize("roles", [None, "ROLE_USER", "ROLE_USER,ROLE_CAMPAIGN_ADVANCED", "ROLE_USER,ROLE_ADMIN"])
 @pytest.mark.parametrize("method", ["POST lease", "GET live"])
-async def test_anyone_but_the_game_master_is_refused(client: AsyncClient, db_session: AsyncSession, bot, roles, method):
+async def test_anyone_but_the_game_master_or_the_controller_is_refused(
+    client: AsyncClient, db_session: AsyncSession, bot, roles, method
+):
     # GIVEN
     headers = _auth(await _user(db_session, roles)) if roles else {}
 

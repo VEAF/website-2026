@@ -27,6 +27,7 @@ class CampaignSitacOut(BaseModel):
     theatre: str | None = None
     kind: str | None = None
     view: str  # what the site chose for this visitor: `public`, `advanced` or `full`
+    realtime: bool = False  # the visitor may switch real time on: the game master and the controller
     updated_at: str | None = None
     age_seconds: float | None = None
     stale: bool = False

@@ -4,7 +4,7 @@ import { getCampaignLive, openCampaignLease } from '@/api/campaign'
 import { isLiveFresh } from '@/utils/campaignLive'
 import type { CampaignLive } from '@/types/campaign'
 
-// The game master's "Temps réel" switch. Switched on, and while the tab is visible, it opens the bot's lease (the
+// The "Temps réel" switch of the game master and the controller (the backend picks the bot's view for each). Switched on, and while the tab is visible, it opens the bot's lease (the
 // mission then sends the players every second and the ground units every few seconds, for 60 s), renews it every
 // 30 s and reads the live tables every second. A hidden tab, the switch off or the page left stops it all: with
 // nobody renewing, the lease runs out and the mission stops sending. Nothing is kept between visits.
@@ -14,7 +14,7 @@ export const POLL_MS = 1_000
 export const LAG_MS = 5_000
 
 // Refusals that will not change by trying again: the switch goes off and says why
-const FINAL_REASONS = new Set(['server_not_running', 'game_master_only', 'unknown_campaign'])
+const FINAL_REASONS = new Set(['server_not_running', 'realtime_forbidden', 'unknown_campaign'])
 
 function reasonOf(e: unknown): string {
   const reason = axios.isAxiosError(e) ? e.response?.data?.detail?.reason : null

@@ -435,6 +435,7 @@ describe('CampaignMapView real time', () => {
   const gm = {
     ...DATA,
     view: 'full',
+    realtime: true,
     sitac: {
       zones: DATA.sitac.zones,
       units: [{ side: 'red', kind: 'sam', group: 'saved', lat: 36, lon: 37, detected: true }],
@@ -467,11 +468,28 @@ describe('CampaignMapView real time', () => {
     vi.mocked(getCampaignLive).mockReset()
   })
 
-  it.each(['public', 'advanced'])('offers no switch to the %s view', async (view) => {
-    vi.mocked(getCampaign).mockResolvedValue({ ...gm, view } as CampaignData)
+  it.each(['public', 'advanced'])('offers no switch to the %s view without real time', async (view) => {
+    vi.mocked(getCampaign).mockResolvedValue({ ...gm, view, realtime: false } as CampaignData)
     const wrapper = await mountAt(PATH)
 
     expect(wrapper.find('[data-testid="realtime-toggle"]').exists()).toBe(false)
+  })
+
+  it("gives the controller the switch on the advanced view, and the live units on his map once on", async () => {
+    // GIVEN the controller's map: the advanced view, real time allowed, with the advanced pilot profile
+    vi.mocked(getCampaign).mockResolvedValue({ ...gm, view: 'advanced' } as CampaignData)
+    const wrapper = await mountAt(PATH)
+    await wrapper.find('[data-testid="profile-select"]').setValue('advanced')
+    expect(groups(wrapper)).toEqual(['saved'])
+
+    // WHEN the switch goes on
+    await wrapper.find('[data-testid="realtime-toggle"]').trigger('click')
+    await flushPromises()
+
+    // THEN the live units (the bot's advanced cut) replace the saved ones
+    expect(openCampaignLease).toHaveBeenCalledWith(KEY)
+    expect(groups(wrapper)).toEqual(['live'])
+    wrapper.unmount()
   })
 
   it("puts the game master's switch in the workspace toolbar, and the live units on the map once on", async () => {

@@ -22,7 +22,7 @@ from app.schemas.campaign import (
 )
 from app.services import dcsbot as dcsbot_service
 from app.services.dcsbot import CampaignBotError
-from app.services.campaign_view import restrict_sitac, view_for
+from app.services.campaign_view import live_view_for, restrict_sitac, view_for
 from app.services.discord_role_sync import MAPPABLE_ROLES
 
 logger = logging.getLogger(__name__)
@@ -63,27 +63,30 @@ async def list_campaigns(db: AsyncSession = Depends(get_db)):
     return CampaignListOut(campaigns=campaigns)
 
 
-def _require_game_master(user: User | None) -> None:
-    """The live feed is the game master's alone: it shows both sides, every second."""
-    if view_for(user) != "full":
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail={"reason": "game_master_only"})
+def _require_live_view(user: User | None) -> str:
+    """The view of the live feed the user reads: `full` for the game master, `advanced` for the controller; 403 for
+    anyone else."""
+    view = live_view_for(user)
+    if view is None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail={"reason": "realtime_forbidden"})
+    return view
 
 
 # Declared before the SITAC route: its `{key:path}` would take `<key>/live` as a key
 @router.post("/dcsbot/campaigns/{key:path}/live/lease")
 async def open_campaign_lease(key: str, user: User | None = Depends(get_user_if_token)) -> dict:
-    _require_game_master(user)
+    view = _require_live_view(user)
     try:
-        return await dcsbot_service.open_campaign_lease(key)
+        return await dcsbot_service.open_campaign_lease(key, view)
     except CampaignBotError as exc:
         raise _bot_error(exc) from exc
 
 
 @router.get("/dcsbot/campaigns/{key:path}/live")
 async def get_campaign_live(key: str, user: User | None = Depends(get_user_if_token)) -> dict:
-    _require_game_master(user)
+    view = _require_live_view(user)
     try:
-        return await dcsbot_service.get_campaign_live(key)
+        return await dcsbot_service.get_campaign_live(key, view)
     except CampaignBotError as exc:
         raise _bot_error(exc) from exc
 
@@ -98,7 +101,15 @@ async def get_campaign(key: str, user: User | None = Depends(get_user_if_token))
         raise _bot_error(exc) from exc
     # The site's own choice is what the page is told, whatever the bot echoes
     # and the block is trimmed to what that view allows, whatever the bot answered
-    return CampaignSitacOut(**{**data, "key": key, "view": view, "sitac": restrict_sitac(data["sitac"], view)})
+    return CampaignSitacOut(
+        **{
+            **data,
+            "key": key,
+            "view": view,
+            "realtime": live_view_for(user) is not None,
+            "sitac": restrict_sitac(data["sitac"], view),
+        }
+    )
 
 
 # --- Admin: Discord role -> website role ---

@@ -439,6 +439,9 @@ async def test_game_master_receives_everything(client: AsyncClient, db_session: 
         ("ROLE_CAMPAIGN_GAMEMASTER,ROLE_CAMPAIGN_ADVANCED", "full"),
         ("ROLE_CAMPAIGN_ADVANCED,ROLE_CAMPAIGN_GAMEMASTER,ROLE_CAMPAIGN_MAP", "full"),
         ("ROLE_ADMIN,ROLE_CAMPAIGN_MAP", "public"),
+        ("ROLE_CAMPAIGN_CONTROLLER", "advanced"),
+        ("ROLE_CAMPAIGN_MAP,ROLE_CAMPAIGN_CONTROLLER", "advanced"),
+        ("ROLE_CAMPAIGN_CONTROLLER,ROLE_CAMPAIGN_GAMEMASTER", "full"),
     ],
 )
 async def test_highest_role_wins(client: AsyncClient, db_session: AsyncSession, rich_bot, roles, view):
@@ -448,6 +451,27 @@ async def test_highest_role_wins(client: AsyncClient, db_session: AsyncSession, 
     # THEN: whatever the order the roles are stored in
     assert body["view"] == view
     assert rich_bot == [view]
+
+
+@pytest.mark.parametrize(
+    ("roles", "realtime"),
+    [
+        (None, False),
+        ("ROLE_CAMPAIGN_MAP", False),
+        ("ROLE_CAMPAIGN_ADVANCED", False),
+        ("ROLE_CAMPAIGN_CONTROLLER", True),
+        ("ROLE_CAMPAIGN_ADVANCED,ROLE_CAMPAIGN_CONTROLLER", True),
+        ("ROLE_CAMPAIGN_GAMEMASTER", True),
+    ],
+)
+async def test_the_page_is_told_who_may_switch_real_time_on(
+    client: AsyncClient, db_session: AsyncSession, rich_bot, roles, realtime
+):
+    # WHEN
+    body = await _get_as(client, db_session, roles)
+
+    # THEN: the game master and the controller, nobody else
+    assert body["realtime"] is realtime
 
 
 async def test_advanced_and_game_master_do_not_share_the_cache(client: AsyncClient, db_session: AsyncSession, rich_bot):
