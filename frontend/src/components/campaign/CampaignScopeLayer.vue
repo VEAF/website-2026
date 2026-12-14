@@ -43,8 +43,15 @@ import {
   type TrailPoint,
 } from '@/utils/campaignScope'
 import type { DistanceUnit } from '@/utils/mapTools'
+import type { MapRadioTarget } from '@/utils/radioShortcut'
+import { speakingPlayers, type Speaker } from '@/utils/campaignSpeaking'
 
-const props = defineProps<{ map: L.Map; sitac: CampaignSitac; unit: DistanceUnit }>()
+// `speakers` and `radioReady`: what the map does for its own pilot markers, which the radar replaces (#270, #261)
+const props = withDefaults(
+  defineProps<{ map: L.Map; sitac: CampaignSitac; unit: DistanceUnit; speakers?: Speaker[]; radioReady?: boolean }>(),
+  { speakers: () => [], radioReady: false },
+)
+const emit = defineEmits<{ radioTarget: [target: MapRadioTarget] }>()
 const { t } = useCampaignMessages()
 const scope = useCampaignScope()
 
@@ -54,6 +61,8 @@ const SNAP_PX = 30
 const DEFAULT_OFFSET = L.point(18, -34)
 
 interface Entry {
+  kind: string
+  side: string
   icon: L.Marker
   block: L.Marker
   vector: L.Polyline
@@ -121,13 +130,16 @@ function blockHtml(c: ScopeContact): string | null {
 function opacityOf(c: ScopeContact): number | null {
   const verdict = filterVerdict(c, scope.settings.value.filters)
   if (verdict === 'hide') return null
-  return verdict === 'fade' ? scope.settings.value.filters.opacity : 1
+  // an aircraft no radar of ours sees (the game master's view): faded, as the filters fade
+  return verdict === 'fade' || c.detected === false ? scope.settings.value.filters.opacity : 1
 }
+
+const layersOf = (e: Entry): L.Layer[] => [e.icon, e.block, e.vector, e.marks, e.trail, e.leader, e.rings]
 
 function remove(id: string) {
   const e = entries.get(id)
   if (!e) return
-  for (const layer of Object.values(e)) group.removeLayer(layer)
+  for (const layer of layersOf(e)) group.removeLayer(layer)
   entries.delete(id)
 }
 
@@ -155,6 +167,8 @@ function create(c: ScopeContact): Entry {
       draw()
     })
   const entry: Entry = {
+    kind: c.kind,
+    side: c.side,
     icon,
     block,
     vector: L.polyline([], { color, weight: 2, interactive: false }),
@@ -163,8 +177,27 @@ function create(c: ScopeContact): Entry {
     leader: L.polyline([], { color, weight: 1, opacity: 0.8, interactive: false }),
     rings: L.layerGroup(),
   }
-  for (const layer of Object.values(entry)) group.addLayer(layer)
+  for (const layer of layersOf(entry)) group.addLayer(layer)
   return entry
+}
+
+// the pilot who talks on the live radio, lit as the map lights its own pilot markers
+function applySpeaking() {
+  const pilots = scope.contacts.value.filter((c) => c.player)
+  const talking = speakingPlayers(
+    pilots.map((c) => c.name),
+    props.speakers,
+  )
+  for (const c of pilots) {
+    const el = entries.get(c.id)?.icon.getElement()
+    if (!el) continue
+    el.classList.toggle('campaign-speaking', talking.has(c.name))
+    el.classList.toggle('campaign-speaking-guard', talking.get(c.name) === true)
+  }
+}
+
+function radioOf(c: ScopeContact): MapRadioTarget {
+  return { kind: 'aircraft', player: c.name, unitName: c.id.startsWith('player:') ? null : c.id, side: c.side }
 }
 
 function setHover(id: string | null) {
@@ -183,6 +216,9 @@ function draw() {
     const opacity = opacityOf(c)
     if (opacity == null) continue
     present.add(c.id)
+    // a pilot who changed aircraft or side under the same id gets a new icon
+    const known = entries.get(c.id)
+    if (known && (known.kind !== c.kind || known.side !== c.side)) remove(c.id)
     const e = entries.get(c.id) ?? create(c)
     entries.set(c.id, e)
     // the icon: moved, turned, faded, ringed when selected
@@ -241,6 +277,7 @@ function draw() {
   for (const id of [...entries.keys()]) if (!present.has(id)) remove(id)
   for (const id of [...offsets.keys()]) if (!contacts.some((c) => c.id === id)) offsets.delete(id)
   drawBraa()
+  applySpeaking()
   const followed = scope.following.value ? byId(scope.following.value) : null
   if (followed) props.map.panTo(followed.pos, { animate: false })
 }
@@ -400,6 +437,14 @@ function onTouchMove(e: TouchEvent) {
     moveBraa(p)
   } else if (pressStart && p.distanceTo(pressStart) > 10) cancelPress()
 }
+// the system took the gesture (a notification, a system swipe): no line, and the map moves again
+function onTouchCancel() {
+  cancelPress()
+  if (!drag.from) return
+  drag.from = drag.fromPos = drag.to = null
+  props.map.dragging.enable()
+  drawBraa(false)
+}
 function onTouchEnd(e: TouchEvent) {
   cancelPress()
   if (drag.from) endBraa(pointOf(e.changedTouches[0]))
@@ -429,6 +474,7 @@ onMounted(() => {
   el.addEventListener('touchstart', onTouchStart, { passive: true })
   el.addEventListener('touchmove', onTouchMove, { passive: false })
   el.addEventListener('touchend', onTouchEnd)
+  el.addEventListener('touchcancel', onTouchCancel)
   feed()
 })
 
@@ -442,14 +488,16 @@ onBeforeUnmount(() => {
   el.removeEventListener('touchstart', onTouchStart)
   el.removeEventListener('touchmove', onTouchMove)
   el.removeEventListener('touchend', onTouchEnd)
+  el.removeEventListener('touchcancel', onTouchCancel)
   document.removeEventListener('mousemove', onMouseMove)
   document.removeEventListener('mouseup', onMouseUp)
   group.remove()
   braaGroup.remove()
-  props.map.dragging.enable()
+  if (drag.from) props.map.dragging.enable()
 })
 
 watch(() => props.sitac, feed)
+watch(() => props.speakers, applySpeaking, { deep: true })
 watch(() => [scope.settings.value, scope.blocks.value, scope.selected.value, scope.ringsOn.value, props.unit], draw, { deep: true })
 watch(scope.focusRequest, (id) => {
   const c = id ? byId(id) : null
@@ -476,6 +524,7 @@ function sheetLines(c: ScopeContact): string[] {
     ]
       .filter(Boolean)
       .join(' · '),
+    c.detected === false ? t('unitDetected') : '',
     c.fuel != null ? `${t('scope.field.fuel')} ${formatFuel(c.fuel)}` : '',
     c.weapons ? `${t('scope.field.weapons')} ${formatWeapons(c.weapons)}` : '',
     bullseyeReadout(bull, c.pos, props.unit, variation.value, scope.settings.value.magnetic) ?? '',
@@ -489,7 +538,10 @@ function blockMode(id: string): 'global' | 'hidden' | 'own' {
 function setMode(id: string, mode: 'global' | 'hidden' | 'own') {
   if (mode === 'global') scope.setBlock(id, null)
   else if (mode === 'hidden') scope.setBlock(id, { mode: 'hidden' })
-  else scope.setBlock(id, { mode: 'own', ...structuredClone(scope.settings.value.block) })
+  else {
+    const block = scope.settings.value.block
+    scope.setBlock(id, { mode: 'own', short: [...block.short], full: [...block.full] })
+  }
 }
 
 function ownHas(id: string, level: BlockLevel, field: BlockField): boolean {
@@ -549,6 +601,15 @@ function toggleOwn(id: string, level: BlockLevel, field: BlockField) {
           @click="scope.toggleRings(c.id)"
         >
           <i class="fa-regular fa-circle-dot mr-1"></i>{{ t('scope.rings') }}
+        </button>
+        <button
+          v-if="radioReady && c.player"
+          class="btn-secondary px-2 py-0.5 text-xs"
+          :title="t('radio.aircraftHint')"
+          data-testid="scope-radio"
+          @click="emit('radioTarget', radioOf(c))"
+        >
+          <i class="fa-solid fa-headset mr-1"></i>{{ t('radio.aircraft') }}
         </button>
       </div>
       <label class="mt-2 flex items-center gap-2 text-xs">

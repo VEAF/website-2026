@@ -237,3 +237,31 @@ describe('the radar panel', () => {
     expect(scope.settings.value.filters.altitudeMin).toBeCloseTo(3048, 0)
   })
 })
+
+describe('the contact sheet, from its controls', () => {
+  it('gives a contact its own fields from the select, copied from the global choice', async () => {
+    const scope = radarOn()
+    const wrapper = mount(CampaignMap, { props: { sitac: LIVE }, attachTo: document.body })
+    await wrapper.vm.$nextTick()
+    scope.select('Viper-1-1')
+    await wrapper.vm.$nextTick()
+    await wrapper.find('[data-testid="scope-block-mode"]').setValue('own')
+    expect(scope.blocks.value['Viper-1-1']).toEqual({ mode: 'own', ...scope.settings.value.block })
+    wrapper.unmount()
+  })
+
+  it('offers the radio to a pilot while the radio listens, and lights the pilot who talks', async () => {
+    radarOn()
+    const wrapper = mount(CampaignMap, {
+      props: { sitac: LIVE, radioReady: true, speakers: [{ name: 'Zip', guard: false }] },
+      attachTo: document.body,
+    })
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('.scope-contact').classes()).toContain('campaign-speaking')
+    useCampaignScope().select('Viper-1-1')
+    await wrapper.vm.$nextTick()
+    await wrapper.find('[data-testid="scope-radio"]').trigger('click')
+    expect(wrapper.emitted('radioTarget')![0][0]).toEqual({ kind: 'aircraft', player: 'Zip', unitName: 'Viper-1-1', side: 'blue' })
+    wrapper.unmount()
+  })
+})

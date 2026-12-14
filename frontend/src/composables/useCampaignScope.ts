@@ -71,11 +71,22 @@ function createState() {
       const ids = list.map((c) => c.id)
       following.value = followAfter(following.value, { kind: 'feed', ids })
       if (selected.value && !ids.includes(selected.value)) selected.value = null
-      pinned.value = pinned.value.filter((p) => ids.includes(p))
-      ringsOn.value = ringsOn.value.filter((p) => ids.includes(p))
+      // a new array only when something went: the layer redraws on these, and the feed ticks every second
+      const keep = (list: string[]) => (list.every((p) => ids.includes(p)) ? list : list.filter((p) => ids.includes(p)))
+      pinned.value = keep(pinned.value)
+      ringsOn.value = keep(ringsOn.value)
     },
     addBraa(from: ScopeRef, to: ScopeRef) {
       braaLines.value = [...braaLines.value, { id: nextLine++, from, to, lostAt: null }]
+    },
+    /** Leaving the map (another campaign, another page): nothing points at its contacts or places any more. */
+    clear() {
+      contacts.value = []
+      selected.value = null
+      pinned.value = []
+      following.value = null
+      ringsOn.value = []
+      braaLines.value = []
     },
     removeBraa(id: number) {
       braaLines.value = braaLines.value.filter((l) => l.id !== id)

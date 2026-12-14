@@ -14,7 +14,11 @@ watch(
   (on) => (scope.available.value = on),
   { immediate: true },
 )
-onBeforeUnmount(() => (scope.available.value = false))
+// leaving the page: the next map starts with no selection, no follow and no BRAA line
+onBeforeUnmount(() => {
+  scope.available.value = false
+  scope.clear()
+})
 </script>
 
 <template>

@@ -10,6 +10,7 @@ import { useCampaignRealtime } from '@/composables/useCampaignRealtime'
 import { buildMapModel, freshnessState, applyProfile } from '@/utils/campaign'
 import { mergeLive } from '@/utils/campaignLive'
 import RadarToggle from '@/components/campaign/RadarToggle.vue'
+import { useCampaignScope } from '@/composables/useCampaignScope'
 import { useAuthStore } from '@/stores/auth'
 import type { CampaignData } from '@/types/campaign'
 
@@ -103,6 +104,8 @@ watch(
   () => props.campaignKey,
   () => {
     if (realtime.on.value) realtime.toggle()
+    // the radar's selection and BRAA lines belong to the campaign left
+    useCampaignScope().clear()
     data.value = null
     loading.value = true
     load()

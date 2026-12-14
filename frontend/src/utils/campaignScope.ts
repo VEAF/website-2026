@@ -57,6 +57,7 @@ export interface ScopeContact {
   side: string
   kind: 'aircraft' | 'helicopter'
   player: boolean
+  detected?: boolean // false: an enemy aircraft no radar of the players' side sees (the game master's view)
   pos: LatLon
   mgrs: string | null
   altitude?: number
@@ -110,6 +111,7 @@ export function scopeContacts(sitac: CampaignSitac | null | undefined): ScopeCon
       side: u.side ?? 'neutral',
       kind: u.role === 'helicopter' ? 'helicopter' : 'aircraft',
       player: false,
+      detected: u.detected,
       pos: [u.lat, u.lon],
       mgrs: typeof u.mgrs === 'string' ? u.mgrs : null,
       altitude: isNumber(u.altitude) ? u.altitude : undefined,

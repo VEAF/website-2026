@@ -656,14 +656,20 @@ function drawLayers() {
 
   // threat circles (FEAT-CAMPAIGN-SITAC-CONTROLLER): one per air defence site, at its widest reach, in its side's
   // colour; only the units the view carries, so an enemy site the players' side has not found draws none
-  threatCircles(model.units.map((u) => ({ side: u.side, group: u.group || u.zone || u.type, pos: u.pos, threat: u.threat }))).forEach(
-    (c) =>
+  // the radar's filters drop or fade a circle as they do its units
+  const circleOpacity = (side: string) => {
+    const v = scopeOn ? filterVerdict({ kind: 'ground', side }, scope.settings.value.filters) : 'show'
+    return v === 'hide' ? 0 : v === 'fade' ? scope.settings.value.filters.opacity : 1
+  }
+  threatCircles(model.units.map((u) => ({ side: u.side, group: u.group || u.zone || u.type, pos: u.pos, threat: u.threat })))
+    .filter((c) => circleOpacity(c.side) > 0)
+    .forEach((c) =>
       L.circle(c.pos, {
         radius: c.radius,
         color: sideColor(c.side),
         weight: 1,
-        fillOpacity: 0.12,
-        opacity: 0.6,
+        fillOpacity: 0.12 * circleOpacity(c.side),
+        opacity: 0.6 * circleOpacity(c.side),
         interactive: false,
       }).addTo(groups.threats),
   )
@@ -1024,7 +1030,15 @@ onBeforeUnmount(() => {
     data-testid="campaign-map-wrapper"
   >
     <div ref="container" class="campaign-map" :data-label-level="level"></div>
-    <CampaignScopeLayer v-if="scope.on.value && leaflet" :map="leaflet" :sitac="sitac" :unit="unit" />
+    <CampaignScopeLayer
+      v-if="scope.on.value && leaflet"
+      :map="leaflet"
+      :sitac="sitac"
+      :unit="unit"
+      :speakers="speakers"
+      :radio-ready="radioReady"
+      @radio-target="emit('radioTarget', $event)"
+    />
     <div
       v-if="selected"
       class="absolute left-3 bottom-3 z-[1000] w-72 rounded-lg bg-white shadow-lg p-3 text-sm"
