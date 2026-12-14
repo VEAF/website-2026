@@ -1237,7 +1237,19 @@ onBeforeUnmount(() => {
     data-testid="campaign-map-wrapper"
   >
     <div ref="container" class="campaign-map" :data-label-level="level"></div>
-    <CampaignZonesTool v-if="leaflet && campaignControl.binding.value?.controller" :map="leaflet" />
+    <!-- the bottom centre of the map, one stack: the page's status line (the workspace's cursor coordinates) sits on
+         top of the controllers' zones tool, whatever the tool's height while drawing; nothing overlaps -->
+    <div
+      class="pointer-events-none absolute inset-x-0 bottom-3 z-[1000] flex flex-col items-center gap-2"
+      data-testid="map-bottom-stack"
+    >
+      <slot name="status" />
+      <CampaignZonesTool
+        v-if="leaflet && campaignControl.binding.value?.controller"
+        class="pointer-events-auto"
+        :map="leaflet"
+      />
+    </div>
     <CampaignScopeLayer
       v-if="scope.on.value && leaflet"
       :map="leaflet"

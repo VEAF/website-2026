@@ -128,7 +128,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div
-    class="absolute bottom-3 left-1/2 z-[1000] w-72 -translate-x-1/2 rounded-lg bg-white/95 p-2 text-xs shadow-lg"
+    class="w-72 rounded-lg bg-white/95 p-2 text-xs shadow-lg"
     data-testid="zones-tool"
   >
     <div class="flex items-center gap-1">

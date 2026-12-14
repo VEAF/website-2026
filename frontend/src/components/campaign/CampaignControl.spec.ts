@@ -327,6 +327,47 @@ describe('the zones layer', () => {
     wrapper.unmount()
   })
 
+  it("stacks the page's status line on top of the controller's tool, in one column at the bottom of the map", async () => {
+    // GIVEN
+    await bindAs(true)
+
+    // WHEN the workspace hands its status line (the cursor coordinates) to the map
+    const wrapper = mount(CampaignMap, {
+      props: { sitac: LIVE },
+      slots: { status: '<div data-testid="cursor-coordinates">N 36°21</div>' },
+      attachTo: document.body,
+    })
+    await flushPromises()
+
+    // THEN both sit in the map's bottom stack, the status line first (above), the tool below: neither positions
+    // itself, so the tool's height while drawing pushes the line up instead of running under it
+    const stack = wrapper.find('[data-testid="map-bottom-stack"]')
+    expect(stack.classes()).toEqual(expect.arrayContaining(['absolute', 'bottom-3', 'flex', 'flex-col']))
+    const children = [...stack.element.children].map((c) => (c as HTMLElement).dataset.testid)
+    expect(children).toEqual(['cursor-coordinates', 'zones-tool'])
+    expect(wrapper.find('[data-testid="zones-tool"]').classes()).not.toContain('absolute')
+    wrapper.unmount()
+  })
+
+  it("leaves the page's status line alone at the bottom of the map for a pilot", async () => {
+    // GIVEN
+    await bindAs(false, true)
+
+    // WHEN
+    const wrapper = mount(CampaignMap, {
+      props: { sitac: LIVE },
+      slots: { status: '<div data-testid="cursor-coordinates">N 36°21</div>' },
+      attachTo: document.body,
+    })
+    await flushPromises()
+
+    // THEN
+    const stack = wrapper.find('[data-testid="map-bottom-stack"]')
+    const children = [...stack.element.children].map((c) => (c as HTMLElement).dataset.testid)
+    expect(children).toEqual(['cursor-coordinates'])
+    wrapper.unmount()
+  })
+
   it('gives the tool to a controller', async () => {
     // WHEN
     await bindAs(true)

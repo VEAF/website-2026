@@ -428,7 +428,20 @@ const sides = computed(() =>
           :radio-ready="radioReady"
           @radio-target="onRadioTarget"
           :speakers="speakers"
-        />
+        >
+          <template #status>
+            <!-- status bar: the point under the cursor, in the format of the settings; the map stacks it at its bottom
+                 centre, above the controllers' zones tool -->
+            <div
+              class="rounded-md bg-gray-900/75 px-3 py-1 font-mono text-xs text-white shadow"
+              data-testid="cursor-coordinates"
+            >
+              <i class="fa-solid fa-crosshairs mr-1.5 text-white/60"></i
+              >{{ cursor ? formatCoordinates(cursor[0], cursor[1], settings.coordFormat) : '—' }}<template v-if="bullseyeText">
+                · <span data-testid="cursor-bullseye">{{ bullseyeText }}</span></template>
+            </div>
+          </template>
+        </CampaignMap>
 
         <!-- banners of today (stopped, paused, failed refresh), over the map -->
         <div
@@ -466,16 +479,6 @@ const sides = computed(() =>
           @clear="rulerPoints = []"
           @close="closeRuler"
         />
-
-        <!-- status bar: the point under the cursor, in the format of the settings -->
-        <div
-          class="pointer-events-none absolute bottom-3 left-1/2 z-[1000] -translate-x-1/2 rounded-md bg-gray-900/75 px-3 py-1 font-mono text-xs text-white shadow"
-          data-testid="cursor-coordinates"
-        >
-          <i class="fa-solid fa-crosshairs mr-1.5 text-white/60"></i
-          >{{ cursor ? formatCoordinates(cursor[0], cursor[1], settings.coordFormat) : '—' }}<template v-if="bullseyeText">
-            · <span data-testid="cursor-bullseye">{{ bullseyeText }}</span></template>
-        </div>
 
         <!-- the open panel, over the map, against the rail -->
         <Transition
