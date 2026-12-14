@@ -23,7 +23,10 @@ logger = logging.getLogger(__name__)
 ROLE_CAMPAIGN_MAP = "ROLE_CAMPAIGN_MAP"
 ROLE_CAMPAIGN_ADVANCED = "ROLE_CAMPAIGN_ADVANCED"
 ROLE_CAMPAIGN_GAMEMASTER = "ROLE_CAMPAIGN_GAMEMASTER"
-CAMPAIGN_ROLES = (ROLE_CAMPAIGN_MAP, ROLE_CAMPAIGN_ADVANCED, ROLE_CAMPAIGN_GAMEMASTER)
+# « Contrôleur » (GCI and air traffic control): the advanced pilot's map, in real time (FEAT-CAMPAIGN-SITAC-CONTROLLER).
+# Beside the ladder rather than on it: it gives the `advanced` view, like the advanced pilot, plus the real-time switch.
+ROLE_CAMPAIGN_CONTROLLER = "ROLE_CAMPAIGN_CONTROLLER"
+CAMPAIGN_ROLES = (ROLE_CAMPAIGN_MAP, ROLE_CAMPAIGN_ADVANCED, ROLE_CAMPAIGN_CONTROLLER, ROLE_CAMPAIGN_GAMEMASTER)
 # Campaign admin: restores a campaign save even with players connected (a game master only without). Not on the map
 # ladder above: it changes what a user may do with the save history, not what the map shows.
 ROLE_CAMPAIGN_ADMIN = "ROLE_CAMPAIGN_ADMIN"

@@ -249,6 +249,7 @@ export interface CampaignData {
   theatre: string | null
   kind: string | null
   view: CampaignView
+  realtime?: boolean // the user may switch real time on: the game master (`full`) and the controller (`advanced`)
   updated_at: string | null
   age_seconds: number | null
   stale: boolean
@@ -256,7 +257,8 @@ export interface CampaignData {
   sitac: CampaignSitac
 }
 
-// The bot's live tables (`GET /dcsbot/campaigns/{key}/live`, game master only): empty lists and null ages while
+// The bot's live tables (`GET /dcsbot/campaigns/{key}/live`, the game master's whole, the controller's cut to his side
+// and the detected enemy aircraft): empty lists and null ages while
 // no lease runs, or for a table older than the lease
 export interface CampaignLive {
   key: string

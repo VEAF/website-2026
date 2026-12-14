@@ -416,7 +416,8 @@ async def restore_campaign_copy(key: str, copy: str, *, role: str, by: str, warn
 
 # --- Campaign map, real time (/serverapi/campaign/live*) ---
 #
-# The game master's "Temps réel" switch: the page opens a lease on the bot (the mission then sends the players
+# The "Temps réel" switch of the game master (view `full`) and the controller (view `advanced`, cut by the bot to the
+# players' side and the detected enemy aircraft): the page opens a lease on the bot (the mission then sends the players
 # every second and the ground units every few seconds, for 60 s), renews it every 30 s and reads the live tables
 # every second. Nothing here is cached. The bot counts the captures the mission pushed (`refresh.seq`); when the
 # count moves, the cached SITAC of that campaign is dropped, so the next read shows the zone's new owner.
@@ -425,19 +426,25 @@ async def restore_campaign_copy(key: str, copy: str, *, role: str, by: str, warn
 campaign_refresh_seen: dict[str, int] = {}
 
 
-async def open_campaign_lease(key: str) -> dict:
-    """Open or renew the live feed of a campaign, for the bot's default lease. Raises CampaignBotError."""
-    data = await _campaign_request("POST", "live/lease", {"key": key})
+async def open_campaign_lease(key: str, view: str) -> dict:
+    """Open or renew the live feed of a campaign, for the bot's default lease; `view` (`full` or `advanced`) changes
+    nothing to the lease. Raises CampaignBotError."""
+    data = await _campaign_request("POST", "live/lease", {"key": key, "view": view})
     if not isinstance(data, dict):
         raise CampaignBotError(503, "bot_error")
     return data
 
 
-async def get_campaign_live(key: str) -> dict:
-    """The live tables of a campaign (empty lists while no lease runs). Raises CampaignBotError."""
-    data = await _campaign_get("live", {"key": key})
+async def get_campaign_live(key: str, view: str) -> dict:
+    """The live tables of a campaign in `view` (`full` or `advanced`), empty lists while no lease runs. Raises
+    CampaignBotError."""
+    data = await _campaign_get("live", {"key": key, "view": view})
     if not isinstance(data, dict):
         raise CampaignBotError(503, "bot_error")
+    # A bot without VEAF/DCSServerBot#20 ignores `view` and serves `full` with no `view` in its answer: fine for the
+    # game master, never for the controller
+    if data.get("view", "full") != view:
+        raise CampaignBotError(503, "bot_outdated")
     refresh = data.get("refresh")
     seq = refresh.get("seq") if isinstance(refresh, dict) else None
     if isinstance(seq, int):

@@ -12,7 +12,7 @@ export async function getCampaign(key: string): Promise<CampaignData> {
   return data
 }
 
-// --- Real time (game master only) ---
+// --- Real time (game master and controller) ---
 
 /** Open or renew the live feed of a campaign for the bot's lease (60 s). */
 export async function openCampaignLease(key: string): Promise<void> {

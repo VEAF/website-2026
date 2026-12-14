@@ -17,6 +17,7 @@ const toast = useToast()
 const roleOptions = [
   { value: 'ROLE_CAMPAIGN_MAP', label: 'Carte de campagne : visiteur' },
   { value: 'ROLE_CAMPAIGN_ADVANCED', label: 'Carte de campagne : pilote avancé' },
+  { value: 'ROLE_CAMPAIGN_CONTROLLER', label: 'Carte de campagne : contrôleur (GCI, contrôle aérien)' },
   { value: 'ROLE_CAMPAIGN_GAMEMASTER', label: 'Carte de campagne : maître de jeu' },
   { value: 'ROLE_CAMPAIGN_ADMIN', label: 'Campagne : administrateur (restaure même avec des joueurs)' },
   { value: 'ROLE_RADIO', label: 'Radio : envoyer des messages sur SRS' },
