@@ -11,6 +11,9 @@ from app.services.discord_role_sync import ROLE_CAMPAIGN_ADVANCED, ROLE_CAMPAIGN
 
 # Per-side keys of the block; below the game master, only the players' side is kept
 SIDE_KEYED = ("sides", "supply")
+# What a side's entry of `sides` keeps for the game master alone: the base it concentrates its defence on when short of
+# aircraft (VMCT FEAT-CAMPAIGN-AIR-ECONOMY); its air stock, `air`, goes with its side like `resources`
+GAMEMASTER_SIDE_KEYS = ("priority_base",)
 PLAYER_SIDES = ("blue", "red")
 DEFAULT_PLAYER_SIDE = "blue"
 
@@ -40,8 +43,8 @@ def restrict_sitac(sitac: dict, view: str) -> dict:
     """A copy of the block holding only what *view* allows (the input, which may be cached, is not changed).
 
     `full` keeps everything; `advanced` keeps `units`, `losses` and the players' `supply`; anything else (the public
-    view, or an unknown name) drops `units`, `losses` and `supply` altogether; below `full`, `sides` keeps only the players' side
-    and a zone loses `wake_reason` (why the dormancy keeps it awake: the game master's information), its `bans`,
+    view, or an unknown name) drops `units`, `losses` and `supply` altogether; below `full`, `sides` keeps only the players' side,
+    without its `priority_base`, and a zone loses `wake_reason` (why the dormancy keeps it awake: the game master's information), its `bans`,
     and the `assaults` of the other side.
     """
     if view == "full":
@@ -53,6 +56,14 @@ def restrict_sitac(sitac: dict, view: str) -> dict:
         value = out.get(key)
         if isinstance(value, dict):
             out[key] = {side: v for side, v in value.items() if side == own}
+    sides = out.get("sides")
+    if isinstance(sides, dict):
+        out["sides"] = {
+            side: {k: v for k, v in entry.items() if k not in GAMEMASTER_SIDE_KEYS}
+            if isinstance(entry, dict)
+            else entry
+            for side, entry in sides.items()
+        }
     zones = out.get("zones")
     if isinstance(zones, list):
         out["zones"] = [_restrict_zone(z, own) if isinstance(z, dict) else z for z in zones]

@@ -202,9 +202,19 @@ export interface CampaignSupplyDelivery {
 export interface CampaignSideSupply {
   stock?: number
   per_hour?: number
+  // the air stock and what the side's airbases make of it an hour (VMCT FEAT-CAMPAIGN-AIR-ECONOMY)
+  air_stock?: number
+  air_per_hour?: number
   factories?: { zone?: string; standing?: number; total?: number }[]
   routes?: CampaignSupplyRoute[]
   deliveries?: CampaignSupplyDelivery[]
+}
+
+export interface CampaignSideValues {
+  credits?: number
+  resources?: number
+  air?: number
+  priority_base?: string
 }
 
 export interface CampaignSitac {
@@ -218,7 +228,9 @@ export interface CampaignSitac {
   convoys?: CampaignConvoy[]
   front?: [LatLon, LatLon][]
   territory?: CampaignTerritoryCell[]
-  sides?: Record<string, { credits?: number; resources?: number }>
+  // `resources` the ground stock, `air` the air stock (VMCT FEAT-CAMPAIGN-AIR-ECONOMY), `priority_base` the airbase
+  // a side short of aircraft concentrates its defence on: the game master's view only
+  sides?: Record<string, CampaignSideValues>
   units?: CampaignUnit[]
   losses?: CampaignLoss[]
   supply?: Record<string, CampaignSideSupply>
