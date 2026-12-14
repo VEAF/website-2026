@@ -1,4 +1,4 @@
-import type { CampaignLive, CampaignSitac } from '@/types/campaign'
+import type { CampaignLive, CampaignSitac, CampaignWeapon, LatLon } from '@/types/campaign'
 
 // The game master's real-time view: the bot's live tables (VEAF/DCSServerBot `campaign` plugin, `GET /live`) take
 // the place of the saved `players` and `units` of the block. A table the bot does not serve as fresh (its age is
@@ -14,6 +14,9 @@ export function mergeLive(sitac: CampaignSitac, live: CampaignLive | null): Camp
   if (!live || !isLiveFresh(live)) return sitac
   const out: CampaignSitac = { ...sitac }
   if (live.players_age_seconds !== null) out.players = live.players
+  // the weapons in flight travel with the players (VMCT FEAT-CAMPAIGN-SITAC-WEAPONS); a bot that does not send them
+  // leaves none
+  if (live.players_age_seconds !== null && Array.isArray(live.weapons)) out.weapons = live.weapons
   // the units of the sitac are the ground ones and the enemy aircraft: each part comes from its own live table (the
   // aircraft travel with the players); the part whose table is not fresh keeps its saved entries. A bot that does
   // not serve `aircraft` yet leaves the saved ones.
@@ -28,4 +31,23 @@ export function mergeLive(sitac: CampaignSitac, live: CampaignLive | null): Camp
     ]
   }
   return out
+}
+
+/** The positions a weapon's trail keeps: a few seconds of flight at one read a second. */
+export const TRAIL_POINTS = 6
+
+/**
+ * The trails of the weapons in flight after one more live read: each weapon's last positions, oldest first, the new one
+ * added when it moved; a weapon no longer in the list is forgotten. The map keeps the result for the next read.
+ */
+export function followTrails(previous: Map<number, LatLon[]>, weapons: CampaignWeapon[]): Map<number, LatLon[]> {
+  const next = new Map<number, LatLon[]>()
+  for (const w of weapons) {
+    if (typeof w?.latitude !== 'number' || typeof w?.longitude !== 'number') continue
+    const trail = [...(previous.get(w.id) ?? [])]
+    const last = trail.at(-1)
+    if (!last || last[0] !== w.latitude || last[1] !== w.longitude) trail.push([w.latitude, w.longitude])
+    next.set(w.id, trail.slice(-TRAIL_POINTS))
+  }
+  return next
 }

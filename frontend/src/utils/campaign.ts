@@ -300,6 +300,8 @@ export interface MapModel {
   units: MapUnit[]
   aircraft: MapAircraft[]
   losses: MapLoss[]
+  impacts: MapImpact[]
+  weapons: MapWeapon[]
   supply: MapSupply[]
   playerSide: string
   updated?: number // the save's simulation time, which a loss's `at` is counted in
@@ -350,6 +352,40 @@ export interface MapUnit {
 }
 
 /** A destroyed unit (FEAT-CAMPAIGN-SITAC-LOSSES): `at` the simulation time of the loss, `by` a player's name or `ai`. */
+/** Where a weapon of the running mission ended (VMCT FEAT-CAMPAIGN-SITAC-WEAPONS): the game master's. */
+export interface MapImpact {
+  pos: LatLon
+  mgrs: string | null
+  type: string
+  name?: string
+  category: string
+  shooter?: string
+  shooterType?: string
+  side: string
+  count: number
+  at?: number
+  time?: number
+  altitude?: number // metres above sea level: above `elevation` for a weapon that ended in the air
+  elevation?: number
+  target?: { type?: string; side?: string; player?: string }
+}
+
+/** A missile, a bomb or a rocket salvo in flight, from the live feed: heading in degrees true, speed in m/s. */
+export interface MapWeapon {
+  id: number
+  pos: LatLon
+  type: string
+  name?: string
+  category: string
+  shooter?: string
+  shooterType?: string
+  side: string
+  count: number
+  altitude?: number
+  heading?: number
+  speed?: number
+}
+
 export interface MapLoss {
   side: string
   kind: string
@@ -532,6 +568,43 @@ export function buildMapModel(sitac: CampaignSitac | null | undefined): MapModel
       elevation: isNumber(u.elevation) ? u.elevation : undefined,
     }))
 
+  // The weapons of the running mission (the game master's): where each ended, and those in flight (live only)
+  const text = (value: unknown) => (typeof value === 'string' && value ? value : undefined)
+  const impacts: MapImpact[] = list<NonNullable<CampaignSitac['impacts']>[number]>(block.impacts)
+    .filter((i) => isNumber(i?.lat) && isNumber(i?.lon))
+    .map((i) => ({
+      pos: [i.lat, i.lon] as LatLon,
+      mgrs: mgrsAsWritten(i.mgrs),
+      type: i.type ?? '',
+      name: text(i.name),
+      category: i.category ?? '',
+      shooter: text(i.shooter),
+      shooterType: text(i.shooterType),
+      side: i.side ?? 'neutral',
+      count: isNumber(i.count) ? i.count : 1,
+      at: isNumber(i.at) ? i.at : undefined,
+      time: isNumber(i.time) ? i.time : undefined,
+      altitude: isNumber(i.altitude) ? i.altitude : undefined,
+      elevation: isNumber(i.elevation) ? i.elevation : undefined,
+      target: i.target && typeof i.target === 'object' ? i.target : undefined,
+    }))
+  const weapons: MapWeapon[] = list<NonNullable<CampaignSitac['weapons']>[number]>(block.weapons)
+    .filter((w) => isNumber(w?.id) && isNumber(w?.latitude) && isNumber(w?.longitude))
+    .map((w) => ({
+      id: w.id,
+      pos: [w.latitude, w.longitude] as LatLon,
+      type: w.type ?? '',
+      name: text(w.name),
+      category: w.category ?? '',
+      shooter: text(w.shooter),
+      shooterType: text(w.shooterType),
+      side: w.side ?? 'neutral',
+      count: isNumber(w.count) ? w.count : 1,
+      altitude: isNumber(w.altitude) ? w.altitude : undefined,
+      heading: isNumber(w.heading) ? w.heading : undefined,
+      speed: isNumber(w.speed) ? w.speed : undefined,
+    }))
+
   // Supply per side, the players' side first; an empty Lua table comes as `[]`, so only an object is read
   const rawSupply = block.supply && !Array.isArray(block.supply) ? block.supply : {}
   const supply = Object.entries(rawSupply)
@@ -567,6 +640,8 @@ export function buildMapModel(sitac: CampaignSitac | null | undefined): MapModel
     units,
     aircraft,
     losses,
+    impacts,
+    weapons,
     supply,
     playerSide: own,
     updated: isNumber(block.updated) ? block.updated : undefined,
@@ -724,7 +799,7 @@ export function defaultProfile(_view?: string | null): Profile {
  * Public: no `units`, no `losses`, no `supply`, only the players' entry of `sides`. Below Maître de jeu, a side loses
  * its `priority_base` (VMCT FEAT-CAMPAIGN-AIR-ECONOMY), as the backend does; its `air` stock goes with its side. `losses` follow the capabilities
  * of `units` (FEAT-CAMPAIGN-SITAC-LOSSES). A capability the profile lacks is ignored.
- * Below Maître de jeu, a zone loses `wake_reason` and `bans`, and keeps the `assaults` of the players' side only, as the
+ * Below Maître de jeu, the `impacts` and the weapons in flight go (VMCT FEAT-CAMPAIGN-SITAC-WEAPONS), and a zone loses `wake_reason` and `bans`, and keeps the `assaults` of the players' side only, as the
  * bot's lower views do.
  * What the players' side knows (FEAT-CAMPAIGN-SITAC-ENEMY-VISIBILITY): Public drops a zone's `intel` and `composition`
  * and a convoy's `informed` and `route`, as the bot's public view does; above it, an enemy zone keeps them with
@@ -773,6 +848,11 @@ export function applyProfile(
   else if (Array.isArray(sitac.units)) out.units = sitac.units.filter(shown)
   if (profile === 'public') delete out.losses
   else if (Array.isArray(sitac.losses)) out.losses = sitac.losses.filter(shown)
+  // the weapons in flight and their impacts are the game master's (VMCT FEAT-CAMPAIGN-SITAC-WEAPONS), as the backend
+  if (profile !== 'full') {
+    delete out.impacts
+    delete out.weapons
+  }
 
   if (sitac.sides && typeof sitac.sides === 'object' && !Array.isArray(sitac.sides))
     out.sides = Object.fromEntries(

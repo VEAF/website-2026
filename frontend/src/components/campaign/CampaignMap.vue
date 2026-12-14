@@ -35,6 +35,7 @@ import {
 } from '@/utils/mapTools'
 import { LOSS_WINDOWS, readPrefs, writePrefs, type LossWindow, type Markpoint } from '@/utils/campaignPrefs'
 import { setLayerOpacity } from '@/utils/layerOpacity'
+import { followTrails } from '@/utils/campaignLive'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import type { MapRadioTarget } from '@/utils/radioShortcut'
 import { speakingPlayers, type Speaker } from '@/utils/campaignSpeaking'
@@ -209,9 +210,11 @@ const LAYERS = [
   'convoys',
   'supply',
   'losses',
+  'impacts',
   'threats',
   'units',
   'aircraft',
+  'weapons',
   'support',
   'players',
   'ejected',
@@ -477,6 +480,40 @@ function lossIcon(glyph: { fa?: string; svg?: string }, label: string): L.DivIco
     iconAnchor: [14, 14],
   })
 }
+
+// The weapons of the running mission (VMCT FEAT-CAMPAIGN-SITAC-WEAPONS), the game master's: a glyph per category, in
+// its side's colour. A missile and a rocket salvo point where they fly: the glyph's own direction is turned off first
+// (the rocket points north-east, the meteor's head south-west)
+const WEAPON_GLYPHS: Record<string, { fa: string; points: number }> = {
+  missile: { fa: 'fa-rocket', points: 45 },
+  rocket: { fa: 'fa-meteor', points: 225 },
+  bomb: { fa: 'fa-bomb', points: 0 },
+}
+
+function weaponIcon(category: string, color: string, heading?: number, count = 1): L.DivIcon {
+  const glyph = WEAPON_GLYPHS[category] ?? WEAPON_GLYPHS.missile
+  const turn = heading == null || category === 'bomb' ? 0 : heading - glyph.points
+  const text = count > 1 ? `<span class="campaign-label">×${count}</span>` : ''
+  return L.divIcon({
+    className: 'campaign-icon',
+    html: `<i data-weapon="${escapeHtml(category)}" class="fa-solid ${glyph.fa}" style="color:${color};font-size:12px;transform:rotate(${turn}deg);display:inline-block"></i>${text}`,
+    iconSize: [18, 18],
+    iconAnchor: [9, 9],
+  })
+}
+
+/** Where a weapon ended: a burst in the shooter's colour, in a pane under the living units' markers. */
+function impactIcon(category: string, color: string): L.DivIcon {
+  return L.divIcon({
+    className: 'campaign-icon',
+    html: `<i data-impact="${escapeHtml(category)}" class="fa-solid fa-burst" style="color:${color};font-size:13px;opacity:0.85"></i>`,
+    iconSize: [18, 18],
+    iconAnchor: [9, 9],
+  })
+}
+
+// Each weapon in flight's last positions, kept from one live read to the next (`followTrails`)
+let weaponTrails = new Map<number, LatLon[]>()
 
 /** « il y a 12 min », as the freshness widget says it; empty when the age is unknown. */
 function agoText(seconds: number | null): string {
@@ -879,6 +916,31 @@ function drawLayers() {
       .addTo(groups.losses)
   })
 
+  model.impacts.forEach((i) => {
+    const what = i.name || i.type || t(`weapon.${i.category}`, {}, i.category)
+    const age = lossAgeOf(i, model.updated, sinceSave, nowSeconds)
+    const shooter = i.shooter ? t('weaponShooter', { by: i.shooterType ? `${i.shooter} (${i.shooterType})` : i.shooter }) : ''
+    const hit = i.target?.type
+      ? t('impactHit', { target: i.target.player ? `${i.target.type} (${i.target.player})` : i.target.type })
+      : ''
+    const kind = i.count > 1 ? t('weaponSalvo', { n: i.count }) : t(`weapon.${i.category}`, {}, i.category)
+    L.marker(i.pos, { icon: impactIcon(i.category, sideColor(i.side)), pane: 'campaignImpactsPane' })
+      .bindTooltip([what, hit].filter(Boolean).map(escapeHtml).join(' — '))
+      .on('click', () =>
+        select(
+          what,
+          [t(`side.${i.side}`, {}, i.side), kind, shooter, hit, agoText(age)].filter(Boolean).join(' · '),
+          i.pos[0],
+          i.pos[1],
+          i.mgrs,
+          null,
+          [],
+          { kind: 'elevation', meters: i.elevation },
+        ),
+      )
+      .addTo(groups.impacts)
+  })
+
   // the radar's filters (FEAT-CAMPAIGN-SITAC-CONTROLLER) fade or hide the ground units too, while it is on
   const scopeOn = scope.on.value
   model.units.forEach((u) => {
@@ -970,6 +1032,37 @@ function drawLayers() {
         ),
       )
       .addTo(groups.aircraft)
+  })
+
+  // the weapons in flight (live only), each with a short trail of its last positions
+  weaponTrails = followTrails(weaponTrails, props.sitac?.weapons ?? [])
+  model.weapons.forEach((w) => {
+    const color = sideColor(w.side)
+    const trail = weaponTrails.get(w.id) ?? []
+    if (trail.length >= 2)
+      L.polyline(trail, { color, weight: 2, opacity: 0.7, interactive: false, className: 'campaign-weapon-trail' }).addTo(
+        groups.weapons,
+      )
+    const what = w.name || w.type || t(`weapon.${w.category}`, {}, w.category)
+    const kind = w.count > 1 ? t('weaponSalvo', { n: w.count }) : t(`weapon.${w.category}`, {}, w.category)
+    const shooter = w.shooter ? t('weaponShooter', { by: w.shooterType ? `${w.shooter} (${w.shooterType})` : w.shooter }) : ''
+    const ft = w.altitude == null ? '' : t('aircraftAltitude', { ft: Math.round((w.altitude * 3.28084) / 100) * 100 })
+    const kt = w.speed == null ? '' : t('aircraftSpeed', { kt: Math.round(w.speed * 1.943844) })
+    L.marker(w.pos, { icon: weaponIcon(w.category, color, w.heading, w.count) })
+      .bindTooltip([`<b>${escapeHtml(what)}</b>`, escapeHtml(shooter)].filter(Boolean).join('<br>'))
+      .on('click', () =>
+        select(
+          what,
+          [t(`side.${w.side}`, {}, w.side), kind, shooter, [ft, kt].filter(Boolean).join(' · ')].filter(Boolean).join(' · '),
+          w.pos[0],
+          w.pos[1],
+          null,
+          null,
+          [],
+          { kind: 'altitude', meters: w.altitude },
+        ),
+      )
+      .addTo(groups.weapons)
   })
 
   model.support.forEach((s) => {
@@ -1284,6 +1377,8 @@ onMounted(() => {
   map.createPane('frontPane').style.zIndex = '450'
   // the wrecks, under the markers' pane (600): a living unit is always drawn above a wreck
   map.createPane('campaignLossesPane').style.zIndex = '590'
+  // the impacts, above the wrecks and under the living units
+  map.createPane('campaignImpactsPane').style.zIndex = '595'
   groups = Object.fromEntries(LAYERS.map((name) => [name, L.layerGroup()]))
   map.on('overlayremove', (e: L.LayersControlEvent) => {
     if (e.layer === airfieldsGroup) {

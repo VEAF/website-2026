@@ -14,6 +14,9 @@ SIDE_KEYED = ("sides", "supply")
 # What a side's entry of `sides` keeps for the game master alone: the base it concentrates its defence on when short of
 # aircraft (VMCT FEAT-CAMPAIGN-AIR-ECONOMY); its air stock, `air`, goes with its side like `resources`
 GAMEMASTER_SIDE_KEYS = ("priority_base",)
+# What the block keeps for the game master alone: where the weapons of the running mission ended
+# (VMCT FEAT-CAMPAIGN-SITAC-WEAPONS); a shot shown to a pilot would give away what he cannot see
+GAMEMASTER_KEYS = ("impacts",)
 PLAYER_SIDES = ("blue", "red")
 DEFAULT_PLAYER_SIDE = "blue"
 
@@ -94,6 +97,7 @@ def restrict_sitac(sitac: dict, view: str) -> dict:
 
     `full` keeps everything; `advanced` keeps `units`, `losses`, the players' `supply` and the campaign menu `shop`;
     anything else (the public view, or an unknown name) drops `units`, `losses`, `supply` and `shop` altogether;
+    below `full`, the `impacts` go too (`GAMEMASTER_KEYS`);
     below `full`, `sides` keeps only the players' side, without its `priority_base`, and a zone loses `wake_reason` (why the dormancy keeps it awake: the game master's information), its `bans`,
     and the `assaults` of the other side.
     """
@@ -102,7 +106,9 @@ def restrict_sitac(sitac: dict, view: str) -> dict:
     # the players' campaign menu (`shop`) is offered from the advanced pilot up, like what it acts on
     advanced_only = ("units", "losses", "supply", "shop")
     own = player_side(sitac)
-    out = {k: v for k, v in sitac.items() if k not in advanced_only or view == "advanced"}
+    out = {
+        k: v for k, v in sitac.items() if (k not in advanced_only or view == "advanced") and k not in GAMEMASTER_KEYS
+    }
     for key in SIDE_KEYED:
         value = out.get(key)
         if isinstance(value, dict):

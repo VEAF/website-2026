@@ -283,3 +283,32 @@ async def test_the_sitac_route_still_answers_for_a_key(client: AsyncClient, bot)
     # THEN
     assert resp.status_code == 200
     assert bot.requests[-1] == ("GET", "/serverapi/campaign/sitac", {"key": KEY, "view": "public"})
+
+
+WEAPON = {"id": 1, "type": "AGM_88", "category": "missile", "side": "blue", "latitude": 36.5, "longitude": 37.0}
+
+
+async def test_the_game_master_reads_the_weapons_in_flight(client: AsyncClient, db_session: AsyncSession, bot):
+    # GIVEN the missiles, bombs and rocket salvos in flight (VMCT FEAT-CAMPAIGN-SITAC-WEAPONS)
+    user = await _user(db_session, "ROLE_USER,ROLE_CAMPAIGN_GAMEMASTER")
+    bot.answers[("GET", "/serverapi/campaign/live")] = (200, {**LIVE, "view": "full", "weapons": [WEAPON]})
+
+    # WHEN
+    resp = await client.get(f"/api/dcsbot/campaigns/{KEY}/live", headers=_auth(user))
+
+    # THEN
+    assert resp.status_code == 200
+    assert resp.json()["weapons"] == [WEAPON]
+
+
+async def test_the_controller_never_reads_a_weapon_in_flight(client: AsyncClient, db_session: AsyncSession, bot):
+    # GIVEN a bot that, wrongly, put weapons in the advanced cut
+    user = await _user(db_session, "ROLE_USER,ROLE_CAMPAIGN_CONTROLLER")
+    bot.answers[("GET", "/serverapi/campaign/live")] = (200, {**LIVE, "view": "advanced", "weapons": [WEAPON]})
+
+    # WHEN
+    resp = await client.get(f"/api/dcsbot/campaigns/{KEY}/live", headers=_auth(user))
+
+    # THEN: the game master's only, whatever the bot answered
+    assert resp.status_code == 200
+    assert resp.json()["weapons"] == []
