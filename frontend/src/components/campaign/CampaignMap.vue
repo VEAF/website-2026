@@ -34,6 +34,7 @@ import {
   type DistanceUnit,
 } from '@/utils/mapTools'
 import { LOSS_WINDOWS, readPrefs, writePrefs, type LossWindow, type Markpoint } from '@/utils/campaignPrefs'
+import { setLayerOpacity } from '@/utils/layerOpacity'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import type { MapRadioTarget } from '@/utils/radioShortcut'
 import { speakingPlayers, type Speaker } from '@/utils/campaignSpeaking'
@@ -110,16 +111,35 @@ const scope = useCampaignScope()
 const campaignControl = useCampaignControl()
 let control: L.Control.Layers | null = null
 // The layer control, whose boxes tell the password managers to keep away (`data-1p-ignore`), as every field of the
-// workspace does: Leaflet builds them again at each draw, every second in real time
+// workspace does: Leaflet builds them again at each draw, every second in real time. Each data layer's line ends
+// with its opacity slider.
+interface ControlItem {
+  layer: L.Layer
+  name: string
+  overlay?: boolean
+}
 const QuietLayers = L.Control.Layers.extend({
-  _addItem(this: L.Control.Layers, obj: unknown): HTMLElement {
-    const proto = L.Control.Layers.prototype as unknown as { _addItem(o: unknown): HTMLElement }
+  _addItem(this: L.Control.Layers, obj: ControlItem): HTMLElement {
+    const proto = L.Control.Layers.prototype as unknown as { _addItem(o: ControlItem): HTMLElement }
     const label = proto._addItem.call(this, obj)
-    label.querySelectorAll('input').forEach((input) => {
+    // the slider sits beside the <label>, not in it: a click on it can never tick the layer's box
+    const key = obj.overlay ? overlayKey(obj.layer) : null
+    const line = key ? document.createElement('div') : label
+    if (key) {
+      line.className = 'campaign-layer-row'
+      label.replaceWith(line)
+      line.append(label, opacitySlider(key, obj.name))
+    }
+    line.querySelectorAll('input').forEach((input) => {
       input.setAttribute('autocomplete', 'off')
       input.setAttribute('data-1p-ignore', '')
     })
     return label
+  },
+  // Leaflet folds the control as the mouse leaves it: not while a slider is held, the drag would stop half-way
+  collapse(this: L.Control.Layers & { _sliding?: boolean }) {
+    if (this._sliding) return this
+    return (L.Control.Layers.prototype as unknown as { collapse(): L.Control.Layers }).collapse.call(this)
   },
 }) as unknown as new (
   bases: L.Control.LayersObject,
@@ -199,6 +219,79 @@ const LAYERS = [
   'bullseye',
   'controlZones',
 ]
+
+// The opacity of each data layer, by its key (FEAT-CAMPAIGN-LAYER-OPACITY): 1 unless its slider moved, kept with the
+// other map preferences. Every shape a layer receives takes it as it reaches the map (`layeradd`), so a redraw, the
+// real time and a layer offered late keep the chosen opacity.
+const opacities: Record<string, number> = { ...(readPrefs().opacity ?? {}) }
+const opacityOf = (key: string) => opacities[key] ?? 1
+
+/** The key of an overlay of the control (what the preferences remember), or null for any other layer. */
+function overlayKey(layer: L.Layer): string | null {
+  if (layer === airfieldsGroup) return 'airfields'
+  if (layer === airspacesGroup) return 'airspaces'
+  return LAYERS.find((name) => groups[name] === layer) ?? null
+}
+
+function overlayOf(key: string): L.LayerGroup | undefined {
+  if (key === 'airfields') return airfieldsGroup
+  if (key === 'airspaces') return airspacesGroup
+  return groups[key]
+}
+
+/** The key of the overlay a shape or marker was drawn into, or null when it belongs to none (the tools, a popup). */
+function ownerKey(layer: L.Layer): string | null {
+  if (airfieldsGroup.hasLayer(layer)) return 'airfields'
+  if (airspacesGroup.hasLayer(layer)) return 'airspaces'
+  return LAYERS.find((name) => groups[name]?.hasLayer(layer)) ?? null
+}
+
+/** The slider at the end of a layer's line: 10 to 100 %, applied as it moves, remembered when let go. */
+function opacitySlider(key: string, name: string): HTMLElement {
+  const wrap = document.createElement('span')
+  wrap.className = 'campaign-layer-opacity'
+  const input = document.createElement('input')
+  input.type = 'range'
+  input.min = '10'
+  input.max = '100'
+  input.step = '5'
+  input.value = String(Math.round(opacityOf(key) * 100))
+  input.dataset.testid = `opacity-${key}`
+  input.setAttribute('aria-label', t('layerOpacity', { layer: name }))
+  const describe = () => {
+    input.setAttribute('aria-valuetext', t('layerOpacityPercent', { value: input.value }))
+    input.title = t('layerOpacityValue', { value: input.value })
+  }
+  describe()
+  input.addEventListener('input', () => {
+    opacities[key] = Number(input.value) / 100
+    const group = overlayOf(key)
+    if (group) setLayerOpacity(group, opacityOf(key))
+    describe()
+  })
+  input.addEventListener('change', () => writePrefs({ opacity: { ...opacities } }))
+  // held, the slider keeps the control open (`collapse` above); let go outside it, the control folds as usual
+  input.addEventListener('pointerdown', () => {
+    const held = control as (L.Control.Layers & { _sliding?: boolean }) | null
+    if (!held) return
+    held._sliding = true
+    const done = new AbortController()
+    const release = (e: PointerEvent) => {
+      done.abort()
+      held._sliding = false
+      const box = held.getContainer()?.getBoundingClientRect()
+      const inside = box && e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom
+      if (!inside) held.collapse()
+    }
+    window.addEventListener('pointerup', release, { signal: done.signal })
+    window.addEventListener('pointercancel', release, { signal: done.signal })
+  })
+  // a click, a drag or the wheel on the slider must not reach the map (pan, zoom)
+  L.DomEvent.disableClickPropagation(wrap)
+  L.DomEvent.disableScrollPropagation(wrap)
+  wrap.appendChild(input)
+  return wrap
+}
 
 // The unit or zone whose coordinates the panel shows (click on its marker); DCS's own lat, lon and mgrs
 interface Selection {
@@ -1228,6 +1321,10 @@ onMounted(() => {
     hidden.delete(name)
     writePrefs({ hidden: [...hidden] })
   })
+  map.on('layeradd', (e: L.LayerEvent) => {
+    const key = ownerKey(e.layer)
+    if (key) setLayerOpacity(e.layer, opacityOf(key))
+  })
   map.on('baselayerchange', (e: L.LayersControlEvent) => {
     const key = Object.keys(baseLayers).find((k) => baseLayers[k] === e.layer)
     if (key && !closing) writePrefs({ base: key })
@@ -1426,6 +1523,23 @@ onBeforeUnmount(() => {
   display: inline-block;
   vertical-align: -0.125em;
   filter: drop-shadow(0 0 1.5px #000) drop-shadow(0 0 1.5px #000);
+}
+/* the layer control's line of a data layer: its box and name, then its opacity slider */
+.campaign-layer-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.campaign-layer-row > label {
+  flex: 1;
+}
+.campaign-layer-opacity {
+  display: inline-flex;
+}
+.campaign-layer-opacity input {
+  width: 4.5rem;
+  height: 1rem;
+  cursor: pointer;
 }
 /* beats Leaflet's `.leaflet-grab` (the hand) on the container */
 .campaign-legend-asleep {

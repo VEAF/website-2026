@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   LOSS_WINDOWS,
+  MIN_LAYER_OPACITY,
   MARKPOINTS_KEY,
   PREFS_KEY,
   readMarkpoints,
@@ -167,5 +168,42 @@ describe('markpoints (one key, by campaign)', () => {
       { lat: 36, lon: 37, label: 'site', source: 'site' },
       { lat: 36, lon: 37, label: 'other' },
     ])
+  })
+})
+
+describe('layer opacity preference', () => {
+  beforeEach(() => store.clear())
+
+  it('loads preferences saved before the field existed, with no opacity', () => {
+    // GIVEN preferences written by an older version of the map
+    store.set(PREFS_KEY, JSON.stringify({ base: 'topo', hidden: ['units'], airfields: true }))
+    // WHEN they are read
+    const prefs = readPrefs()
+    // THEN everything else is there and no layer has an opacity
+    expect(prefs).toEqual({ base: 'topo', hidden: ['units'], airfields: true })
+    expect(prefs.opacity).toBeUndefined()
+  })
+
+  it('reads back the opacity of each layer, by its key', () => {
+    // GIVEN two layers made lighter
+    writePrefs({ opacity: { zones: 0.4, airspaces: 0.65 } })
+    // WHEN another preference is written after
+    writePrefs({ base: 'streets' })
+    // THEN the opacities are kept beside it
+    expect(readPrefs()).toEqual({ base: 'streets', opacity: { zones: 0.4, airspaces: 0.65 } })
+  })
+
+  it('keeps every opacity between the minimum and 1, and drops what is not a number', () => {
+    // GIVEN a stored value hand-edited or corrupted
+    store.set(PREFS_KEY, JSON.stringify({ opacity: { zones: 0, front: 7, units: 'half', bullseye: null, support: 0.5 } }))
+    // WHEN it is read
+    const { opacity } = readPrefs()
+    // THEN out-of-range values are clamped and the others dropped
+    expect(opacity).toEqual({ zones: MIN_LAYER_OPACITY, front: 1, support: 0.5 })
+  })
+
+  it('ignores an opacity field of the wrong shape', () => {
+    store.set(PREFS_KEY, JSON.stringify({ base: 'topo', opacity: [0.5] }))
+    expect(readPrefs()).toEqual({ base: 'topo' })
   })
 })

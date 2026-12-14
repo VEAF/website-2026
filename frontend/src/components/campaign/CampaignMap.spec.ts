@@ -1103,3 +1103,144 @@ describe('CampaignMap airspaces', () => {
     wrapper.unmount()
   })
 })
+
+describe('CampaignMap layer opacity (FEAT-CAMPAIGN-LAYER-OPACITY)', () => {
+  const SITAC_FRONT = {
+    zones: [{ name: 'Minakh', lat: 36.5, lon: 36.9 }],
+    front: [[[36.4, 36.7], [36.4, 37.1]]],
+    units: [{ side: 'blue', kind: 'convoy', type: 'M-939', group: 'G', lat: 36.1, lon: 36.2 }],
+  }
+  const mountMap = () =>
+    mount(CampaignMap, { props: { sitac: SITAC_FRONT as unknown as CampaignSitac }, attachTo: document.body })
+  const slider = (w: ReturnType<typeof mount>, key: string) => w.find(`input[data-testid="opacity-${key}"]`)
+  // the front line is drawn at 0.85 in its own pane
+  const frontOpacity = (w: ReturnType<typeof mount>) =>
+    Number(w.find('.leaflet-front-pane path').attributes('stroke-opacity'))
+  // the opacity of every marker on the map: the zone's, and the unit's
+  const markerOpacities = (w: ReturnType<typeof mount>) =>
+    w.findAll('.leaflet-marker-pane .leaflet-marker-icon').map((m) => Number((m.element as HTMLElement).style.opacity || '1'))
+
+  beforeEach(() => store.clear())
+
+  it('offers a labelled slider on each data layer, none on the base maps', () => {
+    const wrapper = mountMap()
+    const front = slider(wrapper, 'front')
+    expect(front.exists()).toBe(true)
+    expect(front.attributes('aria-label')).toBe('Opacité de la couche Ligne de front')
+    expect((front.element as HTMLInputElement).value).toBe('100')
+    expect(front.attributes('min')).toBe('10')
+    expect(wrapper.findAll('.leaflet-control-layers-base input[type="range"]')).toHaveLength(0)
+    wrapper.unmount()
+  })
+
+  it('changes the rendered opacity as the slider moves, in proportion to the shape\'s own, and keeps it across a redraw', async () => {
+    // GIVEN a map with its front line at its own opacity
+    const wrapper = mountMap()
+    expect(frontOpacity(wrapper)).toBeCloseTo(0.85)
+
+    // WHEN the front's slider goes to 40 %
+    const front = slider(wrapper, 'front')
+    ;(front.element as HTMLInputElement).value = '40'
+    await front.trigger('input')
+
+    // THEN the line shows 0.85 × 0.4, and the units are untouched
+    expect(frontOpacity(wrapper)).toBeCloseTo(0.34)
+    expect(markerOpacities(wrapper).every((o) => o === 1)).toBe(true)
+
+    // WHEN the data refreshes (every shape drawn again)
+    await wrapper.setProps({ sitac: { ...SITAC_FRONT } as unknown as CampaignSitac })
+
+    // THEN the new line keeps the chosen opacity
+    expect(frontOpacity(wrapper)).toBeCloseTo(0.34)
+    wrapper.unmount()
+  })
+
+  it('fades the markers of a layer, and the box of the layer stays ticked', async () => {
+    const wrapper = mountMap()
+    const units = slider(wrapper, 'units')
+    ;(units.element as HTMLInputElement).value = '50'
+    await units.trigger('input')
+    await units.trigger('click')
+
+    // one marker (the unit) at half, the zone's untouched
+    expect(markerOpacities(wrapper).sort()).toEqual([0.5, 1])
+    const box = units.element.closest('.campaign-layer-row')!.querySelector('input[type="checkbox"]') as HTMLInputElement
+    expect(box.checked).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('keeps the control open while a slider is held, and folds it when the slider is let go outside', async () => {
+    // GIVEN the control opened by the mouse
+    const wrapper = mountMap()
+    const box = wrapper.find('.leaflet-control-layers')
+    const expanded = () => box.classes().includes('leaflet-control-layers-expanded')
+    await wrapper.find('.leaflet-control-layers-toggle').trigger('click')
+    expect(expanded()).toBe(true)
+    // the mouse leaving the control, as Leaflet hears it whichever event the browser sends
+    const leave = () => {
+      box.element.dispatchEvent(new MouseEvent('mouseleave', { relatedTarget: document.body }))
+      box.element.dispatchEvent(new MouseEvent('mouseout', { relatedTarget: document.body, bubbles: true }))
+    }
+
+    // WHEN a slider is held and the mouse leaves the control
+    await slider(wrapper, 'front').trigger('pointerdown')
+    leave()
+
+    // THEN the control stays open; let go outside it, it folds
+    expect(expanded()).toBe(true)
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: -100, clientY: -100 }))
+    expect(expanded()).toBe(false)
+
+    // and with no slider held, the mouse leaving folds it as before
+    await wrapper.find('.leaflet-control-layers-toggle').trigger('click')
+    leave()
+    expect(expanded()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('remembers the opacity when the slider is let go, and the next map opens with it', async () => {
+    // GIVEN the front's slider moved and let go
+    const first = mountMap()
+    const front = slider(first, 'front')
+    ;(front.element as HTMLInputElement).value = '60'
+    await front.trigger('input')
+    await front.trigger('change')
+    first.unmount()
+    expect(readPrefs().opacity).toEqual({ front: 0.6 })
+
+    // WHEN the page opens again
+    const second = mountMap()
+
+    // THEN the slider and the line come back at 60 %
+    expect((slider(second, 'front').element as HTMLInputElement).value).toBe('60')
+    expect(frontOpacity(second)).toBeCloseTo(0.51)
+    second.unmount()
+  })
+
+  it('opens with preferences saved before the opacity existed', () => {
+    store.set(PREFS_KEY, JSON.stringify({ base: 'topo', hidden: [] }))
+    const wrapper = mountMap()
+    expect((slider(wrapper, 'front').element as HTMLInputElement).value).toBe('100')
+    expect(frontOpacity(wrapper)).toBeCloseTo(0.85)
+    wrapper.unmount()
+  })
+
+  it('gives a layer offered late (the airspaces) the remembered opacity', async () => {
+    // GIVEN the airspaces remembered on and at 30 %
+    writePrefs({ airspaces: true, opacity: { airspaces: 0.3 } })
+    vi.mocked(fetch).mockResolvedValueOnce({ ok: true, json: async () => AIRSPACES } as Response)
+    clearAirspaceCache()
+
+    // WHEN the map opens on a theatre whose file arrives after the first draw
+    const sitac = { ...SITAC_FRONT, theatre: 'Caucasus' } as unknown as CampaignSitac
+    const wrapper = mount(CampaignMap, { props: { sitac }, attachTo: document.body })
+    await flushPromises()
+
+    // THEN its slider and its shapes are at 30 % of their own opacity
+    expect((slider(wrapper, 'airspaces').element as HTMLInputElement).value).toBe('30')
+    const paths = wrapper.findAll('.campaign-airspace')
+    expect(paths.length).toBeGreaterThan(0)
+    expect(Number(paths[0].attributes('stroke-opacity'))).toBeLessThan(0.4)
+    wrapper.unmount()
+  })
+})
