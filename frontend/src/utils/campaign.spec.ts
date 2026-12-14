@@ -886,3 +886,47 @@ describe('formatHeight (VMCT FEAT-CAMPAIGN-SITAC-ELEVATION)', () => {
     expect(formatHeight(-27.6)).toBe('-91 ft (-28 m)')
   })
 })
+
+
+describe('weapons in flight and impacts (VMCT FEAT-CAMPAIGN-SITAC-WEAPONS)', () => {
+  const impact = {
+    lat: 36.43, lon: 37.05, mgrs: '37S BV 12345 67890', altitude: 312, elevation: 310, at: 4805, time: 1765648795,
+    firedAt: 4771, type: 'AGM_88', name: 'AGM-88C HARM', category: 'missile', shooter: 'Zip', shooterType: 'F-16C_50',
+    side: 'blue', count: 1, target: { type: 'Kub 1S91 str', side: 'red' },
+  }
+  const weapon = {
+    id: 7, type: 'S_8KOM', category: 'rocket', shooter: 'Hind 1', shooterType: 'Mi-24P', side: 'red', count: 19,
+    latitude: 36.5, longitude: 37, altitude: 900, heading: 270, speed: 600,
+  }
+  const block = { zones: [], impacts: [impact, { lat: 'x' }], weapons: [weapon, { id: 8 }] } as unknown as CampaignSitac
+
+  it('reads the impacts and the weapons, each with a place', () => {
+    const model = buildMapModel(block)
+    expect(model.impacts).toHaveLength(1)
+    expect(model.impacts[0]).toMatchObject({
+      pos: [36.43, 37.05], type: 'AGM_88', name: 'AGM-88C HARM', category: 'missile', shooter: 'Zip', side: 'blue',
+      count: 1, at: 4805, time: 1765648795, elevation: 310, altitude: 312, target: { type: 'Kub 1S91 str', side: 'red' },
+    })
+    expect(model.weapons).toEqual([
+      expect.objectContaining({ id: 7, pos: [36.5, 37], category: 'rocket', count: 19, heading: 270, side: 'red' }),
+    ])
+  })
+
+  it('has none in a block without them', () => {
+    const model = buildMapModel({ zones: [] } as unknown as CampaignSitac)
+    expect(model.impacts).toEqual([])
+    expect(model.weapons).toEqual([])
+  })
+
+  it.each(['public', 'advanced'] as const)('keeps them out of the %s profile, as the backend does', (profile) => {
+    const out = applyProfile(block, profile, new Set())
+    expect(out.impacts).toBeUndefined()
+    expect(out.weapons).toBeUndefined()
+  })
+
+  it('keeps them in the game master profile', () => {
+    const out = applyProfile(block, 'full', new Set())
+    expect(out.impacts).toBe(block.impacts)
+    expect(out.weapons).toBe(block.weapons)
+  })
+})

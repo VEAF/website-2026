@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isLiveFresh, mergeLive } from '@/utils/campaignLive'
+import { followTrails, isLiveFresh, mergeLive, TRAIL_POINTS } from '@/utils/campaignLive'
 import type { CampaignLive, CampaignSitac } from '@/types/campaign'
 
 const SITAC: CampaignSitac = {
@@ -82,5 +82,44 @@ describe('isLiveFresh', () => {
     expect(isLiveFresh(live())).toBe(true)
     expect(isLiveFresh(live({ players_age_seconds: null }))).toBe(true)
     expect(isLiveFresh(live({ players_age_seconds: null, units_age_seconds: null }))).toBe(false)
+  })
+})
+
+
+// VMCT FEAT-CAMPAIGN-SITAC-WEAPONS: the missiles, bombs and rocket salvos in flight, the game master's
+describe('the weapons in flight', () => {
+  const weapon = (id: number, latitude = 36.5) => ({
+    id, type: 'AGM_88', name: 'AGM-88C HARM', category: 'missile', side: 'blue', latitude, longitude: 37,
+  })
+  const live = (weapons: unknown, playersAge: number | null = 0.4) =>
+    ({
+      key: 'k', lease_seconds_left: 50, players: [], players_age_seconds: playersAge, units: [],
+      units_age_seconds: null, units_pass: null, refresh: { seq: 0, age_seconds: null, captures: [] }, weapons,
+    }) as unknown as CampaignLive
+
+  it('go on the block with the fresh players', () => {
+    expect(mergeLive(SITAC, live([weapon(1)])).weapons).toEqual([weapon(1)])
+  })
+
+  it('are none without a fresh table, or from a bot that does not send them', () => {
+    expect(mergeLive(SITAC, live([weapon(1)], null)).weapons).toBeUndefined()
+    expect(mergeLive(SITAC, live(undefined)).weapons).toBeUndefined()
+    expect(mergeLive(SITAC, null).weapons).toBeUndefined()
+  })
+
+  it('leave a trail of their last positions, forgotten once gone', () => {
+    let trails = followTrails(new Map(), [weapon(1, 36.5), weapon(2, 36.0)])
+    trails = followTrails(trails, [weapon(1, 36.6), weapon(2, 36.0)]) // the second one has not moved
+    expect(trails.get(1)).toEqual([[36.5, 37], [36.6, 37]])
+    expect(trails.get(2)).toEqual([[36.0, 37]])
+    trails = followTrails(trails, [weapon(2, 36.1)])
+    expect(trails.has(1)).toBe(false)
+  })
+
+  it('keep a short trail', () => {
+    let trails = new Map<number, [number, number][]>()
+    for (let i = 0; i < TRAIL_POINTS + 4; i++) trails = followTrails(trails, [weapon(1, 36 + i / 10)])
+    expect(trails.get(1)).toHaveLength(TRAIL_POINTS)
+    expect(trails.get(1)!.at(-1)).toEqual([36 + (TRAIL_POINTS + 3) / 10, 37])
   })
 })

@@ -227,6 +227,42 @@ export interface CampaignLoss extends CampaignUnit {
   by?: string
 }
 
+// VMCT FEAT-CAMPAIGN-SITAC-WEAPONS: a missile, a bomb or a rocket salvo (`count` its rockets), the game master's only.
+// `shooter` the player's name, else the unit's; `side` the shooter's
+export interface CampaignWeaponShot {
+  type?: string // DCS's type, `AGM_88`
+  name?: string // its display name, `AGM-88C HARM`
+  category?: string // `missile`, `bomb` or `rocket`
+  shooter?: string
+  shooterType?: string
+  side?: string
+  count?: number
+}
+
+// One in flight, in the live feed: `id` the same through its flight; `heading` degrees true, `speed` m/s
+export interface CampaignWeapon extends CampaignWeaponShot {
+  id: number
+  latitude: number
+  longitude: number
+  altitude?: number
+  heading?: number
+  speed?: number
+}
+
+// Where one ended in the running mission (`impacts` of the block): `at` and `firedAt` in simulation time (as
+// `updated`), `time` the real time; `target` what it hit when DCS said so
+export interface CampaignImpact extends CampaignWeaponShot {
+  lat: number
+  lon: number
+  mgrs?: string
+  altitude?: number
+  elevation?: number
+  at?: number
+  time?: number
+  firedAt?: number
+  target?: { type?: string; side?: string; player?: string }
+}
+
 // A zone no source reaches comes as `{ zone, cut_off: true }`, with no source, kind or delay
 export interface CampaignSupplyRoute {
   zone?: string
@@ -284,6 +320,9 @@ export interface CampaignSitac {
   sides?: Record<string, CampaignSideValues>
   units?: CampaignUnit[]
   losses?: CampaignLoss[]
+  impacts?: CampaignImpact[] // the game master's view only (VMCT FEAT-CAMPAIGN-SITAC-WEAPONS)
+  // the weapons in flight: never in a save, only put here from the live feed (`mergeLive`)
+  weapons?: CampaignWeapon[]
   supply?: Record<string, CampaignSideSupply>
   players?: CampaignPlayer[]
   playerStats?: Record<string, Record<string, number>>
@@ -334,6 +373,8 @@ export interface CampaignLive {
   players_age_seconds: number | null
   // the enemy AI aircraft in flight (same shape as a `units` entry of `kind = 'aircraft'`), served with the players
   aircraft?: (CampaignUnit & { name?: string })[]
+  // the missiles, bombs and rocket salvos in flight, served with the players: the game master's only
+  weapons?: CampaignWeapon[]
   units: (CampaignUnit & { name?: string })[]
   units_age_seconds: number | null
   units_pass: number | null

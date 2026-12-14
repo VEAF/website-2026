@@ -1245,3 +1245,71 @@ describe('CampaignMap layer opacity (FEAT-CAMPAIGN-LAYER-OPACITY)', () => {
     wrapper.unmount()
   })
 })
+
+
+// VMCT FEAT-CAMPAIGN-SITAC-WEAPONS: the game master sees the weapons fly and where they ended
+describe('CampaignMap weapons and impacts', () => {
+  const impact = (extra: object = {}) => ({
+    lat: 36.43, lon: 37.05, mgrs: '37S BV 12345 67890', altitude: 312, elevation: 310, at: 5280, type: 'AGM_88',
+    name: 'AGM-88C HARM', category: 'missile', shooter: 'Zip', shooterType: 'F-16C_50', side: 'blue', count: 1,
+    target: { type: 'Kub 1S91 str', side: 'red' }, ...extra,
+  })
+  const weapon = (latitude: number, extra: object = {}) => ({
+    id: 7, type: 'AGM_88', name: 'AGM-88C HARM', category: 'missile', shooter: 'Zip', shooterType: 'F-16C_50',
+    side: 'blue', count: 1, latitude, longitude: 37, altitude: 6000, heading: 90, speed: 600, ...extra,
+  })
+  const sitac = (extra: object) => ({ zones: SITAC.zones, updated: 5400, ...extra }) as unknown as CampaignSitac
+
+  it('draws each impact on its own « Impacts » layer, and says in the panel what, who and what it hit', async () => {
+    const wrapper = mount(CampaignMap, {
+      props: { sitac: sitac({ impacts: [impact(), impact({ category: 'rocket', type: 'S_8KOM', name: undefined, count: 19, target: undefined, shooter: 'Hind 1', side: 'red' })] }) },
+      attachTo: document.body,
+    })
+    const labels = wrapper.findAll('.leaflet-control-layers-overlays label').map((l) => l.text())
+    expect(labels).toContain('Impacts')
+    // it gets the layer's opacity slider like every data layer
+    expect(wrapper.find('[data-testid="opacity-impacts"]').exists()).toBe(true)
+    const marks = wrapper.findAll('[data-impact]')
+    expect(marks.map((m) => m.attributes('data-impact'))).toEqual(['missile', 'rocket'])
+    const markers = marks.map((m) => m.element.closest('.leaflet-marker-icon') as HTMLElement)
+    markers[0].dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await wrapper.vm.$nextTick()
+    let panel = wrapper.text()
+    expect(panel).toContain('AGM-88C HARM')
+    expect(panel).toContain('Zip (F-16C_50)')
+    expect(panel).toContain('a touché Kub 1S91 str')
+    expect(panel).toContain('il y a 2 min')
+    markers[1].dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await wrapper.vm.$nextTick()
+    panel = wrapper.text()
+    expect(panel).toContain('Salve de 19 roquettes')
+    expect(panel).not.toContain('a touché')
+    wrapper.unmount()
+  })
+
+  it('draws a weapon in flight by its category and side, with a trail that follows it', async () => {
+    const polyline = vi.spyOn(L, 'polyline')
+    const wrapper = mount(CampaignMap, { props: { sitac: sitac({ weapons: [weapon(36.5)] }) }, attachTo: document.body })
+    const labels = wrapper.findAll('.leaflet-control-layers-overlays label').map((l) => l.text())
+    expect(labels).toContain('Armes en vol')
+    const mark = wrapper.find('[data-weapon="missile"]')
+    expect(mark.attributes('style')).toContain('rotate(')
+    await wrapper.setProps({ sitac: sitac({ weapons: [weapon(36.6)] }) })
+    await wrapper.setProps({ sitac: sitac({ weapons: [weapon(36.7)] }) })
+    const trails = polyline.mock.calls.filter((c) => (c[1] as L.PolylineOptions)?.className === 'campaign-weapon-trail')
+    expect(trails.at(-1)![0]).toEqual([[36.5, 37], [36.6, 37], [36.7, 37]])
+    // gone from the feed: gone from the map, its trail forgotten
+    await wrapper.setProps({ sitac: sitac({ weapons: [] }) })
+    expect(wrapper.find('[data-weapon]').exists()).toBe(false)
+    polyline.mockRestore()
+    wrapper.unmount()
+  })
+
+  it('shows neither without them in the block', () => {
+    const wrapper = mount(CampaignMap, { props: { sitac: sitac({}) }, attachTo: document.body })
+    const labels = wrapper.findAll('.leaflet-control-layers-overlays label').map((l) => l.text())
+    expect(labels).not.toContain('Impacts')
+    expect(labels).not.toContain('Armes en vol')
+    wrapper.unmount()
+  })
+})
