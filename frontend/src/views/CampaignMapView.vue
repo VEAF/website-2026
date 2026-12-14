@@ -150,8 +150,8 @@ watch(
           @click="realtime.toggle"
         >
           <i :class="['fa-solid fa-tower-broadcast', realtime.on.value && !realtime.lagging.value ? 'text-red-600' : '']"></i>
-          <!-- the word only on a wide screen: the bar is full at the width of a page -->
-          <span class="hidden xl:inline">{{ t('realtime') }}</span>
+          <!-- the word only where the bar has room for it (`.bar-label`, CampaignWorkspace) -->
+          <span class="bar-label">{{ t('realtime') }}</span>
         </button>
         <RadarToggle :available="!!data.realtime && realtime.on.value" />
         <RouterLink
@@ -163,7 +163,7 @@ watch(
           data-testid="save-history-link"
         >
           <i class="fa-solid fa-clock-rotate-left"></i>
-          <span class="hidden xl:inline">{{ t('saveHistory') }}</span>
+          <span class="bar-label">{{ t('saveHistory') }}</span>
         </RouterLink>
       </template>
       <template #banners>

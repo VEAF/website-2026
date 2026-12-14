@@ -80,6 +80,32 @@ describe('CampaignWorkspace', () => {
     expect(wrapper.find('[data-testid="back-to-list"]').attributes('href')).toBe('/campaign')
   })
 
+  it('lets its top bar wrap rather than cut its controls off, and keeps room for the campaign name', async () => {
+    // GIVEN the workspace at the width of a page, where the bar is 1 248 px at most whatever the window: a game
+    // master's bar was cut after « Mai » of its profile at 1 560 px (measured 2026-12-14, 1 659 px of controls)
+    wrapper = await mountWorkspace(DATA, false)
+    const bar = wrapper.find('[data-testid="campaign-bar"]')
+
+    // THEN it wraps at every width, with no fixed height and no breakpoint that forbids it, and the workspace's
+    // `overflow-hidden` has nothing left to cut
+    expect(bar.classes()).toContain('flex-wrap')
+    expect(bar.classes().filter((c) => /nowrap|^(\w+:)?h-\d/.test(c))).toEqual([])
+    bar.findAll('div').forEach((div) => expect(div.classes().filter((c) => c.includes('nowrap') && c.includes('flex'))).toEqual([]))
+    // the campaign's name gives way before it reaches nothing
+    expect(wrapper.find('[data-testid="campaign-name"]').classes()).toContain('min-w-[8rem]')
+  })
+
+  it("shows a control's word by the bar's room, not by the window's width", async () => {
+    // GIVEN
+    wrapper = await mountWorkspace(DATA, false)
+
+    // THEN the view's word is a `.bar-label` (shown only on the whole page of a very wide screen), and no word of
+    // the bar is shown by a window breakpoint, which says nothing of the bar at the width of a page
+    expect(wrapper.find('[data-testid="view-level"] .bar-label').exists()).toBe(true)
+    const header = wrapper.find('[data-testid="campaign-bar"]').html()
+    expect(header).not.toMatch(/\b(sm|md|lg|xl|2xl):(inline|not-sr-only)\b/)
+  })
+
   it.each([
     [false, 'page', '/fullscreen', 'Agrandir', 'fa-expand', 'h-[75vh]'],
     [true, 'wide', '', 'Réduire', 'fa-compress', 'h-full'],

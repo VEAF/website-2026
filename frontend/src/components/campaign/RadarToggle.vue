@@ -35,6 +35,6 @@ onBeforeUnmount(() => {
     @click="scope.change({ radar: !scope.settings.value.radar })"
   >
     <i class="fa-solid fa-satellite-dish"></i>
-    <span class="hidden xl:inline">{{ t('scope.radar') }}</span>
+    <span class="bar-label">{{ t('scope.radar') }}</span>
   </button>
 </template>
