@@ -1,7 +1,7 @@
 // What the campaign map remembers in the browser (never on the account), read by the page and by the full-screen
 // tab alike. One `localStorage` key, one JSON value, for every campaign: the base map, the data layers switched
-// off, the tool settings (coordinate format, cruise speed, distance unit) and the language. The markpoints have a
-// key of their own, by campaign.
+// off, the opacity of each layer, the tool settings (coordinate format, cruise speed, distance unit) and the
+// language. The markpoints have a key of their own, by campaign.
 // The profile and the unticked capabilities are NOT kept: every page load starts on Public.
 // Anything unreadable gives the default.
 import { COORD_FORMATS, DISTANCE_UNITS, type CoordFormat, type DistanceUnit } from '@/utils/mapTools'
@@ -27,6 +27,16 @@ export interface MapPrefs {
   lossesSince?: LossWindow // the losses timeline's slider
   airfields?: boolean // the airfield diagrams' layer, off unless switched on (VMCT FEAT-SITAC-AIRFIELD-DIAGRAMS)
   airspaces?: boolean // the real airspaces' layer, off unless switched on (VMCT FEAT-SITAC-AIRSPACES)
+  opacity?: Record<string, number> // each data layer's opacity, by its key (not its label), from 0.1 to 1
+}
+
+// the lowest opacity the slider of a layer goes down to: a layer never vanishes by mistake (unticking it does that)
+export const MIN_LAYER_OPACITY = 0.1
+
+/** `value` as a layer opacity, between MIN_LAYER_OPACITY and 1; anything that is not a number gives undefined. */
+export function layerOpacity(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined
+  return Math.min(1, Math.max(MIN_LAYER_OPACITY, value))
 }
 
 const strings = (value: unknown): string[] | undefined =>
@@ -62,6 +72,14 @@ export function readPrefs(): MapPrefs {
   if ((LOSS_WINDOWS as readonly unknown[]).includes(raw.lossesSince)) out.lossesSince = raw.lossesSince as LossWindow
   if (typeof raw.airfields === 'boolean') out.airfields = raw.airfields
   if (typeof raw.airspaces === 'boolean') out.airspaces = raw.airspaces
+  if (isObject(raw.opacity)) {
+    const opacity: Record<string, number> = {}
+    for (const [key, value] of Object.entries(raw.opacity)) {
+      const kept = layerOpacity(value)
+      if (kept !== undefined) opacity[key] = kept
+    }
+    out.opacity = opacity
+  }
   return out
 }
 

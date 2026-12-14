@@ -34,6 +34,7 @@ import {
   type DistanceUnit,
 } from '@/utils/mapTools'
 import { LOSS_WINDOWS, readPrefs, writePrefs, type LossWindow, type Markpoint } from '@/utils/campaignPrefs'
+import { setLayerOpacity } from '@/utils/layerOpacity'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import type { MapRadioTarget } from '@/utils/radioShortcut'
 import { speakingPlayers, type Speaker } from '@/utils/campaignSpeaking'
@@ -110,11 +111,22 @@ const scope = useCampaignScope()
 const campaignControl = useCampaignControl()
 let control: L.Control.Layers | null = null
 // The layer control, whose boxes tell the password managers to keep away (`data-1p-ignore`), as every field of the
-// workspace does: Leaflet builds them again at each draw, every second in real time
+// workspace does: Leaflet builds them again at each draw, every second in real time. Each data layer's line ends
+// with its opacity slider.
+interface ControlItem {
+  layer: L.Layer
+  name: string
+  overlay?: boolean
+}
 const QuietLayers = L.Control.Layers.extend({
-  _addItem(this: L.Control.Layers, obj: unknown): HTMLElement {
-    const proto = L.Control.Layers.prototype as unknown as { _addItem(o: unknown): HTMLElement }
+  _addItem(this: L.Control.Layers, obj: ControlItem): HTMLElement {
+    const proto = L.Control.Layers.prototype as unknown as { _addItem(o: ControlItem): HTMLElement }
     const label = proto._addItem.call(this, obj)
+    const key = obj.overlay ? overlayKey(obj.layer) : null
+    if (key) {
+      label.classList.add('campaign-layer-row')
+      label.appendChild(opacitySlider(key, obj.name))
+    }
     label.querySelectorAll('input').forEach((input) => {
       input.setAttribute('autocomplete', 'off')
       input.setAttribute('data-1p-ignore', '')
@@ -199,6 +211,66 @@ const LAYERS = [
   'bullseye',
   'controlZones',
 ]
+
+// The opacity of each data layer, by its key (FEAT-CAMPAIGN-LAYER-OPACITY): 1 unless its slider moved, kept with the
+// other map preferences. Every shape a layer receives takes it as it reaches the map (`layeradd`), so a redraw, the
+// real time and a layer offered late keep the chosen opacity.
+const opacities: Record<string, number> = { ...(readPrefs().opacity ?? {}) }
+const opacityOf = (key: string) => opacities[key] ?? 1
+
+/** The key of an overlay of the control (what the preferences remember), or null for any other layer. */
+function overlayKey(layer: L.Layer): string | null {
+  if (layer === airfieldsGroup) return 'airfields'
+  if (layer === airspacesGroup) return 'airspaces'
+  return LAYERS.find((name) => groups[name] === layer) ?? null
+}
+
+function overlayOf(key: string): L.LayerGroup | undefined {
+  if (key === 'airfields') return airfieldsGroup
+  if (key === 'airspaces') return airspacesGroup
+  return groups[key]
+}
+
+/** The key of the overlay a shape or marker was drawn into, or null when it belongs to none (the tools, a popup). */
+function ownerKey(layer: L.Layer): string | null {
+  if (airfieldsGroup.hasLayer(layer)) return 'airfields'
+  if (airspacesGroup.hasLayer(layer)) return 'airspaces'
+  return LAYERS.find((name) => groups[name]?.hasLayer(layer)) ?? null
+}
+
+/** The slider at the end of a layer's line: 10 to 100 %, applied as it moves, remembered when let go. */
+function opacitySlider(key: string, name: string): HTMLElement {
+  const wrap = document.createElement('span')
+  wrap.className = 'campaign-layer-opacity'
+  const input = document.createElement('input')
+  input.type = 'range'
+  input.min = '10'
+  input.max = '100'
+  input.step = '5'
+  input.value = String(Math.round(opacityOf(key) * 100))
+  input.dataset.testid = `opacity-${key}`
+  input.setAttribute('aria-label', t('layerOpacity', { layer: name }))
+  const describe = () => {
+    input.setAttribute('aria-valuetext', t('layerOpacityPercent', { value: input.value }))
+    input.title = t('layerOpacityValue', { value: input.value })
+  }
+  describe()
+  input.addEventListener('input', () => {
+    opacities[key] = Number(input.value) / 100
+    const group = overlayOf(key)
+    if (group) setLayerOpacity(group, opacityOf(key))
+    describe()
+  })
+  input.addEventListener('change', () => writePrefs({ opacity: { ...opacities } }))
+  // the slider sits in the layer's <label>: a click beside it must not tick the box, nor reach the map (pan, zoom)
+  wrap.addEventListener('click', (e) => {
+    if (e.target !== input) e.preventDefault()
+  })
+  L.DomEvent.disableClickPropagation(wrap)
+  L.DomEvent.disableScrollPropagation(wrap)
+  wrap.appendChild(input)
+  return wrap
+}
 
 // The unit or zone whose coordinates the panel shows (click on its marker); DCS's own lat, lon and mgrs
 interface Selection {
@@ -1228,6 +1300,10 @@ onMounted(() => {
     hidden.delete(name)
     writePrefs({ hidden: [...hidden] })
   })
+  map.on('layeradd', (e: L.LayerEvent) => {
+    const key = ownerKey(e.layer)
+    if (key) setLayerOpacity(e.layer, opacityOf(key))
+  })
   map.on('baselayerchange', (e: L.LayersControlEvent) => {
     const key = Object.keys(baseLayers).find((k) => baseLayers[k] === e.layer)
     if (key && !closing) writePrefs({ base: key })
@@ -1428,6 +1504,20 @@ onBeforeUnmount(() => {
   filter: drop-shadow(0 0 1.5px #000) drop-shadow(0 0 1.5px #000);
 }
 /* beats Leaflet's `.leaflet-grab` (the hand) on the container */
+.campaign-layer-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.campaign-layer-opacity {
+  display: inline-flex;
+  margin-left: auto;
+}
+.campaign-layer-opacity input {
+  width: 4.5rem;
+  height: 1rem;
+  cursor: pointer;
+}
 .campaign-legend-asleep {
   max-width: 14rem;
   margin-top: 0.4rem;
