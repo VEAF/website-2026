@@ -27,16 +27,19 @@ export interface MapPrefs {
   lossesSince?: LossWindow // the losses timeline's slider
   airfields?: boolean // the airfield diagrams' layer, off unless switched on (VMCT FEAT-SITAC-AIRFIELD-DIAGRAMS)
   airspaces?: boolean // the real airspaces' layer, off unless switched on (VMCT FEAT-SITAC-AIRSPACES)
-  opacity?: Record<string, number> // each data layer's opacity, by its key (not its label), from 0.1 to 1
+  opacity?: Record<string, number> // each data layer's opacity factor, by its key (not its label), from 0.1 to 2
 }
 
 // the lowest opacity the slider of a layer goes down to: a layer never vanishes by mistake (unticking it does that)
 export const MIN_LAYER_OPACITY = 0.1
+// the highest: twice the layer's own opacity, to make faint fills (zones, airspaces, territory) stand out
+export const MAX_LAYER_OPACITY = 2
 
-/** `value` as a layer opacity, between MIN_LAYER_OPACITY and 1; anything that is not a number gives undefined. */
+/** `value` as a layer opacity factor, between MIN_LAYER_OPACITY and MAX_LAYER_OPACITY; anything that is not a number
+ * gives undefined. */
 export function layerOpacity(value: unknown): number | undefined {
   if (typeof value !== 'number' || !Number.isFinite(value)) return undefined
-  return Math.min(1, Math.max(MIN_LAYER_OPACITY, value))
+  return Math.min(MAX_LAYER_OPACITY, Math.max(MIN_LAYER_OPACITY, value))
 }
 
 const strings = (value: unknown): string[] | undefined =>

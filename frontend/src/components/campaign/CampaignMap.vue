@@ -246,14 +246,14 @@ function ownerKey(layer: L.Layer): string | null {
   return LAYERS.find((name) => groups[name]?.hasLayer(layer)) ?? null
 }
 
-/** The slider at the end of a layer's line: 10 to 100 %, applied as it moves, remembered when let go. */
+/** The slider at the end of a layer's line: 10 to 200 %, applied as it moves, remembered when let go. */
 function opacitySlider(key: string, name: string): HTMLElement {
   const wrap = document.createElement('span')
   wrap.className = 'campaign-layer-opacity'
   const input = document.createElement('input')
   input.type = 'range'
   input.min = '10'
-  input.max = '100'
+  input.max = '200'
   input.step = '5'
   input.value = String(Math.round(opacityOf(key) * 100))
   input.dataset.testid = `opacity-${key}`
