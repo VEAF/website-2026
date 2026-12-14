@@ -4,7 +4,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import L from 'leaflet'
 import CampaignMap from '@/components/campaign/CampaignMap.vue'
 import type { CampaignSitac } from '@/types/campaign'
-import { PREFS_KEY, readPrefs } from '@/utils/campaignPrefs'
+import { PREFS_KEY, readPrefs, writePrefs } from '@/utils/campaignPrefs'
 import { clearAirfieldCache } from '@/utils/airfields'
 import { BATUMI } from '@/utils/fixtures/airfields'
 
@@ -988,5 +988,23 @@ describe('CampaignMap airfield diagrams', () => {
     expect(text).toContain('TACAN : 16X')
     expect(text).toContain('ILS 13 : 110.30 MHz, ILU, axe 131° vrai')
     wrapper.unmount()
+  })
+
+  it("gives back the airfield's own label when the zones layer is hidden", async () => {
+    // happy-dom lays nothing out: give the map a size, or its view is a single point
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800)
+    const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600)
+    writePrefs({ airfields: true })
+    const wrapper = await mountWith(BATUMI_ZONE)
+    ;(wrapper.vm as unknown as { focus: (pos: [number, number], minZoom: number) => void }).focus([BATUMI.lat, BATUMI.lon], 12)
+    const labels = () => wrapper.element.querySelectorAll('.campaign-airfield-label').length
+    expect(labels()).toBe(0)
+    await row(wrapper, 'Zones')!.trigger('click')
+    expect(labels()).toBe(1)
+    await row(wrapper, 'Zones')!.trigger('click')
+    expect(labels()).toBe(0)
+    wrapper.unmount()
+    width.mockRestore()
+    height.mockRestore()
   })
 })

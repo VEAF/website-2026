@@ -1139,6 +1139,8 @@ onMounted(() => {
       if (!closing) writePrefs({ airfields: false })
       return
     }
+    // The airfields' labels and clicks depend on whether the zones are shown.
+    if (e.layer === groups.zones) redrawAirfields()
     const name = LAYERS.find((n) => groups[n] === e.layer)
     if (!name || closing) return
     hidden.add(name)
@@ -1150,6 +1152,8 @@ onMounted(() => {
       redrawAirfields()
       return
     }
+    // The airfields' labels and clicks depend on whether the zones are shown.
+    if (e.layer === groups.zones) redrawAirfields()
     const name = LAYERS.find((n) => groups[n] === e.layer)
     if (!name || closing) return
     hidden.delete(name)
