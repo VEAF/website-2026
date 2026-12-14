@@ -7,6 +7,7 @@ import {
   buildMapModel,
   etaIsEstimate,
   formatDuration,
+  formatHeight,
   freshnessState,
   isCutOff,
   campaignKeyForServer,
@@ -875,5 +876,13 @@ describe('applyProfile and what the players know (FEAT-CAMPAIGN-SITAC-ENEMY-VISI
       [36.5, 37],
       [36, 37],
     ])
+  })
+})
+
+describe('formatHeight (VMCT FEAT-CAMPAIGN-SITAC-ELEVATION)', () => {
+  it('gives feet first, as the pilots read them, then metres, both rounded', () => {
+    expect(formatHeight(384)).toBe('1260 ft (384 m)')
+    expect(formatHeight(0)).toBe('0 ft (0 m)')
+    expect(formatHeight(-27.6)).toBe('-91 ft (-28 m)')
   })
 })

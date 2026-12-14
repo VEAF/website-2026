@@ -23,7 +23,7 @@ import SupplyPanel from './panels/SupplyPanel.vue'
 import MarkpointsPanel from './panels/MarkpointsPanel.vue'
 import TablesPanel from './panels/TablesPanel.vue'
 import WeatherPanel from './panels/WeatherPanel.vue'
-import { runCampaignAction, type CampaignAction } from '@/api/campaign'
+import { getCampaignPoint, runCampaignAction, type CampaignAction } from '@/api/campaign'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import { useConfirm } from '@/composables/useConfirm'
 import { useSharedLiveRadio } from '@/composables/useSharedLiveRadio'
@@ -151,16 +151,44 @@ function setMarkpoints(list: Markpoint[]) {
   writeMarkpoints(props.data.key, list)
 }
 
+// DCS's own answer for a point (VMCT FEAT-CAMPAIGN-SITAC-ELEVATION): its terrain elevation, MGRS and lat/lon, asked
+// to the campaign's server through the bot, from the advanced pilot up (the backend checks the role again)
+const asksDcs = computed(() => actionRole(auth.user?.roles) !== null)
+
+/** Ask DCS for a new markpoint and keep its answer with it; without one (a visitor, no server, another map), the
+ * markpoint keeps the site's own coordinates and says its altitude is unavailable. */
+async function askMarkpoint(placed: Markpoint) {
+  let answer: Markpoint
+  try {
+    if (!asksDcs.value) throw new Error('no campaign role')
+    const point = await getCampaignPoint(props.data.key, placed.lat, placed.lon)
+    answer = { ...placed, lat: point.latitude, lon: point.longitude, source: 'dcs', elevation: point.elevation }
+    if (point.mgrs) answer.mgrs = point.mgrs
+  } catch {
+    answer = { ...placed, source: 'site' }
+  }
+  // the markpoint may have been renamed or removed meanwhile: found again by its place
+  const index = markpoints.value.findIndex((m) => m.lat === placed.lat && m.lon === placed.lon && m.source === undefined)
+  if (index < 0) return
+  setMarkpoints(markpoints.value.map((m, i) => (i === index ? { ...answer, label: m.label } : m)))
+}
+
 function onMapClick(pos: LatLon) {
-  // a click elsewhere on the map closes the menu of a point
+  // a click elsewhere on the map closes the menu of a point, and does nothing else
+  const menuWasOpen = menu.value !== null
   menu.value = null
   if (tool.value === 'ruler') rulerPoints.value = [...rulerPoints.value, pos]
   else if (tool.value === 'markpoint') {
-    setMarkpoints([...markpoints.value, { lat: pos[0], lon: pos[1], label: t('markpointDefault', { n: markpoints.value.length + 1 }) }])
+    const placed: Markpoint = { lat: pos[0], lon: pos[1], label: t('markpointDefault', { n: markpoints.value.length + 1 }) }
+    setMarkpoints([...markpoints.value, placed])
     highlighted.value = markpoints.value.length - 1
     open.value = 'markpoints'
     // one click, one markpoint: the tool lets go so the next click explores the map again
     tool.value = null
+    void askMarkpoint(placed)
+  } else if (!menuWasOpen && asksDcs.value) {
+    // an empty point of the map: its coordinates and terrain elevation, from DCS (a visitor's click does nothing)
+    void map.value?.showPoint(pos[0], pos[1], getCampaignPoint(props.data.key, pos[0], pos[1]))
   }
 }
 function onMarkpointClick(index: number) {

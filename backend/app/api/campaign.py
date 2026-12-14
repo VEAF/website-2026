@@ -111,6 +111,24 @@ async def run_campaign_action(
         raise _bot_error(exc) from exc
 
 
+@router.get("/dcsbot/campaigns/{key:path}/point")
+async def get_campaign_point(
+    key: str,
+    lat: float = Query(..., ge=-90, le=90),
+    lon: float = Query(..., ge=-180, le=180),
+    user: User | None = Depends(get_user_if_token),
+) -> dict:
+    """DCS's terrain elevation, MGRS and lat/lon of a point of the campaign's map (VMCT FEAT-CAMPAIGN-SITAC-ELEVATION),
+    from the advanced pilot up, as the bot asks it to the campaign's server."""
+    role = action_role(user)
+    if user is None or role is None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail={"reason": "campaign_role_needed"})
+    try:
+        return await dcsbot_service.get_campaign_point(key, user.nickname, role, lat, lon)
+    except CampaignBotError as exc:
+        raise _bot_error(exc) from exc
+
+
 @router.get("/dcsbot/campaigns/{key:path}", response_model=CampaignSitacOut)
 async def get_campaign(key: str, user: User | None = Depends(get_user_if_token)):
     # No `view` parameter on purpose: a visitor cannot ask for more than their role gives

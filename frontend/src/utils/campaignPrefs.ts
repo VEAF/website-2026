@@ -81,10 +81,17 @@ export function toolSettings(prefs: MapPrefs): ToolSettings {
   return { coordFormat: prefs.coordFormat ?? 'dms', speed: prefs.speed ?? 250, unit: prefs.unit ?? 'nm' }
 }
 
+// A markpoint asks DCS for its point once placed (VMCT FEAT-CAMPAIGN-SITAC-ELEVATION): `source` is `dcs` when the
+// campaign's server answered (`lat`/`lon` are then DCS's, with its `elevation` in metres and its `mgrs`), `site` when
+// it could not (the site's own coordinates, no elevation); absent while the answer is awaited, and on a markpoint kept
+// from before
 export interface Markpoint {
   lat: number
   lon: number
   label: string
+  source?: 'dcs' | 'site'
+  elevation?: number
+  mgrs?: string
 }
 
 const isMarkpoint = (m: unknown): m is Markpoint =>
@@ -95,11 +102,22 @@ const isMarkpoint = (m: unknown): m is Markpoint =>
   Number.isFinite(m.lon) &&
   typeof m.label === 'string'
 
+/** A stored markpoint with its known fields only; DCS's answer is kept only whole (a number elevation). */
+function markpointOf(m: Markpoint): Markpoint {
+  const out: Markpoint = { lat: m.lat, lon: m.lon, label: m.label }
+  if (m.source === 'dcs' && typeof m.elevation === 'number' && Number.isFinite(m.elevation)) {
+    out.source = 'dcs'
+    out.elevation = m.elevation
+    if (typeof m.mgrs === 'string' && m.mgrs) out.mgrs = m.mgrs
+  } else if (m.source === 'site') out.source = 'site'
+  return out
+}
+
 /** The user's markpoints on one campaign (its key), malformed entries skipped. */
 export function readMarkpoints(campaignKey: string): Markpoint[] {
   const raw = readJson(MARKPOINTS_KEY)
   const list = isObject(raw) ? raw[campaignKey] : null
-  return Array.isArray(list) ? list.filter(isMarkpoint).map(({ lat, lon, label }) => ({ lat, lon, label })) : []
+  return Array.isArray(list) ? list.filter(isMarkpoint).map(markpointOf) : []
 }
 
 export function writeMarkpoints(campaignKey: string, markpoints: Markpoint[]): void {

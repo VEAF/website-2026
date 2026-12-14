@@ -6,6 +6,7 @@ import { useConfirm } from '@/composables/useConfirm'
 import { formatCoordinates, type CoordFormat } from '@/utils/mapTools'
 import type { Markpoint } from '@/utils/campaignPrefs'
 import type { LatLon } from '@/types/campaign'
+import { formatHeight } from '@/utils/campaign'
 
 const props = defineProps<{ markpoints: Markpoint[]; coordFormat: CoordFormat; highlight?: number | null }>()
 const emit = defineEmits<{ update: [markpoints: Markpoint[]]; focus: [pos: LatLon]; addTool: [] }>()
@@ -24,6 +25,13 @@ function remove(index: number) {
     'update',
     props.markpoints.filter((_, i) => i !== index),
   )
+}
+
+/** Its terrain elevation from DCS, or « altitude indisponible » when DCS could not answer; nothing while it is asked,
+ * nor on a markpoint kept from before the elevation (VMCT FEAT-CAMPAIGN-SITAC-ELEVATION). */
+function heightOf(m: Markpoint): string {
+  if (m.source === 'dcs' && typeof m.elevation === 'number') return t('heightLine.elevation', { h: formatHeight(m.elevation) })
+  return m.source === 'site' ? t('heightUnavailable') : ''
 }
 
 async function clearAll() {
@@ -65,6 +73,10 @@ async function clearAll() {
           </button>
         </div>
         <div class="mt-1 pl-6 font-mono text-xs text-gray-500">{{ formatCoordinates(m.lat, m.lon, coordFormat) }}</div>
+        <div v-if="m.mgrs" class="pl-6 font-mono text-xs text-gray-500" data-testid="markpoint-mgrs">{{ t('coordMgrs') }} {{ m.mgrs }}</div>
+        <div v-if="heightOf(m)" class="pl-6 text-xs text-gray-500" data-testid="markpoint-height">
+          {{ heightOf(m) }}<span v-if="m.source === 'site'" class="italic"> · {{ t('markpointSiteCoords') }}</span>
+        </div>
       </li>
     </ul>
     <button

@@ -43,6 +43,7 @@ export interface CampaignZone {
   rebuild_kind?: 'depot' | 'factory'
   assaults?: { side?: string; from?: string; at?: number }[]
   bans?: { kind?: string; side?: string; ends?: number }[]
+  elevation?: number // the terrain elevation at its centre, metres (VMCT FEAT-CAMPAIGN-SITAC-ELEVATION)
 }
 
 // An airfield's weather (VMCT, `veafWeather.sitacWeather`), rounded the way the ATIS prints it: the surface wind
@@ -116,6 +117,7 @@ export interface CampaignEjectedPilot {
   latitude: number
   longitude: number
   altitude?: number
+  elevation?: number // the terrain under him, metres (VMCT FEAT-CAMPAIGN-SITAC-ELEVATION)
   lostCredits?: number
 }
 
@@ -210,6 +212,7 @@ export interface CampaignUnit {
   heading?: number
   speed?: number
   threat?: number // an air defence unit's engagement range, metres
+  elevation?: number // a ground unit's (and a wreck's) terrain elevation, metres (VMCT FEAT-CAMPAIGN-SITAC-ELEVATION)
 }
 
 // `losses` (advanced pilot and above, FEAT-CAMPAIGN-SITAC-LOSSES): a destroyed unit, where its wreck is; `at` the
@@ -328,4 +331,14 @@ export interface DiscordRoleMapping {
   discord_role_id: string
   label: string
   role: string
+}
+
+// DCS's answer for a point of the map (VMCT FEAT-CAMPAIGN-SITAC-ELEVATION, the bot's `/campaign/point`): the terrain
+// elevation in whole metres, DCS's MGRS and the latitude and longitude DCS gives back for it
+export interface CampaignPoint {
+  elevation: number
+  mgrs?: string | null
+  latitude: number
+  longitude: number
+  theatre?: string
 }

@@ -219,10 +219,12 @@ describe('CampaignWorkspace', () => {
     await wrapper.find('[data-testid="tool-markpoint"]').trigger('click')
 
     await click(wrapper, [36.2, 37.1])
-    expect(map(wrapper).props('markpoints')).toEqual([{ lat: 36.2, lon: 37.1, label: 'Repère 1' }])
+    // a visitor's markpoint does not ask DCS: the site's own coordinates (FEAT-CAMPAIGN-SITAC-ELEVATION)
+    const placed = { lat: 36.2, lon: 37.1, label: 'Repère 1', source: 'site' }
+    expect(map(wrapper).props('markpoints')).toEqual([placed])
     expect(map(wrapper).props('tool')).toBeNull() // one click, one markpoint
     expect(wrapper.find('[data-testid="drawer-markpoints"]').exists()).toBe(true)
-    expect(JSON.parse(store.get(MARKPOINTS_KEY)!)[DATA.key]).toEqual([{ lat: 36.2, lon: 37.1, label: 'Repère 1' }])
+    expect(JSON.parse(store.get(MARKPOINTS_KEY)!)[DATA.key]).toEqual([placed])
 
     // a new tab reads them back
     wrapper.unmount()

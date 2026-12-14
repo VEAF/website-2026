@@ -17,7 +17,10 @@ vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
 const confirm = vi.fn(async () => true)
 vi.mock('@/composables/useConfirm', () => ({ useConfirm: () => ({ confirm }) }))
 const runCampaignAction = vi.fn()
-vi.mock('@/api/campaign', () => ({ runCampaignAction: (...args: unknown[]) => runCampaignAction(...args) }))
+vi.mock('@/api/campaign', () => ({
+  runCampaignAction: (...args: unknown[]) => runCampaignAction(...args),
+  getCampaignPoint: vi.fn(async () => ({ elevation: 0, latitude: 0, longitude: 0 })),
+}))
 vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {}, clear: () => {} })
 
 const DATA = realFull as unknown as CampaignData

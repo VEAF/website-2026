@@ -281,7 +281,7 @@ export interface MapModel {
     side: string | null
     unitName: string | null
   }[]
-  ejected: { name: string; pos: LatLon; altitude?: number; lostCredits: number }[]
+  ejected: { name: string; pos: LatLon; altitude?: number; elevation?: number; lostCredits: number }[]
   support: {
     name: string
     kind: string
@@ -345,6 +345,7 @@ export interface MapUnit {
   heading?: number // degrees true
   speed?: number // ground speed, m/s
   threat?: number // an air defence unit's engagement range, metres
+  elevation?: number // the terrain at its place, metres
 }
 
 /** A destroyed unit (FEAT-CAMPAIGN-SITAC-LOSSES): `at` the simulation time of the loss, `by` a player's name or `ai`. */
@@ -360,6 +361,7 @@ export interface MapLoss {
   at?: number
   time?: number
   by?: string
+  elevation?: number // the terrain at the wreck, metres
 }
 
 /** An enemy AI aircraft in flight: altitude in metres, heading in degrees from the north, speed in m/s. */
@@ -442,6 +444,7 @@ export function buildMapModel(sitac: CampaignSitac | null | undefined): MapModel
       name: p.playerName ?? '?',
       pos: [p.latitude, p.longitude] as LatLon,
       altitude: p.altitude,
+      elevation: isNumber(p.elevation) ? p.elevation : undefined,
       lostCredits: p.lostCredits ?? 0,
     }))
 
@@ -504,6 +507,7 @@ export function buildMapModel(sitac: CampaignSitac | null | undefined): MapModel
       heading: isNumber(u.heading) ? u.heading : undefined,
       speed: isNumber(u.speed) ? u.speed : undefined,
       threat: isNumber(u.threat) && u.threat > 0 ? u.threat : undefined,
+      elevation: isNumber(u.elevation) ? u.elevation : undefined,
     }))
 
   const convoys = rawConvoys.map((c) => ({ ...c, ...convoyTruck(c, rawConvoys, units) }))
@@ -523,6 +527,7 @@ export function buildMapModel(sitac: CampaignSitac | null | undefined): MapModel
       at: isNumber(u.at) ? u.at : undefined,
       time: isNumber(u.time) ? u.time : undefined,
       by: typeof u.by === 'string' && u.by ? u.by : undefined,
+      elevation: isNumber(u.elevation) ? u.elevation : undefined,
     }))
 
   // Supply per side, the players' side first; an empty Lua table comes as `[]`, so only an object is read
@@ -845,4 +850,9 @@ export function zoneIntelLines(zone: CampaignZone, t: Translate): string[] {
   for (const line of list<NonNullable<CampaignZone['composition']>[number]>(zone.composition))
     if (line?.type) lines.push(t('compositionLine', { type: line.type, n: line.count ?? 0 }))
   return lines
+}
+
+/** A height in feet and metres, as the coordinates panel shows it (VMCT FEAT-CAMPAIGN-SITAC-ELEVATION): `1260 ft (384 m)`. */
+export function formatHeight(meters: number): string {
+  return `${Math.round(meters * 3.28084)} ft (${Math.round(meters)} m)`
 }
