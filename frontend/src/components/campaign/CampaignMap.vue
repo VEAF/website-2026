@@ -500,6 +500,8 @@ function redrawAirspaces() {
   }
   drawAirspaces(airspacesGroup, airspaceFile, {
     pane: 'airspacePane',
+    // the zones tool listens to the map's clicks: a point placed inside a CTR must reach it
+    passThrough: () => !!campaignControl.zoneTool.value,
     onClick: (at) => {
       const html = airspacesPopupHtml(at)
       if (map && html) L.popup().setLatLng(at).setContent(html).openOn(map)

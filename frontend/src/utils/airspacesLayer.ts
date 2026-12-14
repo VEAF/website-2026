@@ -9,6 +9,8 @@ export interface AirspacesDrawOptions {
   pane?: string
   // a click inside a zone, where it was clicked: the map lists every zone stacked there
   onClick: (at: LatLon) => void
+  // while it answers true (the controllers' zones tool is placing points), a click goes on to the map instead
+  passThrough?: () => boolean
 }
 
 /** Redraws `group` with every zone of `file`, the largest first so a CTR stays above its TMA; returns how many. */
@@ -21,10 +23,13 @@ export function drawAirspaces(group: L.LayerGroup, file: AirspaceFile | null, op
       ...airspaceStyle(airspace),
       ...(options.pane ? { pane: options.pane } : {}),
       className: `campaign-airspace campaign-airspace-${airspace.type.toLowerCase()}`,
-      // a click in a zone is the zones', never an empty point of the map as well
-      bubblingMouseEvents: false,
     })
-      .on('click', (e: L.LeafletMouseEvent) => options.onClick([e.latlng.lat, e.latlng.lng]))
+      .on('click', (e: L.LeafletMouseEvent) => {
+        if (options.passThrough?.()) return
+        // a click in a zone is the zones', never an empty point of the map as well
+        L.DomEvent.stopPropagation(e)
+        options.onClick([e.latlng.lat, e.latlng.lng])
+      })
       .addTo(group)
   }
   return zones.length
