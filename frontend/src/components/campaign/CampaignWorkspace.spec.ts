@@ -125,8 +125,23 @@ describe('CampaignWorkspace', () => {
   })
 
   it.each([
+    ['register', 'Inscrivez-vous'],
+    ['join', 'rejoignez-nous'],
+  ] as const)('tells a visitor the way in (%s)', async (join, words) => {
+    wrapper = await mountWorkspace({ ...DATA, view: 'public', join } as CampaignData)
+
+    expect(wrapper.find('[data-testid="join-hint"]').text()).toContain(words)
+  })
+
+  it('shows no invitation to whoever acts on the campaign', async () => {
+    wrapper = await mountWorkspace({ ...DATA, join: null } as CampaignData)
+
+    expect(wrapper.find('[data-testid="join-hint"]').exists()).toBe(false)
+  })
+
+  it.each([
     ['public', 'Vue publique', 'vue publique, la carte et les objectifs'],
-    ['advanced', 'Vue avancée', 'vue pilote avancé'],
+    ['advanced', 'Vue pilote', 'vue pilote, les unités'],
     ['full', 'Vue maître de jeu', 'vue maître de jeu, toutes les informations de la campagne'],
   ] as const)('labels the %s level as a label with its explanation, not a button', async (view, label, hint) => {
     wrapper = await mountWorkspace({ ...DATA, view } as CampaignData)

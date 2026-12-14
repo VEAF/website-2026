@@ -41,7 +41,7 @@ export async function reorderVeafFlights(ids: number[]): Promise<VeafFlight[]> {
   return data.items
 }
 
-// The campaign's zones: advanced pilots and up read, controllers and the game master write
+// The campaign's zones: base pilots and up read, controllers and the game master write
 export async function getCampaignZones(key: string): Promise<CampaignZone[]> {
   const { data } = await apiClient.get<{ zones: CampaignZone[] }>('/campaign-control/zones', { params: { key } })
   return data.zones

@@ -145,7 +145,7 @@ describe('CampaignMapView', () => {
 
   it.each([
     ['public', 'Vue publique'],
-    ['advanced', 'Vue avancée'],
+    ['advanced', 'Vue pilote'],
     ['full', 'Vue maître de jeu'],
   ] as const)('labels the level the server returned (%s), once', async (view, label) => {
     vi.mocked(getCampaign).mockResolvedValue({ ...DATA, view })

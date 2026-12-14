@@ -12,15 +12,17 @@ import { useCampaignMessages } from '@/composables/useCampaignMessages'
 const { t } = useCampaignMessages('fr')
 
 describe('actionRole', () => {
-  it('takes the highest campaign role, as the backend does', () => {
-    expect(actionRole(['ROLE_USER', 'ROLE_CAMPAIGN_ADVANCED', 'ROLE_CAMPAIGN_GAMEMASTER'])).toBe('game_master')
-    expect(actionRole(['ROLE_USER', 'ROLE_CAMPAIGN_ADVANCED', 'ROLE_CAMPAIGN_CONTROLLER'])).toBe('controller')
-    expect(actionRole(['ROLE_USER', 'ROLE_CAMPAIGN_ADVANCED'])).toBe('advanced')
+  it("takes the backend's action_role", () => {
+    expect(actionRole('game_master')).toBe('game_master')
+    expect(actionRole('controller')).toBe('controller')
+    expect(actionRole('pilot')).toBe('pilot')
   })
 
-  it('gives a visitor no role', () => {
-    expect(actionRole(['ROLE_USER', 'ROLE_CAMPAIGN_MAP'])).toBeNull()
+  it('gives a visitor, and a role the page does not know, no role', () => {
     expect(actionRole(null)).toBeNull()
+    expect(actionRole(undefined)).toBeNull()
+    expect(actionRole('advanced')).toBeNull()
+    expect(actionRole('')).toBeNull()
   })
 })
 
@@ -29,8 +31,8 @@ describe('markerCommands', () => {
     expect(markerCommands(null)).toEqual([])
   })
 
-  it('offers an advanced pilot and a controller the smokes and the signal flares, nothing that costs or destroys', () => {
-    for (const role of ['advanced', 'controller'] as const) {
+  it('offers a pilot and a controller the smokes and the signal flares, nothing that costs or destroys', () => {
+    for (const role of ['pilot', 'controller'] as const) {
       const commands = markerCommands(role)
       expect(commands.map((c) => c.text)).toContain('-smoke, color red')
       expect(commands.map((c) => c.text)).toContain('-signal, color green')

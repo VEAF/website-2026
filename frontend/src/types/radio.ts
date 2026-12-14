@@ -10,6 +10,10 @@ export interface RadioServer {
   name: string
   label: string
   srs_port: number
+  // The DCS server has a password: cadets and members only, as in game (VMCT FEAT-CAMPAIGN-SITAC-ACCESS)
+  private?: boolean
+  // The user may speak there (the server's rule or ROLE_RADIO, and no radio ban); listed means they may listen
+  transmit?: boolean
 }
 
 export interface RadioVoice {

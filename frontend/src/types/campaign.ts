@@ -301,7 +301,13 @@ export interface CampaignData {
   theatre: string | null
   kind: string | null
   view: CampaignView
-  realtime?: boolean // the user may switch real time on: the game master (`full`) and the controller (`advanced`)
+  realtime?: boolean // the user may switch real time on: the game master (`full`), the controller and the base pilots
+  // VMCT FEAT-CAMPAIGN-SITAC-ACCESS: the campaign's DCS server has a password; the role the user acts for; why a
+  // visitor acts on nothing (`register`: anonymous, `join`: a guest on a private campaign); the server's live radio
+  private?: boolean
+  action_role?: string | null
+  join?: 'register' | 'join' | null
+  radio?: boolean
   updated_at: string | null
   age_seconds: number | null
   stale: boolean

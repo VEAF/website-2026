@@ -28,7 +28,6 @@ import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import { useConfirm } from '@/composables/useConfirm'
 import { useSharedLiveRadio } from '@/composables/useSharedLiveRadio'
 import { useToast } from '@/composables/useToast'
-import { useAuthStore } from '@/stores/auth'
 import { applyRadioTarget, type MapRadioTarget } from '@/utils/radioShortcut'
 import { sideColor, type MapModel } from '@/utils/campaign'
 import { PANEL_ICONS, panelsFor, type PanelId } from '@/utils/campaignPanels'
@@ -64,14 +63,13 @@ const clock = computed(() => ({
   fetchedAt: props.fetchedAt,
   running: props.data.server_status === 'Running',
 }))
-// the live radio tool: for the users who may listen (ROLE_RADIO_LISTEN or more; the backend checks the same). What
-// they may send is the live ticket's `transmit`: the talk buttons follow it
-const auth = useAuthStore()
+// the live radio tool: for the users who may listen on the campaign's server (the backend's `radio`: the server's rule
+// or a hand-set role). What they may send is the live ticket's `transmit`: the talk buttons follow it
 const toast = useToast()
 
 // --- the radio shortcuts of the map: the "Radio" button of an airfield, an aircraft or a support aircraft's panel,
 // offered while the live radio listens to the campaign's server
-const live = auth.canListenRadio ? useSharedLiveRadio() : null
+const live = props.data.radio ? useSharedLiveRadio() : null
 const radioReady = computed(
   () => !!live && live.state.value === 'live' && !!props.data.server_name && live.server.value === props.data.server_name,
 )
@@ -152,8 +150,8 @@ function setMarkpoints(list: Markpoint[]) {
 }
 
 // DCS's own answer for a point (VMCT FEAT-CAMPAIGN-SITAC-ELEVATION): its terrain elevation, MGRS and lat/lon, asked
-// to the campaign's server through the bot, from the advanced pilot up (the backend checks the role again)
-const asksDcs = computed(() => actionRole(auth.user?.roles) !== null)
+// to the campaign's server through the bot, for whoever acts on the campaign (the backend checks the role again)
+const asksDcs = computed(() => actionRole(props.data.action_role) !== null)
 
 /** Ask DCS for a new markpoint and keep its answer with it; without one (a visitor, no server, another map), the
  * markpoint keeps the site's own coordinates and says its altitude is unavailable. */
@@ -199,7 +197,7 @@ function onMarkpointClick(index: number) {
 // --- a website user's actions in the mission (VMCT FEAT-CAMPAIGN-SITAC-GAME-MASTER): the marker commands of a right
 // click on the map and the campaign menu's orders, for the user's campaign role; the mission checks each as in game
 const { confirm } = useConfirm()
-const commands = computed(() => markerCommands(actionRole(auth.user?.roles)))
+const commands = computed(() => markerCommands(actionRole(props.data.action_role)))
 const MENU_WIDTH = 288 // the menu's `w-72`
 const menu = ref<{ pos: LatLon; at: { x: number; y: number } } | null>(null)
 const menuEl = ref<{ $el?: HTMLElement } | null>(null)
@@ -310,6 +308,13 @@ const sides = computed(() =>
           class="pointer-events-none invisible absolute right-0 top-full z-[1200] mt-2 w-72 sm:left-0 sm:right-auto rounded-md bg-gray-900 px-3 py-2 text-xs font-normal leading-snug text-white opacity-0 shadow-lg transition-opacity group-hover:visible group-hover:opacity-100 group-focus:visible group-focus:opacity-100"
           data-testid="view-level-hint"
         >{{ t(`levelHint.${data.view}`, {}, '') }}</span></span>
+      <!-- why the visitor acts on nothing, and the way in: sign up, or join the VEAF for a private campaign -->
+      <RouterLink
+        v-if="data.join"
+        :to="data.join === 'register' ? '/register' : '/discord'"
+        class="shrink-0 text-[11px] text-white/80 underline hover:text-white"
+        data-testid="join-hint"
+      >{{ t(`join.${data.join}`) }}</RouterLink>
 
       <div class="hidden items-center gap-2 md:flex">
         <span
@@ -373,7 +378,7 @@ const sides = computed(() =>
             @change="changeSettings"
             @close="settingsOpen = false"
           />
-          <RadioTool v-if="auth.canListenRadio" :server-name="data.server_name" :area="mapArea" />
+          <RadioTool v-if="data.radio" :server-name="data.server_name" :area="mapArea" />
         </div>
         <!-- reserved: the real-time switch of FEAT-CAMPAIGN-SITAC-REALTIME goes here -->
         <div class="flex items-center" data-testid="toolbar-realtime-slot"><slot name="realtime" /></div>

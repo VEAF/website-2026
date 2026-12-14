@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import axios from 'axios'
 import { getRadioServers } from '@/api/radio'
@@ -13,10 +13,11 @@ import type { RadioServer, RadioVoice } from '@/types/radio'
 const auth = useAuthStore()
 const route = useRoute()
 
-// Same words as the backend's 403: a banned user is not told why
-const NO_ACCESS = "Vous n'avez pas accès à la radio."
-
 const servers = ref<RadioServer[]>([])
+// the servers the user may speak on: the form's choice; the live radio offers every server listed
+const sendServers = computed(() => servers.value.filter((s) => s.transmit !== false))
+// a private server was left out: the user is a guest, invited to join the VEAF
+const join = ref(false)
 // The backend's list; '' = the gateway's default voice (French)
 const voices = ref<RadioVoice[]>([])
 const loading = ref(true)
@@ -30,10 +31,8 @@ function detailOf(e: unknown, fallback: string): string {
 }
 
 onMounted(async () => {
-  // No right to send (no role, listen-only, or banned): the page is the send form; a listener hears the radio from the
-  // campaign map's radio tool
-  if (auth.user && !auth.canSendRadio) {
-    unavailable.value = NO_ACCESS
+  // A visitor: the page invites them to sign up, as the campaign map does
+  if (!auth.user) {
     loading.value = false
     return
   }
@@ -41,6 +40,7 @@ onMounted(async () => {
     const found = await getRadioServers()
     servers.value = found.servers
     voices.value = found.voices
+    join.value = found.join === 'join'
     const known = (name: unknown): name is string => typeof name === 'string' && servers.value.some((s) => s.name === name)
     // The server the live radio already listens to (coming from a campaign map) first, so it stays connected; then
     // `?server=<DCS server name>` (the servers page's radio button); an unknown name is ignored
@@ -67,13 +67,22 @@ onMounted(async () => {
     </p>
 
     <div v-if="loading" class="text-gray-500">Chargement...</div>
+    <div v-else-if="!auth.user" class="card text-center py-8 text-gray-700" data-test="register">
+      La radio est ouverte aux pilotes inscrits.
+      <RouterLink :to="{ name: 'register' }" class="text-veaf-600 underline">Inscrivez-vous</RouterLink>
+      ou <RouterLink :to="{ name: 'login', query: { redirect: '/radio' } }" class="text-veaf-600 underline">connectez-vous</RouterLink>.
+    </div>
     <div v-else-if="unavailable" class="card text-red-700 bg-red-50" data-test="unavailable">{{ unavailable }}</div>
     <div v-else-if="servers.length === 0" class="card text-center py-8 text-gray-500" data-test="no-server">
       Aucun serveur DCS démarré avec un serveur SRS connu.
     </div>
-    <div v-else class="card max-w-2xl">
-      <RadioMessageForm v-model:server-name="serverName" :servers="servers" :voices="voices" />
+    <div v-else-if="sendServers.length > 0" class="card max-w-2xl">
+      <RadioMessageForm v-model:server-name="serverName" :servers="sendServers" :voices="voices" />
     </div>
+    <p v-if="join" class="mt-3 text-sm text-gray-600" data-test="join">
+      Les serveurs privés sont réservés aux membres et cadets VEAF :
+      <RouterLink :to="{ name: 'discord-voice' }" class="text-veaf-600 underline">rejoignez-nous</RouterLink>.
+    </p>
 
     <RadioLive v-if="!loading && !unavailable && servers.length > 0" :servers="servers" :server-name="serverName" :voices="voices" />
   </div>

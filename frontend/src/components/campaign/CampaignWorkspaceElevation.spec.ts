@@ -40,11 +40,13 @@ const MapStub = {
 
 async function mountWorkspace(roles: string[] | null) {
   auth.user = roles ? { roles } : null
+  // the backend's `action_role`: a base pilot for the spec's PILOT, none for a visitor
+  const data = { ...DATA, action_role: roles?.includes('PILOT') ? 'pilot' : null } as CampaignData
   const router = createRouter({ history: createMemoryHistory(), routes: campaignRoutes })
   await router.push(`/campaign/${encodeURIComponent(DATA.key)}/fullscreen`)
   const sitac = DATA.sitac as CampaignSitac
   const wrapper = mount(CampaignWorkspace, {
-    props: { data: DATA, sitac, model: buildMapModel(sitac), fetchedAt: Date.now(), nextRefreshAt: Date.now() + 30_000, wide: true },
+    props: { data, sitac, model: buildMapModel(sitac), fetchedAt: Date.now(), nextRefreshAt: Date.now() + 30_000, wide: true },
     global: { plugins: [router], stubs: { CampaignMap: MapStub, RadioTool: true } },
     attachTo: document.body,
   })
@@ -61,7 +63,7 @@ async function dropMarkpoint(w: Wrapper, pos: LatLon) {
   await w.find('[data-testid="tool-markpoint"]').trigger('click')
   await click(w, pos)
 }
-const ADVANCED = ['ROLE_USER', 'ROLE_CAMPAIGN_ADVANCED']
+const ADVANCED = ['ROLE_USER', 'PILOT']
 
 describe('CampaignWorkspace elevation', () => {
   let wrapper: Wrapper | null = null

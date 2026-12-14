@@ -31,7 +31,7 @@ export async function getCampaignLive(key: string): Promise<CampaignLive> {
   return data
 }
 
-// --- A website user's action in the mission (advanced pilot, controller, game master) ---
+// --- A website user's action in the mission (base pilot, controller, game master) ---
 
 /** A marker command at a map point, or an action of the players' campaign menu; the backend picks the role. */
 export type CampaignAction =
@@ -45,7 +45,7 @@ export async function runCampaignAction(key: string, action: CampaignAction): Pr
   return data
 }
 
-// --- DCS's answer for a point of the map (advanced pilot, controller, game master) ---
+// --- DCS's answer for a point of the map (base pilot, controller, game master) ---
 
 /** The terrain elevation, DCS's MGRS and lat/lon of a point, from the campaign's server; any refusal throws. */
 export async function getCampaignPoint(key: string, lat: number, lon: number): Promise<CampaignPoint> {

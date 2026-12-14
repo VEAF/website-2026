@@ -3,15 +3,17 @@
 // level as in game: the menu only spares the user a command his role would be refused.
 import type { CampaignActionResult } from '@/types/campaign'
 
-/** The role the backend acts for (its `action_role`): the highest campaign role the user holds, else none. */
-export type ActionRole = 'game_master' | 'controller' | 'advanced'
+/**
+ * The role the backend acts for, as it says in the map's `action_role` (VMCT FEAT-CAMPAIGN-SITAC-ACCESS): the game
+ * master, the controller, or a base pilot (a cadet or a member on a private campaign, any logged-in user on a public
+ * one); none for anyone else. The mission then gives a pilot the level of the in-game table.
+ */
+export type ActionRole = 'game_master' | 'controller' | 'pilot'
 
-export function actionRole(roles: readonly string[] | null | undefined): ActionRole | null {
-  if (!roles) return null
-  if (roles.includes('ROLE_CAMPAIGN_GAMEMASTER')) return 'game_master'
-  if (roles.includes('ROLE_CAMPAIGN_CONTROLLER')) return 'controller'
-  if (roles.includes('ROLE_CAMPAIGN_ADVANCED')) return 'advanced'
-  return null
+const ACTION_ROLES: readonly string[] = ['game_master', 'controller', 'pilot']
+
+export function actionRole(value: string | null | undefined): ActionRole | null {
+  return value && ACTION_ROLES.includes(value) ? (value as ActionRole) : null
 }
 
 // DCS's smoke and signal flare colours (`trigger.smokeColor`, `trigger.flareColor`), as the VEAF aliases read them
