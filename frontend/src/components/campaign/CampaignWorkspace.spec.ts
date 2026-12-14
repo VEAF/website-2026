@@ -30,13 +30,14 @@ vi.stubGlobal('localStorage', {
 const DATA = realFull as unknown as CampaignData
 const SITAC = DATA.sitac as CampaignSitac
 
-// the map draws nothing here: it only hands the clicks back, as the real one does
+// the map draws nothing here: it only hands the clicks back, as the real one does, and shows the workspace's status
+// line in its bottom stack
 const MapStub = {
   name: 'CampaignMap',
   props: ['sitac', 'fullscreen', 'tool', 'rulerPoints', 'markpoints', 'coordFormat', 'unit'],
   emits: ['cursor', 'mapClick', 'markpointClick'],
   methods: { focus: vi.fn() },
-  template: '<div class="map-stub" />',
+  template: '<div class="map-stub"><div data-testid="map-bottom-stack"><slot name="status" /></div></div>',
 }
 
 async function mountWorkspace(data: CampaignData = DATA, wide = true) {
@@ -304,6 +305,19 @@ describe('CampaignWorkspace', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-testid="cursor-coordinates"]').text()).toContain('N 36°11')
+  })
+
+  it("hands the point under the cursor to the map's bottom stack, not to a place of its own", async () => {
+    // GIVEN the map stacks its bottom centre: the status line on top of the controllers' zones tool
+    wrapper = await mountWorkspace()
+
+    // WHEN
+    const bar = wrapper.find('[data-testid="cursor-coordinates"]')
+
+    // THEN the bar is in the map's stack and positions nothing itself: placed on its own at the bottom centre, it sat
+    // on the zones tool's title and buttons
+    expect(bar.element.closest('[data-testid="map-bottom-stack"]')).not.toBeNull()
+    expect(bar.classes()).not.toContain('absolute')
   })
 
   it('switches the page to English and remembers it', async () => {
