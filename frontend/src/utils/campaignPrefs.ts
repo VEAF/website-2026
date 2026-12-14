@@ -25,6 +25,7 @@ export interface MapPrefs {
   unit?: DistanceUnit // the distance unit shown first
   locale?: PrefsLocale
   lossesSince?: LossWindow // the losses timeline's slider
+  airfields?: boolean // the airfield diagrams' layer, off unless switched on (VMCT FEAT-SITAC-AIRFIELD-DIAGRAMS)
 }
 
 const strings = (value: unknown): string[] | undefined =>
@@ -58,6 +59,7 @@ export function readPrefs(): MapPrefs {
   const locale = oneOf(raw.locale, LOCALES)
   if (locale) out.locale = locale
   if ((LOSS_WINDOWS as readonly unknown[]).includes(raw.lossesSince)) out.lossesSince = raw.lossesSince as LossWindow
+  if (typeof raw.airfields === 'boolean') out.airfields = raw.airfields
   return out
 }
 

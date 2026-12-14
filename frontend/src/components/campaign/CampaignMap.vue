@@ -45,6 +45,8 @@ import CampaignZonesTool from './CampaignZonesTool.vue'
 import { useCampaignControl } from '@/composables/useCampaignControl'
 import { callsignOf } from '@/utils/campaignControl'
 import { hasTimers, missionNow, timeLeftText, zoneTimerLines, type MissionClock } from '@/utils/campaignTimers'
+import { airfieldAt, airfieldCardLines, ilsLine, loadAirfields, type Airfield, type AirfieldFile } from '@/utils/airfields'
+import { drawAirfields } from '@/utils/airfieldsLayer'
 
 // `fullscreen`: the map fills its parent (the workspace) instead of a fixed height. The tools: `tool` turns a click on the map into a
 // ruler point or a markpoint (`mapClick`), `rulerPoints` and `markpoints` are drawn, `coordFormat` and `unit`
@@ -160,6 +162,15 @@ let buildControl: () => void = () => {}
 const inControl = new Set<string>()
 let groups: Record<string, L.LayerGroup> = {}
 let fitted = false
+
+// The airfield diagrams (VMCT FEAT-SITAC-AIRFIELD-DIAGRAMS): the theatre's file, loaded once, drawn into a layer of its
+// own, off unless the user switched it on. Not one of LAYERS: those are rebuilt at each data refresh, and an airfield
+// does not move; this one is drawn when it is switched on, zoomed or moved.
+const airfieldsGroup = L.layerGroup()
+let airfieldFile: AirfieldFile | null = null
+let airfieldsInControl = false
+// the airfields a campaign zone stands on (airfield id -> zone name), from the last draw of the zones
+let zoneAirfields = new Map<number, string>()
 
 const LAYERS = [
   'territory',
@@ -442,6 +453,38 @@ function setContentInPlace(popup: L.Popup, html: string) {
   popup.options.autoPan = autoPan
 }
 
+/** The airfield layer in the control, once the theatre has a file: Leaflet would list it twice if added twice. */
+function offerAirfields() {
+  if (!control || !airfieldFile || airfieldsInControl) return
+  control.addOverlay(airfieldsGroup, t('layer.airfields'))
+  airfieldsInControl = true
+}
+
+function airfieldPopupHtml(airfield: Airfield): string {
+  return [`<b>${escapeHtml(airfield.name)}</b>`, ...airfieldCardLines(airfield, t).map(escapeHtml)].join('<br>')
+}
+
+function redrawAirfields() {
+  if (!map) return
+  if (!map.hasLayer(airfieldsGroup)) {
+    airfieldsGroup.clearLayers()
+    return
+  }
+  const zonesShown = map.hasLayer(groups.zones)
+  drawAirfields(airfieldsGroup, airfieldFile, { zoom: map.getZoom(), bounds: map.getBounds() }, {
+    escape: escapeHtml,
+    // a campaign zone's marker already names its airfield
+    label: (airfield) => (zonesShown && zoneAirfields.has(airfield.id) ? null : airfield.name),
+    onClick: (airfield) => {
+      const zone = zoneAirfields.get(airfield.id)
+      const marker = zone && zonesShown ? popupMarkers.get(zone) : undefined
+      if (marker) marker.openPopup()
+      else if (map) L.popup().setLatLng([airfield.lat, airfield.lon]).setContent(airfieldPopupHtml(airfield)).openOn(map)
+    },
+    ilsTooltip: (airfield, index) => `${airfield.name} · ${ilsLine(airfield.ils![index], t)}`,
+  })
+}
+
 function draw() {
   if (!map || !control) return
   // `unbindPopup` removes the marker's handlers without closing the popup: clearing the layers would close it
@@ -470,6 +513,8 @@ function drawLayers() {
   for (const group of Object.values(groups)) group.clearLayers()
   popupMarkers.clear()
   popupContents.clear()
+  const previousZoneAirfields = [...zoneAirfields].join()
+  zoneAirfields = new Map()
 
   model.territory.forEach((cell) =>
     L.polygon(cell.polygon, {
@@ -561,6 +606,12 @@ function drawLayers() {
     if (asleep) rows.push(escapeHtml(t('asleep')))
     // an airfield's weather, as its ATIS gives it (VMCT writes it in airfield zones only)
     if (zone.weather) rows.push(...airfieldWeatherLines(zone.weather, props.unit, t).map(escapeHtml))
+    // the airfield it stands on, as DCS describes it: runways, frequencies, TACAN, ILS (FEAT-SITAC-AIRFIELD-DIAGRAMS)
+    const field = zone.kind === 'airfield' && airfieldFile ? airfieldAt(airfieldFile.airfields, [zone.lat, zone.lon]) : null
+    if (field) {
+      zoneAirfields.set(field.id, zone.name)
+      rows.push(...airfieldCardLines(field, t, typeof zone.elevation !== 'number').map(escapeHtml))
+    }
     const priorityOf = prioritySides.get(zone.name)
     if (priorityOf) rows.push(escapeHtml(t('priorityBase', { side: t(`side.${priorityOf}`, {}, priorityOf).toLowerCase() })))
     const build = () => [...rows.slice(0, timersAt), ...timerLines(zone).map(escapeHtml), ...rows.slice(timersAt)].join('<br>')
@@ -939,6 +990,8 @@ function drawLayers() {
   }
 
   drawTools()
+  // which zone names which airfield changed (a zone appeared, or the file arrived): the labels follow
+  if ([...zoneAirfields].join() !== previousZoneAirfields) redrawAirfields()
 
   if (!fitted && model.zones.length) {
     map.fitBounds(L.latLngBounds(model.zones.map((z) => [z.lat, z.lon] as [number, number])).pad(0.15))
@@ -1065,10 +1118,13 @@ onMounted(() => {
     inControl.clear()
     const bases = Object.fromEntries(Object.entries(baseLayers).map(([key, layer]) => [t(`layer.${key}`), layer]))
     // the overlays in the order of LAYERS, whichever came last (the base maps keep theirs: all equal here)
-    const rank = (layer: L.Layer) => LAYERS.findIndex((name) => groups[name] === layer)
+    const rank = (layer: L.Layer) =>
+      layer === airfieldsGroup ? LAYERS.length : LAYERS.findIndex((name) => groups[name] === layer)
     control = new QuietLayers(bases, {}, { sortLayers: true, sortFunction: (a, b) => rank(a) - rank(b) }).addTo(map)
     legend = null
     drawLegend()
+    airfieldsInControl = false
+    offerAirfields()
   }
   buildControl()
 
@@ -1078,12 +1134,22 @@ onMounted(() => {
   map.createPane('campaignLossesPane').style.zIndex = '590'
   groups = Object.fromEntries(LAYERS.map((name) => [name, L.layerGroup()]))
   map.on('overlayremove', (e: L.LayersControlEvent) => {
+    if (e.layer === airfieldsGroup) {
+      airfieldsGroup.clearLayers()
+      if (!closing) writePrefs({ airfields: false })
+      return
+    }
     const name = LAYERS.find((n) => groups[n] === e.layer)
     if (!name || closing) return
     hidden.add(name)
     writePrefs({ hidden: [...hidden] })
   })
   map.on('overlayadd', (e: L.LayersControlEvent) => {
+    if (e.layer === airfieldsGroup) {
+      if (!closing) writePrefs({ airfields: true })
+      redrawAirfields()
+      return
+    }
     const name = LAYERS.find((n) => groups[n] === e.layer)
     if (!name || closing) return
     hidden.delete(name)
@@ -1109,7 +1175,15 @@ onMounted(() => {
   map.on('zoomend', () => {
     if (map) level.value = labelLevel(map.getZoom())
   })
+  map.on('moveend', redrawAirfields)
   draw()
+  loadAirfields(props.sitac.theatre).then((file) => {
+    if (!map || !file) return
+    airfieldFile = file
+    offerAirfields()
+    if (readPrefs().airfields === true) map.addLayer(airfieldsGroup)
+    draw()
+  })
   timerTick = setInterval(tickOpenPopup, TIMER_TICK_MS)
 })
 
@@ -1327,6 +1401,29 @@ onBeforeUnmount(() => {
   border-radius: 4px;
   background: rgb(180 83 9 / 0.9);
   font-weight: 600;
+}
+.campaign-runway-number {
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff;
+  text-shadow: 0 0 3px #000, 0 0 3px #000;
+}
+.campaign-runway-number > span {
+  display: inline-block;
+  transform: translate(-50%, -50%);
+}
+.campaign-airfield-label {
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  color: #fff;
+  text-shadow: 0 0 3px #000, 0 0 3px #000;
+  cursor: pointer;
+}
+.campaign-airfield-label > span {
+  display: inline-block;
+  transform: translate(-50%, -160%);
 }
 .campaign-ruler-label {
   white-space: nowrap;
