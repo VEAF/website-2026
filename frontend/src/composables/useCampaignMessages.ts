@@ -1,5 +1,6 @@
 import { computed, ref } from 'vue'
 import { readPrefs, writePrefs } from '@/utils/campaignPrefs'
+import { scopeEn, scopeFr } from './campaignScopeMessages'
 
 // Strings of the campaign map (no i18n library). French by default; the full-screen page has a selector for
 // English (`campaignLocale`, kept in the browser). `en` holds the same keys: the type makes a missing one a build
@@ -384,6 +385,7 @@ const fr = {
   'award.warehouse.description': 'Le plus de livraisons aux entrepôts',
   'award.deaths.title': 'Survivant',
   'award.deaths.description': 'Le moins de morts parmi les pilotes qui ont marqué',
+  ...scopeFr,
 }
 
 export type CampaignMessageKey = keyof typeof fr
@@ -763,6 +765,7 @@ const en: Record<CampaignMessageKey, string> = {
   'award.warehouse.description': 'Most warehouse deliveries',
   'award.deaths.title': 'Survivor',
   'award.deaths.description': 'Fewest deaths among the pilots who scored',
+  ...scopeEn,
 }
 
 const messages = { fr, en }

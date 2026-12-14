@@ -203,10 +203,13 @@ export interface CampaignUnit {
   zone?: string
   detected?: boolean
   route?: LatLon[] // convoys
-  // an enemy AI aircraft (`kind = 'aircraft'`): metres above sea level, degrees from the map's north, m/s
+  name?: string // the DCS unit's name, when the view carries it (the live table)
+  // an enemy AI aircraft (`kind = 'aircraft'`): metres above sea level; heading in degrees true and ground speed in
+  // m/s, an aircraft's and a ground unit's (VMCT FEAT-CAMPAIGN-SITAC-CONTROLLER)
   altitude?: number
   heading?: number
   speed?: number
+  threat?: number // an air defence unit's engagement range, metres
 }
 
 // `losses` (advanced pilot and above, FEAT-CAMPAIGN-SITAC-LOSSES): a destroyed unit, where its wreck is; `at` the
@@ -302,7 +305,14 @@ export interface CampaignData {
 export interface CampaignLive {
   key: string
   lease_seconds_left: number
-  players: (CampaignPlayer & { name?: string; heading?: number; speed?: number })[]
+  // `fuel` (fraction of internal fuel) and `weapons` (count per weapon, guns left out): the players' side only
+  players: (CampaignPlayer & {
+    name?: string
+    heading?: number
+    speed?: number
+    fuel?: number
+    weapons?: { name: string; count: number; kind: string }[]
+  })[]
   players_age_seconds: number | null
   // the enemy AI aircraft in flight (same shape as a `units` entry of `kind = 'aircraft'`), served with the players
   aircraft?: (CampaignUnit & { name?: string })[]

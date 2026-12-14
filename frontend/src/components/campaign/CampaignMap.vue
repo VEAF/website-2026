@@ -2,7 +2,7 @@
 // Leaflet map of one campaign: draws what buildMapModel() gives, redrawing the layers (not the view)
 // whenever the data changes. Layers the data does not carry (every member-only one in the public view)
 // are neither drawn nor offered in the layer control.
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import type { CampaignSitac, LatLon } from '@/types/campaign'
@@ -37,6 +37,9 @@ import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import type { MapRadioTarget } from '@/utils/radioShortcut'
 import { speakingPlayers, type Speaker } from '@/utils/campaignSpeaking'
 import { airfieldWeatherLines } from '@/utils/campaignWeather'
+import { useCampaignScope } from '@/composables/useCampaignScope'
+import { filterVerdict, formatHeading, formatSpeed, threatCircles } from '@/utils/campaignScope'
+import CampaignScopeLayer from './CampaignScopeLayer.vue'
 import { hasTimers, missionNow, timeLeftText, zoneTimerLines, type MissionClock } from '@/utils/campaignTimers'
 
 // `fullscreen`: the map fills its parent (the workspace) instead of a fixed height. The tools: `tool` turns a click on the map into a
@@ -91,6 +94,9 @@ const { t, locale } = useCampaignMessages()
 const container = ref<HTMLDivElement | null>(null)
 
 let map: L.Map | null = null
+// the same map for the radar's layer, once it exists
+const leaflet = shallowRef<L.Map | null>(null)
+const scope = useCampaignScope()
 let control: L.Control.Layers | null = null
 // The layer control, whose boxes tell the password managers to keep away (`data-1p-ignore`), as every field of the
 // workspace does: Leaflet builds them again at each draw, every second in real time
@@ -156,6 +162,7 @@ const LAYERS = [
   'convoys',
   'supply',
   'losses',
+  'threats',
   'units',
   'aircraft',
   'support',
@@ -175,6 +182,7 @@ interface Selection {
   mgrs: string | null
   // what the "Radio" button tunes (an airfield, an aircraft, a support aircraft); none for other objects
   radio: MapRadioTarget | null
+  lines: string[] // more about it (a ground unit's name, speed and heading), each left out when the view lacks it
 }
 const selected = ref<Selection | null>(null)
 // a zone of the map is asleep: the layer control's legend line says what its dashed border and its moon mean
@@ -190,6 +198,7 @@ function select(
   lon: number,
   mgrs?: unknown,
   radio: MapRadioTarget | null = null,
+  lines: string[] = [],
 ) {
   // a click meant for a tool is not a selection
   if (props.tool) return
@@ -201,6 +210,7 @@ function select(
     coords: formatCoordinates(lat, lon, props.coordFormat),
     mgrs: mgrsAsWritten(mgrs),
     radio,
+    lines,
   }
   copiedField.value = null
 }
@@ -606,16 +616,27 @@ function drawLayers() {
       .addTo(groups.losses)
   })
 
+  // the radar's filters (FEAT-CAMPAIGN-SITAC-CONTROLLER) fade or hide the ground units too, while it is on
+  const scopeOn = scope.on.value
   model.units.forEach((u) => {
+    const verdict = scopeOn ? filterVerdict({ kind: 'ground', side: u.side, speed: u.speed }, scope.settings.value.filters) : 'show'
+    if (verdict === 'hide') return
+    const opacity = verdict === 'fade' ? scope.settings.value.filters.opacity : 1
     const color = sideColor(u.side)
     if (u.route.length >= 2)
-      L.polyline(u.route, { color, weight: 3, opacity: 0.7, dashArray: '4, 8', interactive: false }).addTo(
+      L.polyline(u.route, { color, weight: 3, opacity: 0.7 * opacity, dashArray: '4, 8', interactive: false }).addTo(
         groups.units,
       )
     const label = [u.type, u.group].filter(Boolean).join(' · ')
     const glyph = unitGlyph(u.role, u.kind)
     const family = u.role ? t(`role.${u.role}`, {}, u.role) : ''
-    L.marker(u.pos, { icon: icon(glyph.svg ?? glyph.fa ?? 'fa-crosshairs', color) })
+    // its name, ground speed and heading (FEAT-CAMPAIGN-SITAC-CONTROLLER), each when the view carries it
+    const lines = [
+      u.name ?? '',
+      u.speed != null ? t('unitSpeed', { v: formatSpeed(u.speed, props.unit) }) : '',
+      u.heading != null ? t('unitHeading', { h: `${formatHeading(u.heading)}°` }) : '',
+    ].filter(Boolean)
+    L.marker(u.pos, { icon: icon(glyph.svg ?? glyph.fa ?? 'fa-crosshairs', color), opacity })
       .bindTooltip([family, label || u.kind].filter(Boolean).map(escapeHtml).join(' — '))
       .on('click', () =>
         select(
@@ -626,14 +647,31 @@ function drawLayers() {
           u.pos[0],
           u.pos[1],
           u.mgrs,
+          null,
+          lines,
         ),
       )
       .addTo(groups.units)
   })
 
+  // threat circles (FEAT-CAMPAIGN-SITAC-CONTROLLER): one per air defence site, at its widest reach, in its side's
+  // colour; only the units the view carries, so an enemy site the players' side has not found draws none
+  threatCircles(model.units.map((u) => ({ side: u.side, group: u.group || u.zone || u.type, pos: u.pos, threat: u.threat }))).forEach(
+    (c) =>
+      L.circle(c.pos, {
+        radius: c.radius,
+        color: sideColor(c.side),
+        weight: 1,
+        fillOpacity: 0.12,
+        opacity: 0.6,
+        interactive: false,
+      }).addTo(groups.threats),
+  )
+
   // enemy AI aircraft: a plane pointed along its heading, in the side's colour; what it says on hover is what a
   // controller reads (type, group, altitude, speed, heading), and « Non détecté » when no radar of ours sees it
-  model.aircraft.forEach((a) => {
+  // with the radar on, the scope draws the aircraft and the players (`CampaignScopeLayer`)
+  if (!scopeOn) model.aircraft.forEach((a) => {
     const color = sideColor(a.side)
     const label = [a.type, a.group].filter(Boolean).join(' · ')
     const family = a.role ? t(`role.${a.role}`, {}, a.role) : ''
@@ -699,7 +737,7 @@ function drawLayers() {
   })
 
   playerMarkers.clear()
-  model.players.forEach((p) => {
+  if (!scopeOn) model.players.forEach((p) => {
     const marker = L.marker(p.pos, { icon: icon('fa-plane', p.color, p.name, p.unit, false, true) })
       .bindTooltip([escapeHtml(p.name), escapeHtml(p.unit), escapeHtml(feet(p.altitude))].filter(Boolean).join('<br>'))
       .on('click', () =>
@@ -852,6 +890,7 @@ let resizeObserver: ResizeObserver | null = null
 onMounted(() => {
   if (!container.value) return
   map = L.map(container.value, { center: [35, 38], zoom: 7 })
+  leaflet.value = map
   if (typeof ResizeObserver !== 'undefined') {
     resizeObserver = new ResizeObserver(() => map?.invalidateSize())
     resizeObserver.observe(container.value)
@@ -941,6 +980,8 @@ onMounted(() => {
 })
 
 watch(() => props.sitac, draw)
+// the radar switched on or off, or its filters changed: the aircraft, players and ground units drawn again
+watch(() => [scope.on.value, scope.settings.value.filters], draw, { deep: true })
 // the popups write the wind speed in the unit of the distance setting
 watch(() => props.unit, draw)
 watch(() => props.speakers, applySpeaking, { deep: true })
@@ -967,6 +1008,7 @@ onBeforeUnmount(() => {
   resizeObserver?.disconnect()
   if (copiedTimer) clearTimeout(copiedTimer)
   closing = true
+  leaflet.value = null
   map?.remove()
   map = null
 })
@@ -982,6 +1024,7 @@ onBeforeUnmount(() => {
     data-testid="campaign-map-wrapper"
   >
     <div ref="container" class="campaign-map" :data-label-level="level"></div>
+    <CampaignScopeLayer v-if="scope.on.value && leaflet" :map="leaflet" :sitac="sitac" :unit="unit" />
     <div
       v-if="selected"
       class="absolute left-3 bottom-3 z-[1000] w-72 rounded-lg bg-white shadow-lg p-3 text-sm"
@@ -992,6 +1035,7 @@ onBeforeUnmount(() => {
       </button>
       <div class="font-semibold pr-5">{{ selected.title }}</div>
       <div v-if="selected.subtitle" class="text-xs text-gray-500 mb-2">{{ selected.subtitle }}</div>
+      <div v-for="(line, i) in selected.lines" :key="i" class="text-xs text-gray-700" data-testid="panel-line">{{ line }}</div>
       <button class="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left hover:bg-gray-100" :title="t('copy')" @click="copy('coords')">
         <span><span class="text-xs text-gray-500 mr-1">{{ t(`coordFormat.${coordFormat}`) }}</span><span class="font-mono text-xs">{{ selected.coords }}</span></span>
         <i :class="['fa-solid text-xs', copiedField === 'coords' ? 'fa-check text-green-600' : 'fa-copy text-gray-400']"></i>

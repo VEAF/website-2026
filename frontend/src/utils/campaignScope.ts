@@ -225,6 +225,15 @@ const BLOCK_LINES: BlockField[][] = [['name', 'type'], ['altitude', 'speed', 'he
 
 /** The text lines of a contact's block, a field the contact does not carry left out. */
 export function blockLines(contact: ScopeContact, fields: BlockField[], unit: DistanceUnit): string[] {
+  return blockRows(contact, fields, unit).map((row) => row.text)
+}
+
+/** The lines of a contact's block, each with the fields it shows (the fuel's or the weapons' alert colour). */
+export function blockRows(
+  contact: ScopeContact,
+  fields: BlockField[],
+  unit: DistanceUnit,
+): { text: string; fields: BlockField[] }[] {
   const value = (field: BlockField): string => {
     switch (field) {
       case 'name':
@@ -243,13 +252,10 @@ export function blockLines(contact: ScopeContact, fields: BlockField[], unit: Di
         return contact.weapons ? formatWeapons(contact.weapons) : ''
     }
   }
-  return BLOCK_LINES.map((line) =>
-    line
-      .filter((f) => fields.includes(f))
-      .map(value)
-      .filter(Boolean)
-      .join(' '),
-  ).filter(Boolean)
+  return BLOCK_LINES.map((line) => {
+    const shown = line.filter((f) => fields.includes(f) && value(f))
+    return { text: shown.map(value).join(' '), fields: shown }
+  }).filter((row) => row.text)
 }
 
 // --- BRAA and the bullseye

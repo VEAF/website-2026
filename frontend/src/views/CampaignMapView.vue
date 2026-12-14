@@ -9,6 +9,7 @@ import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import { useCampaignRealtime } from '@/composables/useCampaignRealtime'
 import { buildMapModel, freshnessState, applyProfile } from '@/utils/campaign'
 import { mergeLive } from '@/utils/campaignLive'
+import RadarToggle from '@/components/campaign/RadarToggle.vue'
 import { useAuthStore } from '@/stores/auth'
 import type { CampaignData } from '@/types/campaign'
 
@@ -149,6 +150,7 @@ watch(
           <!-- the word only on a wide screen: the bar is full at the width of a page -->
           <span class="hidden xl:inline">{{ t('realtime') }}</span>
         </button>
+        <RadarToggle :available="!!data.realtime && realtime.on.value" />
         <RouterLink
           v-if="canSeeHistory"
           :to="{ name: 'campaign-history', params: { campaignKey } }"
