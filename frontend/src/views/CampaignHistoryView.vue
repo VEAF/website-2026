@@ -109,9 +109,11 @@ function changesText(c: CampaignCopy): string {
   return changes(c) || 'Aucun changement de zone ni perte'
 }
 
-function sideText(values: { resources?: number; stock?: number; credits?: number }): string {
+function sideText(values: { resources?: number; stock?: number; credits?: number; air?: number }): string {
   const parts: string[] = []
   if (values.resources !== undefined) parts.push(`Ressources ${values.resources}`)
+  // the air stock, made by the side's airbases (VMCT FEAT-CAMPAIGN-AIR-ECONOMY)
+  if (values.air !== undefined) parts.push(`Air ${values.air}`)
   if (values.stock !== undefined) parts.push(`Stock ${values.stock}`)
   if (values.credits !== undefined) parts.push(`Crédits ${values.credits}`)
   return parts.join(' · ')
