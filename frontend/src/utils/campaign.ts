@@ -280,6 +280,7 @@ export interface MapModel {
     altitude?: number
     side: string | null
     unitName: string | null
+    spawnedAt?: number // the spawn that keys the pilot's contact card (VMCT FEAT-CAMPAIGN-SITAC-CONTROLLER 16)
   }[]
   ejected: { name: string; pos: LatLon; altitude?: number; elevation?: number; lostCredits: number }[]
   support: {
@@ -436,6 +437,7 @@ export function buildMapModel(sitac: CampaignSitac | null | undefined): MapModel
       side: typeof p.coalition === 'string' ? p.coalition : null,
       // the live feed's players carry the unit's name, the saved ones do not
       unitName: unitNameOf(p),
+      spawnedAt: isNumber(p.spawnedAt) ? p.spawnedAt : undefined,
     }))
 
   const ejected = list<NonNullable<CampaignSitac['ejectedPilots']>[number]>(block.ejectedPilots)

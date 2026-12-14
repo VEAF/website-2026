@@ -327,6 +327,19 @@ const router = createRouter({
       },
     },
     {
+      path: '/admin/veaf-flights',
+      name: 'admin-veaf-flights',
+      component: () => import('@/views/admin/VeafFlightsView.vue'),
+      meta: {
+        requiresAuth: true,
+        requiresAdmin: true,
+        breadcrumb: [
+          { label: 'Administration', to: 'admin', icon: 'fa-solid fa-screwdriver-wrench' },
+          { label: 'Vols VEAF' },
+        ],
+      },
+    },
+    {
       path: '/admin/players',
       name: 'admin-players',
       component: () => import('@/views/admin/PlayersView.vue'),

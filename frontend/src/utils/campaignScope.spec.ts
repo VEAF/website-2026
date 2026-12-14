@@ -129,7 +129,15 @@ describe('trails', () => {
 
 describe('data block', () => {
   it('shows every field but the type by default, the name and the altitude at rest', () => {
-    expect(blockFields(DEFAULT_BLOCK, undefined, 'full')).toEqual(['name', 'altitude', 'speed', 'heading', 'fuel', 'weapons'])
+    expect(blockFields(DEFAULT_BLOCK, undefined, 'full')).toEqual([
+      'name',
+      'altitude',
+      'speed',
+      'heading',
+      'transponder',
+      'fuel',
+      'weapons',
+    ])
     expect(blockFields(DEFAULT_BLOCK, undefined, 'short')).toEqual(['name', 'altitude'])
   })
 
@@ -155,6 +163,37 @@ describe('data block', () => {
     const c = contact({ altitude: 6096, speed: 257.222, heading: 90 })
     expect(blockLines(c, DEFAULT_BLOCK.full, 'nm')).toEqual(['Zip', '20000 ft 500 kt 090'])
     expect(blockLines(contact({ fuel: 0.5, weapons: [] }), DEFAULT_BLOCK.full, 'nm')).toEqual(['Zip', '50 %', '—'])
+  })
+
+  it('shows the mode 3 code on its own line, and nothing when the transponder gives none', () => {
+    expect(blockLines(contact({ iff: { mode3: '4201', ident: false } }), DEFAULT_BLOCK.full, 'nm')).toEqual(['Zip', 'M3 4201'])
+    expect(blockLines(contact({ iff: { mode3: null } }), DEFAULT_BLOCK.full, 'nm')).toEqual(['Zip'])
+  })
+
+  it('names a pilot by his card callsign when he has one', () => {
+    expect(blockLines(contact({ callsign: 'Archer 1-1' }), ['name'], 'nm')).toEqual(['Archer 1-1'])
+    expect(blockLines(contact({ callsign: null }), ['name'], 'nm')).toEqual(['Zip'])
+  })
+})
+
+describe('scopeContacts, part C', () => {
+  it('reads the slot callsign, the spawn time and the transponder of a live pilot', () => {
+    const [c] = scopeContacts({
+      players: [
+        {
+          playerName: 'Zip',
+          unitType: 'F-16C_50',
+          latitude: 42,
+          longitude: 41,
+          callsign: 'Enfield11',
+          spawnedAt: 1260,
+          iff: { mode3: '4201', ident: true },
+        } as never,
+      ],
+    })
+    expect(c.slotCallsign).toBe('Enfield11')
+    expect(c.spawnedAt).toBe(1260)
+    expect(c.iff).toEqual({ mode3: '4201', ident: true })
   })
 })
 

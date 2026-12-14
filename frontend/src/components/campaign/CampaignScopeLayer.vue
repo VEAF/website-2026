@@ -9,7 +9,10 @@ import L from 'leaflet'
 import type { CampaignSitac, LatLon } from '@/types/campaign'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import { useCampaignScope } from '@/composables/useCampaignScope'
-import { sideColor } from '@/utils/campaign'
+import { playerSide, sideColor } from '@/utils/campaign'
+import { useCampaignControl } from '@/composables/useCampaignControl'
+import { absentCards, callsignOf, cardOf, identLit } from '@/utils/campaignControl'
+import ContactCardForm from './ContactCardForm.vue'
 import {
   ageBraaLines,
   blockFields,
@@ -54,6 +57,9 @@ const props = withDefaults(
 const emit = defineEmits<{ radioTarget: [target: MapRadioTarget] }>()
 const { t } = useCampaignMessages()
 const scope = useCampaignScope()
+const control = useCampaignControl()
+// part C: the controller and the game master see the contact cards of the players' side's pilots
+const editsCards = computed(() => !!control.binding.value?.controller)
 
 const group = L.layerGroup()
 const braaGroup = L.layerGroup()
@@ -70,11 +76,13 @@ interface Entry {
   trail: L.Polyline
   leader: L.Polyline
   rings: L.LayerGroup
+  report: L.LayerGroup
 }
 const entries = new Map<string, Entry>()
 const trails = new Map<string, TrailPoint[]>()
 const offsets = new Map<string, L.Point>() // a block dragged aside keeps its offset (pixels) for this page
 const hadMissiles = new Set<string>()
+const identSeen = new Map<string, number>() // when each contact was last seen squawking IDENT
 let hovered: string | null = null
 let dragging: string | null = null
 
@@ -134,7 +142,7 @@ function opacityOf(c: ScopeContact): number | null {
   return verdict === 'fade' || c.detected === false ? scope.settings.value.filters.opacity : 1
 }
 
-const layersOf = (e: Entry): L.Layer[] => [e.icon, e.block, e.vector, e.marks, e.trail, e.leader, e.rings]
+const layersOf = (e: Entry): L.Layer[] => [e.icon, e.block, e.vector, e.marks, e.trail, e.leader, e.rings, e.report]
 
 function remove(id: string) {
   const e = entries.get(id)
@@ -176,6 +184,7 @@ function create(c: ScopeContact): Entry {
     trail: L.polyline([], { color, weight: 2, opacity: 0.5, dashArray: '2, 4', interactive: false }),
     leader: L.polyline([], { color, weight: 1, opacity: 0.8, interactive: false }),
     rings: L.layerGroup(),
+    report: L.layerGroup(),
   }
   for (const layer of layersOf(entry)) group.addLayer(layer)
   return entry
@@ -210,6 +219,7 @@ function draw() {
   const contacts = scope.contacts.value
   const now = Date.now()
   updateTrails(trails, contacts, now, s.trailSeconds, s.trailInterval)
+  const lit = identLit(identSeen, contacts, now)
   const placed: L.Bounds[] = []
   const present = new Set<string>()
   for (const c of contacts) {
@@ -227,6 +237,8 @@ function draw() {
     if (glyph) glyph.style.transform = `rotate(${turnOf(c)}deg)`
     e.icon.setOpacity(opacity)
     e.icon.getElement()?.classList.toggle('scope-selected', scope.selected.value === c.id)
+    // IDENT: the icon pulses while the pilot squawks it, and 5 s at least
+    e.icon.getElement()?.classList.toggle('scope-ident', lit.has(c.id))
     // the speed vector, its minute marks and the trail
     const end = vectorEnd(c.pos, c.heading, c.speed, s.vectorSeconds)
     e.vector.setLatLngs(end ? [c.pos, end] : []).setStyle({ opacity })
@@ -243,6 +255,21 @@ function draw() {
         e.rings.addLayer(
           L.circle(c.pos, { radius: nm * NAUTICAL_MILE, color: sideColor(c.side), weight: 1, dashArray: '4, 6', fill: false, interactive: false }),
         )
+    // the report circle of the pilot's contact card (part C)
+    e.report.clearLayers()
+    const card = c.player ? cardOf(control.cards.value, c.name, c.spawnedAt) : undefined
+    if (card?.show_circle && card.report_distance)
+      e.report.addLayer(
+        L.circle(c.pos, {
+          radius: card.report_distance * NAUTICAL_MILE,
+          color: '#facc15',
+          weight: 1,
+          dashArray: '2, 6',
+          fill: false,
+          opacity,
+          interactive: false,
+        }),
+      )
     // the block, beside its icon and never over it; pushed further out (with a leader line) when it would cover
     // another block
     const html = blockHtml(c)
@@ -456,7 +483,11 @@ function onTouchEnd(e: TouchEvent) {
 // --- life
 
 function feed() {
-  scope.feed(scopeContacts(props.sitac))
+  // a pilot is named by his contact card's callsign, for everyone who sees him
+  const cards = control.cards.value
+  scope.feed(
+    scopeContacts(props.sitac).map((c) => (c.player ? { ...c, callsign: callsignOf(cards, c.name, c.spawnedAt) } : c)),
+  )
   draw()
 }
 
@@ -500,6 +531,7 @@ onBeforeUnmount(() => {
 })
 
 watch(() => props.sitac, feed)
+watch(control.cards, feed)
 watch(() => props.speakers, applySpeaking, { deep: true })
 watch(() => [scope.settings.value, scope.blocks.value, scope.selected.value, scope.ringsOn.value, props.unit], draw, { deep: true })
 watch(scope.focusRequest, (id) => {
@@ -509,6 +541,26 @@ watch(scope.focusRequest, (id) => {
 })
 
 // --- the sheets: the selected contact's, and the pinned ones
+
+// the cards of the pilots gone (despawned): greyed, until the mission restarts
+const gone = computed(() =>
+  editsCards.value
+    ? absentCards(
+        control.cards.value,
+        scope.contacts.value.filter((c) => c.player).map((c) => ({ player: c.name, spawnedAt: c.spawnedAt })),
+      )
+    : [],
+)
+
+const identNow = computed(() => {
+  // read again at each live tick (the contacts change): who is lit now
+  void scope.contacts.value
+  return new Set([...identSeen.keys()])
+})
+
+function hasCard(c: ScopeContact): boolean {
+  return editsCards.value && c.player && c.side === playerSide(props.sitac)
+}
 
 const sheets = computed(() => {
   const ids = [...scope.pinned.value]
@@ -570,7 +622,8 @@ function toggleOwn(id: string, level: BlockLevel, field: BlockField) {
     >
       <div class="flex items-center gap-1">
         <i :class="['fa-solid', c.kind === 'helicopter' ? 'fa-helicopter' : 'fa-plane']" :style="{ color: sideColor(c.side) }"></i>
-        <span class="font-semibold">{{ c.name }}</span>
+        <span class="font-semibold">{{ c.callsign || c.name }}</span>
+        <span v-if="c.callsign" class="truncate text-xs text-gray-500">{{ c.name }}</span>
         <button
           class="ml-auto text-gray-400 hover:text-gray-700"
           :title="t(scope.pinned.value.includes(c.id) ? 'scope.unpin' : 'scope.pin')"
@@ -628,6 +681,7 @@ function toggleOwn(id: string, level: BlockLevel, field: BlockField) {
           <option v-for="m in ['global', 'hidden', 'own']" :key="m" :value="m">{{ t(`scope.blockMode.${m}`) }}</option>
         </select>
       </label>
+      <ContactCardForm v-if="hasCard(c)" :contact="c" :identing="identNow.has(c.id)" />
       <div v-if="blockMode(c.id) === 'own'" class="mt-1 grid grid-cols-[auto_1fr_1fr] gap-x-2 text-xs">
         <span></span><span class="text-gray-500">{{ t('scope.blockShort') }}</span><span class="text-gray-500">{{ t('scope.blockFull') }}</span>
         <template v-for="f in BLOCK_FIELDS" :key="f">
@@ -637,10 +691,29 @@ function toggleOwn(id: string, level: BlockLevel, field: BlockField) {
         </template>
       </div>
     </div>
+    <div v-if="gone.length" class="pointer-events-auto w-64 rounded-lg bg-white/80 p-2 text-xs text-gray-500 shadow" data-testid="cards-gone">
+      <div class="font-semibold">{{ t('card.absent') }}</div>
+      <div class="mb-1 text-[11px]">{{ t('card.absentHint') }}</div>
+      <div v-for="g in gone" :key="`${g.player_name}:${g.spawned_at}`" data-testid="card-gone">
+        {{ g.callsign || g.player_name }}<span v-if="g.callsign"> · {{ g.player_name }}</span><span v-if="g.mission"> · {{ g.mission }}</span>
+      </div>
+    </div>
   </div>
 </template>
 
 <style>
+@keyframes scope-ident-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(250, 204, 21, 0.9);
+  }
+  100% {
+    box-shadow: 0 0 0 14px rgba(250, 204, 21, 0);
+  }
+}
+.scope-contact.scope-ident {
+  border-radius: 9999px;
+  animation: scope-ident-pulse 1s ease-out infinite;
+}
 .scope-contact.scope-selected i {
   filter: drop-shadow(0 0 3px #facc15) drop-shadow(0 0 2px #facc15);
 }

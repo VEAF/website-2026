@@ -1,7 +1,7 @@
 // The controller's scope on the real-time campaign map (VMCT FEAT-CAMPAIGN-SITAC-CONTROLLER part B, LotATC's interface
 // without its radar simulation): pure computations, drawn by `CampaignScopeLayer`. Headings are degrees TRUE (VMCT
 // turns the DCS map's north into the true one), speeds are ground speeds in m/s, altitudes metres above sea level.
-import type { CampaignSitac, CampaignUnit, LatLon } from '@/types/campaign'
+import type { CampaignSitac, CampaignTransponder, CampaignUnit, LatLon } from '@/types/campaign'
 import { bearingDegrees, distanceMeters, type DistanceUnit } from '@/utils/mapTools'
 import { playerSide } from '@/utils/campaign'
 
@@ -65,6 +65,12 @@ export interface ScopeContact {
   speed?: number
   fuel?: number
   weapons?: ScopeWeapon[]
+  // a pilot's (VMCT FEAT-CAMPAIGN-SITAC-CONTROLLER part C): his contact card's callsign, shown in place of his name;
+  // his slot's callsign and spawn time; his SRS transponder
+  callsign?: string | null
+  slotCallsign?: string
+  spawnedAt?: number
+  iff?: CampaignTransponder
 }
 
 // The DCS helicopter modules a player may fly: the players' list carries a type, no family
@@ -83,7 +89,14 @@ export function scopeContacts(sitac: CampaignSitac | null | undefined): ScopeCon
   const players = Array.isArray(sitac?.players) ? sitac.players : []
   players.forEach((p, index) => {
     if (!p || !isNumber(p.latitude) || !isNumber(p.longitude)) return
-    const live = p as typeof p & { name?: unknown; heading?: unknown; speed?: unknown; fuel?: unknown; weapons?: unknown }
+    const live = p as typeof p & {
+      name?: unknown
+      heading?: unknown
+      speed?: unknown
+      fuel?: unknown
+      weapons?: unknown
+      iff?: unknown
+    }
     const type = p.unitType ?? ''
     contacts.push({
       id: typeof live.name === 'string' && live.name ? live.name : `player:${p.playerName ?? index}`,
@@ -99,6 +112,9 @@ export function scopeContacts(sitac: CampaignSitac | null | undefined): ScopeCon
       speed: isNumber(live.speed) ? live.speed : undefined,
       fuel: isNumber(live.fuel) ? live.fuel : undefined,
       weapons: weaponsOf(live.weapons),
+      slotCallsign: typeof p.callsign === 'string' && p.callsign ? p.callsign : undefined,
+      spawnedAt: isNumber(p.spawnedAt) ? p.spawnedAt : undefined,
+      iff: live.iff && typeof live.iff === 'object' ? (live.iff as CampaignTransponder) : undefined,
     })
   })
   const units = Array.isArray(sitac?.units) ? sitac.units : []
@@ -153,7 +169,7 @@ export function updateTrails(
 
 // --- the data block
 
-export const BLOCK_FIELDS = ['name', 'type', 'altitude', 'speed', 'heading', 'fuel', 'weapons'] as const
+export const BLOCK_FIELDS = ['name', 'type', 'altitude', 'speed', 'heading', 'transponder', 'fuel', 'weapons'] as const
 export type BlockField = (typeof BLOCK_FIELDS)[number]
 export type BlockLevel = 'short' | 'full'
 export interface BlockChoice {
@@ -163,7 +179,7 @@ export interface BlockChoice {
 // David, 2026-12-11: every field but the type; as LotATC, a short block at rest (the name and the altitude)
 export const DEFAULT_BLOCK: BlockChoice = {
   short: ['name', 'altitude'],
-  full: ['name', 'altitude', 'speed', 'heading', 'fuel', 'weapons'],
+  full: ['name', 'altitude', 'speed', 'heading', 'transponder', 'fuel', 'weapons'],
 }
 
 /** A contact's own choice: absent, it follows the global one; `hidden` loses its block; `own` has its fields. */
@@ -223,7 +239,7 @@ export function winchester(contact: Pick<ScopeContact, 'id' | 'weapons'>, seen: 
 }
 
 // The lines of a block, each the fields it holds that the choice shows and the contact carries
-const BLOCK_LINES: BlockField[][] = [['name', 'type'], ['altitude', 'speed', 'heading'], ['fuel'], ['weapons']]
+const BLOCK_LINES: BlockField[][] = [['name', 'type'], ['altitude', 'speed', 'heading'], ['transponder'], ['fuel'], ['weapons']]
 
 /** The text lines of a contact's block, a field the contact does not carry left out. */
 export function blockLines(contact: ScopeContact, fields: BlockField[], unit: DistanceUnit): string[] {
@@ -239,7 +255,7 @@ export function blockRows(
   const value = (field: BlockField): string => {
     switch (field) {
       case 'name':
-        return contact.name
+        return contact.callsign || contact.name
       case 'type':
         return contact.type
       case 'altitude':
@@ -248,6 +264,8 @@ export function blockRows(
         return isNumber(contact.speed) ? formatSpeed(contact.speed, unit) : ''
       case 'heading':
         return isNumber(contact.heading) ? formatHeading(contact.heading) : ''
+      case 'transponder':
+        return contact.iff?.mode3 ? `M3 ${contact.iff.mode3}` : ''
       case 'fuel':
         return isNumber(contact.fuel) ? formatFuel(contact.fuel) : ''
       case 'weapons':

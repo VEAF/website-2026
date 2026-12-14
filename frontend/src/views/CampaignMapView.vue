@@ -11,6 +11,7 @@ import { buildMapModel, freshnessState, applyProfile } from '@/utils/campaign'
 import { mergeLive } from '@/utils/campaignLive'
 import RadarToggle from '@/components/campaign/RadarToggle.vue'
 import { useCampaignScope } from '@/composables/useCampaignScope'
+import { useCampaignControl } from '@/composables/useCampaignControl'
 import { useAuthStore } from '@/stores/auth'
 import type { CampaignData } from '@/types/campaign'
 
@@ -95,11 +96,34 @@ const sitac = computed(() => {
 })
 const model = computed(() => buildMapModel(sitac.value))
 
+// The contact cards, the VEAF flights and the zones (VMCT FEAT-CAMPAIGN-SITAC-CONTROLLER part C) follow the campaign
+// and its mission run (`started`); the controller and the game master write them (the backend checks it again)
+const control = useCampaignControl()
+const isController = computed(() => {
+  const roles = auth.user?.roles ?? []
+  return ['ROLE_CAMPAIGN_CONTROLLER', 'ROLE_CAMPAIGN_GAMEMASTER'].some((role) => roles.includes(role))
+})
+watch(
+  () => [props.campaignKey, data.value?.sitac?.started, data.value?.view, isController.value] as const,
+  ([key, started, view, controller]) => {
+    if (!view) return
+    control.bind({
+      key,
+      started: typeof started === 'number' ? started : null,
+      controller,
+      advanced: view !== 'public',
+    })
+  },
+)
+
 onMounted(() => {
   load()
   startTimer()
 })
-onBeforeUnmount(() => timer && clearInterval(timer))
+onBeforeUnmount(() => {
+  if (timer) clearInterval(timer)
+  control.bind(null)
+})
 watch(
   () => props.campaignKey,
   () => {
