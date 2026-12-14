@@ -6,6 +6,8 @@ import CampaignMap from '@/components/campaign/CampaignMap.vue'
 import type { CampaignSitac } from '@/types/campaign'
 import { PREFS_KEY, readPrefs, writePrefs } from '@/utils/campaignPrefs'
 import { clearAirfieldCache } from '@/utils/airfields'
+import { clearAirspaceCache } from '@/utils/airspaces'
+import { AIRSPACES } from '@/utils/fixtures/airspaces'
 import { BATUMI } from '@/utils/fixtures/airfields'
 
 // Node's own (empty) `localStorage` global shadows the DOM one here: a plain in-memory one instead
@@ -1006,5 +1008,98 @@ describe('CampaignMap airfield diagrams', () => {
     wrapper.unmount()
     width.mockRestore()
     height.mockRestore()
+  })
+})
+
+// VMCT FEAT-SITAC-AIRSPACES: the theatre's real airspaces, in a layer of their own, off by default, for everyone
+describe('CampaignMap airspaces', () => {
+  const SITAC = { theatre: 'Caucasus', zones: [] }
+  const row = (w: ReturnType<typeof mount>, label: string) =>
+    w.findAll('.leaflet-control-layers-overlays label').find((l) => l.text() === label)?.find('input')
+  const credits = (w: ReturnType<typeof mount>) => w.element.querySelector('.leaflet-control-attribution')?.textContent ?? ''
+  const mountWith = async (file: object | null = AIRSPACES, sitac: object = SITAC) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) =>
+        Promise.resolve(
+          file && url.startsWith('/airspaces/') ? { ok: true, json: () => Promise.resolve(file) } : { ok: false },
+        ),
+      ),
+    )
+    const wrapper = mount(CampaignMap, { props: { sitac }, attachTo: document.body })
+    await flushPromises()
+    return wrapper
+  }
+
+  beforeEach(() => {
+    store.clear()
+    clearAirfieldCache()
+    clearAirspaceCache()
+  })
+
+  it('offers an « Espaces aériens » layer, switched off, with nothing drawn and no credit', async () => {
+    const wrapper = await mountWith()
+    const box = row(wrapper, 'Espaces aériens')
+    expect(box).toBeDefined()
+    expect((box!.element as HTMLInputElement).checked).toBe(false)
+    expect(fetch).toHaveBeenCalledWith('/airspaces/airspaces-Caucasus.json')
+    expect(wrapper.element.querySelectorAll('.campaign-airspace')).toHaveLength(0)
+    expect(credits(wrapper)).not.toContain('openAIP')
+    wrapper.unmount()
+  })
+
+  it('offers it to a visitor too, the public view having no level', async () => {
+    const wrapper = await mountWith(AIRSPACES, { ...SITAC, view: 'public' })
+    expect(row(wrapper, 'Espaces aériens')).toBeDefined()
+    wrapper.unmount()
+  })
+
+  it('offers no such layer when the site has no file for the theatre', async () => {
+    const wrapper = await mountWith(null)
+    expect(row(wrapper, 'Espaces aériens')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('switched on, draws every zone with its style, credits openAIP, and takes both away when off', async () => {
+    const wrapper = await mountWith()
+    await row(wrapper, 'Espaces aériens')!.trigger('click')
+    expect(readPrefs().airspaces).toBe(true)
+    expect(wrapper.element.querySelectorAll('.campaign-airspace')).toHaveLength(3)
+    expect(wrapper.element.querySelectorAll('.campaign-airspace-ctr')).toHaveLength(1)
+    expect(credits(wrapper)).toContain('Espaces aériens : openAIP (CC BY-NC 4.0)')
+    expect(credits(wrapper)).not.toContain('Not shown')
+    await row(wrapper, 'Espaces aériens')!.trigger('click')
+    expect(readPrefs().airspaces).toBe(false)
+    expect(wrapper.element.querySelectorAll('.campaign-airspace')).toHaveLength(0)
+    expect(credits(wrapper)).not.toContain('openAIP')
+    wrapper.unmount()
+  })
+
+  it('remembers the layer switched on, and opens with it on', async () => {
+    writePrefs({ airspaces: true })
+    const wrapper = await mountWith()
+    expect((row(wrapper, 'Espaces aériens')!.element as HTMLInputElement).checked).toBe(true)
+    expect(wrapper.element.querySelectorAll('.campaign-airspace')).toHaveLength(3)
+    wrapper.unmount()
+  })
+
+  it('a click in a zone gives every zone stacked there, the CTR before its TMA', async () => {
+    // happy-dom lays nothing out: give the map a size, centre it in the CTR, and click the centre
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800)
+    const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600)
+    writePrefs({ airspaces: true })
+    const wrapper = await mountWith()
+    ;(wrapper.vm as unknown as { focus: (pos: [number, number], minZoom: number) => void }).focus([42.22, 42.5], 12)
+    const ctr = wrapper.element.querySelector('.campaign-airspace-ctr')!
+    ctr.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 400, clientY: 300 }))
+    await wrapper.vm.$nextTick()
+    width.mockRestore()
+    height.mockRestore()
+    const text = wrapper.element.querySelector('.leaflet-popup-content')?.innerHTML ?? ''
+    expect(text).toContain('KUTAISI CTR · CTR classe D')
+    expect(text).toContain('Plancher SOL, plafond 5000 ft MSL')
+    expect(text).toContain('Fréquences : KUTAISI TOWER 118.100')
+    expect(text).toContain('Source : openAIP, 2026-12-14')
+    wrapper.unmount()
   })
 })

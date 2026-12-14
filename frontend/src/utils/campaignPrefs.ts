@@ -26,6 +26,7 @@ export interface MapPrefs {
   locale?: PrefsLocale
   lossesSince?: LossWindow // the losses timeline's slider
   airfields?: boolean // the airfield diagrams' layer, off unless switched on (VMCT FEAT-SITAC-AIRFIELD-DIAGRAMS)
+  airspaces?: boolean // the real airspaces' layer, off unless switched on (VMCT FEAT-SITAC-AIRSPACES)
 }
 
 const strings = (value: unknown): string[] | undefined =>
@@ -60,6 +61,7 @@ export function readPrefs(): MapPrefs {
   if (locale) out.locale = locale
   if ((LOSS_WINDOWS as readonly unknown[]).includes(raw.lossesSince)) out.lossesSince = raw.lossesSince as LossWindow
   if (typeof raw.airfields === 'boolean') out.airfields = raw.airfields
+  if (typeof raw.airspaces === 'boolean') out.airspaces = raw.airspaces
   return out
 }
 
