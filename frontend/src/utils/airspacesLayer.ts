@@ -1,0 +1,31 @@
+// Draws a theatre's airspaces (`airspaces.ts`) into a Leaflet layer group. They are drawn once, when the layer is
+// switched on: an airspace does not move, and the realtime feed redraws the other layers every second.
+import L from 'leaflet'
+import type { LatLon } from '@/types/campaign'
+import { airspaceStyle, polygonArea, type AirspaceFile } from './airspaces'
+
+export interface AirspacesDrawOptions {
+  // the map pane they go in (under the campaign's shapes and markers)
+  pane?: string
+  // a click inside a zone, where it was clicked: the map lists every zone stacked there
+  onClick: (at: LatLon) => void
+}
+
+/** Redraws `group` with every zone of `file`, the largest first so a CTR stays above its TMA; returns how many. */
+export function drawAirspaces(group: L.LayerGroup, file: AirspaceFile | null, options: AirspacesDrawOptions): number {
+  group.clearLayers()
+  if (!file) return 0
+  const zones = [...file.airspaces].sort((a, b) => polygonArea(b.polygon) - polygonArea(a.polygon))
+  for (const airspace of zones) {
+    L.polygon(airspace.polygon, {
+      ...airspaceStyle(airspace),
+      ...(options.pane ? { pane: options.pane } : {}),
+      className: `campaign-airspace campaign-airspace-${airspace.type.toLowerCase()}`,
+      // a click in a zone is the zones', never an empty point of the map as well
+      bubblingMouseEvents: false,
+    })
+      .on('click', (e: L.LeafletMouseEvent) => options.onClick([e.latlng.lat, e.latlng.lng]))
+      .addTo(group)
+  }
+  return zones.length
+}

@@ -47,6 +47,8 @@ import { callsignOf } from '@/utils/campaignControl'
 import { hasTimers, missionNow, timeLeftText, zoneTimerLines, type MissionClock } from '@/utils/campaignTimers'
 import { airfieldAt, airfieldCardLines, ilsLine, loadAirfields, type Airfield, type AirfieldFile } from '@/utils/airfields'
 import { drawAirfields } from '@/utils/airfieldsLayer'
+import { airspaceAttribution, airspaceCardLines, airspacesAt, loadAirspaces, type AirspaceFile } from '@/utils/airspaces'
+import { drawAirspaces } from '@/utils/airspacesLayer'
 
 // `fullscreen`: the map fills its parent (the workspace) instead of a fixed height. The tools: `tool` turns a click on the map into a
 // ruler point or a markpoint (`mapClick`), `rulerPoints` and `markpoints` are drawn, `coordFormat` and `unit`
@@ -171,6 +173,13 @@ let airfieldFile: AirfieldFile | null = null
 let airfieldsInControl = false
 // the airfields a campaign zone stands on (airfield id -> zone name), from the last draw of the zones
 let zoneAirfields = new Map<number, string>()
+
+// The real airspaces (VMCT FEAT-SITAC-AIRSPACES): like the airfields, the theatre's file, loaded once, in a layer of
+// its own, off unless switched on, drawn once when switched on. Its attribution shows while it is on.
+const airspacesGroup = L.layerGroup()
+let airspaceFile: AirspaceFile | null = null
+let airspacesInControl = false
+let airspacesCredit: string | null = null
 
 const LAYERS = [
   'territory',
@@ -458,6 +467,46 @@ function offerAirfields() {
   if (!control || !airfieldFile || airfieldsInControl) return
   control.addOverlay(airfieldsGroup, t('layer.airfields'))
   airfieldsInControl = true
+}
+
+/** The airspace layer in the control, once the theatre has a file. */
+function offerAirspaces() {
+  if (!control || !airspaceFile || airspacesInControl) return
+  control.addOverlay(airspacesGroup, t('layer.airspaces'))
+  airspacesInControl = true
+}
+
+/** Every zone stacked at a point, the smallest first, each with its card. */
+function airspacesPopupHtml(at: [number, number]): string {
+  if (!airspaceFile) return ''
+  const file = airspaceFile
+  return airspacesAt(file, at)
+    .map((airspace) => {
+      const [title, ...rest] = airspaceCardLines(airspace, file, t)
+      return [`<b>${escapeHtml(title)}</b>`, ...rest.map(escapeHtml)].join('<br>')
+    })
+    .join('<hr class="campaign-airspace-separator">')
+}
+
+/** Draws the airspaces and shows their attribution, or clears both, as the layer is on or off. */
+function redrawAirspaces() {
+  if (!map) return
+  const credits = map.attributionControl
+  if (airspacesCredit) credits?.removeAttribution(airspacesCredit)
+  airspacesCredit = null
+  if (!map.hasLayer(airspacesGroup) || !airspaceFile) {
+    airspacesGroup.clearLayers()
+    return
+  }
+  drawAirspaces(airspacesGroup, airspaceFile, {
+    pane: 'airspacePane',
+    onClick: (at) => {
+      const html = airspacesPopupHtml(at)
+      if (map && html) L.popup().setLatLng(at).setContent(html).openOn(map)
+    },
+  })
+  airspacesCredit = escapeHtml(airspaceAttribution(airspaceFile))
+  credits?.addAttribution(airspacesCredit)
 }
 
 function airfieldPopupHtml(airfield: Airfield): string {
@@ -1119,16 +1168,24 @@ onMounted(() => {
     const bases = Object.fromEntries(Object.entries(baseLayers).map(([key, layer]) => [t(`layer.${key}`), layer]))
     // the overlays in the order of LAYERS, whichever came last (the base maps keep theirs: all equal here)
     const rank = (layer: L.Layer) =>
-      layer === airfieldsGroup ? LAYERS.length : LAYERS.findIndex((name) => groups[name] === layer)
+      layer === airfieldsGroup
+        ? LAYERS.length
+        : layer === airspacesGroup
+          ? LAYERS.length + 1
+          : LAYERS.findIndex((name) => groups[name] === layer)
     control = new QuietLayers(bases, {}, { sortLayers: true, sortFunction: (a, b) => rank(a) - rank(b) }).addTo(map)
     legend = null
     drawLegend()
     airfieldsInControl = false
     offerAirfields()
+    airspacesInControl = false
+    offerAirspaces()
   }
   buildControl()
 
   map.createPane('territoryPane').style.zIndex = '350'
+  // the airspaces, above the territory and under every other shape and marker
+  map.createPane('airspacePane').style.zIndex = '360'
   map.createPane('frontPane').style.zIndex = '450'
   // the wrecks, under the markers' pane (600): a living unit is always drawn above a wreck
   map.createPane('campaignLossesPane').style.zIndex = '590'
@@ -1137,6 +1194,11 @@ onMounted(() => {
     if (e.layer === airfieldsGroup) {
       airfieldsGroup.clearLayers()
       if (!closing) writePrefs({ airfields: false })
+      return
+    }
+    if (e.layer === airspacesGroup) {
+      if (!closing) writePrefs({ airspaces: false })
+      redrawAirspaces()
       return
     }
     // The airfields' labels and clicks depend on whether the zones are shown.
@@ -1150,6 +1212,11 @@ onMounted(() => {
     if (e.layer === airfieldsGroup) {
       if (!closing) writePrefs({ airfields: true })
       redrawAirfields()
+      return
+    }
+    if (e.layer === airspacesGroup) {
+      if (!closing) writePrefs({ airspaces: true })
+      redrawAirspaces()
       return
     }
     // The airfields' labels and clicks depend on whether the zones are shown.
@@ -1187,6 +1254,12 @@ onMounted(() => {
     offerAirfields()
     if (readPrefs().airfields === true) map.addLayer(airfieldsGroup)
     draw()
+  })
+  loadAirspaces(props.sitac.theatre).then((file) => {
+    if (!map || !file) return
+    airspaceFile = file
+    offerAirspaces()
+    if (readPrefs().airspaces === true) map.addLayer(airspacesGroup)
   })
   timerTick = setInterval(tickOpenPopup, TIMER_TICK_MS)
 })

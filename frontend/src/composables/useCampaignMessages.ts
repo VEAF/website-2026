@@ -3,6 +3,7 @@ import { readPrefs, writePrefs } from '@/utils/campaignPrefs'
 import { scopeEn, scopeFr } from './campaignScopeMessages'
 import { controlEn, controlFr } from './campaignControlMessages'
 import { airfieldEn, airfieldFr } from './campaignAirfieldMessages'
+import { airspaceEn, airspaceFr } from './campaignAirspaceMessages'
 
 // Strings of the campaign map (no i18n library). French by default; the full-screen page has a selector for
 // English (`campaignLocale`, kept in the browser). `en` holds the same keys: the type makes a missing one a build
@@ -402,6 +403,7 @@ const fr = {
   ...scopeFr,
   ...controlFr,
   ...airfieldFr,
+  ...airspaceFr,
 }
 
 export type CampaignMessageKey = keyof typeof fr
@@ -795,6 +797,7 @@ const en: Record<CampaignMessageKey, string> = {
   ...scopeEn,
   ...controlEn,
   ...airfieldEn,
+  ...airspaceEn,
 }
 
 const messages = { fr, en }
