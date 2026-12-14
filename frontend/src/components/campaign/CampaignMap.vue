@@ -234,18 +234,30 @@ function escapeHtml(value: unknown): string {
 
 // `label` shows from the middle zoom on, `detail` (a player's aircraft) up close only: see `labelLevel`.
 // `faClass` is a Font Awesome class, or an inline `<svg>` for a glyph Font Awesome has not (`unitGlyph`).
-function icon(faClass: string, color: string, label = '', detail = '', asleep = false, mic = false): L.DivIcon {
+function icon(
+  faClass: string,
+  color: string,
+  label = '',
+  detail = '',
+  asleep = false,
+  mic = false,
+  priority = false,
+): L.DivIcon {
   const more = detail ? `<span class="campaign-label-detail"> · ${escapeHtml(detail)}</span>` : ''
   const text = label ? `<span class="campaign-label">${escapeHtml(label)}${more}</span>` : ''
   // a sleeping zone wears a small moon on its icon, seen without a click (FEAT-CAMPAIGN-SITAC-PARITY 05)
   // a pilot's microphone, shown by CSS while he talks on the radio (#270)
   const micBadge = mic ? '<i class="fa-solid fa-microphone campaign-mic-badge"></i>' : ''
   const moon = asleep ? '<i class="fa-solid fa-moon campaign-sleep-badge" data-asleep="true"></i>' : ''
+  // the base a side short of aircraft concentrates its defence on (VMCT FEAT-CAMPAIGN-AIR-ECONOMY): game master only
+  const shield = priority
+    ? '<i class="fa-solid fa-shield-halved campaign-priority-badge" data-priority-base="true"></i>'
+    : ''
   return L.divIcon({
     className: 'campaign-icon',
     html: faClass.startsWith('<svg')
-      ? `<span style="color:${color}">${faClass}</span>${moon}${micBadge}${text}`
-      : `<i class="fa-solid ${faClass}" style="color:${color}"></i>${moon}${micBadge}${text}`,
+      ? `<span style="color:${color}">${faClass}</span>${moon}${shield}${micBadge}${text}`
+      : `<i class="fa-solid ${faClass}" style="color:${color}"></i>${moon}${shield}${micBadge}${text}`,
     iconSize: [28, 28],
     iconAnchor: [14, 14],
   })
@@ -374,6 +386,10 @@ function draw() {
 function drawLayers() {
   if (!map || !control) return
   const model = buildMapModel(props.sitac)
+  // the zones a side concentrates its defence on, by name: only the game master's block carries them
+  const prioritySides = new Map<string, string>()
+  for (const [side, values] of Object.entries(props.sitac.sides ?? {}))
+    if (values?.priority_base) prioritySides.set(values.priority_base, side)
   sleeping.value = model.zones.some((z) => z.awake === false)
   intelShown.value = model.zones.some((z) => z.intel?.level === 'informed' || z.intel?.level === 'detected')
   drawLegend()
@@ -467,10 +483,12 @@ function drawLayers() {
     if (asleep) rows.push(escapeHtml(t('asleep')))
     // an airfield's weather, as its ATIS gives it (VMCT writes it in airfield zones only)
     if (zone.weather) rows.push(...airfieldWeatherLines(zone.weather, props.unit, t).map(escapeHtml))
+    const priorityOf = prioritySides.get(zone.name)
+    if (priorityOf) rows.push(escapeHtml(t('priorityBase', { side: t(`side.${priorityOf}`, {}, priorityOf).toLowerCase() })))
     const build = () => [...rows.slice(0, timersAt), ...timerLines(zone).map(escapeHtml), ...rows.slice(timersAt)].join('<br>')
     popupContents.set(zone.name, { timed: hasTimers(zone), build })
     const marker = L.marker([zone.lat, zone.lon], {
-      icon: icon(KIND_ICONS[zone.kind ?? ''] ?? 'fa-circle', color, zoneLabel(zone), '', asleep),
+      icon: icon(KIND_ICONS[zone.kind ?? ''] ?? 'fa-circle', color, zoneLabel(zone), '', asleep, false, !!priorityOf),
     })
       .on('click', pick)
       .on('popupopen', (e: L.PopupEvent) => {
@@ -1033,6 +1051,17 @@ onBeforeUnmount(() => {
 }
 .campaign-map-tool > .campaign-map {
   cursor: crosshair;
+}
+.campaign-priority-badge {
+  position: absolute;
+  bottom: -4px;
+  right: -4px;
+  font-size: 10px;
+  color: #b45309;
+  background: #fff;
+  border-radius: 9999px;
+  padding: 2px;
+  box-shadow: 0 0 2px rgb(0 0 0 / 0.5);
 }
 .campaign-sleep-badge {
   position: absolute;

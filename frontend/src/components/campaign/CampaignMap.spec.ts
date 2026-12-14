@@ -810,3 +810,29 @@ describe('CampaignMap counts the campaign timers down in the zone popup', () => 
     wrapper.unmount()
   })
 })
+
+describe('CampaignMap priority base (VMCT FEAT-CAMPAIGN-AIR-ECONOMY)', () => {
+  const zones = [
+    { name: 'Hama', lat: 35.1, lon: 36.7, owner: 'red', kind: 'airfield' },
+    { name: 'Aleppo', lat: 36.2, lon: 37.1, owner: 'red', kind: 'airfield' },
+  ]
+
+  it('marks the base a side concentrates on, and says so in its popup', async () => {
+    const sitac = { zones, sides: { red: { resources: 250, air: 40, priority_base: 'Hama' } } }
+    const wrapper = mount(CampaignMap, { props: { sitac }, attachTo: document.body })
+    await wrapper.vm.$nextTick()
+
+    const badges = wrapper.findAll('[data-priority-base="true"]')
+    expect(badges).toHaveLength(1)
+    expect(badges[0].element.closest('.campaign-icon')!.textContent).toContain('Hama')
+    wrapper.unmount()
+  })
+
+  it('marks nothing when no side concentrates (or the view does not say)', async () => {
+    const wrapper = mount(CampaignMap, { props: { sitac: { zones, sides: { red: { air: 400 } } } }, attachTo: document.body })
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.find('[data-priority-base="true"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+})

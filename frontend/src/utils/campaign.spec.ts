@@ -419,12 +419,15 @@ describe('profiles: what a profile shows of the block the server sent', () => {
       },
       { name: 'Tabqa', lat: 35.8, lon: 38.5 },
     ],
-    sides: { blue: { credits: 100, resources: 50 }, red: { credits: 200, resources: 80 } },
+    sides: {
+      blue: { credits: 100, resources: 50, air: 30, priority_base: 'Minakh' },
+      red: { credits: 200, resources: 80, air: 90, priority_base: 'Tabqa' },
+    },
     units: [unit('blue', 'B1', true), unit('blue', 'B2'), unit('red', 'seen', true), unit('red', 'hidden', false), unit('red', 'unknown')],
     losses: [unit('blue', 'B lost', true), unit('red', 'seen lost', true), unit('red', 'hidden lost', false)],
     supply: {
       blue: { stock: 10, per_hour: 2, factories: [{ zone: 'A', standing: 1, total: 1 }], routes: [{ zone: 'Minakh', source: 'A' }], deliveries: [{ zone: 'Minakh', route: [[1, 1], [2, 2]] }] },
-      red: { stock: 20, per_hour: 3, factories: [{ zone: 'B', standing: 1, total: 2 }], routes: [{ zone: 'Tabqa', source: 'B' }], deliveries: [{ zone: 'Tabqa', route: [[3, 3], [4, 4]] }] },
+      red: { stock: 20, per_hour: 3, air_stock: 90, air_per_hour: 120, factories: [{ zone: 'B', standing: 1, total: 2 }], routes: [{ zone: 'Tabqa', source: 'B' }], deliveries: [{ zone: 'Tabqa', route: [[3, 3], [4, 4]] }] },
     },
   } as unknown as CampaignSitac
   const none = new Set<never>()
@@ -446,6 +449,14 @@ describe('profiles: what a profile shows of the block the server sent', () => {
       const value = out[key] as Record<string, unknown> | undefined
       if (value) out[key] = Object.fromEntries(Object.entries(value).filter(([side]) => side === own))
     }
+    const sides = out.sides as Record<string, Record<string, unknown>> | undefined
+    if (sides)
+      out.sides = Object.fromEntries(
+        Object.entries(sides).map(([side, v]) => [
+          side,
+          Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'priority_base')),
+        ]),
+      )
     out.zones = s.zones!.map((z) => {
       const zone = Object.fromEntries(Object.entries(z).filter(([k]) => k !== 'wake_reason' && k !== 'bans'))
       if (Array.isArray(zone.assaults)) zone.assaults = zone.assaults.filter((a: { side?: string }) => a.side === own)
@@ -535,7 +546,7 @@ describe('profiles: what a profile shows of the block the server sent', () => {
 
     expect(groups(applyProfile(FULL, 'full', new Set(['enemyHiddenUnits'])))).toEqual(['B1', 'B2', 'seen'])
     const noNetwork = applyProfile(FULL, 'full', new Set(['enemySupply']))
-    expect(noNetwork.supply!.red).toEqual({ stock: 20, per_hour: 3 })
+    expect(noNetwork.supply!.red).toEqual({ stock: 20, per_hour: 3, air_stock: 90, air_per_hour: 120 })
     expect(noNetwork.supply!.blue).toEqual(FULL.supply!.blue)
     expect(noNetwork.units).toEqual(FULL.units)
     expect(noNetwork.sides).toEqual(FULL.sides)
@@ -545,6 +556,16 @@ describe('profiles: what a profile shows of the block the server sent', () => {
       factories: FULL.supply!.red.factories, routes: FULL.supply!.red.routes, deliveries: FULL.supply!.red.deliveries,
     })
     expect(noResources.units).toEqual(FULL.units)
+  })
+
+  it('shows the players\' air stock in every profile, and the priority base to the game master only', () => {
+    for (const profile of ['public', 'advanced'] as const) {
+      expect(applyProfile(FULL, profile, none).sides).toEqual({ blue: { credits: 100, resources: 50, air: 30 } })
+    }
+    expect(applyProfile(FULL, 'full', none).sides!.red).toEqual({
+      credits: 200, resources: 80, air: 90, priority_base: 'Tabqa',
+    })
+    expect(FULL.sides!.blue.priority_base).toBe('Minakh')
   })
 
   it('ignores a capability the profile does not have', () => {

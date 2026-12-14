@@ -215,8 +215,12 @@ const sides = computed(() =>
           <span v-if="values.credits != null" :title="t('credits')"
             ><i class="fa-solid fa-coins ml-1 mr-0.5 text-amber-300"></i>{{ Math.round(values.credits) }}</span
           >
-          <span v-if="values.resources != null" :title="t('stock')"
+          <span v-if="values.resources != null" :title="t('stockGround')" data-testid="side-stock-ground"
             ><i class="fa-solid fa-boxes-stacked ml-1 mr-0.5 text-white/60"></i>{{ Math.round(values.resources) }}</span
+          >
+          <!-- the air stock, made by the side's airbases, pays everything its AI flies (VMCT FEAT-CAMPAIGN-AIR-ECONOMY) -->
+          <span v-if="values.air != null" :title="t('stockAir')" data-testid="side-stock-air"
+            ><i class="fa-solid fa-plane ml-1 mr-0.5 text-white/60"></i>{{ Math.round(values.air) }}</span
           >
         </span>
       </div>

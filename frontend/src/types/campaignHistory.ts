@@ -15,7 +15,7 @@ export interface CampaignCopy {
   campaign: string | null
   theatre?: string | null
   zones: Record<string, number>
-  sides: Record<string, { resources?: number; stock?: number; credits?: number }>
+  sides: Record<string, { resources?: number; stock?: number; credits?: number; air?: number }>
   units: Record<string, number>
   since_previous: {
     previous: string | null

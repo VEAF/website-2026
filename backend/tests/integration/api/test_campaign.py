@@ -1080,3 +1080,27 @@ async def test_real_campaign_list_shape_is_not_known_yet(client: AsyncClient):
 
     # THEN
     assert [c["key"] for c in resp.json()["campaigns"]] == ["a@b"]
+
+
+@pytest.mark.parametrize(("view", "priority"), [("public", False), ("advanced", False), ("full", True)])
+def test_the_air_stock_goes_with_the_side_and_the_priority_base_to_the_game_master_only(view, priority):
+    # GIVEN: VMCT writes each side's air stock and the base a side short of aircraft concentrates on
+    # (FEAT-CAMPAIGN-AIR-ECONOMY), the players' side included
+    from app.services.campaign_view import restrict_sitac
+
+    block = {
+        **RICH,
+        "sides": {
+            "blue": {"resources": 6177, "credits": 3263, "air": 300, "priority_base": "Hatay"},
+            "red": {"resources": 205, "air": 120, "priority_base": "Hama"},
+        },
+    }
+
+    # WHEN
+    out = restrict_sitac(block, view)
+
+    # THEN: the players' air stock leaves with their side, the priority bases with the full view only
+    assert out["sides"]["blue"]["air"] == 300
+    assert ("priority_base" in out["sides"]["blue"]) is priority
+    assert ("red" in out["sides"]) is priority
+    assert block["sides"]["blue"]["priority_base"] == "Hatay"

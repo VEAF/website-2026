@@ -687,7 +687,8 @@ export function defaultProfile(_view?: string | null): Profile {
 
 /**
  * The block as the profile shows it, its unticked capabilities (`disabled`) taken out. Own = the players' side.
- * Public: no `units`, no `losses`, no `supply`, only the players' entry of `sides`. `losses` follow the capabilities
+ * Public: no `units`, no `losses`, no `supply`, only the players' entry of `sides`. Below Maître de jeu, a side loses
+ * its `priority_base` (VMCT FEAT-CAMPAIGN-AIR-ECONOMY), as the backend does; its `air` stock goes with its side. `losses` follow the capabilities
  * of `units` (FEAT-CAMPAIGN-SITAC-LOSSES). A capability the profile lacks is ignored.
  * Below Maître de jeu, a zone loses `wake_reason` and `bans`, and keeps the `assaults` of the players' side only, as the
  * bot's lower views do.
@@ -741,7 +742,13 @@ export function applyProfile(
 
   if (sitac.sides && typeof sitac.sides === 'object' && !Array.isArray(sitac.sides))
     out.sides = Object.fromEntries(
-      Object.entries(sitac.sides).filter(([side]) => side === own || has.has('enemyResources')),
+      Object.entries(sitac.sides)
+        .filter(([side]) => side === own || has.has('enemyResources'))
+        .map(([side, values]) => {
+          if (profile === 'full' || !values || typeof values !== 'object') return [side, values]
+          const { priority_base: _priority, ...rest } = values
+          return [side, rest]
+        }),
     )
 
   if (profile === 'public') delete out.supply
@@ -762,6 +769,8 @@ export function applyProfile(
       if (has.has('enemyResources')) {
         if (v.stock !== undefined) kept.stock = v.stock
         if (v.per_hour !== undefined) kept.per_hour = v.per_hour
+        if (v.air_stock !== undefined) kept.air_stock = v.air_stock
+        if (v.air_per_hour !== undefined) kept.air_per_hour = v.air_per_hour
       }
       if (Object.keys(kept).length) supply[side] = kept
     }

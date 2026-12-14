@@ -30,7 +30,7 @@ function copy(fields: Partial<CampaignCopy>): CampaignCopy {
     mission_time: 7200,
     campaign: 'Bouclier',
     zones: { blue: 4, red: 6 },
-    sides: { blue: { credits: 1200 } },
+    sides: { blue: { credits: 1200, resources: 600, air: 300 } },
     units: { blue: 40, red: 80 },
     since_previous: { previous: null, zones_changed: [{ zone: 'Minakh', from: 'red', to: 'blue' }], units_lost: {} },
     ...fields,
@@ -132,6 +132,7 @@ describe('CampaignHistoryView', () => {
     expect(wrapper.find('[data-test="copy-detail"]').text()).toContain('Minakh')
     // each side's stock and credits (a v-for variable once shadowed the function that writes them)
     expect(wrapper.find('[data-test="copy-detail"]').text()).toContain('Crédits 1200')
+    expect(wrapper.find('[data-test="copy-detail"]').text()).toContain('Ressources 600 · Air 300')
   })
 
   it('a game master restores without the warning option, after a confirmation', async () => {

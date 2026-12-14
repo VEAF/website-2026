@@ -117,6 +117,20 @@ describe('CampaignWorkspace', () => {
     expect(tip.text()).toContain('Ce que vous voyez : ' + hint)
   })
 
+  it('shows each side\'s ground and air stocks, « Sol » and « Air » on hover', async () => {
+    const sitac = { ...SITAC, sides: { blue: { credits: 1915, resources: 600, air: 300 }, red: { resources: 250 } } }
+    wrapper = await mountWorkspace({ ...DATA, sitac } as CampaignData)
+
+    const ground = wrapper.findAll('[data-testid="side-stock-ground"]')
+    const air = wrapper.findAll('[data-testid="side-stock-air"]')
+    expect(ground.map((s) => s.text())).toEqual(['600', '250'])
+    expect(ground[0].attributes('title')).toBe('Sol')
+    // a side the block gives no air stock (an older mission) shows none
+    expect(air.map((s) => s.text())).toEqual(['300'])
+    expect(air[0].attributes('title')).toBe('Air')
+    expect(air[0].find('.fa-plane').exists()).toBe(true)
+  })
+
   it('explains the level in English too', async () => {
     setCampaignLocale('en')
     wrapper = await mountWorkspace({ ...DATA, view: 'full' } as CampaignData)
