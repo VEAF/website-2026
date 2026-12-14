@@ -308,7 +308,7 @@ const sides = computed(() =>
           class="pointer-events-none invisible absolute right-0 top-full z-[1200] mt-2 w-72 sm:left-0 sm:right-auto rounded-md bg-gray-900 px-3 py-2 text-xs font-normal leading-snug text-white opacity-0 shadow-lg transition-opacity group-hover:visible group-hover:opacity-100 group-focus:visible group-focus:opacity-100"
           data-testid="view-level-hint"
         >{{ t(`levelHint.${data.view}`, {}, '') }}</span></span>
-      <!-- why the visitor acts on nothing, and the way in: sign up, or join the VEAF for a private campaign -->
+      <!-- why the visitor acts on nothing, and the way in: join the VEAF on a private campaign, sign up (anonymous) on a public one -->
       <RouterLink
         v-if="data.join"
         :to="data.join === 'register' ? '/register' : '/discord'"

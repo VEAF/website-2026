@@ -441,7 +441,8 @@ CONTROLLER = ("advanced", True, "controller", None)
 GAME_MASTER = ("full", True, "game_master", None)
 ACCESS_TABLE = [
     # who                                  private campaign  public campaign
-    ((None, None), PUBLIC_VISITOR, PUBLIC_VISITOR),
+    # an anonymous visitor: join the VEAF on a private campaign (signing up gives nothing there), sign up on a public one
+    ((None, None), LEFT_OUT, PUBLIC_VISITOR),
     ((GUEST, "ROLE_USER"), LEFT_OUT, PILOT),
     ((User.STATUS_UNKNOWN, "ROLE_USER"), LEFT_OUT, PILOT),
     ((GUEST, "ROLE_USER,ROLE_ADMIN"), LEFT_OUT, PILOT),

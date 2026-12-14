@@ -125,8 +125,8 @@ describe('CampaignWorkspace', () => {
   })
 
   it.each([
-    ['register', 'Inscrivez-vous'],
-    ['join', 'rejoignez-nous'],
+    ['register', 'Inscrivez-vous sur le site'],
+    ['join', 'Rejoignez la VEAF'],
   ] as const)('tells a visitor the way in (%s)', async (join, words) => {
     wrapper = await mountWorkspace({ ...DATA, view: 'public', join } as CampaignData)
 

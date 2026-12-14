@@ -16,7 +16,7 @@ const route = useRoute()
 const servers = ref<RadioServer[]>([])
 // the servers the user may speak on: the form's choice; the live radio offers every server listed
 const sendServers = computed(() => servers.value.filter((s) => s.transmit !== false))
-// a private server was left out: the user is a guest, invited to join the VEAF
+// a private server was left out: the user is neither cadet nor member, invited to join the VEAF
 const join = ref(false)
 // The backend's list; '' = the gateway's default voice (French)
 const voices = ref<RadioVoice[]>([])
@@ -68,8 +68,8 @@ onMounted(async () => {
 
     <div v-if="loading" class="text-gray-500">Chargement...</div>
     <div v-else-if="!auth.user" class="card text-center py-8 text-gray-700" data-test="register">
-      La radio est ouverte aux pilotes inscrits.
-      <RouterLink :to="{ name: 'register' }" class="text-veaf-600 underline">Inscrivez-vous</RouterLink>
+      La radio des serveurs publics est ouverte aux comptes du site.
+      <RouterLink :to="{ name: 'register' }" class="text-veaf-600 underline">Inscrivez-vous sur le site</RouterLink>
       ou <RouterLink :to="{ name: 'login', query: { redirect: '/radio' } }" class="text-veaf-600 underline">connectez-vous</RouterLink>.
     </div>
     <div v-else-if="unavailable" class="card text-red-700 bg-red-50" data-test="unavailable">{{ unavailable }}</div>
@@ -79,9 +79,10 @@ onMounted(async () => {
     <div v-else-if="sendServers.length > 0" class="card max-w-2xl">
       <RadioMessageForm v-model:server-name="serverName" :servers="sendServers" :voices="voices" />
     </div>
-    <p v-if="join" class="mt-3 text-sm text-gray-600" data-test="join">
+    <!-- the private servers: an anonymous visitor is left out of them too, and signing up alone gives nothing there -->
+    <p v-if="join || (!loading && !auth.user)" class="mt-3 text-sm text-gray-600" data-test="join">
       Les serveurs privés sont réservés aux membres et cadets VEAF :
-      <RouterLink :to="{ name: 'discord-voice' }" class="text-veaf-600 underline">rejoignez-nous</RouterLink>.
+      <RouterLink :to="{ name: 'discord-voice' }" class="text-veaf-600 underline">Rejoignez la VEAF</RouterLink>.
     </p>
 
     <RadioLive v-if="!loading && !unavailable && servers.length > 0" :servers="servers" :server-name="serverName" :voices="voices" />

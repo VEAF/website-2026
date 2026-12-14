@@ -1252,3 +1252,37 @@ async def test_a_server_the_bot_does_not_say_is_public_is_private(client: AsyncC
     # THEN: a guest gets nothing
     assert resp.json()["servers"] == []
     assert resp.json()["join"] == "join"
+
+
+# The banner of the radio page (David, 2026-12-14): `join` for whoever a private server leaves out; nothing for a
+# logged-in account when only public servers run. An anonymous visitor never reaches the list (401): the page itself
+# shows them both ways in, sign up for the public servers and join the VEAF for the private ones.
+@pytest.mark.parametrize("public_only", [False, True], ids=["private and public", "public only"])
+@pytest.mark.parametrize(
+    ("status", "left_out"),
+    [(User.STATUS_GUEST, True), (User.STATUS_CADET, False), (User.STATUS_MEMBER, False)],
+    ids=["logged-in non-member", "cadet", "member"],
+)
+async def test_the_join_banner_by_status_and_servers(
+    client: AsyncClient, db_session: AsyncSession, public_only, status, left_out
+):
+    # GIVEN
+    async def running():
+        return [s for s in BOT_SERVERS if not (public_only and s.get("password", ""))]
+
+    user = await _radio_user(db_session, roles="ROLE_USER", status=status)
+
+    # WHEN
+    with patch.object(dcsbot_service, "get_servers", new=running):
+        resp = await client.get("/api/radio/servers", headers=_auth(user))
+
+    # THEN
+    assert resp.json()["join"] == ("join" if left_out and not public_only else None)
+
+
+async def test_an_anonymous_visitor_gets_no_server_list(client: AsyncClient):
+    # WHEN
+    resp = await client.get("/api/radio/servers")
+
+    # THEN: the page shows its own banners instead
+    assert resp.status_code == 401

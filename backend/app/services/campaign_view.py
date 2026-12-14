@@ -80,12 +80,13 @@ def action_role(user: User | None, *, private: bool) -> str | None:
 def join_hint(user: User | None, *, private: bool) -> str | None:
     """What the map tells a visitor who acts on nothing, to take part in the campaign: None for a base pilot.
 
-    `register` for an anonymous visitor (sign up on the site); `join` for a logged-in account a private campaign
-    leaves out (become a VEAF cadet).
+    On a private campaign, `join` for anyone who is neither cadet nor member, anonymous or logged in (join the VEAF:
+    signing up alone gives nothing there); on a public one, `register` for an anonymous visitor only (sign up on the
+    site), a logged-in account being a pilot already.
     """
     if is_base_pilot(user, private=private):
         return None
-    return "register" if user is None else "join"
+    return "join" if private else "register"
 
 
 def restrict_sitac(sitac: dict, view: str) -> dict:

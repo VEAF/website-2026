@@ -56,7 +56,9 @@ describe('RadioView', () => {
 
     expect(getRadioServers).not.toHaveBeenCalled()
     expect(wrapper.find('[data-test="radio-form"]').exists()).toBe(false)
-    expect(wrapper.find('[data-test="register"]').text()).toContain('Inscrivez-vous')
+    expect(wrapper.find('[data-test="register"]').text()).toContain('Inscrivez-vous sur le site')
+    // the private servers stay out of reach without joining the VEAF
+    expect(wrapper.find('[data-test="join"]').text()).toContain('Rejoignez la VEAF')
   })
 
   it('offers the form for the servers the user may speak on only, and invites a guest to join', async () => {
@@ -78,7 +80,7 @@ describe('RadioView', () => {
     const options = wrapper.findAll('[data-test="radio-form"] option').map((o) => o.text())
     expect(options.some((o) => o.startsWith('Public 1'))).toBe(true)
     expect(options.some((o) => o.startsWith('Privé 1'))).toBe(false)
-    expect(wrapper.find('[data-test="join"]').text()).toContain('rejoignez-nous')
+    expect(wrapper.find('[data-test="join"]').text()).toContain('Rejoignez la VEAF')
   })
 
   it("shows the backend's refusal when the user was banned after the page loaded", async () => {
