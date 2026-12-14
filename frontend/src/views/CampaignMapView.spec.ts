@@ -299,14 +299,14 @@ describe('CampaignMapView profile preview', () => {
     expect(await boxes(wrapper)).toEqual([])
   })
 
-  it('shows what a standard advanced pilot sees with the Pilote avancé profile', async () => {
+  it('shows what a standard pilot sees with the Pilote profile', async () => {
     const wrapper = await mountAt(FULLSCREEN)
 
     await wrapper.find('[data-testid="profile-select"]').setValue('advanced')
     expect(groups(wrapper)).toEqual(['mine', 'seen'])
     expect(wrapper.findAll('[data-testid="side-stock"]')).toHaveLength(1)
     expect(await supplySides(wrapper)).toHaveLength(1)
-    expect(wrapper.find('[data-testid="profile-preview"]').text()).toBe('Aperçu : profil Pilote avancé')
+    expect(wrapper.find('[data-testid="profile-preview"]').text()).toBe('Aperçu : profil Pilote')
     expect(await boxes(wrapper)).toEqual(['ownUnits', 'enemyDetectedUnits', 'ownSupply'])
   })
 
