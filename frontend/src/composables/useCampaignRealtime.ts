@@ -14,7 +14,7 @@ export const POLL_MS = 1_000
 export const LAG_MS = 5_000
 
 // Refusals that will not change by trying again: the switch goes off and says why
-const FINAL_REASONS = new Set(['server_not_running', 'realtime_forbidden', 'unknown_campaign'])
+const FINAL_REASONS = new Set(['server_not_running', 'realtime_forbidden', 'bot_outdated', 'unknown_campaign'])
 
 function reasonOf(e: unknown): string {
   const reason = axios.isAxiosError(e) ? e.response?.data?.detail?.reason : null

@@ -112,8 +112,9 @@ async def test_the_game_master_reads_the_live_positions(client: AsyncClient, db_
 async def test_the_controller_asks_the_bot_for_the_advanced_view(
     client: AsyncClient, db_session: AsyncSession, bot, roles, view, method
 ):
-    # GIVEN
+    # GIVEN a bot that says which cut it served
     user = await _user(db_session, roles)
+    bot.answers[("GET", "/serverapi/campaign/live")] = (200, {**LIVE, "view": view})
 
     # WHEN
     if method == "POST":
@@ -124,6 +125,22 @@ async def test_the_controller_asks_the_bot_for_the_advanced_view(
     # THEN: never `full` for a controller; a game master who is also a controller keeps `full`
     assert resp.status_code == 200
     assert [r[2]["view"] for r in bot.requests] == [view]
+
+
+@pytest.mark.parametrize("served", [None, "full"])
+async def test_a_bot_that_does_not_serve_the_advanced_cut_is_refused_for_the_controller(
+    client: AsyncClient, db_session: AsyncSession, bot, served
+):
+    # GIVEN a bot too old to know `view` (no `view` in its answer: it served `full`), or one that answered `full`
+    user = await _user(db_session, "ROLE_USER,ROLE_CAMPAIGN_CONTROLLER")
+    bot.answers[("GET", "/serverapi/campaign/live")] = (200, {**LIVE, **({"view": served} if served else {})})
+
+    # WHEN
+    resp = await client.get(f"/api/dcsbot/campaigns/{KEY}/live", headers=_auth(user))
+
+    # THEN: nothing of the live tables reaches the controller
+    assert resp.status_code == 503
+    assert resp.json()["detail"] == {"reason": "bot_outdated"}
 
 
 @pytest.mark.parametrize("roles", [None, "ROLE_USER", "ROLE_USER,ROLE_CAMPAIGN_ADVANCED", "ROLE_USER,ROLE_ADMIN"])

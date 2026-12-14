@@ -441,6 +441,10 @@ async def get_campaign_live(key: str, view: str) -> dict:
     data = await _campaign_get("live", {"key": key, "view": view})
     if not isinstance(data, dict):
         raise CampaignBotError(503, "bot_error")
+    # A bot without VEAF/DCSServerBot#20 ignores `view` and serves `full` with no `view` in its answer: fine for the
+    # game master, never for the controller
+    if data.get("view", "full") != view:
+        raise CampaignBotError(503, "bot_outdated")
     refresh = data.get("refresh")
     seq = refresh.get("seq") if isinstance(refresh, dict) else None
     if isinstance(seq, int):
