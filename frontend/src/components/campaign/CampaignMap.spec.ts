@@ -1129,6 +1129,7 @@ describe('CampaignMap layer opacity (FEAT-CAMPAIGN-LAYER-OPACITY)', () => {
     expect(front.attributes('aria-label')).toBe('Opacité de la couche Ligne de front')
     expect((front.element as HTMLInputElement).value).toBe('100')
     expect(front.attributes('min')).toBe('10')
+    expect(front.attributes('max')).toBe('200')
     expect(wrapper.findAll('.leaflet-control-layers-base input[type="range"]')).toHaveLength(0)
     wrapper.unmount()
   })

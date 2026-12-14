@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   LOSS_WINDOWS,
+  MAX_LAYER_OPACITY,
   MIN_LAYER_OPACITY,
   MARKPOINTS_KEY,
   PREFS_KEY,
@@ -199,7 +200,14 @@ describe('layer opacity preference', () => {
     // WHEN it is read
     const { opacity } = readPrefs()
     // THEN out-of-range values are clamped and the others dropped
-    expect(opacity).toEqual({ zones: MIN_LAYER_OPACITY, front: 1, support: 0.5 })
+    expect(opacity).toEqual({ zones: MIN_LAYER_OPACITY, front: MAX_LAYER_OPACITY, support: 0.5 })
+  })
+
+  it('keeps a factor above 1 (a layer made denser) and an old value saved under the former 100 % bound', () => {
+    // GIVEN a layer at 150 % and one saved at 40 % before the slider went above 100 %
+    store.set(PREFS_KEY, JSON.stringify({ opacity: { airspaces: 1.5, zones: 0.4 } }))
+    // WHEN they are read THEN both keep their meaning, unconverted
+    expect(readPrefs().opacity).toEqual({ airspaces: 1.5, zones: 0.4 })
   })
 
   it('ignores an opacity field of the wrong shape', () => {
