@@ -4,7 +4,7 @@ import { getCampaignLive, openCampaignLease } from '@/api/campaign'
 import { isLiveFresh } from '@/utils/campaignLive'
 import type { CampaignLive } from '@/types/campaign'
 
-// The "Temps réel" switch of the game master and the controller (the backend picks the bot's view for each). Switched on, and while the tab is visible, it opens the bot's lease (the
+// The "Temps réel" switch of the game master, the controller and the base pilots (the backend picks the bot's view for each). Switched on, and while the tab is visible, it opens the bot's lease (the
 // mission then sends the players every second and the ground units every few seconds, for 60 s), renews it every
 // 30 s and reads the live tables every second. A hidden tab, the switch off or the page left stops it all: with
 // nobody renewing, the lease runs out and the mission stops sending. Nothing is kept between visits.
