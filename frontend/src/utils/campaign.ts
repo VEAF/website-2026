@@ -172,6 +172,12 @@ export interface MapMission {
   pos: LatLon | null // its target (a `free` task), else its zone's centre; null for a mission with neither (air superiority)
 }
 
+/** Who posted a task, in words: VMCT writes `gm` for the game master's (FEAT-CAMPAIGN-SITAC-GAME-MASTER). */
+export function missionAuthor(by: string | undefined, t: (key: string, params?: Record<string, string>) => string): string {
+  if (!by) return ''
+  return by === 'gm' ? t('missionByGm') : t('missionBy', { by })
+}
+
 /** The `missions` of the block, each placed on its `zone` when the map knows that zone. */
 export function missionsOnMap(sitac: CampaignSitac | null | undefined, model: Pick<MapModel, 'zones'>): MapMission[] {
   const byName = new Map(model.zones.map((z) => [z.name, z]))

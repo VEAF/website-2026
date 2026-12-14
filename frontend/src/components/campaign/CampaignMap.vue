@@ -12,6 +12,7 @@ import {
   MISSION_ICONS,
   buildMapModel,
   labelLevel,
+  missionAuthor,
   missionsOnMap,
   olympusBasemap,
   playerSide,
@@ -744,7 +745,7 @@ function drawLayers() {
           m.kind ? t(`mission.${m.kind}`, {}, m.kind) : '',
           m.text && m.text !== m.title ? m.text : '',
           m.ends != null && missionClock != null ? t('missionEnds', { time: timeLeftText(m.ends - missionClock) }) : '',
-          m.by ? t('missionBy', { by: m.by }) : '',
+          missionAuthor(m.by, t),
         ]
           .filter(Boolean)
           .map(escapeHtml)

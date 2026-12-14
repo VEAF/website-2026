@@ -24,6 +24,7 @@ import {
   lossGlyph,
   freshnessLevel,
   labelLevel,
+  missionAuthor,
   missionsOnMap,
   zoneIntelLines,
 } from '@/utils/campaign'
@@ -728,6 +729,13 @@ describe('missionsOnMap', () => {
     expect(missions[0]).toMatchObject({ kind: 'free', text: 'Escort the convoy', pos: [42.0, 42.1] })
     expect(missions[1]).toMatchObject({ kind: 'defend', ends: 5400, pos: [42.2, 42.5] })
     expect(missions[2].pos).toBeNull()
+  })
+
+  it('says a task the game master posted is his', () => {
+    const t = (key: string, params?: Record<string, string>) => (params?.by ? `${key}:${params.by}` : key)
+    expect(missionAuthor('gm', t)).toBe('missionByGm')
+    expect(missionAuthor('Zip', t)).toBe('missionBy:Zip')
+    expect(missionAuthor(undefined, t)).toBe('')
   })
 })
 

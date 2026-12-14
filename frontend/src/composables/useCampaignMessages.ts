@@ -238,6 +238,7 @@ const fr = {
   'mission.free': 'Tâche libre',
   missionEnds: 'Fin dans {time}',
   missionBy: 'Postée par {by}',
+  missionByGm: 'Tâche du game master',
   // a website user's actions in the mission (VMCT FEAT-CAMPAIGN-SITAC-GAME-MASTER)
   'action.title': 'Commandes en ce point',
   'action.hint': 'Clic droit (appui long sur écran tactile) sur la carte : commandes en ce point',
@@ -618,6 +619,7 @@ const en: Record<CampaignMessageKey, string> = {
   'mission.free': 'Free task',
   missionEnds: 'Ends in {time}',
   missionBy: 'Posted by {by}',
+  missionByGm: "The game master's task",
   'action.title': 'Commands at this point',
   'action.hint': 'Right click (long press on a touch screen) on the map: commands at that point',
   'action.group.smoke': 'Smoke',

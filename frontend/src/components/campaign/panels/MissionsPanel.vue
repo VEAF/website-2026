@@ -2,7 +2,7 @@
 // Missions offered to the players: kind, zone and reward; a click centres the map on the mission's zone.
 import { computed } from 'vue'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
-import { MISSION_ICONS, missionsOnMap, type MapModel } from '@/utils/campaign'
+import { MISSION_ICONS, missionAuthor, missionsOnMap, type MapModel } from '@/utils/campaign'
 import { missionNow, timeLeftText, type MissionClock } from '@/utils/campaignTimers'
 import type { CampaignSitac } from '@/types/campaign'
 
@@ -41,7 +41,7 @@ function timeLeft(ends: number): string | null {
               <span v-if="m.ends != null && timeLeft(m.ends)" data-testid="mission-ends"
                 ><i class="fa-solid fa-hourglass-half mr-1"></i>{{ t('missionEnds', { time: timeLeft(m.ends) ?? '' }) }}</span
               >
-              <span v-if="m.by">{{ t('missionBy', { by: m.by }) }}</span>
+              <span v-if="m.by">{{ missionAuthor(m.by, t) }}</span>
             </span>
             <span v-if="m.text && m.text !== m.title" class="mt-1 block text-sm text-gray-700" data-testid="mission-text">{{
               m.text
