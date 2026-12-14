@@ -346,16 +346,21 @@ async def _campaign_request(
     params: dict[str, str] | None = None,
     body: dict | None = None,
     keep: tuple[int, ...] = (),
+    timeout: float | None = None,
 ) -> dict | list:
     """One call to /serverapi/campaign/<path>; any answer but a 200 (or the 202 of an accepted restore) raises CampaignBotError.
 
     404 and 409 (the server is not running) keep the bot's status and reason, and so do the statuses in *keep*; any
-    other refusal becomes 503. *body*, when given, goes as JSON.
+    other refusal becomes 503. *body*, when given, goes as JSON; *timeout* replaces the client's own.
     """
     try:
         async with _client() as client:
             resp = await client.request(
-                method, f"{settings.API_DCSSERVERBOT_URL}/serverapi/campaign/{path}", params=params, json=body
+                method,
+                f"{settings.API_DCSSERVERBOT_URL}/serverapi/campaign/{path}",
+                params=params,
+                json=body,
+                timeout=timeout or TIMEOUT,
             )
     except httpx.HTTPError as exc:
         logger.warning("DCSServerBot /campaign/%s unreachable: %r", path, exc)
@@ -430,6 +435,10 @@ async def restore_campaign_copy(key: str, copy: str, *, role: str, by: str, warn
 # checks the role's level as in game. Nothing is cached.
 
 #: The fields of an action the site hands to the bot; the bot keeps its own whitelist too
+#: Seconds the site waits for an action's answer: longer than the bot waits for the mission (10 s), so that an action
+#: the mission ran late is told as done, or as the bot's `no_answer`, never as a site timeout the user would retry
+ACTION_TIMEOUT = 20.0
+
 ACTION_FIELDS = ("kind", "lat", "lon", "text", "action", "item", "target", "upgrade", "zone", "from", "to")
 
 
@@ -441,7 +450,9 @@ async def run_campaign_action(key: str, user: str, role: str, action: dict) -> d
     """
     body = {k: v for k, v in action.items() if k in ACTION_FIELDS and v is not None}
     params = {"key": key, "user": user, "role": role}
-    data = await _campaign_request("POST", "action", params, body=body, keep=(403, 422, 429, 504))
+    data = await _campaign_request(
+        "POST", "action", params, body=body, keep=(403, 422, 429, 504), timeout=ACTION_TIMEOUT
+    )
     if not isinstance(data, dict):
         raise CampaignBotError(503, "bot_error")
     return data

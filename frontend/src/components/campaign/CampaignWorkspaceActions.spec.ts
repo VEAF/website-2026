@@ -22,7 +22,17 @@ vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeIt
 
 const DATA = realFull as unknown as CampaignData
 const SHOP = {
-  items: [{ id: 'cap', title: 'CAP', price: 500, targets: [{ name: 'Kutaisi', title: 'Kutaisi' }] }],
+  items: [
+    {
+      id: 'cap',
+      title: 'CAP',
+      price: 500,
+      targets: [
+        { name: 'Kutaisi', title: 'Kutaisi' },
+        { name: 'Senaki', title: 'Senaki-Kolkhi' },
+      ],
+    },
+  ],
   upgrades: [],
   upgrade_zones: [],
 }
@@ -173,9 +183,26 @@ describe('CampaignWorkspace actions', () => {
     await wrapper.find('[data-testid="shop-buy-cap"]').trigger('click')
     await flushPromises()
 
-    // THEN
-    expect(confirm).toHaveBeenCalledWith('CAP pour 500 crédits : confirmer ?')
+    // THEN the destination shown is the one sent, and the confirmation names it
+    expect((wrapper.find('[data-testid="shop-item"] select').element as HTMLSelectElement).value).toBe('Kutaisi')
+    expect(confirm).toHaveBeenCalledWith('CAP → Kutaisi pour 500 crédits : confirmer ?')
     expect(runCampaignAction).toHaveBeenCalledWith(DATA.key, { kind: 'campaign', action: 'buy', item: 'cap', target: 'Kutaisi' })
     expect(toast.success).toHaveBeenCalledWith('Zip (site) : CAP')
+  })
+
+  it('sends the destination the user picked', async () => {
+    // GIVEN
+    wrapper = await mountWorkspace(['ROLE_USER', 'ROLE_CAMPAIGN_ADVANCED'])
+    runCampaignAction.mockResolvedValue({ key: DATA.key, id: '1', ok: true })
+
+    // WHEN
+    await wrapper.find('[data-testid="rail-campaign"]').trigger('click')
+    await wrapper.find('[data-testid="shop-item"] select').setValue('Senaki')
+    await wrapper.find('[data-testid="shop-buy-cap"]').trigger('click')
+    await flushPromises()
+
+    // THEN
+    expect(confirm).toHaveBeenCalledWith('CAP → Senaki-Kolkhi pour 500 crédits : confirmer ?')
+    expect(runCampaignAction).toHaveBeenCalledWith(DATA.key, { kind: 'campaign', action: 'buy', item: 'cap', target: 'Senaki' })
   })
 })

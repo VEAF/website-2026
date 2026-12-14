@@ -23,12 +23,14 @@ class Bot:
 
     def __init__(self, status_code: int = 200, body: dict | None = None):
         self.requests: list[tuple[dict, dict]] = []
+        self.timeouts: list[float | None] = []
         self.status_code = status_code
         self.body = body if body is not None else ANSWER
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         assert (request.method, request.url.path) == ("POST", "/serverapi/campaign/action")
         self.requests.append((dict(request.url.params), json.loads(request.content)))
+        self.timeouts.append(request.extensions.get("timeout", {}).get("read"))
         return httpx.Response(self.status_code, json=self.body)
 
 
@@ -78,6 +80,19 @@ async def test_the_bot_gets_the_users_campaign_role(
     assert resp.status_code == 200
     assert resp.json() == ANSWER
     assert bot.requests == [({"key": KEY, "user": "Zip", "role": role}, SMOKE)]
+
+
+async def test_the_site_waits_longer_than_the_bot_waits_for_the_mission(
+    client: AsyncClient, db_session: AsyncSession, bot
+):
+    # GIVEN: the bot waits 10 s for the mission's answer; giving up first would hide an action already done
+    user = await _user(db_session, "ROLE_USER,ROLE_CAMPAIGN_ADVANCED")
+
+    # WHEN
+    await client.post(f"/api/dcsbot/campaigns/{KEY}/action", json=SMOKE, headers=_auth(user))
+
+    # THEN
+    assert bot.timeouts[0] is not None and bot.timeouts[0] > 10.0
 
 
 @pytest.mark.parametrize("roles", ["ROLE_USER", "ROLE_USER,ROLE_CAMPAIGN_MAP"])

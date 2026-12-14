@@ -4,7 +4,7 @@
 // of a site page (`wide` false), or the whole page under the site header (`wide`, route `campaign-fullscreen`); a
 // button of the bar switches between them in the same tab.
 // The tools (ruler, markpoints, settings) and their settings live here; the map only draws them.
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import axios from 'axios'
 import ActionMenu from './ActionMenu.vue'
 import CampaignMap from './CampaignMap.vue'
@@ -157,16 +157,21 @@ function onMarkpointClick(index: number) {
 const { confirm } = useConfirm()
 const commands = computed(() => markerCommands(actionRole(auth.user?.roles)))
 const MENU_WIDTH = 288 // the menu's `w-72`
-const MENU_HEIGHT = 420 // about the game master's menu, the tallest
 const menu = ref<{ pos: LatLon; at: { x: number; y: number } } | null>(null)
+const menuEl = ref<{ $el?: HTMLElement } | null>(null)
 const acting = ref(false)
 function onMapMenu(pos: LatLon, at: { x: number; y: number }) {
   if (commands.value.length === 0) return
   // the menu stays inside the map's column
   const box = mapArea.value?.getBoundingClientRect()
   const x = box ? Math.max(4, Math.min(at.x, box.width - MENU_WIDTH - 4)) : at.x
-  const y = box ? Math.max(4, Math.min(at.y, box.height - MENU_HEIGHT - 4)) : at.y
-  menu.value = { pos, at: { x, y } }
+  menu.value = { pos, at: { x, y: at.y } }
+  // its height depends on the role: measured once shown, and lifted only as much as it overflows
+  if (!box) return
+  void nextTick(() => {
+    const height = menuEl.value?.$el?.offsetHeight ?? 0
+    if (menu.value && height) menu.value.at.y = Math.max(4, Math.min(at.y, box.height - height - 4))
+  })
 }
 async function act(action: CampaignAction, question: string | null): Promise<void> {
   if (acting.value) return
@@ -387,6 +392,7 @@ const sides = computed(() =>
         <!-- the commands at a point of the map (right click, long press) -->
         <ActionMenu
           v-if="menu"
+          ref="menuEl"
           :commands="commands"
           :pos="menu.pos"
           :at="menu.at"

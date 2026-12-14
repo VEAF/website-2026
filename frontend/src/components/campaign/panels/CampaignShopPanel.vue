@@ -6,7 +6,7 @@ import { computed, reactive } from 'vue'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import { playerSide } from '@/utils/campaign'
 import type { CampaignAction } from '@/api/campaign'
-import type { CampaignSitac } from '@/types/campaign'
+import type { CampaignShopTarget, CampaignSitac } from '@/types/campaign'
 
 const props = defineProps<{ sitac: CampaignSitac; busy?: boolean }>()
 const emit = defineEmits<{ order: [action: CampaignAction, label: string, price: number | undefined] }>()
@@ -19,21 +19,30 @@ const upgradeZones = computed(() => (Array.isArray(shop.value.upgrade_zones) ? s
 const assaults = computed(() => shop.value.assaults)
 const orders = computed(() => (Array.isArray(assaults.value?.orders) ? assaults.value.orders : []))
 const credits = computed(() => props.sitac.sides?.[playerSide(props.sitac)]?.credits)
-const zoneTitles = computed(() => new Map(upgradeZones.value.map((z) => [z.name, z.title || z.name])))
 
-// the destination picked for each item, and the zone for each upgrade
+// the destination picked for each item, and the zone for each upgrade; untouched, the first one, which the list shows
+// and the order sends alike
 const picked = reactive<Record<string, string>>({})
+function choice(key: string, options: CampaignShopTarget[]): CampaignShopTarget | undefined {
+  return options.find((o) => o.name === picked[key]) ?? options[0]
+}
+function pick(key: string, event: Event) {
+  picked[key] = (event.target as HTMLSelectElement).value
+}
 
 function buy(item: (typeof items.value)[number]) {
   const targets = Array.isArray(item.targets) ? item.targets : null
-  const target = targets ? picked[`item.${item.id}`] || targets[0]?.name : undefined
+  const target = targets ? choice(`item.${item.id}`, targets) : undefined
   if (targets && !target) return
-  emit('order', { kind: 'campaign', action: 'buy', item: item.id, target }, item.title || item.id, item.price)
+  // the confirmation names where it goes
+  const label = target ? `${item.title || item.id} → ${target.title || target.name}` : item.title || item.id
+  emit('order', { kind: 'campaign', action: 'buy', item: item.id, target: target?.name }, label, item.price)
 }
 function upgrade(u: (typeof upgrades.value)[number]) {
-  const zone = picked[`upgrade.${u.id}`] || upgradeZones.value[0]?.name
+  const zone = choice(`upgrade.${u.id}`, upgradeZones.value)
   if (!zone) return
-  emit('order', { kind: 'campaign', action: 'upgrade', upgrade: u.id, zone }, u.title || u.id, u.price)
+  const label = `${u.title || u.id} → ${zone.title || zone.name}`
+  emit('order', { kind: 'campaign', action: 'upgrade', upgrade: u.id, zone: zone.name }, label, u.price)
 }
 function assault(order: { from: string; to: string }) {
   emit(
@@ -70,9 +79,10 @@ function assault(order: { from: string; to: string }) {
           </div>
           <select
             v-if="Array.isArray(item.targets) && item.targets.length"
-            v-model="picked[`item.${item.id}`]"
+            :value="choice(`item.${item.id}`, item.targets)?.name"
             class="mt-1 w-full rounded border border-gray-300 px-2 py-1 text-xs"
             :aria-label="t('shop.target')"
+            @change="pick(`item.${item.id}`, $event)"
             data-1p-ignore
             autocomplete="off"
           >
@@ -101,13 +111,14 @@ function assault(order: { from: string; to: string }) {
             </button>
           </div>
           <select
-            v-model="picked[`upgrade.${u.id}`]"
+            :value="choice(`upgrade.${u.id}`, upgradeZones)?.name"
             class="mt-1 w-full rounded border border-gray-300 px-2 py-1 text-xs"
             :aria-label="t('shop.zone')"
+            @change="pick(`upgrade.${u.id}`, $event)"
             data-1p-ignore
             autocomplete="off"
           >
-            <option v-for="z in upgradeZones" :key="z.name" :value="z.name">{{ zoneTitles.get(z.name) }}</option>
+            <option v-for="z in upgradeZones" :key="z.name" :value="z.name">{{ z.title || z.name }}</option>
           </select>
         </li>
       </ul>
