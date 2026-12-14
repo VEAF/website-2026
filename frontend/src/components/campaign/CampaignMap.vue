@@ -136,6 +136,11 @@ const QuietLayers = L.Control.Layers.extend({
     })
     return label
   },
+  // Leaflet folds the control as the mouse leaves it: not while a slider is held, the drag would stop half-way
+  collapse(this: L.Control.Layers & { _sliding?: boolean }) {
+    if (this._sliding) return this
+    return (L.Control.Layers.prototype as unknown as { collapse(): L.Control.Layers }).collapse.call(this)
+  },
 }) as unknown as new (
   bases: L.Control.LayersObject,
   overlays: L.Control.LayersObject,
@@ -265,6 +270,22 @@ function opacitySlider(key: string, name: string): HTMLElement {
     describe()
   })
   input.addEventListener('change', () => writePrefs({ opacity: { ...opacities } }))
+  // held, the slider keeps the control open (`collapse` above); let go outside it, the control folds as usual
+  input.addEventListener('pointerdown', () => {
+    const held = control as (L.Control.Layers & { _sliding?: boolean }) | null
+    if (!held) return
+    held._sliding = true
+    const done = new AbortController()
+    const release = (e: PointerEvent) => {
+      done.abort()
+      held._sliding = false
+      const box = held.getContainer()?.getBoundingClientRect()
+      const inside = box && e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom
+      if (!inside) held.collapse()
+    }
+    window.addEventListener('pointerup', release, { signal: done.signal })
+    window.addEventListener('pointercancel', release, { signal: done.signal })
+  })
   // a click, a drag or the wheel on the slider must not reach the map (pan, zoom)
   L.DomEvent.disableClickPropagation(wrap)
   L.DomEvent.disableScrollPropagation(wrap)

@@ -1169,6 +1169,35 @@ describe('CampaignMap layer opacity (FEAT-CAMPAIGN-LAYER-OPACITY)', () => {
     wrapper.unmount()
   })
 
+  it('keeps the control open while a slider is held, and folds it when the slider is let go outside', async () => {
+    // GIVEN the control opened by the mouse
+    const wrapper = mountMap()
+    const box = wrapper.find('.leaflet-control-layers')
+    const expanded = () => box.classes().includes('leaflet-control-layers-expanded')
+    await wrapper.find('.leaflet-control-layers-toggle').trigger('click')
+    expect(expanded()).toBe(true)
+    // the mouse leaving the control, as Leaflet hears it whichever event the browser sends
+    const leave = () => {
+      box.element.dispatchEvent(new MouseEvent('mouseleave', { relatedTarget: document.body }))
+      box.element.dispatchEvent(new MouseEvent('mouseout', { relatedTarget: document.body, bubbles: true }))
+    }
+
+    // WHEN a slider is held and the mouse leaves the control
+    await slider(wrapper, 'front').trigger('pointerdown')
+    leave()
+
+    // THEN the control stays open; let go outside it, it folds
+    expect(expanded()).toBe(true)
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: -100, clientY: -100 }))
+    expect(expanded()).toBe(false)
+
+    // and with no slider held, the mouse leaving folds it as before
+    await wrapper.find('.leaflet-control-layers-toggle').trigger('click')
+    leave()
+    expect(expanded()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('remembers the opacity when the slider is let go, and the next map opens with it', async () => {
     // GIVEN the front's slider moved and let go
     const first = mountMap()
