@@ -1524,7 +1524,7 @@ onBeforeUnmount(() => {
   vertical-align: -0.125em;
   filter: drop-shadow(0 0 1.5px #000) drop-shadow(0 0 1.5px #000);
 }
-/* beats Leaflet's `.leaflet-grab` (the hand) on the container */
+/* the layer control's line of a data layer: its box and name, then its opacity slider */
 .campaign-layer-row {
   display: flex;
   align-items: center;
@@ -1541,6 +1541,7 @@ onBeforeUnmount(() => {
   height: 1rem;
   cursor: pointer;
 }
+/* beats Leaflet's `.leaflet-grab` (the hand) on the container */
 .campaign-legend-asleep {
   max-width: 14rem;
   margin-top: 0.4rem;
