@@ -9,6 +9,7 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.jwt import create_access_token
+from app.models.user import User
 from app.services import dcsbot as dcsbot_service
 from tests.factories import UserFactory
 
@@ -50,8 +51,9 @@ def _auth(user) -> dict:
     return {"Authorization": f"Bearer {create_access_token(user.id, user.get_roles_list())}"}
 
 
-async def _user(db: AsyncSession, roles: str, nickname: str = "Zip"):
-    user = UserFactory.build(roles=roles, nickname=nickname)
+async def _user(db: AsyncSession, roles: str, nickname: str = "Zip", status: int = User.STATUS_GUEST):
+    # a guest by default: on a private campaign (the tests' default), only his roles let him act
+    user = UserFactory.build(roles=roles, nickname=nickname, status=status)
     db.add(user)
     await db.commit()
     return user
@@ -62,7 +64,6 @@ async def _user(db: AsyncSession, roles: str, nickname: str = "Zip"):
     [
         ("ROLE_USER,ROLE_CAMPAIGN_GAMEMASTER", "game_master"),
         ("ROLE_USER,ROLE_CAMPAIGN_CONTROLLER", "controller"),
-        ("ROLE_USER,ROLE_CAMPAIGN_ADVANCED", "advanced"),
     ],
 )
 async def test_the_bot_gets_the_point_and_the_users_campaign_role(
@@ -82,7 +83,22 @@ async def test_the_bot_gets_the_point_and_the_users_campaign_role(
     assert bot.requests == [{"key": KEY, "user": "Zip", "role": role, "lat": "36.18", "lon": "37.22"}]
 
 
-@pytest.mark.parametrize("roles", ["ROLE_USER", "ROLE_USER,ROLE_CAMPAIGN_MAP"])
+@pytest.mark.parametrize("status", [User.STATUS_CADET, User.STATUS_MEMBER])
+async def test_a_base_pilot_gets_a_point(client: AsyncClient, db_session: AsyncSession, bot, status: int):
+    # GIVEN: a cadet or a member, on a private campaign
+    user = await _user(db_session, "ROLE_USER", status=status)
+
+    # WHEN
+    resp = await client.get(
+        f"/api/dcsbot/campaigns/{KEY}/point", params={"lat": 36.18, "lon": 37.22}, headers=_auth(user)
+    )
+
+    # THEN
+    assert resp.status_code == 200
+    assert bot.requests[0]["role"] == "pilot"
+
+
+@pytest.mark.parametrize("roles", ["ROLE_USER", "ROLE_USER,ROLE_CAMPAIGN_MAP", "ROLE_USER,ROLE_CAMPAIGN_ADVANCED"])
 async def test_a_visitor_gets_no_point_and_the_bot_is_not_asked(
     client: AsyncClient, db_session: AsyncSession, bot, roles: str
 ):
@@ -106,7 +122,7 @@ async def test_an_anonymous_visitor_gets_no_point(client: AsyncClient, bot):
 
 
 async def test_a_point_off_the_globe_is_422(client: AsyncClient, db_session: AsyncSession, bot):
-    user = await _user(db_session, "ROLE_USER,ROLE_CAMPAIGN_ADVANCED")
+    user = await _user(db_session, "ROLE_USER", status=User.STATUS_MEMBER)
     resp = await client.get(f"/api/dcsbot/campaigns/{KEY}/point", params={"lat": 95, "lon": 37.22}, headers=_auth(user))
     assert resp.status_code == 422
     assert bot.requests == []
@@ -127,7 +143,7 @@ async def test_the_bots_refusal_keeps_its_status_and_reason(
     client: AsyncClient, db_session: AsyncSession, bot, status_code: int, reason: str
 ):
     # GIVEN
-    user = await _user(db_session, "ROLE_USER,ROLE_CAMPAIGN_ADVANCED")
+    user = await _user(db_session, "ROLE_USER", status=User.STATUS_MEMBER)
     bot.status_code, bot.body = status_code, {"reason": reason, "detail": "..."}
 
     # WHEN
@@ -141,7 +157,7 @@ async def test_the_bots_refusal_keeps_its_status_and_reason(
 
 
 async def test_an_answer_without_elevation_is_503(client: AsyncClient, db_session: AsyncSession, bot):
-    user = await _user(db_session, "ROLE_USER,ROLE_CAMPAIGN_ADVANCED")
+    user = await _user(db_session, "ROLE_USER", status=User.STATUS_MEMBER)
     bot.body = {"key": KEY}
     resp = await client.get(
         f"/api/dcsbot/campaigns/{KEY}/point", params={"lat": 36.18, "lon": 37.22}, headers=_auth(user)

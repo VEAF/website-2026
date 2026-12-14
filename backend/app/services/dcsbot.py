@@ -1,5 +1,7 @@
+import asyncio
 import ipaddress
 import logging
+import time
 from urllib.parse import urlparse
 
 import httpx
@@ -394,6 +396,18 @@ async def get_campaign_list() -> list[dict]:
     return campaigns
 
 
+async def campaign_is_private(key: str) -> bool:
+    """Whether a campaign is private: its DCS server has a password, as the bot says in its list (VMCT
+    FEAT-CAMPAIGN-SITAC-ACCESS). Private when the bot does not say `false`: a campaign the list does not hold, a bot too
+    old to say, or a bot that cannot answer, never opens a campaign wider than its server."""
+    try:
+        campaigns = await get_campaign_list()
+    except CampaignBotError:
+        return True
+    entry = next((c for c in campaigns if c.get("key") == key), None)
+    return entry is None or entry.get("private") is not False
+
+
 async def get_campaign_sitac(key: str, view: str) -> dict:
     """One campaign's SITAC envelope in the given view (see CAMPAIGN_VIEWS). Raises CampaignBotError."""
     if view not in CAMPAIGN_VIEWS:
@@ -442,14 +456,19 @@ ACTION_TIMEOUT = 20.0
 ACTION_FIELDS = ("kind", "lat", "lon", "text", "action", "item", "target", "upgrade", "zone", "from", "to")
 
 
-async def run_campaign_action(key: str, user: str, role: str, action: dict) -> dict:
+async def run_campaign_action(key: str, user: str, role: str, action: dict, discord_id: str | None = None) -> dict:
     """Hand one action to the campaign's mission and return its answer (`ok`, `reason`, `message`).
+
+    *discord_id*, the Discord id of a user who logs in with Discord, lets the bot give the level the in-game table
+    gives (VMCT FEAT-CAMPAIGN-SITAC-ACCESS); without it a pilot acts at the base level.
 
     Raises CampaignBotError: the bot's 403, 404, 409, 422, 429 (`rate_limited`) and 504 (`no_answer`) keep their status
     and reason; anything else becomes 503.
     """
     body = {k: v for k, v in action.items() if k in ACTION_FIELDS and v is not None}
     params = {"key": key, "user": user, "role": role}
+    if discord_id and discord_id.isdigit():
+        params["discord_id"] = discord_id
     data = await _campaign_request(
         "POST", "action", params, body=body, keep=(403, 422, 429, 504), timeout=ACTION_TIMEOUT
     )
@@ -483,28 +502,91 @@ async def get_campaign_point(key: str, user: str, role: str, lat: float, lon: fl
 
 # --- Campaign map, real time (/serverapi/campaign/live*) ---
 #
-# The "Temps réel" switch of the game master (view `full`) and the controller (view `advanced`, cut by the bot to the
-# players' side and the detected enemy aircraft): the page opens a lease on the bot (the mission then sends the players
-# every second and the ground units every few seconds, for 60 s), renews it every 30 s and reads the live tables
-# every second. Nothing here is cached. The bot counts the captures the mission pushed (`refresh.seq`); when the
-# count moves, the cached SITAC of that campaign is dropped, so the next read shows the zone's new owner.
+# The "Temps réel" switch of the game master (view `full`) and of every base pilot (view `advanced`, cut by the bot to
+# the players' side and the detected enemy aircraft): the page opens a lease on the bot (the mission then sends the
+# players every second and the ground units every few seconds, for 60 s), renews it every 30 s and reads the live
+# tables every second. The bot counts the captures the mission pushed (`refresh.seq`); when the count moves, the cached
+# SITAC of that campaign is dropped, so the next read shows the zone's new owner.
+#
+# One bot read per campaign and view, whatever the number of viewers (VMCT FEAT-CAMPAIGN-SITAC-ACCESS 04): a live answer
+# serves every browser for LIVE_SECONDS, and requests arriving while a read is in flight wait for it instead of
+# starting their own. The lease is one per mission: it is forwarded to the bot at most every LEASE_FORWARD_SECONDS,
+# whoever asks, and stays open while any viewer renews it. The backend runs one uvicorn worker, so this memory is shared
+# by every request. A failure is never kept: the next request asks again.
 
 #: the last `refresh.seq` seen, per campaign key
 campaign_refresh_seen: dict[str, int] = {}
 
+#: seconds a live answer serves every viewer of that campaign and view: the browsers read every second
+LIVE_SECONDS = 1.0
+#: seconds between two leases forwarded to the bot for a campaign: well under its 60 s lease, above the browsers' 30 s
+LEASE_FORWARD_SECONDS = 20.0
+
+
+class _Shared:
+    """One bot call per key at a time, its answer kept for *ttl* seconds; concurrent callers share the call in flight.
+
+    The call runs in its own task: a caller that goes away (its browser closed) cancels only its own wait, never the
+    call the others wait for. A call that raises is shared with the callers waiting for it, and never kept. `clock` is
+    `time.monotonic` but in tests.
+    """
+
+    def __init__(self, ttl: float, clock=time.monotonic):
+        self.ttl = ttl
+        self.clock = clock
+        self._answers: dict[object, tuple[float, dict]] = {}
+        self._inflight: dict[object, asyncio.Task] = {}
+
+    def clear(self) -> None:
+        self._answers.clear()
+        self._inflight.clear()
+
+    async def get(self, key: object, fetch) -> dict:
+        kept = self._answers.get(key)
+        if kept is not None and self.clock() - kept[0] < self.ttl:
+            return kept[1]
+        task = self._inflight.get(key)
+        if task is None:
+            task = asyncio.ensure_future(self._run(key, fetch))
+            # a failure every caller gave up on is not logged as never retrieved
+            task.add_done_callback(lambda t: t.cancelled() or t.exception())
+            self._inflight[key] = task
+        return await asyncio.shield(task)
+
+    async def _run(self, key: object, fetch) -> dict:
+        try:
+            data = await fetch()
+            self._answers[key] = (self.clock(), data)
+            return data
+        finally:
+            self._inflight.pop(key, None)
+
+
+campaign_live_shared = _Shared(LIVE_SECONDS)
+campaign_lease_shared = _Shared(LEASE_FORWARD_SECONDS)
+
 
 async def open_campaign_lease(key: str, view: str) -> dict:
     """Open or renew the live feed of a campaign, for the bot's default lease; `view` (`full` or `advanced`) changes
-    nothing to the lease. Raises CampaignBotError."""
-    data = await _campaign_request("POST", "live/lease", {"key": key, "view": view})
-    if not isinstance(data, dict):
-        raise CampaignBotError(503, "bot_error")
-    return data
+    nothing to the lease, which is one per mission and forwarded at most every LEASE_FORWARD_SECONDS. Raises
+    CampaignBotError."""
+
+    async def fetch() -> dict:
+        data = await _campaign_request("POST", "live/lease", {"key": key, "view": view})
+        if not isinstance(data, dict):
+            raise CampaignBotError(503, "bot_error")
+        return data
+
+    return await campaign_lease_shared.get(key, fetch)
 
 
 async def get_campaign_live(key: str, view: str) -> dict:
-    """The live tables of a campaign in `view` (`full` or `advanced`), empty lists while no lease runs. Raises
-    CampaignBotError."""
+    """The live tables of a campaign in `view` (`full` or `advanced`), empty lists while no lease runs; one bot read per
+    campaign and view every LIVE_SECONDS, whatever the number of viewers. Raises CampaignBotError."""
+    return await campaign_live_shared.get((key, view), lambda: _read_campaign_live(key, view))
+
+
+async def _read_campaign_live(key: str, view: str) -> dict:
     data = await _campaign_get("live", {"key": key, "view": view})
     if not isinstance(data, dict):
         raise CampaignBotError(503, "bot_error")

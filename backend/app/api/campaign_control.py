@@ -1,7 +1,7 @@
 """What the controllers keep about a campaign (VMCT FEAT-CAMPAIGN-SITAC-CONTROLLER part C): the zones they draw, the
 contact cards of the pilots and their private notes, and the VEAF flights list the cards offer.
 
-Rights: the controller and the game master write; the advanced pilots and up read the zones; everyone who sees an
+Rights: the controller and the game master write; the base pilots and up read the zones; everyone who sees an
 aircraft reads its callsign; the mission, the zone and the parameters are read by the controllers and the game master;
 a note by its writer only.
 """
@@ -30,6 +30,7 @@ from app.schemas.campaign_control import (
     VeafFlightListOut,
     VeafFlightOut,
 )
+from app.services import dcsbot as dcsbot_service
 from app.services.campaign_view import view_for
 from app.services.discord_role_sync import ROLE_CAMPAIGN_CONTROLLER, ROLE_CAMPAIGN_GAMEMASTER
 
@@ -72,8 +73,8 @@ async def list_zones(
     user: User | None = Depends(get_user_if_token),
     db: AsyncSession = Depends(get_db),
 ):
-    # Advanced pilots and up; a visitor does not see the zones
-    if view_for(user) == "public":
+    # Base pilots and up; a visitor does not see the zones
+    if view_for(user, private=await dcsbot_service.campaign_is_private(key)) == "public":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail={"reason": "advanced_needed"})
     zones = (
         (await db.execute(select(CampaignZone).where(CampaignZone.campaign_key == key).order_by(CampaignZone.id)))

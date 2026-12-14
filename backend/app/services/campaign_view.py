@@ -7,7 +7,7 @@ even if the bot (or its cache) answered with more. The players' side is the bloc
 """
 
 from app.models.user import User
-from app.services.discord_role_sync import ROLE_CAMPAIGN_ADVANCED, ROLE_CAMPAIGN_CONTROLLER, ROLE_CAMPAIGN_GAMEMASTER
+from app.services.discord_role_sync import ROLE_CAMPAIGN_CONTROLLER, ROLE_CAMPAIGN_GAMEMASTER
 
 # Per-side keys of the block; below the game master, only the players' side is kept
 SIDE_KEYED = ("sides", "supply")
@@ -24,51 +24,68 @@ def player_side(sitac: dict) -> str:
     return side if side in PLAYER_SIDES else DEFAULT_PLAYER_SIDE
 
 
-def view_for(user: User | None) -> str:
-    """The only place that picks the view: the highest campaign role the user holds.
+def is_base_pilot(user: User | None, *, private: bool) -> bool:
+    """Whether the user has the campaign's base level, « pilote » (VMCT FEAT-CAMPAIGN-SITAC-ACCESS): what he may do in
+    the mission in DCS, he may do on the map.
 
-    Game master -> `full`, advanced pilot or controller -> `advanced`; the visitor role (`ROLE_CAMPAIGN_MAP`), any
-    other user and an anonymous visitor -> `public`. Nothing the visitor sends (query string, header) takes part.
+    A private campaign (its DCS server has a password) lets in its cadets and members only, so they are its base
+    pilots; a public campaign, every logged-in account. The controller and the game master always are.
+    An anonymous visitor never is.
     """
     if user is None:
-        return "public"
-    if user.has_role(ROLE_CAMPAIGN_GAMEMASTER):
+        return False
+    if user.has_role(ROLE_CAMPAIGN_GAMEMASTER) or user.has_role(ROLE_CAMPAIGN_CONTROLLER):
+        return True
+    return not private or user.is_cadet or user.is_member
+
+
+def view_for(user: User | None, *, private: bool) -> str:
+    """The only place that picks the view: the game master's role, else the base level on that campaign.
+
+    Game master -> `full`; a base pilot, the controller included -> `advanced`; anyone else -> `public`.
+    `ROLE_CAMPAIGN_ADVANCED` no longer decides anything (the Discord roles give the level above the base, through the
+    bot). Nothing the visitor sends (query string, header) takes part.
+    """
+    if user is not None and user.has_role(ROLE_CAMPAIGN_GAMEMASTER):
         return "full"
-    if user.has_role(ROLE_CAMPAIGN_ADVANCED) or user.has_role(ROLE_CAMPAIGN_CONTROLLER):
+    if is_base_pilot(user, private=private):
         return "advanced"
     return "public"
 
 
-def live_view_for(user: User | None) -> str | None:
+def live_view_for(user: User | None, *, private: bool) -> str | None:
     """The view of the live feed the user may read, or None when real time is not theirs.
 
-    Game master -> `full`, controller -> `advanced` (the bot keeps the players' side and the detected enemy aircraft);
-    anyone else, the advanced pilot included -> None.
+    The F10 map is real time in game, so real time goes with the view: game master -> `full`, a base pilot ->
+    `advanced` (the bot keeps the players' side and the detected enemy aircraft); anyone else -> None.
     """
-    if user is None:
-        return None
-    if user.has_role(ROLE_CAMPAIGN_GAMEMASTER):
-        return "full"
-    if user.has_role(ROLE_CAMPAIGN_CONTROLLER):
-        return "advanced"
-    return None
+    view = view_for(user, private=private)
+    return None if view == "public" else view
 
 
-def action_role(user: User | None) -> str | None:
-    """The role the bot acts for in a running mission (VMCT FEAT-CAMPAIGN-SITAC-GAME-MASTER): its highest campaign role.
+def action_role(user: User | None, *, private: bool) -> str | None:
+    """The role the bot acts for in a running mission (VMCT FEAT-CAMPAIGN-SITAC-GAME-MASTER), or None.
 
-    Game master -> `game_master`, controller -> `controller`, advanced pilot -> `advanced`; anyone else acts on
-    nothing (None). The bot maps the role to a VEAF security level and the mission checks that level as in game.
+    Game master -> `game_master` (the bot acts at 90); controller -> `controller` and any other base pilot -> `pilot`
+    (the bot acts at the level the in-game table gives the user's Discord id, 0 without any); anyone else acts on
+    nothing. The mission checks the level as in game.
     """
-    if user is None:
-        return None
-    if user.has_role(ROLE_CAMPAIGN_GAMEMASTER):
+    if user is not None and user.has_role(ROLE_CAMPAIGN_GAMEMASTER):
         return "game_master"
-    if user.has_role(ROLE_CAMPAIGN_CONTROLLER):
-        return "controller"
-    if user.has_role(ROLE_CAMPAIGN_ADVANCED):
-        return "advanced"
-    return None
+    if not is_base_pilot(user, private=private):
+        return None
+    return "controller" if user is not None and user.has_role(ROLE_CAMPAIGN_CONTROLLER) else "pilot"
+
+
+def join_hint(user: User | None, *, private: bool) -> str | None:
+    """What the map tells a visitor who acts on nothing, to take part in the campaign: None for a base pilot.
+
+    `register` for an anonymous visitor (sign up on the site); `join` for a logged-in account a private campaign
+    leaves out (become a VEAF cadet).
+    """
+    if is_base_pilot(user, private=private):
+        return None
+    return "register" if user is None else "join"
 
 
 def restrict_sitac(sitac: dict, view: str) -> dict:

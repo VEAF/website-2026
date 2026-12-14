@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.jwt import create_access_token
 from app.models.campaign_control import CampaignContactCard, VeafFlight
+from app.models.user import User
 from tests.factories import AdminFactory, UserFactory
 
 KEY = "foothold2_server@Bouclier de l_Oronte"
@@ -28,8 +29,9 @@ def _auth(user) -> dict:
     return {"Authorization": f"Bearer {create_access_token(user.id, user.get_roles_list())}"}
 
 
-async def _user(db: AsyncSession, roles: str, factory=UserFactory):
-    user = factory.build(roles=roles)
+async def _user(db: AsyncSession, roles: str, factory=UserFactory, status: int = User.STATUS_GUEST):
+    # a guest by default: the roles alone decide, whatever the campaign (VMCT FEAT-CAMPAIGN-SITAC-ACCESS)
+    user = factory.build(roles=roles, status=status)
     db.add(user)
     await db.commit()
     return user
@@ -197,11 +199,13 @@ async def test_a_zone_without_its_shape_is_refused(client: AsyncClient, db_sessi
     assert resp.status_code == 422
 
 
-async def test_advanced_pilots_read_the_zones_and_visitors_do_not(client: AsyncClient, db_session: AsyncSession):
-    # GIVEN a zone
+async def test_base_pilots_read_the_zones_and_visitors_do_not(
+    client: AsyncClient, db_session: AsyncSession, campaign_privacy
+):
+    # GIVEN a zone, on a private campaign: a member is a base pilot, a guest is not
     controller = await _user(db_session, CONTROLLER)
     await client.post("/api/campaign-control/zones", json=CIRCLE, headers=_auth(controller))
-    advanced = await _user(db_session, ADVANCED)
+    advanced = await _user(db_session, "ROLE_USER", status=User.STATUS_MEMBER)
     member = await _user(db_session, "ROLE_USER,ROLE_CAMPAIGN_MAP")
 
     # WHEN
@@ -213,6 +217,7 @@ async def test_advanced_pilots_read_the_zones_and_visitors_do_not(client: AsyncC
     assert [z["name"] for z in by_advanced.json()["zones"]] == ["CAP Nord"]
     assert by_member.status_code == 403
     assert by_anonymous.status_code == 403
+    assert campaign_privacy.asked == [KEY, KEY, KEY]
 
 
 async def test_an_advanced_pilot_does_not_draw(client: AsyncClient, db_session: AsyncSession):

@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.jwt import create_access_token
 from app.config import settings
 from app.models.discord_role_mapping import DiscordRoleMapping
+from app.models.user import User
 from app.services import dcsbot as dcsbot_service
 from app.services import discord_role_sync
 from app.services.discord_roles import DiscordUnavailableError
@@ -90,9 +91,9 @@ async def test_anonymous_gets_the_public_view(client: AsyncClient, bot):
     assert bot == [(KEY, "public")]
 
 
-async def test_plain_member_gets_the_public_view(client: AsyncClient, db_session: AsyncSession, bot):
-    # GIVEN
-    user = UserFactory.build()
+async def test_a_guest_gets_the_public_view_of_a_private_campaign(client: AsyncClient, db_session: AsyncSession, bot):
+    # GIVEN: a logged-in account that is neither cadet nor member, on a private campaign (the default)
+    user = UserFactory.build(status=User.STATUS_GUEST)
     await _save(db_session, user)
 
     # WHEN
@@ -104,8 +105,8 @@ async def test_plain_member_gets_the_public_view(client: AsyncClient, db_session
 
 
 async def test_admin_without_the_role_gets_the_public_view(client: AsyncClient, db_session: AsyncSession, bot):
-    # GIVEN: the gate is the role itself, ROLE_ADMIN does not imply it
-    admin = AdminFactory.build()
+    # GIVEN: the gate is the base level or the role itself, ROLE_ADMIN does not imply them
+    admin = AdminFactory.build(status=User.STATUS_GUEST)
     await _save(db_session, admin)
 
     # WHEN
@@ -141,7 +142,7 @@ async def test_visitor_query_string_cannot_widen_the_view(client: AsyncClient, b
 
 async def test_role_only_in_the_token_does_not_grant_the_full_view(client: AsyncClient, db_session: AsyncSession, bot):
     # GIVEN: a token that claims the role while the account does not hold it
-    user = UserFactory.build()
+    user = UserFactory.build(status=User.STATUS_GUEST)
     await _save(db_session, user)
     headers = {"Authorization": f"Bearer {create_access_token(user.id, ['ROLE_USER', 'ROLE_CAMPAIGN_GAMEMASTER'])}"}
 
@@ -364,10 +365,10 @@ def rich_bot():
         yield asked
 
 
-async def _get_as(client: AsyncClient, db: AsyncSession, roles: str | None) -> dict:
+async def _get_as(client: AsyncClient, db: AsyncSession, roles: str | None, status: int = User.STATUS_MEMBER) -> dict:
     headers = {}
     if roles is not None:
-        user = UserFactory.build(roles=roles)
+        user = UserFactory.build(roles=roles, status=status)
         await _save(db, user)
         headers = _auth(user)
     resp = await client.get(f"/api/dcsbot/campaigns/{KEY}", headers=headers)
@@ -379,8 +380,8 @@ async def _get_as(client: AsyncClient, db: AsyncSession, roles: str | None) -> d
 async def test_visitor_never_receives_units_or_red_resources(
     client: AsyncClient, db_session: AsyncSession, rich_bot, roles
 ):
-    # WHEN: an anonymous visitor, a plain user, and a holder of the visitor role
-    body = await _get_as(client, db_session, roles)
+    # WHEN: an anonymous visitor, a guest, and a guest holding the visitor role, on a private campaign
+    body = await _get_as(client, db_session, roles, status=User.STATUS_GUEST)
 
     # THEN: the bot is asked for `public`, and units, supply and red are gone even though the bot sent them
     assert rich_bot == ["public"]
@@ -405,11 +406,11 @@ async def test_full_screen_map_query_grants_nothing_more(client: AsyncClient, ri
     assert "supply" not in body["sitac"]
 
 
-async def test_advanced_pilot_receives_units_and_not_red_resources(
+async def test_a_base_pilot_receives_units_and_not_red_resources(
     client: AsyncClient, db_session: AsyncSession, rich_bot
 ):
-    # WHEN
-    body = await _get_as(client, db_session, "ROLE_USER,ROLE_CAMPAIGN_ADVANCED")
+    # WHEN: a member, on a private campaign
+    body = await _get_as(client, db_session, "ROLE_USER")
 
     # THEN
     assert rich_bot == ["advanced"]
@@ -430,54 +431,60 @@ async def test_game_master_receives_everything(client: AsyncClient, db_session: 
     assert body["sitac"] == RICH
 
 
-@pytest.mark.parametrize(
-    ("roles", "view"),
-    [
-        ("ROLE_CAMPAIGN_MAP,ROLE_CAMPAIGN_ADVANCED", "advanced"),
-        ("ROLE_CAMPAIGN_ADVANCED,ROLE_CAMPAIGN_MAP", "advanced"),
-        ("ROLE_CAMPAIGN_MAP,ROLE_CAMPAIGN_GAMEMASTER", "full"),
-        ("ROLE_CAMPAIGN_GAMEMASTER,ROLE_CAMPAIGN_ADVANCED", "full"),
-        ("ROLE_CAMPAIGN_ADVANCED,ROLE_CAMPAIGN_GAMEMASTER,ROLE_CAMPAIGN_MAP", "full"),
-        ("ROLE_ADMIN,ROLE_CAMPAIGN_MAP", "public"),
-        ("ROLE_CAMPAIGN_CONTROLLER", "advanced"),
-        ("ROLE_CAMPAIGN_MAP,ROLE_CAMPAIGN_CONTROLLER", "advanced"),
-        ("ROLE_CAMPAIGN_CONTROLLER,ROLE_CAMPAIGN_GAMEMASTER", "full"),
-    ],
-)
-async def test_highest_role_wins(client: AsyncClient, db_session: AsyncSession, rich_bot, roles, view):
-    # WHEN
-    body = await _get_as(client, db_session, roles)
+# VMCT FEAT-CAMPAIGN-SITAC-ACCESS 03: who sees, watches in real time and acts, on a private and a public campaign.
+# (status, roles) -> (view, realtime, action_role, join); None for the status is an anonymous visitor.
+GUEST, CADET, MEMBER = User.STATUS_GUEST, User.STATUS_CADET, User.STATUS_MEMBER
+PUBLIC_VISITOR = ("public", False, None, "register")
+LEFT_OUT = ("public", False, None, "join")
+PILOT = ("advanced", True, "pilot", None)
+CONTROLLER = ("advanced", True, "controller", None)
+GAME_MASTER = ("full", True, "game_master", None)
+ACCESS_TABLE = [
+    # who                                  private campaign  public campaign
+    ((None, None), PUBLIC_VISITOR, PUBLIC_VISITOR),
+    ((GUEST, "ROLE_USER"), LEFT_OUT, PILOT),
+    ((User.STATUS_UNKNOWN, "ROLE_USER"), LEFT_OUT, PILOT),
+    ((GUEST, "ROLE_USER,ROLE_ADMIN"), LEFT_OUT, PILOT),
+    ((GUEST, "ROLE_USER,ROLE_CAMPAIGN_MAP"), LEFT_OUT, PILOT),
+    # the obsolete advanced pilot role gives nothing any more: the Discord roles do, through the bot
+    ((GUEST, "ROLE_USER,ROLE_CAMPAIGN_ADVANCED"), LEFT_OUT, PILOT),
+    ((CADET, "ROLE_USER"), PILOT, PILOT),
+    ((MEMBER, "ROLE_USER"), PILOT, PILOT),
+    ((User.STATUS_PRESIDENT, "ROLE_USER"), PILOT, PILOT),
+    ((GUEST, "ROLE_USER,ROLE_CAMPAIGN_CONTROLLER"), CONTROLLER, CONTROLLER),
+    ((MEMBER, "ROLE_USER,ROLE_CAMPAIGN_CONTROLLER"), CONTROLLER, CONTROLLER),
+    ((GUEST, "ROLE_USER,ROLE_CAMPAIGN_GAMEMASTER"), GAME_MASTER, GAME_MASTER),
+    ((MEMBER, "ROLE_CAMPAIGN_CONTROLLER,ROLE_CAMPAIGN_GAMEMASTER"), GAME_MASTER, GAME_MASTER),
+]
 
-    # THEN: whatever the order the roles are stored in
-    assert body["view"] == view
-    assert rich_bot == [view]
 
-
-@pytest.mark.parametrize(
-    ("roles", "realtime"),
-    [
-        (None, False),
-        ("ROLE_CAMPAIGN_MAP", False),
-        ("ROLE_CAMPAIGN_ADVANCED", False),
-        ("ROLE_CAMPAIGN_CONTROLLER", True),
-        ("ROLE_CAMPAIGN_ADVANCED,ROLE_CAMPAIGN_CONTROLLER", True),
-        ("ROLE_CAMPAIGN_GAMEMASTER", True),
-    ],
-)
-async def test_the_page_is_told_who_may_switch_real_time_on(
-    client: AsyncClient, db_session: AsyncSession, rich_bot, roles, realtime
+@pytest.mark.parametrize("private", [True, False], ids=["private", "public"])
+@pytest.mark.parametrize(("who", "on_private", "on_public"), ACCESS_TABLE)
+async def test_the_access_table_by_campaign(
+    client: AsyncClient, db_session: AsyncSession, rich_bot, campaign_privacy, private, who, on_private, on_public
 ):
-    # WHEN
-    body = await _get_as(client, db_session, roles)
+    # GIVEN
+    campaign_privacy.private = private
+    status, roles = who
 
-    # THEN: the game master and the controller, nobody else
-    assert body["realtime"] is realtime
+    # WHEN
+    body = (
+        await _get_as(client, db_session, roles, status=status)
+        if status is not None
+        else await _get_as(client, db_session, None)
+    )
+
+    # THEN: the view asked of the bot, and what the page is told
+    view, realtime, role, join = on_private if private else on_public
+    assert rich_bot == [view]
+    assert (body["view"], body["realtime"], body["action_role"], body["join"]) == (view, realtime, role, join)
+    assert body["private"] is private
 
 
 async def test_advanced_and_game_master_do_not_share_the_cache(client: AsyncClient, db_session: AsyncSession, rich_bot):
-    # WHEN: the game master asks first, then the advanced pilot
+    # WHEN: the game master asks first, then a base pilot
     await _get_as(client, db_session, "ROLE_CAMPAIGN_GAMEMASTER")
-    advanced = await _get_as(client, db_session, "ROLE_CAMPAIGN_ADVANCED")
+    advanced = await _get_as(client, db_session, "ROLE_USER")
 
     # THEN: one bot call per view, and the cached full block still holds red
     assert rich_bot == ["full", "advanced"]
@@ -1061,7 +1068,9 @@ async def test_real_bot_answer_is_accepted_and_forwarded_unchanged(
         asked.append(params["view"])
         return envelope
 
-    user = UserFactory.build(roles="ROLE_USER,ROLE_CAMPAIGN_GAMEMASTER" if view == "full" else "ROLE_USER")
+    user = UserFactory.build(
+        roles="ROLE_USER,ROLE_CAMPAIGN_GAMEMASTER" if view == "full" else "ROLE_USER", status=User.STATUS_GUEST
+    )
     await _save(db_session, user)
 
     # WHEN: the key has an at sign and spaces, as in production

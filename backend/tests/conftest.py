@@ -67,3 +67,31 @@ def tmp_upload_dir(tmp_path):
     os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
     yield settings.UPLOAD_DIR
     settings.UPLOAD_DIR = original
+
+
+class CampaignPrivacy:
+    """Whether the campaigns are private, as `dcsbot.campaign_is_private` answers in a test (VMCT
+    FEAT-CAMPAIGN-SITAC-ACCESS): private by default, like Oronte; a test sets `private` to try a public one."""
+
+    def __init__(self):
+        self.private = True
+        self.asked: list[str] = []
+
+    async def __call__(self, key: str) -> bool:
+        self.asked.append(key)
+        return self.private
+
+
+@pytest.fixture(autouse=True)
+def campaign_privacy(monkeypatch):
+    """Every test answers the campaign's privacy from here, without asking the bot's list; and starts with empty live
+    caches, which are shared by the whole process. A test of the real lookup calls `monkeypatch.undo()`."""
+    from app.services import dcsbot as dcsbot_service
+
+    privacy = CampaignPrivacy()
+    monkeypatch.setattr(dcsbot_service, "campaign_is_private", privacy)
+    dcsbot_service.campaign_live_shared.clear()
+    dcsbot_service.campaign_lease_shared.clear()
+    yield privacy
+    dcsbot_service.campaign_live_shared.clear()
+    dcsbot_service.campaign_lease_shared.clear()

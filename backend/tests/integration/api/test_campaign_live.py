@@ -1,5 +1,7 @@
-"""Campaign map, real time: the game master (`full`) and the controller (`advanced`) open the bot's lease and read its
-live positions; nobody else may."""
+"""Campaign map, real time: the game master (`full`), the controller and the base pilots (`advanced`) open the bot's
+lease and read its live positions; nobody else may. Viewers of one campaign share one bot read a second."""
+
+import asyncio
 
 from unittest.mock import patch
 
@@ -11,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.jwt import create_access_token
 from app.services import dcsbot as dcsbot_service
 from app.utils.cache import campaign_sitac_cache
+from app.models.user import User
 from tests.factories import UserFactory
 
 KEY = "foothold2_server@Bouclier de l_Oronte"
@@ -64,8 +67,8 @@ def _auth(user) -> dict:
     return {"Authorization": f"Bearer {create_access_token(user.id, user.get_roles_list())}"}
 
 
-async def _user(db: AsyncSession, roles: str):
-    user = UserFactory.build(roles=roles)
+async def _user(db: AsyncSession, roles: str, status: int = User.STATUS_GUEST):
+    user = UserFactory.build(roles=roles, status=status)
     db.add(user)
     await db.commit()
     return user
@@ -145,7 +148,7 @@ async def test_a_bot_that_does_not_serve_the_advanced_cut_is_refused_for_the_con
 
 @pytest.mark.parametrize("roles", [None, "ROLE_USER", "ROLE_USER,ROLE_CAMPAIGN_ADVANCED", "ROLE_USER,ROLE_ADMIN"])
 @pytest.mark.parametrize("method", ["POST lease", "GET live"])
-async def test_anyone_but_the_game_master_or_the_controller_is_refused(
+async def test_a_visitor_or_a_guest_is_refused_on_a_private_campaign(
     client: AsyncClient, db_session: AsyncSession, bot, roles, method
 ):
     # GIVEN
@@ -160,6 +163,77 @@ async def test_anyone_but_the_game_master_or_the_controller_is_refused(
     # THEN: refused, and the bot never asked
     assert resp.status_code == 403
     assert bot.requests == []
+
+
+@pytest.mark.parametrize(
+    ("status", "private"),
+    [(User.STATUS_CADET, True), (User.STATUS_MEMBER, True), (User.STATUS_GUEST, False)],
+)
+@pytest.mark.parametrize("method", ["POST", "GET"])
+async def test_a_base_pilot_reads_the_advanced_live_view(
+    client: AsyncClient, db_session: AsyncSession, bot, campaign_privacy, status, private, method
+):
+    # GIVEN a cadet or a member on a private campaign, any logged-in user on a public one
+    campaign_privacy.private = private
+    user = await _user(db_session, "ROLE_USER", status=status)
+    bot.answers[("GET", "/serverapi/campaign/live")] = (200, {**LIVE, "view": "advanced"})
+
+    # WHEN
+    if method == "POST":
+        resp = await client.post(f"/api/dcsbot/campaigns/{KEY}/live/lease", headers=_auth(user))
+    else:
+        resp = await client.get(f"/api/dcsbot/campaigns/{KEY}/live", headers=_auth(user))
+
+    # THEN: the cut of the pilots, never `full`
+    assert resp.status_code == 200
+    assert [r[2]["view"] for r in bot.requests] == ["advanced"]
+
+
+async def test_ten_viewers_share_one_bot_read(client: AsyncClient, db_session: AsyncSession, bot):
+    # GIVEN ten members who watch the same campaign at the same time
+    user = await _user(db_session, "ROLE_USER", status=User.STATUS_MEMBER)
+    bot.answers[("GET", "/serverapi/campaign/live")] = (200, {**LIVE, "view": "advanced"})
+
+    # WHEN they all read the live positions at once, then once more within the second
+    first = await asyncio.gather(
+        *(client.get(f"/api/dcsbot/campaigns/{KEY}/live", headers=_auth(user)) for _ in range(10))
+    )
+    again = await client.get(f"/api/dcsbot/campaigns/{KEY}/live", headers=_auth(user))
+
+    # THEN: one bot read served the eleven answers
+    assert [r.status_code for r in first] == [200] * 10
+    assert again.status_code == 200
+    assert bot.requests == [("GET", "/serverapi/campaign/live", {"key": KEY, "view": "advanced"})]
+
+
+async def test_ten_viewers_forward_one_lease(client: AsyncClient, db_session: AsyncSession, bot):
+    # GIVEN ten members who open the map at the same time
+    user = await _user(db_session, "ROLE_USER", status=User.STATUS_MEMBER)
+
+    # WHEN they all open the lease
+    resp = await asyncio.gather(
+        *(client.post(f"/api/dcsbot/campaigns/{KEY}/live/lease", headers=_auth(user)) for _ in range(10))
+    )
+
+    # THEN: the bot got one lease
+    assert [r.status_code for r in resp] == [200] * 10
+    assert [r[:2] for r in bot.requests] == [("POST", "/serverapi/campaign/live/lease")]
+
+
+async def test_a_failed_read_is_not_shared(client: AsyncClient, db_session: AsyncSession, bot):
+    # GIVEN a bot that fails once
+    user = await _user(db_session, "ROLE_USER,ROLE_CAMPAIGN_GAMEMASTER")
+    bot.answers[("GET", "/serverapi/campaign/live")] = (409, {"reason": "server_not_running"})
+    failed = await client.get(f"/api/dcsbot/campaigns/{KEY}/live", headers=_auth(user))
+
+    # WHEN it is back, within the same second
+    bot.answers[("GET", "/serverapi/campaign/live")] = (200, LIVE)
+    resp = await client.get(f"/api/dcsbot/campaigns/{KEY}/live", headers=_auth(user))
+
+    # THEN: the second read asks the bot again
+    assert failed.status_code == 409
+    assert resp.status_code == 200
+    assert len(bot.requests) == 2
 
 
 async def test_a_stopped_server_keeps_the_bots_reason(client: AsyncClient, db_session: AsyncSession, bot):
@@ -179,6 +253,7 @@ async def test_a_capture_pushed_drops_the_cached_sitac(client: AsyncClient, db_s
     # GIVEN: the sitac of both views in the cache, and a first live read that sets the refresh mark
     user = await _user(db_session, "ROLE_USER,ROLE_CAMPAIGN_GAMEMASTER")
     await client.get(f"/api/dcsbot/campaigns/{KEY}/live", headers=_auth(user))
+    dcsbot_service.campaign_live_shared.clear()
     campaign_sitac_cache[(KEY, "full")] = {"sitac": {}}
     campaign_sitac_cache[(KEY, "public")] = {"sitac": {}}
     campaign_sitac_cache[("other@campaign", "full")] = {"sitac": {}}
@@ -186,6 +261,7 @@ async def test_a_capture_pushed_drops_the_cached_sitac(client: AsyncClient, db_s
     # WHEN: the same mark leaves the cache alone, a new one drops this campaign's entries
     await client.get(f"/api/dcsbot/campaigns/{KEY}/live", headers=_auth(user))
     kept = len(campaign_sitac_cache)
+    dcsbot_service.campaign_live_shared.clear()
     bot.answers[("GET", "/serverapi/campaign/live")] = (200, {**LIVE, "refresh": {"seq": 1, "captures": []}})
     await client.get(f"/api/dcsbot/campaigns/{KEY}/live", headers=_auth(user))
 
