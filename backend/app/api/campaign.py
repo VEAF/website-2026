@@ -23,6 +23,7 @@ from app.schemas.campaign import (
 )
 from app.services import dcsbot as dcsbot_service
 from app.services.dcsbot import CampaignBotError
+from app.auth.permissions import can_listen_radio
 from app.services.campaign_view import action_role, join_hint, live_view_for, restrict_sitac, view_for
 from app.services.discord_role_sync import MAPPABLE_ROLES
 
@@ -152,6 +153,7 @@ async def get_campaign(key: str, user: User | None = Depends(get_user_if_token))
             "private": private,
             "action_role": action_role(user, private=private),
             "join": join_hint(user, private=private),
+            "radio": user is not None and can_listen_radio(user, private=private),
             "sitac": restrict_sitac(data["sitac"], view),
         }
     )

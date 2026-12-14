@@ -121,56 +121,57 @@ def test_is_granted_level_member():
     assert is_granted_to_level(guest, 3) is False
 
 
-@pytest.mark.parametrize(
-    "roles,allowed",
-    [
-        ("ROLE_USER", False),
-        ("ROLE_USER,ROLE_CAMPAIGN_GAMEMASTER", False),
-        ("ROLE_USER,ROLE_RADIO", True),
-        ("ROLE_USER,ROLE_ADMIN", True),
-        # listening only: no sending
-        ("ROLE_USER,ROLE_RADIO_LISTEN", False),
-    ],
-)
-def test_can_send_radio(roles, allowed):
+CADET, MEMBER, GUEST, UNKNOWN = User.STATUS_CADET, User.STATUS_MEMBER, User.STATUS_GUEST, User.STATUS_UNKNOWN
+
+# (status, roles, private) -> (listen, send): the server's rule as in game, hand-set roles on top (VMCT
+# FEAT-CAMPAIGN-SITAC-ACCESS)
+RADIO_TABLE = [
+    # a private server: cadets and members
+    (CADET, "ROLE_USER", True, (True, True)),
+    (MEMBER, "ROLE_USER", True, (True, True)),
+    (GUEST, "ROLE_USER", True, (False, False)),
+    (UNKNOWN, "ROLE_USER", True, (False, False)),
+    (GUEST, "ROLE_USER,ROLE_CAMPAIGN_GAMEMASTER", True, (False, False)),
+    # a public server: every logged-in account
+    (CADET, "ROLE_USER", False, (True, True)),
+    (MEMBER, "ROLE_USER", False, (True, True)),
+    (GUEST, "ROLE_USER", False, (True, True)),
+    (UNKNOWN, "ROLE_USER", False, (True, True)),
+    # hand-set roles give a guest the private server too
+    (GUEST, "ROLE_USER,ROLE_RADIO_LISTEN", True, (True, False)),
+    (GUEST, "ROLE_USER,ROLE_RADIO", True, (True, True)),
+    (GUEST, "ROLE_USER,ROLE_ADMIN", True, (True, True)),
+]
+
+
+@pytest.mark.parametrize(("status", "roles", "private", "rights"), RADIO_TABLE)
+def test_the_radio_follows_the_server_and_the_hand_set_roles(status, roles, private, rights):
     # GIVEN
-    user = UserFactory.build(roles=roles)
+    user = UserFactory.build(status=status, roles=roles)
 
-    # WHEN / THEN
-    assert can_send_radio(user, banned=False) is allowed
+    # WHEN
+    listen = can_listen_radio(user, private=private)
+    send = can_send_radio(user, banned=False, private=private)
+
+    # THEN
+    assert (listen, send) == rights
 
 
 @pytest.mark.parametrize(
-    "roles,allowed",
+    ("status", "roles", "private", "allowed"),
     [
-        # the ban wins over the role, wherever it comes from
-        ("ROLE_USER,ROLE_RADIO", False),
+        # the ban wins over the rule and the role, wherever the role comes from
+        (MEMBER, "ROLE_USER", True, False),
+        (GUEST, "ROLE_USER", False, False),
+        (GUEST, "ROLE_USER,ROLE_RADIO", True, False),
         # an admin cannot be banned
-        ("ROLE_USER,ROLE_ADMIN", True),
+        (GUEST, "ROLE_USER,ROLE_ADMIN", True, True),
     ],
 )
-def test_can_send_radio_when_banned(roles, allowed):
+def test_a_radio_ban_takes_sending_away_not_listening(status, roles, private, allowed):
     # GIVEN
-    user = UserFactory.build(roles=roles)
+    user = UserFactory.build(status=status, roles=roles)
 
     # WHEN / THEN
-    assert can_send_radio(user, banned=True) is allowed
-
-
-@pytest.mark.parametrize(
-    "roles,allowed",
-    [
-        ("ROLE_USER", False),
-        ("ROLE_USER,ROLE_CAMPAIGN_GAMEMASTER", False),
-        ("ROLE_USER,ROLE_RADIO_LISTEN", True),
-        # sending includes listening
-        ("ROLE_USER,ROLE_RADIO", True),
-        ("ROLE_USER,ROLE_ADMIN", True),
-    ],
-)
-def test_can_listen_radio(roles, allowed):
-    # GIVEN
-    user = UserFactory.build(roles=roles)
-
-    # WHEN / THEN
-    assert can_listen_radio(user) is allowed
+    assert can_send_radio(user, banned=True, private=private) is allowed
+    assert can_listen_radio(user, private=private) is True

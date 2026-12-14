@@ -80,8 +80,9 @@ async def get_me(user: User = Depends(get_current_user), db: AsyncSession = Depe
         need_presentation=user.need_presentation,
         cadet_flights=user.cadet_flights,
         modules=[_build_user_module_out(um) for um in user.modules],
-        can_send_radio=await radio_rules.may_send_radio(db, user),
-        can_listen_radio=can_listen_radio(user),
+        # On a public server: the radio page and its link; each server's own right comes with /radio/servers
+        can_send_radio=await radio_rules.may_send_radio(db, user, private=False),
+        can_listen_radio=can_listen_radio(user, private=False),
     )
 
 

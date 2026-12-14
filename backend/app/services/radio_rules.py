@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.permissions import ROLE_RADIO, can_send_radio
+from app.auth.permissions import ROLE_RADIO, can_send_radio, radio_by_status
 from app.models.radio import RadioBan, RadioMessage
 from app.models.user import User
 
@@ -65,15 +65,16 @@ async def active_ban(db: AsyncSession, user_id: int) -> RadioBan | None:
     return (await db.execute(query)).scalar_one_or_none()
 
 
-async def may_send_radio(db: AsyncSession, user: User | None) -> bool:
-    """Whether the user may send radio messages now: role and active ban.
+async def may_send_radio(db: AsyncSession, user: User | None, *, private: bool) -> bool:
+    """Whether the user may send radio messages now on a server, private or not: the server's rule or the role, and
+    no active ban.
 
-    The ban is only looked up for a non-admin holding the role: the menu asks too, for every visitor.
+    The ban is only looked up for a non-admin who could send without it: the menu asks too, for every visitor.
     """
     if user is None:
         return False
-    lookup = not user.is_admin and user.has_role(ROLE_RADIO)
-    return can_send_radio(user, banned=lookup and await active_ban(db, user.id) is not None)
+    lookup = not user.is_admin and (user.has_role(ROLE_RADIO) or radio_by_status(user, private=private))
+    return can_send_radio(user, banned=lookup and await active_ban(db, user.id) is not None, private=private)
 
 
 async def banned_user_ids(db: AsyncSession, user_ids: set[int]) -> set[int]:

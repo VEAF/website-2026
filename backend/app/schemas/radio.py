@@ -40,6 +40,10 @@ class RadioServerOut(BaseModel):
     name: str
     label: str
     srs_port: int
+    # The DCS server has a password: cadets and members only, as in game (VMCT FEAT-CAMPAIGN-SITAC-ACCESS)
+    private: bool = True
+    # Whether the user may speak there (rule or role, and no radio ban); listening is why the server is listed
+    transmit: bool = False
 
 
 class RadioVoiceOut(BaseModel):
@@ -51,6 +55,8 @@ class RadioServerListOut(BaseModel):
     servers: list[RadioServerOut] = Field(default_factory=list)
     # Voices the page may offer besides the gateway's default
     voices: list[RadioVoiceOut] = Field(default_factory=list)
+    # "join" when a private server was left out for a logged-in guest: the page invites them to join the VEAF
+    join: str | None = None
 
 
 class RadioAirbaseOut(BaseModel):

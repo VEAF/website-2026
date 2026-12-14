@@ -77,29 +77,33 @@ async def _radio_menu(db: AsyncSession) -> None:
 
 
 @pytest.mark.asyncio
-async def test_radio_item_is_shown_to_the_radio_role_and_to_admins(client: AsyncClient, db_session: AsyncSession):
-    # GIVEN
+async def test_radio_item_is_shown_to_whoever_may_speak_on_a_public_server(
+    client: AsyncClient, db_session: AsyncSession
+):
+    # GIVEN: a public server takes every logged-in account (VMCT FEAT-CAMPAIGN-SITAC-ACCESS)
     await _radio_menu(db_session)
+    guest = await _user(db_session, roles="ROLE_USER", status=User.STATUS_GUEST)
     radio_user = await _user(db_session, roles="ROLE_USER,ROLE_RADIO")
     admin = await _user(db_session, AdminFactory)
 
     # WHEN / THEN
+    assert await _labels(client, guest) == ["Serveurs", "Radio"]
     assert await _labels(client, radio_user) == ["Serveurs", "Radio"]
     assert await _labels(client, admin) == ["Serveurs", "Radio"]
 
 
 @pytest.mark.asyncio
-async def test_radio_item_is_hidden_from_everyone_else_even_at_level_all(client: AsyncClient, db_session: AsyncSession):
+async def test_radio_item_is_hidden_from_visitors_and_the_banned_even_at_level_all(
+    client: AsyncClient, db_session: AsyncSession
+):
     # GIVEN
     await _radio_menu(db_session)
-    member = await _user(db_session)
     banned = await _user(db_session, roles="ROLE_USER,ROLE_RADIO")
     db_session.add(RadioBan(user_id=banned.id, reason="Spam radio", created_by_nickname="admin"))
     await db_session.commit()
 
     # WHEN / THEN
     assert await _labels(client) == ["Serveurs"]
-    assert await _labels(client, member) == ["Serveurs"]
     assert await _labels(client, banned) == ["Serveurs"]
 
 
@@ -120,12 +124,11 @@ async def test_radio_child_item_follows_the_same_rule(client: AsyncClient, db_se
     # GIVEN
     parent = await _create_menu_item(db_session, label="Serveurs", type=MenuItem.TYPE_MENU, link=None)
     await _create_menu_item(db_session, label="Radio", type=MenuItem.TYPE_RADIO, link=None, menu_id=parent.id)
-    radio_user = await _user(db_session, roles="ROLE_USER,ROLE_RADIO")
     member = await _user(db_session)
 
     # WHEN
-    shown = (await client.get("/api/menu", headers=_auth(radio_user))).json()
-    hidden = (await client.get("/api/menu", headers=_auth(member))).json()
+    shown = (await client.get("/api/menu", headers=_auth(member))).json()
+    hidden = (await client.get("/api/menu")).json()
 
     # THEN
     assert [child["label"] for child in shown[0]["items"]] == ["Radio"]

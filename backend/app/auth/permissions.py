@@ -92,20 +92,34 @@ ROLE_RADIO = "ROLE_RADIO"
 ROLE_RADIO_LISTEN = "ROLE_RADIO_LISTEN"
 
 
-def can_listen_radio(user: User) -> bool:
-    """Hear the live radio: ROLE_RADIO_LISTEN, or ROLE_RADIO, or ROLE_ADMIN.
+def radio_by_status(user: User, *, private: bool) -> bool:
+    """The server's own rule, as in game (VMCT FEAT-CAMPAIGN-SITAC-ACCESS): on a private server (it has a password)
+    cadets and members listen and speak; on a public one, every logged-in account does."""
+    return not private or user.is_cadet or user.is_member
+
+
+def can_listen_radio(user: User, *, private: bool) -> bool:
+    """Hear the live radio of a server: the server's rule (`radio_by_status`), or ROLE_RADIO_LISTEN, ROLE_RADIO or
+    ROLE_ADMIN, which a guest may get by hand.
 
     A radio ban does not count here: it takes sending away, not listening.
     """
-    return user.is_admin or user.has_role(ROLE_RADIO) or user.has_role(ROLE_RADIO_LISTEN)
+    return (
+        user.is_admin
+        or user.has_role(ROLE_RADIO)
+        or user.has_role(ROLE_RADIO_LISTEN)
+        or radio_by_status(user, private=private)
+    )
 
 
-def can_send_radio(user: User, *, banned: bool) -> bool:
-    """Radio messages on SRS: ROLE_RADIO, which ROLE_ADMIN includes, unless the user is banned from the radio.
+def can_send_radio(user: User, *, banned: bool, private: bool) -> bool:
+    """Radio messages and talking on a server's SRS: the server's rule (`radio_by_status`) or ROLE_RADIO, which
+    ROLE_ADMIN includes, unless the user is banned from the radio.
 
     `banned` is whether the user has an active radio ban (`services.radio_rules.active_ban`). The ban wins over the
-    role, which Discord may give back at every login. An admin cannot be banned, so an admin always may send.
+    rule and the role, which Discord may give back at every login. An admin cannot be banned, so an admin always may
+    send.
     """
     if user.is_admin:
         return True
-    return user.has_role(ROLE_RADIO) and not banned
+    return (user.has_role(ROLE_RADIO) or radio_by_status(user, private=private)) and not banned

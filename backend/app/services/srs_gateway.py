@@ -60,9 +60,11 @@ def srs_port_of(server: dict) -> int | None:
 
 
 async def srs_servers() -> list[dict] | None:
-    """`[{"name": <bot server name>, "srs_port": int}]` for the servers whose SRS is known; None if the bot is down.
+    """`[{"name": <bot server name>, "srs_port": int, "private": bool}]` for the servers whose SRS is known; None if the
+    bot is down.
 
-    A stopped DCS server lists no extension, so it cannot be chosen.
+    A stopped DCS server lists no extension, so it cannot be chosen. `private`: the DCS server has a password (VMCT
+    FEAT-CAMPAIGN-SITAC-ACCESS); a bot that does not say is taken as private.
     """
     servers = await dcsbot_service.get_servers()
     if servers is None:
@@ -71,7 +73,7 @@ async def srs_servers() -> list[dict] | None:
     for server in servers:
         port = srs_port_of(server) if isinstance(server, dict) else None
         if port is not None and isinstance(server.get("name"), str):
-            found.append({"name": server["name"], "srs_port": port})
+            found.append({"name": server["name"], "srs_port": port, "private": server.get("password") != ""})
     return found
 
 

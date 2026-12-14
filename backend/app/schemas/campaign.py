@@ -37,6 +37,8 @@ class CampaignSitacOut(BaseModel):
     action_role: str | None = None
     # why a visitor acts on nothing, for the map's one line: `register` (anonymous) or `join` (a private campaign)
     join: str | None = None
+    # the live radio of the campaign's server: the server's rule or a hand-set role (see /radio)
+    radio: bool = False
     updated_at: str | None = None
     age_seconds: float | None = None
     stale: bool = False

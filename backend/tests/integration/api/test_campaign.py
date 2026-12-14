@@ -481,6 +481,34 @@ async def test_the_access_table_by_campaign(
     assert body["private"] is private
 
 
+@pytest.mark.parametrize(
+    ("status", "roles", "private", "radio"),
+    [
+        (None, None, False, False),
+        (GUEST, "ROLE_USER", True, False),
+        (GUEST, "ROLE_USER", False, True),
+        (CADET, "ROLE_USER", True, True),
+        (MEMBER, "ROLE_USER", True, True),
+        (GUEST, "ROLE_USER,ROLE_CAMPAIGN_GAMEMASTER", True, False),
+        (GUEST, "ROLE_USER,ROLE_RADIO_LISTEN", True, True),
+        (GUEST, "ROLE_USER,ROLE_ADMIN", True, True),
+    ],
+)
+async def test_the_map_says_whether_its_servers_radio_is_open(
+    client: AsyncClient, db_session: AsyncSession, rich_bot, campaign_privacy, status, roles, private, radio
+):
+    # GIVEN
+    campaign_privacy.private = private
+
+    # WHEN
+    body = (
+        await _get_as(client, db_session, roles, status=status) if status else await _get_as(client, db_session, None)
+    )
+
+    # THEN: the radio's own rule, as on the radio page
+    assert body["radio"] is radio
+
+
 async def test_advanced_and_game_master_do_not_share_the_cache(client: AsyncClient, db_session: AsyncSession, rich_bot):
     # WHEN: the game master asks first, then a base pilot
     await _get_as(client, db_session, "ROLE_CAMPAIGN_GAMEMASTER")

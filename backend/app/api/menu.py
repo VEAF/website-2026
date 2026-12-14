@@ -66,5 +66,6 @@ async def get_menu(user: User | None = Depends(get_optional_user), db: AsyncSess
         .order_by(MenuItem.position)
     )
     root_items = result.scalars().all()
-    radio = await radio_rules.may_send_radio(db, user)
+    # The Radio item: whoever may speak on a public server; the page lists the servers the user may use
+    radio = await radio_rules.may_send_radio(db, user, private=False)
     return await build_menu_tree(list(root_items), user, PageAccessChecker(user), radio=radio)

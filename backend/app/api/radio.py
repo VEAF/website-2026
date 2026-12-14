@@ -1,6 +1,8 @@
 """Radio messages typed on the site and spoken on SRS by the VEAF SRS gateway (`web` channel).
 
-Sending needs ROLE_RADIO (ROLE_ADMIN includes it) and no active radio ban. Non-admins are limited to
+Who may listen and speak follows the server, as in game (VMCT FEAT-CAMPAIGN-SITAC-ACCESS): cadets and members on a
+private server (it has a password), every logged-in account on a public one; ROLE_RADIO_LISTEN and ROLE_RADIO, set by
+hand, add a guest on top, and ROLE_ADMIN includes them. Sending needs no active radio ban. Non-admins are limited to
 RADIO_RATE_LIMIT_PER_MINUTE messages a minute and may not use the guard frequencies. Every message handed to the gateway
 is logged, whatever it answered.
 """
@@ -15,7 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user, require_admin
-from app.auth.permissions import can_listen_radio
+from app.auth.permissions import can_listen_radio, radio_by_status
 from app.config import settings
 from app.database import get_db
 from app.models.dcs import Server
@@ -75,18 +77,29 @@ GATEWAY_ERRORS: dict[int | None, tuple[int, str]] = {
 }
 
 
-async def _require_radio(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> User:
-    """Sending: ROLE_RADIO (or admin) and no active radio ban."""
-    if not await radio_rules.may_send_radio(db, user):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=NO_ACCESS)
-    return user
+async def _srs_server(name: str) -> dict:
+    """The running server named *name*, with its SRS port and whether it is private (503: bot down, 400: unknown)."""
+    found = await srs_gateway.srs_servers()
+    if found is None:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=BOT_DOWN)
+    server = next((s for s in found if s["name"] == name), None)
+    if server is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=UNKNOWN_SERVER)
+    return server
 
 
-async def _require_listen(user: User = Depends(get_current_user)) -> User:
-    """Listening: ROLE_RADIO_LISTEN, ROLE_RADIO or admin; a radio ban does not take it away."""
-    if not can_listen_radio(user):
+async def _is_private(name: str) -> bool:
+    """Whether a server is private, for the routes that ask the bot about it anyway. A server the bot does not list
+    as running with SRS, or a bot that cannot answer, counts as private: never opened wider than in game."""
+    found = await srs_gateway.srs_servers()
+    server = next((s for s in found or [] if s["name"] == name), None)
+    return server is None or server["private"]
+
+
+def _require_listen_on(user: User, *, private: bool) -> None:
+    """Listening on one server: its rule or a hand-set role; a radio ban does not take it away."""
+    if not can_listen_radio(user, private=private):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=NO_ACCESS)
-    return user
 
 
 def _gateway_error(result: srs_gateway.SayResult) -> HTTPException:
@@ -130,8 +143,10 @@ def _take_live_ticket(user_id: int) -> bool:
 
 
 @router.get("/servers", response_model=RadioServerListOut)
-async def list_radio_servers(user: User = Depends(_require_listen), db: AsyncSession = Depends(get_db)):
-    """The DCS servers a message can go to (503 when the feature is not configured or the bot is down)."""
+async def list_radio_servers(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """The DCS servers the user may listen to, each saying whether the user may speak there (503 when the feature is not
+    configured or the bot is down). `join` when a private server was left out for a guest: the page invites them to
+    join the VEAF."""
     if not srs_gateway.is_enabled():
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=DISABLED)
     found = await srs_gateway.srs_servers()
@@ -141,20 +156,35 @@ async def list_radio_servers(user: User = Depends(_require_listen), db: AsyncSes
         (await db.execute(select(Server.dcsbot_name, Server.name).where(Server.dcsbot_name.is_not(None)))).all()
     )
     servers = [
-        RadioServerOut(name=s["name"], label=labels.get(s["name"]) or s["name"], srs_port=s["srs_port"]) for s in found
+        RadioServerOut(
+            name=s["name"],
+            label=labels.get(s["name"]) or s["name"],
+            srs_port=s["srs_port"],
+            private=s["private"],
+            transmit=await radio_rules.may_send_radio(db, user, private=s["private"]),
+        )
+        for s in found
+        if can_listen_radio(user, private=s["private"])
     ]
+    left_out = len(servers) < len(found)
     return RadioServerListOut(
         servers=sorted(servers, key=lambda s: s.label),
+        join="join" if left_out and not radio_by_status(user, private=True) else None,
         voices=[RadioVoiceOut(id=voice_id, label=label) for voice_id, label in srs_gateway.VOICES.items()],
     )
 
 
 @router.post("/messages", response_model=RadioSentOut, status_code=status.HTTP_202_ACCEPTED)
 async def send_radio_message(
-    data: RadioMessageIn, user: User = Depends(_require_radio), db: AsyncSession = Depends(get_db)
+    data: RadioMessageIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
 ):
     if not srs_gateway.is_enabled():
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=DISABLED)
+    # The port is read here: the page names a server, never a port
+    server = await _srs_server(data.server_name)
+    port = server["srs_port"]
+    if not await radio_rules.may_send_radio(db, user, private=server["private"]):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=NO_ACCESS)
     if data.voice is not None and data.voice not in srs_gateway.VOICES:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=UNKNOWN_VOICE)
     # The guard reaches every radio that watches it: admins only, whether typed by hand or ticked
@@ -163,13 +193,6 @@ async def send_radio_message(
     frequencies = radio_rules.with_guard([(f.mhz, f.modulation) for f in data.frequencies], data.guard)
     if len(frequencies) > MAX_FREQUENCIES:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=TOO_MANY_FREQUENCIES)
-    # The port is read again here: the page names a server, never a port
-    found = await srs_gateway.srs_servers()
-    if found is None:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=BOT_DOWN)
-    port = next((s["srs_port"] for s in found if s["name"] == data.server_name), None)
-    if port is None:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=UNKNOWN_SERVER)
 
     # The log entry is written before the count and before the gateway call, so that messages sent at the same time
     # see each other: counting first and logging after the gateway's answer (up to TIMEOUT seconds) let them all pass
@@ -224,13 +247,14 @@ async def send_radio_message(
 
 @router.get("/airbases", response_model=RadioAirbaseListOut)
 async def list_radio_airbases(
-    server_name: str = Query(min_length=1, max_length=255), user: User = Depends(_require_listen)
+    server_name: str = Query(min_length=1, max_length=255), user: User = Depends(get_current_user)
 ):
     """The VHF frequencies of the airfields of the server's running mission, the live radio's presets.
 
     Same right as listening to the radio. The bot's answer is kept 15 s; a bot that cannot answer gives a 503, a server the bot
     does not know a 404, and the page keeps its manual tuning.
     """
+    _require_listen_on(user, private=await _is_private(server_name))
     try:
         found = await radio_presets.airbase_presets(server_name)
     except dcsbot.UnknownServerError:
@@ -242,7 +266,7 @@ async def list_radio_airbases(
 
 @router.get("/presets", response_model=RadioChannelListOut)
 async def list_radio_channels(
-    server_name: str = Query(min_length=1, max_length=255), user: User = Depends(_require_listen)
+    server_name: str = Query(min_length=1, max_length=255), user: User = Depends(get_current_user)
 ):
     """The named channels of the server's mission (Magic, Texaco, the flights...), the live radio's channel list.
 
@@ -250,6 +274,7 @@ async def list_radio_channels(
     lets any client hear every frequency. The bot's answer is kept 15 s; a bot that cannot answer gives a 503, a server
     the bot does not know a 404, and the page keeps its manual tuning.
     """
+    _require_listen_on(user, private=await _is_private(server_name))
     try:
         found = await radio_presets.mission_presets(server_name)
     except dcsbot.UnknownServerError:
@@ -265,24 +290,23 @@ async def list_radio_channels(
 
 
 @router.post("/live", response_model=RadioLiveTicketOut, status_code=status.HTTP_201_CREATED)
-async def open_live_radio(data: RadioLiveIn, user: User = Depends(_require_listen), db: AsyncSession = Depends(get_db)):
+async def open_live_radio(
+    data: RadioLiveIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+):
     """A ticket for the gateway's web client: listen and talk on SRS from the browser.
 
-    Open to listeners (ROLE_RADIO_LISTEN, ROLE_RADIO or admin, ban or not); talking needs the right to send
-    (ROLE_RADIO, not banned), else the ticket is listen-only. The gateway enforces what the ticket says: guard
+    Open to the server's listeners (its rule or a hand-set role, ban or not); talking needs the right to send there
+    (not banned), else the ticket is listen-only. The gateway enforces what the ticket says: guard
     frequencies for admins only, RADIO_RATE_LIMIT_PER_MINUTE transmissions a minute for non-admins.
     """
     if not srs_gateway.is_enabled():
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=DISABLED)
+    server = await _srs_server(data.server_name)
+    port = server["srs_port"]
+    _require_listen_on(user, private=server["private"])
     if not user.is_admin and not _take_live_ticket(user.id):
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=TOO_MANY_TICKETS)
-    found = await srs_gateway.srs_servers()
-    if found is None:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=BOT_DOWN)
-    port = next((s["srs_port"] for s in found if s["name"] == data.server_name), None)
-    if port is None:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=UNKNOWN_SERVER)
-    transmit = await radio_rules.may_send_radio(db, user)
+    transmit = await radio_rules.may_send_radio(db, user, private=server["private"])
     tx_per_minute = 0 if user.is_admin else max(settings.RADIO_RATE_LIMIT_PER_MINUTE, 0)
     payload = {
         "user": str(user.id),
