@@ -119,7 +119,9 @@ async def update_module(
     db: AsyncSession = Depends(get_db),
 ):
     result = await db.execute(
-        select(Module).where(Module.id == module_id).options(selectinload(Module.roles), selectinload(Module.systems))
+        select(Module)
+        .where(Module.id == module_id)
+        .options(selectinload(Module.roles), selectinload(Module.systems))
     )
     module = result.scalar_one_or_none()
     if module is None:
@@ -182,7 +184,9 @@ async def _upload_module_image(
         )
 
     relationship = Module.image if field == "image" else Module.image_header
-    result = await db.execute(select(Module).where(Module.id == module_id).options(selectinload(relationship)))
+    result = await db.execute(
+        select(Module).where(Module.id == module_id).options(selectinload(relationship))
+    )
     module = result.scalar_one_or_none()
     if module is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Module non trouvé")
@@ -225,7 +229,9 @@ async def _upload_module_image(
 async def _delete_module_image(module_id: int, field: str, db: AsyncSession) -> ModuleOut:
     """Remove an image from a module field ('image' or 'image_header')."""
     relationship = Module.image if field == "image" else Module.image_header
-    result = await db.execute(select(Module).where(Module.id == module_id).options(selectinload(relationship)))
+    result = await db.execute(
+        select(Module).where(Module.id == module_id).options(selectinload(relationship))
+    )
     module = result.scalar_one_or_none()
     if module is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Module non trouvé")

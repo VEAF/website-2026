@@ -16,8 +16,7 @@ router = APIRouter(prefix="/pages", tags=["pages"])
 @router.get("/{slug:path}", response_model=PageOut)
 async def get_page(slug: str, user: User | None = Depends(get_optional_user), db: AsyncSession = Depends(get_db)):
     result = await db.execute(
-        select(Page)
-        .where(Page.path == slug, Page.enabled == True)  # noqa: E712
+        select(Page).where(Page.path == slug, Page.enabled == True)  # noqa: E712
         .options(selectinload(Page.blocks))
     )
     page = result.scalar_one_or_none()

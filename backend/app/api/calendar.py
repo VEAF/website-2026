@@ -35,6 +35,7 @@ async def list_tasks():
     return [TaskOut(value=value, label=label, icon=Choice.TASK_ICONS[value]) for value, label in Choice.TASKS.items()]
 
 
+
 @router.get("/events", response_model=list[EventListOut])
 async def list_events(
     from_date: date | None = Query(None),
@@ -163,45 +164,26 @@ async def get_event(event_id: int, db: AsyncSession = Depends(get_db)):
         restriction_labels=[CalendarEvent.RESTRICTIONS.get(r, "inconnu") for r in event.get_restrictions_list()],
         votes=[
             VoteOut(
-                id=v.id,
-                user_id=v.user_id,
-                user_nickname=v.user.nickname,
-                vote=v.vote,
-                comment=v.comment,
-                created_at=v.created_at,
+                id=v.id, user_id=v.user_id, user_nickname=v.user.nickname,
+                vote=v.vote, comment=v.comment, created_at=v.created_at,
             )
             for v in event.votes
         ],
         choices=[
             ChoiceOut(
-                id=c.id,
-                user_id=c.user_id,
-                user_nickname=c.user.nickname,
-                module_id=c.module_id,
-                module_name=c.module.name if c.module else None,
+                id=c.id, user_id=c.user_id, user_nickname=c.user.nickname,
+                module_id=c.module_id, module_name=c.module.name if c.module else None,
                 module_type=c.module.type if c.module else None,
-                task=c.task,
-                task_as_string=c.task_as_string,
-                priority=c.priority,
-                comment=c.comment,
+                task=c.task, task_as_string=c.task_as_string, priority=c.priority, comment=c.comment,
             )
             for c in event.choices
         ],
         flights=[
             FlightOut(
-                id=f.id,
-                name=f.name,
-                mission=f.mission,
-                aircraft_id=f.aircraft_id,
-                aircraft_name=f.aircraft.name if f.aircraft else None,
-                nb_slots=f.nb_slots,
+                id=f.id, name=f.name, mission=f.mission, aircraft_id=f.aircraft_id,
+                aircraft_name=f.aircraft.name if f.aircraft else None, nb_slots=f.nb_slots,
                 slots=[
-                    SlotOut(
-                        id=s.id,
-                        user_id=s.user_id,
-                        user_nickname=s.user.nickname if s.user else None,
-                        username=s.username,
-                    )
+                    SlotOut(id=s.id, user_id=s.user_id, user_nickname=s.user.nickname if s.user else None, username=s.username)
                     for s in f.slots
                 ],
             )
@@ -249,9 +231,7 @@ async def create_event(data: EventCreate, user: User = Depends(get_current_user)
 
 
 @router.put("/events/{event_id}", response_model=EventDetailOut)
-async def update_event(
-    event_id: int, data: EventUpdate, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
-):
+async def update_event(event_id: int, data: EventUpdate, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     result = await db.execute(
         select(CalendarEvent).where(CalendarEvent.id == event_id).options(selectinload(CalendarEvent.modules))
     )
@@ -330,9 +310,7 @@ async def copy_event(event_id: int, user: User = Depends(get_current_user), db: 
 
 
 @router.post("/events/{event_id}/vote", response_model=VoteOut)
-async def vote_event(
-    event_id: int, data: VoteCreate, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
-):
+async def vote_event(event_id: int, data: VoteCreate, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     event = await db.get(CalendarEvent, event_id)
     if event is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
@@ -349,28 +327,17 @@ async def vote_event(
         vote.comment = data.comment
         vote.updated_at = now
     else:
-        vote = Vote(
-            event_id=event_id, user_id=user.id, vote=data.vote, comment=data.comment, created_at=now, updated_at=now
-        )
+        vote = Vote(event_id=event_id, user_id=user.id, vote=data.vote, comment=data.comment, created_at=now, updated_at=now)
         db.add(vote)
 
     await db.commit()
     await db.refresh(vote)
 
-    return VoteOut(
-        id=vote.id,
-        user_id=vote.user_id,
-        user_nickname=user.nickname,
-        vote=vote.vote,
-        comment=vote.comment,
-        created_at=vote.created_at,
-    )
+    return VoteOut(id=vote.id, user_id=vote.user_id, user_nickname=user.nickname, vote=vote.vote, comment=vote.comment, created_at=vote.created_at)
 
 
 @router.post("/events/{event_id}/choices", response_model=ChoiceOut)
-async def add_choice(
-    event_id: int, data: ChoiceCreate, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
-):
+async def add_choice(event_id: int, data: ChoiceCreate, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     event = await db.get(CalendarEvent, event_id)
     if event is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
@@ -379,14 +346,9 @@ async def add_choice(
 
     now = datetime.now(UTC)
     choice = Choice(
-        event_id=event_id,
-        user_id=user.id,
-        module_id=data.module_id,
-        task=data.task,
-        priority=data.priority,
-        comment=data.comment,
-        created_at=now,
-        updated_at=now,
+        event_id=event_id, user_id=user.id, module_id=data.module_id,
+        task=data.task, priority=data.priority, comment=data.comment,
+        created_at=now, updated_at=now,
     )
     db.add(choice)
     await db.commit()
@@ -396,23 +358,15 @@ async def add_choice(
     choice = result.scalar_one()
 
     return ChoiceOut(
-        id=choice.id,
-        user_id=choice.user_id,
-        user_nickname=user.nickname,
-        module_id=choice.module_id,
-        module_name=choice.module.name if choice.module else None,
+        id=choice.id, user_id=choice.user_id, user_nickname=user.nickname,
+        module_id=choice.module_id, module_name=choice.module.name if choice.module else None,
         module_type=choice.module.type if choice.module else None,
-        task=choice.task,
-        task_as_string=choice.task_as_string,
-        priority=choice.priority,
-        comment=choice.comment,
+        task=choice.task, task_as_string=choice.task_as_string, priority=choice.priority, comment=choice.comment,
     )
 
 
 @router.put("/choices/{choice_id}", response_model=ChoiceOut)
-async def update_choice(
-    choice_id: int, data: ChoiceUpdate, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
-):
+async def update_choice(choice_id: int, data: ChoiceUpdate, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(Choice).where(Choice.id == choice_id).options(selectinload(Choice.module)))
     choice = result.scalar_one_or_none()
     if choice is None:
@@ -437,16 +391,10 @@ async def update_choice(
     choice = result.scalar_one()
 
     return ChoiceOut(
-        id=choice.id,
-        user_id=choice.user_id,
-        user_nickname=user.nickname,
-        module_id=choice.module_id,
-        module_name=choice.module.name if choice.module else None,
+        id=choice.id, user_id=choice.user_id, user_nickname=user.nickname,
+        module_id=choice.module_id, module_name=choice.module.name if choice.module else None,
         module_type=choice.module.type if choice.module else None,
-        task=choice.task,
-        task_as_string=choice.task_as_string,
-        priority=choice.priority,
-        comment=choice.comment,
+        task=choice.task, task_as_string=choice.task_as_string, priority=choice.priority, comment=choice.comment,
     )
 
 

@@ -66,9 +66,7 @@ async def upload_file(file: UploadFile, user: User = Depends(get_current_user), 
     content = await file.read()
 
     if len(content) > MAX_UPLOAD_SIZE:
-        raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Fichier trop volumineux (max 20 Mo)"
-        )
+        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Fichier trop volumineux (max 20 Mo)")
 
     # Convert JPEG/PNG to WebP; keep PDF and native WebP as-is
     if content_type in CONVERTIBLE_IMAGE_TYPES:
@@ -112,16 +110,9 @@ async def upload_file(file: UploadFile, user: User = Depends(get_current_user), 
     await db.refresh(db_file)
 
     return FileOut(
-        id=db_file.id,
-        uuid=db_file.uuid,
-        type=db_file.type,
-        type_as_string=db_file.type_as_string,
-        mime_type=db_file.mime_type,
-        size=db_file.size,
-        original_name=db_file.original_name,
-        description=db_file.description,
-        extension=db_file.extension,
-        created_at=db_file.created_at,
+        id=db_file.id, uuid=db_file.uuid, type=db_file.type, type_as_string=db_file.type_as_string,
+        mime_type=db_file.mime_type, size=db_file.size, original_name=db_file.original_name,
+        description=db_file.description, extension=db_file.extension, created_at=db_file.created_at,
         owner_nickname=user.nickname,
     )
 
