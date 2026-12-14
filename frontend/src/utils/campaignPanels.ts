@@ -3,8 +3,9 @@
 import type { CampaignSitac, CampaignView } from '@/types/campaign'
 
 // `weather`: the mission's weather of the campaign's server, for every view (the weather is no secret)
+// `scope`: the radar's track list, filters and BRAA lines, while real time and the radar are on
 // `campaign`: the players' campaign menu (`shop`), advanced pilot and above (VMCT FEAT-CAMPAIGN-SITAC-GAME-MASTER)
-export const PANELS = ['objectives', 'missions', 'campaign', 'pilots', 'ejected', 'supply', 'markpoints', 'weather', 'tables'] as const
+export const PANELS = ['objectives', 'missions', 'campaign', 'pilots', 'ejected', 'supply', 'markpoints', 'weather', 'tables', 'scope'] as const
 export type PanelId = (typeof PANELS)[number]
 
 export const PANEL_ICONS: Record<PanelId, string> = {
@@ -17,13 +18,19 @@ export const PANEL_ICONS: Record<PanelId, string> = {
   markpoints: 'fa-location-pin',
   weather: 'fa-cloud-sun',
   tables: 'fa-table',
+  scope: 'fa-satellite-dish',
 }
 
 /**
  * The panels offered for the `view` the server granted. The supply panel needs the `supply` block, which the
- * backend sends to advanced pilots and game masters only: a visitor never gets it, whatever the profile.
+ * backend sends to advanced pilots and game masters only: a visitor never gets it, whatever the profile. The radar's
+ * panel comes with the radar (`scopeOn`).
  */
-export function panelsFor(view: CampaignView | string | null | undefined, sitac: CampaignSitac | null): PanelId[] {
+export function panelsFor(
+  view: CampaignView | string | null | undefined,
+  sitac: CampaignSitac | null,
+  scopeOn = false,
+): PanelId[] {
   // an empty block (an advanced pilot who unticked his own supply) has nothing to fill the panel with
   const supply = sitac?.supply
   const hasSupply =
@@ -31,7 +38,7 @@ export function panelsFor(view: CampaignView | string | null | undefined, sitac:
   // the campaign menu needs its `shop`, which the backend drops from the public view
   const shop = sitac?.shop
   const hasShop = view !== 'public' && !!shop && typeof shop === 'object' && !Array.isArray(shop)
-  return PANELS.filter((p) => (p !== 'supply' || hasSupply) && (p !== 'campaign' || hasShop))
+  return PANELS.filter((p) => (p !== 'supply' || hasSupply) && (p !== 'campaign' || hasShop) && (p !== 'scope' || scopeOn))
 }
 
 // The kill columns of `playerStats`, in the order the old SITAC showed them; any other numeric key the bot

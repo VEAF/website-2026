@@ -4,10 +4,13 @@
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import { COORD_FORMATS, DISTANCE_UNITS } from '@/utils/mapTools'
 import type { ToolSettings } from '@/utils/campaignPrefs'
+import { useCampaignScope } from '@/composables/useCampaignScope'
+import ScopeSettings from './ScopeSettings.vue'
 
 defineProps<{ settings: ToolSettings }>()
 const emit = defineEmits<{ change: [patch: Partial<ToolSettings>]; close: [] }>()
 const { t } = useCampaignMessages()
+const scope = useCampaignScope()
 
 function speed(event: Event) {
   const value = Number((event.target as HTMLInputElement).value)
@@ -16,7 +19,7 @@ function speed(event: Event) {
 </script>
 
 <template>
-  <div class="w-96 rounded-lg bg-white p-4 text-sm text-gray-800 shadow-xl" data-testid="map-settings">
+  <div class="max-h-[80vh] w-96 overflow-y-auto rounded-lg bg-white p-4 text-sm text-gray-800 shadow-xl" data-testid="map-settings">
     <div class="mb-3 flex items-center">
       <span class="font-semibold"><i class="fa-solid fa-gear mr-1 text-gray-400"></i>{{ t('tool.settings') }}</span>
       <button class="ml-auto text-gray-400 hover:text-gray-700" :title="t('closePanel')" @click="emit('close')">
@@ -75,5 +78,7 @@ function speed(event: Event) {
         </button>
       </div>
     </fieldset>
+
+    <ScopeSettings v-if="scope.available.value" />
   </div>
 </template>

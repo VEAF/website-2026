@@ -11,6 +11,7 @@ import CampaignMap from './CampaignMap.vue'
 import FreshnessWidget from './FreshnessWidget.vue'
 import LanguageSelect from './LanguageSelect.vue'
 import MapSettings from './MapSettings.vue'
+import ScopePanel from './ScopePanel.vue'
 import RadioTool from './RadioTool.vue'
 import RulerReadout from './RulerReadout.vue'
 import PilotsPanel from './panels/PilotsPanel.vue'
@@ -42,6 +43,8 @@ import {
 } from '@/utils/campaignPrefs'
 import { formatCoordinates } from '@/utils/mapTools'
 import { actionErrorNotice, actionNotice, actionRole, markerCommands, type MarkerCommand } from '@/utils/campaignActions'
+import { useCampaignScope } from '@/composables/useCampaignScope'
+import { bullseyeReadout, magneticVariation, ownBullseye } from '@/utils/campaignScope'
 import type { CampaignData, CampaignSitac, LatLon } from '@/types/campaign'
 
 const props = defineProps<{
@@ -87,7 +90,8 @@ function onRadioTarget(target: MapRadioTarget) {
 }
 
 // --- panels
-const panels = computed(() => panelsFor(props.data.view, props.sitac))
+const scope = useCampaignScope()
+const panels = computed(() => panelsFor(props.data.view, props.sitac, scope.on.value))
 // the panels holding a wide table get more room
 const WIDE_PANELS: PanelId[] = ['pilots', 'tables']
 const open = ref<PanelId | null>(null)
@@ -105,6 +109,18 @@ function focus(pos: LatLon) {
 }
 
 const cursor = ref<LatLon | null>(null)
+// with the radar on, the cursor read from the players' side bullseye: « B 037/42 NM »
+const bullseyeText = computed(() =>
+  scope.on.value
+    ? bullseyeReadout(
+        ownBullseye(props.sitac),
+        cursor.value,
+        settings.value.unit,
+        magneticVariation(props.sitac),
+        scope.settings.value.magnetic,
+      )
+    : null,
+)
 
 // --- tools: one at a time; the settings are kept in the browser
 const tool = ref<'ruler' | 'markpoint' | null>(null)
@@ -420,7 +436,8 @@ const sides = computed(() =>
           data-testid="cursor-coordinates"
         >
           <i class="fa-solid fa-crosshairs mr-1.5 text-white/60"></i
-          >{{ cursor ? formatCoordinates(cursor[0], cursor[1], settings.coordFormat) : '—' }}
+          >{{ cursor ? formatCoordinates(cursor[0], cursor[1], settings.coordFormat) : '—' }}<template v-if="bullseyeText">
+            · <span data-testid="cursor-bullseye">{{ bullseyeText }}</span></template>
         </div>
 
         <!-- the open panel, over the map, against the rail -->
@@ -461,6 +478,7 @@ const sides = computed(() =>
               />
               <WeatherPanel v-else-if="shown === 'weather'" :weather="sitac.weather" :unit="settings.unit" />
               <TablesPanel v-else-if="shown === 'tables'" :sitac="sitac" :model="model" @focus="focus" />
+              <ScopePanel v-else-if="shown === 'scope'" :sitac="sitac" :unit="settings.unit" />
             </div>
           </aside>
         </Transition>

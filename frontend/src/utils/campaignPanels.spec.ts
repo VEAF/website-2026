@@ -99,4 +99,9 @@ describe('panelsFor', () => {
     expect(panelsFor('public', shop)).not.toContain('campaign')
     expect(panelsFor('full', {})).not.toContain('campaign')
   })
+
+  it('offers the radar panel only while the radar is on', () => {
+    expect(panelsFor('advanced', {})).not.toContain('scope')
+    expect(panelsFor('advanced', {}, true)).toContain('scope')
+  })
 })

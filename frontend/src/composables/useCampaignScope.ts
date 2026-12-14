@@ -1,0 +1,107 @@
+// The controller's scope (VMCT FEAT-CAMPAIGN-SITAC-CONTROLLER part B): one state for the page, shared by the switch
+// in the toolbar, the layer drawn on the map, its settings and its panel. The page shows one campaign map at a time,
+// so the state is a module singleton; `resetCampaignScope` gives the tests a fresh one.
+import { computed, ref } from 'vue'
+import type { BraaLine, ContactBlock, ScopeContact, ScopeRef } from '@/utils/campaignScope'
+import { followAfter } from '@/utils/campaignScope'
+import {
+  readContactBlocks,
+  readScopeSettings,
+  writeContactBlocks,
+  writeScopeSettings,
+  type ScopeSettings,
+} from '@/utils/campaignScopePrefs'
+
+function createState() {
+  // real time is on: the switch shows, and the scope draws when switched on
+  const available = ref(false)
+  const settings = ref<ScopeSettings>(readScopeSettings())
+  const blocks = ref<Record<string, ContactBlock>>(readContactBlocks())
+  const contacts = ref<ScopeContact[]>([])
+  const selected = ref<string | null>(null)
+  const pinned = ref<string[]>([])
+  const following = ref<string | null>(null)
+  const ringsOn = ref<string[]>([])
+  const braaLines = ref<BraaLine[]>([])
+  // a request of the panel for the map: centre on this contact once (the map clears it)
+  const focusRequest = ref<string | null>(null)
+  let nextLine = 1
+  return {
+    available,
+    settings,
+    blocks,
+    contacts,
+    selected,
+    pinned,
+    following,
+    ringsOn,
+    braaLines,
+    focusRequest,
+    on: computed(() => available.value && settings.value.radar),
+    change(patch: Partial<ScopeSettings>) {
+      settings.value = { ...settings.value, ...patch }
+      writeScopeSettings(settings.value)
+    },
+    /** A contact's own block choice; `null` sends it back to the global one. */
+    setBlock(id: string, block: ContactBlock | null) {
+      const next = { ...blocks.value }
+      if (block) next[id] = block
+      else delete next[id]
+      blocks.value = next
+      writeContactBlocks(next)
+    },
+    select(id: string | null) {
+      selected.value = id
+    },
+    togglePin(id: string) {
+      pinned.value = pinned.value.includes(id) ? pinned.value.filter((p) => p !== id) : [...pinned.value, id]
+    },
+    toggleRings(id: string) {
+      ringsOn.value = ringsOn.value.includes(id) ? ringsOn.value.filter((p) => p !== id) : [...ringsOn.value, id]
+    },
+    follow(id: string | null) {
+      following.value = followAfter(following.value, id ? { kind: 'follow', id } : { kind: 'unfollow' })
+    },
+    pan() {
+      following.value = followAfter(following.value, { kind: 'pan' })
+    },
+    /** The live tick: keeps what still points at a contact of the feed. */
+    feed(list: ScopeContact[]) {
+      contacts.value = list
+      const ids = list.map((c) => c.id)
+      following.value = followAfter(following.value, { kind: 'feed', ids })
+      if (selected.value && !ids.includes(selected.value)) selected.value = null
+      // a new array only when something went: the layer redraws on these, and the feed ticks every second
+      const keep = (list: string[]) => (list.every((p) => ids.includes(p)) ? list : list.filter((p) => ids.includes(p)))
+      pinned.value = keep(pinned.value)
+      ringsOn.value = keep(ringsOn.value)
+    },
+    addBraa(from: ScopeRef, to: ScopeRef) {
+      braaLines.value = [...braaLines.value, { id: nextLine++, from, to, lostAt: null }]
+    },
+    /** Leaving the map (another campaign, another page): nothing points at its contacts or places any more. */
+    clear() {
+      contacts.value = []
+      selected.value = null
+      pinned.value = []
+      following.value = null
+      ringsOn.value = []
+      braaLines.value = []
+    },
+    removeBraa(id: number) {
+      braaLines.value = braaLines.value.filter((l) => l.id !== id)
+    },
+  }
+}
+
+export type CampaignScope = ReturnType<typeof createState>
+let state: CampaignScope | null = null
+
+export function useCampaignScope(): CampaignScope {
+  if (!state) state = createState()
+  return state
+}
+
+export function resetCampaignScope(): void {
+  state = null
+}

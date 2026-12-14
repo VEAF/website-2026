@@ -1,0 +1,685 @@
+<script setup lang="ts">
+// The controller's scope on the campaign map (VMCT FEAT-CAMPAIGN-SITAC-CONTROLLER part B, after LotATC): while real
+// time and the « Radar » switch are on, each aircraft of the live table gets its icon turned along its heading, its
+// speed vector with minute marks, its trail and its data block; a selected contact gets a sheet (pinned, followed,
+// range rings); a Ctrl + right-drag (a long press on touch) draws a BRAA line between two references. Its markers
+// live across the live ticks (moved, not rebuilt), so a click, a hover or a drag survives the next second.
+import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
+import L from 'leaflet'
+import type { CampaignSitac, LatLon } from '@/types/campaign'
+import { useCampaignMessages } from '@/composables/useCampaignMessages'
+import { useCampaignScope } from '@/composables/useCampaignScope'
+import { sideColor } from '@/utils/campaign'
+import {
+  ageBraaLines,
+  blockFields,
+  blockRows,
+  braa,
+  bullseyeReadout,
+  filterVerdict,
+  formatAltitude,
+  formatFuel,
+  formatHeading,
+  formatRange,
+  formatSpeed,
+  formatWeapons,
+  fuelLow,
+  magneticVariation,
+  minuteMarks,
+  NAUTICAL_MILE,
+  ownBullseye,
+  RANGE_RINGS_NM,
+  resolveRef,
+  sameRef,
+  scopeContacts,
+  updateTrails,
+  vectorEnd,
+  winchester,
+  BLOCK_FIELDS,
+  type BlockField,
+  type BlockLevel,
+  type ScopeContact,
+  type ScopeRef,
+  type TrailPoint,
+} from '@/utils/campaignScope'
+import type { DistanceUnit } from '@/utils/mapTools'
+import type { MapRadioTarget } from '@/utils/radioShortcut'
+import { speakingPlayers, type Speaker } from '@/utils/campaignSpeaking'
+
+// `speakers` and `radioReady`: what the map does for its own pilot markers, which the radar replaces (#270, #261)
+const props = withDefaults(
+  defineProps<{ map: L.Map; sitac: CampaignSitac; unit: DistanceUnit; speakers?: Speaker[]; radioReady?: boolean }>(),
+  { speakers: () => [], radioReady: false },
+)
+const emit = defineEmits<{ radioTarget: [target: MapRadioTarget] }>()
+const { t } = useCampaignMessages()
+const scope = useCampaignScope()
+
+const group = L.layerGroup()
+const braaGroup = L.layerGroup()
+const SNAP_PX = 30
+const DEFAULT_OFFSET = L.point(18, -34)
+
+interface Entry {
+  kind: string
+  side: string
+  icon: L.Marker
+  block: L.Marker
+  vector: L.Polyline
+  marks: L.LayerGroup
+  trail: L.Polyline
+  leader: L.Polyline
+  rings: L.LayerGroup
+}
+const entries = new Map<string, Entry>()
+const trails = new Map<string, TrailPoint[]>()
+const offsets = new Map<string, L.Point>() // a block dragged aside keeps its offset (pixels) for this page
+const hadMissiles = new Set<string>()
+let hovered: string | null = null
+let dragging: string | null = null
+
+const variation = computed(() => magneticVariation(props.sitac))
+
+function escapeHtml(value: unknown): string {
+  return String(value ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
+}
+
+const byId = (id: string) => scope.contacts.value.find((c) => c.id === id)
+
+// --- the icon and the block
+
+function turnOf(c: ScopeContact): number {
+  // Font Awesome's plane points east; the helicopter is drawn as it is
+  return c.kind === 'aircraft' && c.heading != null ? c.heading - 90 : 0
+}
+
+function iconFor(c: ScopeContact): L.DivIcon {
+  return L.divIcon({
+    className: 'campaign-icon scope-contact',
+    html: `<i class="fa-solid ${c.kind === 'helicopter' ? 'fa-helicopter' : 'fa-plane'}" style="color:${sideColor(c.side)};display:inline-block"></i>`,
+    iconSize: [28, 28],
+    iconAnchor: [14, 14],
+  })
+}
+
+function lineHtml(c: ScopeContact, fields: BlockField[]): string {
+  const low = fuelLow(c.fuel, scope.settings.value.fuelPercent)
+  const dry = winchester(c, hadMissiles)
+  return blockRows(c, fields, props.unit)
+    .map((row) => {
+      const title =
+        low && row.fields.includes('fuel') ? t('scope.lowFuel') : dry && row.fields.includes('weapons') ? t('scope.winchester') : ''
+      return title
+        ? `<div class="scope-alert" title="${escapeHtml(title)}">${escapeHtml(row.text)}</div>`
+        : `<div>${escapeHtml(row.text)}</div>`
+    })
+    .join('')
+}
+
+function blockHtml(c: ScopeContact): string | null {
+  const own = scope.blocks.value[c.id]
+  const level = (l: BlockLevel) => blockFields(scope.settings.value.block, own, l)
+  const short = level('short')
+  const full = level('full')
+  if (!short || !full) return null
+  return `<div class="scope-block-short">${lineHtml(c, short)}</div><div class="scope-block-full">${lineHtml(c, full)}</div>`
+}
+
+// --- the live tick
+
+function opacityOf(c: ScopeContact): number | null {
+  const verdict = filterVerdict(c, scope.settings.value.filters)
+  if (verdict === 'hide') return null
+  // an aircraft no radar of ours sees (the game master's view): faded, as the filters fade
+  return verdict === 'fade' || c.detected === false ? scope.settings.value.filters.opacity : 1
+}
+
+const layersOf = (e: Entry): L.Layer[] => [e.icon, e.block, e.vector, e.marks, e.trail, e.leader, e.rings]
+
+function remove(id: string) {
+  const e = entries.get(id)
+  if (!e) return
+  for (const layer of layersOf(e)) group.removeLayer(layer)
+  entries.delete(id)
+}
+
+function create(c: ScopeContact): Entry {
+  const color = sideColor(c.side)
+  const icon = L.marker(c.pos, { icon: iconFor(c), pane: 'scopePane', zIndexOffset: 500 })
+    .on('click', () => scope.select(c.id))
+    .on('mouseover', () => setHover(c.id))
+    .on('mouseout', () => setHover(null))
+  const block = L.marker(c.pos, {
+    icon: L.divIcon({ className: 'scope-block', html: '', iconSize: undefined, iconAnchor: [0, 0] }),
+    pane: 'scopeBlockPane',
+    draggable: true,
+  })
+    .on('click', () => scope.select(c.id))
+    .on('mouseover', () => setHover(c.id))
+    .on('mouseout', () => setHover(null))
+    .on('dragstart', () => (dragging = c.id))
+    .on('dragend', (ev) => {
+      dragging = null
+      const contact = byId(c.id)
+      if (!contact) return
+      const at = props.map.latLngToContainerPoint((ev.target as L.Marker).getLatLng())
+      offsets.set(c.id, at.subtract(props.map.latLngToContainerPoint(contact.pos)))
+      draw()
+    })
+  const entry: Entry = {
+    kind: c.kind,
+    side: c.side,
+    icon,
+    block,
+    vector: L.polyline([], { color, weight: 2, interactive: false }),
+    marks: L.layerGroup(),
+    trail: L.polyline([], { color, weight: 2, opacity: 0.5, dashArray: '2, 4', interactive: false }),
+    leader: L.polyline([], { color, weight: 1, opacity: 0.8, interactive: false }),
+    rings: L.layerGroup(),
+  }
+  for (const layer of layersOf(entry)) group.addLayer(layer)
+  return entry
+}
+
+// the pilot who talks on the live radio, lit as the map lights its own pilot markers
+function applySpeaking() {
+  const pilots = scope.contacts.value.filter((c) => c.player)
+  const talking = speakingPlayers(
+    pilots.map((c) => c.name),
+    props.speakers,
+  )
+  for (const c of pilots) {
+    const el = entries.get(c.id)?.icon.getElement()
+    if (!el) continue
+    el.classList.toggle('campaign-speaking', talking.has(c.name))
+    el.classList.toggle('campaign-speaking-guard', talking.get(c.name) === true)
+  }
+}
+
+function radioOf(c: ScopeContact): MapRadioTarget {
+  return { kind: 'aircraft', player: c.name, unitName: c.id.startsWith('player:') ? null : c.id, side: c.side }
+}
+
+function setHover(id: string | null) {
+  hovered = id
+  for (const [key, e] of entries) e.block.getElement()?.classList.toggle('scope-block-hover', key === id)
+}
+
+function draw() {
+  const s = scope.settings.value
+  const contacts = scope.contacts.value
+  const now = Date.now()
+  updateTrails(trails, contacts, now, s.trailSeconds, s.trailInterval)
+  const placed: L.Bounds[] = []
+  const present = new Set<string>()
+  for (const c of contacts) {
+    const opacity = opacityOf(c)
+    if (opacity == null) continue
+    present.add(c.id)
+    // a pilot who changed aircraft or side under the same id gets a new icon
+    const known = entries.get(c.id)
+    if (known && (known.kind !== c.kind || known.side !== c.side)) remove(c.id)
+    const e = entries.get(c.id) ?? create(c)
+    entries.set(c.id, e)
+    // the icon: moved, turned, faded, ringed when selected
+    e.icon.setLatLng(c.pos)
+    const glyph = e.icon.getElement()?.querySelector('i')
+    if (glyph) glyph.style.transform = `rotate(${turnOf(c)}deg)`
+    e.icon.setOpacity(opacity)
+    e.icon.getElement()?.classList.toggle('scope-selected', scope.selected.value === c.id)
+    // the speed vector, its minute marks and the trail
+    const end = vectorEnd(c.pos, c.heading, c.speed, s.vectorSeconds)
+    e.vector.setLatLngs(end ? [c.pos, end] : []).setStyle({ opacity })
+    e.marks.clearLayers()
+    if (s.minuteMarks)
+      for (const m of minuteMarks(c.pos, c.heading, c.speed, s.vectorSeconds))
+        e.marks.addLayer(L.circleMarker(m, { radius: 2, color: sideColor(c.side), opacity, fillOpacity: opacity, interactive: false }))
+    const trail = s.trailSeconds ? (trails.get(c.id) ?? []).map((p) => p.pos) : []
+    e.trail.setLatLngs(trail.length ? [...trail, c.pos] : []).setStyle({ opacity: opacity * 0.5 })
+    // range rings
+    e.rings.clearLayers()
+    if (scope.ringsOn.value.includes(c.id))
+      for (const nm of RANGE_RINGS_NM)
+        e.rings.addLayer(
+          L.circle(c.pos, { radius: nm * NAUTICAL_MILE, color: sideColor(c.side), weight: 1, dashArray: '4, 6', fill: false, interactive: false }),
+        )
+    // the block, beside its icon and never over it; pushed further out (with a leader line) when it would cover
+    // another block
+    const html = blockHtml(c)
+    const blockEl = e.block.getElement()
+    if (html == null) {
+      e.block.setOpacity(0)
+      if (blockEl) blockEl.style.pointerEvents = 'none'
+      e.leader.setLatLngs([])
+      continue
+    }
+    e.block.setOpacity(opacity)
+    if (blockEl) {
+      blockEl.style.pointerEvents = ''
+      if (blockEl.innerHTML !== html) blockEl.innerHTML = html
+      blockEl.classList.toggle('scope-block-hover', hovered === c.id)
+    }
+    if (dragging === c.id) continue
+    const origin = props.map.latLngToContainerPoint(c.pos)
+    const dragged = offsets.get(c.id)
+    let offset = dragged ?? DEFAULT_OFFSET
+    const size = blockEl ? L.point(blockEl.offsetWidth || 60, blockEl.offsetHeight || 16) : L.point(60, 16)
+    let box = L.bounds(origin.add(offset), origin.add(offset).add(size))
+    for (let tries = 0; !dragged && tries < 6 && placed.some((b) => b.intersects(box)); tries++) {
+      offset = offset.multiplyBy(1.5)
+      box = L.bounds(origin.add(offset), origin.add(offset).add(size))
+    }
+    placed.push(box)
+    const at = props.map.containerPointToLatLng(origin.add(offset))
+    e.block.setLatLng(at)
+    e.leader.setLatLngs(offset === DEFAULT_OFFSET ? [] : [c.pos, at]).setStyle({ opacity: opacity * 0.8 })
+  }
+  for (const id of [...entries.keys()]) if (!present.has(id)) remove(id)
+  for (const id of [...offsets.keys()]) if (!contacts.some((c) => c.id === id)) offsets.delete(id)
+  drawBraa()
+  applySpeaking()
+  const followed = scope.following.value ? byId(scope.following.value) : null
+  if (followed) props.map.panTo(followed.pos, { animate: false })
+}
+
+// --- BRAA
+
+function refPos(ref: ScopeRef) {
+  return resolveRef(ref, scope.contacts.value, props.sitac)
+}
+
+function minutes(seconds: number): string {
+  const s = Math.round(seconds)
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}
+
+function braaText(from: ScopeRef, to: ScopeRef): string | null {
+  const a = refPos(from)
+  const b = refPos(to)
+  if (!a || !b) return null
+  const r = braa(a, b, variation.value, scope.settings.value.magnetic)
+  const suffix = scope.settings.value.magnetic && variation.value != null ? t('scope.magSuffix') : t('scope.trueSuffix')
+  return [
+    `${String(Math.round(r.bearing) % 360).padStart(3, '0')}° ${suffix}`,
+    formatRange(r.range, props.unit),
+    r.altitude != null ? formatAltitude(r.altitude, props.unit) : '',
+    r.intercept != null ? t('scope.intercept', { t: minutes(r.intercept) }) : '',
+  ]
+    .filter(Boolean)
+    .join(' / ')
+}
+
+// each line's ends where they were last seen: a line whose contact left the feed stays there, dashed, for a minute
+const lastEnds = new Map<number, { a: LatLon; b: LatLon; text: string }>()
+
+function drawBraa(age = true) {
+  if (age) scope.braaLines.value = ageBraaLines(scope.braaLines.value, scope.contacts.value, props.sitac, Date.now())
+  braaGroup.clearLayers()
+  const kept = new Set<number>()
+  for (const line of scope.braaLines.value) {
+    kept.add(line.id)
+    const a = refPos(line.from)
+    const b = refPos(line.to)
+    const text = a && b ? braaText(line.from, line.to) : null
+    if (a && b && text) lastEnds.set(line.id, { a: a.pos, b: b.pos, text })
+    const ends = lastEnds.get(line.id)
+    if (!ends) continue
+    const lost = line.lostAt != null
+    L.polyline([ends.a, ends.b], { color: '#facc15', weight: 2, dashArray: lost ? '4, 8' : undefined, opacity: lost ? 0.6 : 1, interactive: false }).addTo(braaGroup)
+    const mid = L.latLng((ends.a[0] + ends.b[0]) / 2, (ends.a[1] + ends.b[1]) / 2)
+    L.marker(mid, {
+      icon: L.divIcon({ className: 'scope-braa-label', html: `<span>${escapeHtml(lost ? t('scope.lost') : ends.text)}</span>`, iconSize: undefined }),
+      interactive: false,
+      pane: 'scopeBlockPane',
+    }).addTo(braaGroup)
+  }
+  for (const id of [...lastEnds.keys()]) if (!kept.has(id)) lastEnds.delete(id)
+  if (drag.from && drag.to) {
+    L.polyline([drag.fromPos!, drag.to], { color: '#facc15', weight: 2, dashArray: '6, 6', interactive: false }).addTo(braaGroup)
+  }
+}
+
+/** The reference nearest `pos` within SNAP_PX: a contact, an airfield, the players' side bullseye. */
+function snap(pos: L.LatLng): { ref: ScopeRef; pos: LatLon } | null {
+  const at = props.map.latLngToContainerPoint(pos)
+  const candidates: { ref: ScopeRef; pos: LatLon }[] = [
+    ...scope.contacts.value.map((c) => ({ ref: { kind: 'contact', id: c.id } as ScopeRef, pos: c.pos })),
+    ...(props.sitac.zones ?? [])
+      .filter((z) => z?.kind === 'airfield' && Number.isFinite(z.lat) && Number.isFinite(z.lon))
+      .map((z) => ({ ref: { kind: 'airfield', name: z.name } as ScopeRef, pos: [z.lat, z.lon] as LatLon })),
+  ]
+  const bull = ownBullseye(props.sitac)
+  if (bull) candidates.push({ ref: { kind: 'bullseye' }, pos: bull })
+  let best: { ref: ScopeRef; pos: LatLon } | null = null
+  let bestDistance = SNAP_PX
+  for (const c of candidates) {
+    const d = props.map.latLngToContainerPoint(c.pos).distanceTo(at)
+    if (d <= bestDistance) {
+      best = c
+      bestDistance = d
+    }
+  }
+  return best
+}
+
+const drag: { from: ScopeRef | null; fromPos: LatLon | null; to: LatLon | null } = { from: null, fromPos: null, to: null }
+
+function startBraa(point: L.Point): boolean {
+  const start = snap(props.map.containerPointToLatLng(point))
+  if (!start) return false
+  drag.from = start.ref
+  drag.fromPos = start.pos
+  drag.to = start.pos
+  props.map.dragging.disable()
+  return true
+}
+
+function moveBraa(point: L.Point) {
+  if (!drag.from) return
+  const ll = props.map.containerPointToLatLng(point)
+  drag.to = [ll.lat, ll.lng]
+  drawBraa(false)
+}
+
+function endBraa(point: L.Point) {
+  if (!drag.from) return
+  const end = snap(props.map.containerPointToLatLng(point))
+  if (end && !sameRef(end.ref, drag.from)) scope.addBraa(drag.from, end.ref)
+  drag.from = drag.fromPos = drag.to = null
+  props.map.dragging.enable()
+  drawBraa()
+}
+
+const container = () => props.map.getContainer()
+const pointOf = (e: MouseEvent | Touch) => props.map.mouseEventToContainerPoint(e as MouseEvent)
+
+function onMouseDown(e: MouseEvent) {
+  if (e.button !== 2 || !e.ctrlKey) return
+  if (startBraa(pointOf(e))) {
+    e.preventDefault()
+    e.stopPropagation()
+    document.addEventListener('mousemove', onMouseMove)
+    document.addEventListener('mouseup', onMouseUp)
+  }
+}
+const onMouseMove = (e: MouseEvent) => moveBraa(pointOf(e))
+function onMouseUp(e: MouseEvent) {
+  document.removeEventListener('mousemove', onMouseMove)
+  document.removeEventListener('mouseup', onMouseUp)
+  endBraa(pointOf(e))
+}
+// a Ctrl + right click, or the long press of a BRAA line on touch, is the radar's: neither the browser's menu nor the
+// map's action menu opens (listened in the capture phase, before Leaflet's own `contextmenu`)
+function onContextMenu(e: MouseEvent) {
+  if (!e.ctrlKey && !drag.from) return
+  e.preventDefault()
+  e.stopPropagation()
+}
+
+// touch: a long press (600 ms, still) on a reference starts the line, the drag draws it
+const LONG_PRESS_MS = 600
+let pressTimer: ReturnType<typeof setTimeout> | null = null
+let pressStart: L.Point | null = null
+function cancelPress() {
+  if (pressTimer) clearTimeout(pressTimer)
+  pressTimer = null
+}
+function onTouchStart(e: TouchEvent) {
+  if (e.touches.length !== 1) return cancelPress()
+  pressStart = pointOf(e.touches[0])
+  cancelPress()
+  pressTimer = setTimeout(() => {
+    pressTimer = null
+    if (pressStart) startBraa(pressStart)
+  }, LONG_PRESS_MS)
+}
+function onTouchMove(e: TouchEvent) {
+  const p = pointOf(e.touches[0])
+  if (drag.from) {
+    e.preventDefault()
+    moveBraa(p)
+  } else if (pressStart && p.distanceTo(pressStart) > 10) cancelPress()
+}
+// the system took the gesture (a notification, a system swipe): no line, and the map moves again
+function onTouchCancel() {
+  cancelPress()
+  if (!drag.from) return
+  drag.from = drag.fromPos = drag.to = null
+  props.map.dragging.enable()
+  drawBraa(false)
+}
+function onTouchEnd(e: TouchEvent) {
+  cancelPress()
+  if (drag.from) endBraa(pointOf(e.changedTouches[0]))
+}
+
+// --- life
+
+function feed() {
+  scope.feed(scopeContacts(props.sitac))
+  draw()
+}
+
+function onDragStart() {
+  scope.pan()
+}
+
+onMounted(() => {
+  if (!props.map.getPane('scopePane')) props.map.createPane('scopePane').style.zIndex = '620'
+  if (!props.map.getPane('scopeBlockPane')) props.map.createPane('scopeBlockPane').style.zIndex = '640'
+  group.addTo(props.map)
+  braaGroup.addTo(props.map)
+  props.map.on('zoomend', draw)
+  props.map.on('dragstart', onDragStart)
+  const el = container()
+  el.addEventListener('mousedown', onMouseDown, true)
+  el.addEventListener('contextmenu', onContextMenu, true)
+  el.addEventListener('touchstart', onTouchStart, { passive: true })
+  el.addEventListener('touchmove', onTouchMove, { passive: false })
+  el.addEventListener('touchend', onTouchEnd)
+  el.addEventListener('touchcancel', onTouchCancel)
+  feed()
+})
+
+onBeforeUnmount(() => {
+  cancelPress()
+  props.map.off('zoomend', draw)
+  props.map.off('dragstart', onDragStart)
+  const el = container()
+  el.removeEventListener('mousedown', onMouseDown, true)
+  el.removeEventListener('contextmenu', onContextMenu, true)
+  el.removeEventListener('touchstart', onTouchStart)
+  el.removeEventListener('touchmove', onTouchMove)
+  el.removeEventListener('touchend', onTouchEnd)
+  el.removeEventListener('touchcancel', onTouchCancel)
+  document.removeEventListener('mousemove', onMouseMove)
+  document.removeEventListener('mouseup', onMouseUp)
+  group.remove()
+  braaGroup.remove()
+  if (drag.from) props.map.dragging.enable()
+})
+
+watch(() => props.sitac, feed)
+watch(() => props.speakers, applySpeaking, { deep: true })
+watch(() => [scope.settings.value, scope.blocks.value, scope.selected.value, scope.ringsOn.value, props.unit], draw, { deep: true })
+watch(scope.focusRequest, (id) => {
+  const c = id ? byId(id) : null
+  if (c) props.map.setView(c.pos, Math.max(props.map.getZoom(), 9))
+  scope.focusRequest.value = null
+})
+
+// --- the sheets: the selected contact's, and the pinned ones
+
+const sheets = computed(() => {
+  const ids = [...scope.pinned.value]
+  if (scope.selected.value && !ids.includes(scope.selected.value)) ids.push(scope.selected.value)
+  return ids.map(byId).filter((c): c is ScopeContact => !!c)
+})
+
+function sheetLines(c: ScopeContact): string[] {
+  const bull = ownBullseye(props.sitac)
+  return [
+    [c.type, t(`side.${c.side}`, {}, c.side)].filter(Boolean).join(' · '),
+    [
+      c.altitude != null ? formatAltitude(c.altitude, props.unit) : '',
+      c.speed != null ? formatSpeed(c.speed, props.unit) : '',
+      c.heading != null ? `${formatHeading(c.heading)}°` : '',
+    ]
+      .filter(Boolean)
+      .join(' · '),
+    c.detected === false ? t('unitDetected') : '',
+    c.fuel != null ? `${t('scope.field.fuel')} ${formatFuel(c.fuel)}` : '',
+    c.weapons ? `${t('scope.field.weapons')} ${formatWeapons(c.weapons)}` : '',
+    bullseyeReadout(bull, c.pos, props.unit, variation.value, scope.settings.value.magnetic) ?? '',
+  ].filter(Boolean)
+}
+
+function blockMode(id: string): 'global' | 'hidden' | 'own' {
+  return scope.blocks.value[id]?.mode ?? 'global'
+}
+
+function setMode(id: string, mode: 'global' | 'hidden' | 'own') {
+  if (mode === 'global') scope.setBlock(id, null)
+  else if (mode === 'hidden') scope.setBlock(id, { mode: 'hidden' })
+  else {
+    const block = scope.settings.value.block
+    scope.setBlock(id, { mode: 'own', short: [...block.short], full: [...block.full] })
+  }
+}
+
+function ownHas(id: string, level: BlockLevel, field: BlockField): boolean {
+  const own = scope.blocks.value[id]
+  return own?.mode === 'own' && own[level].includes(field)
+}
+
+function toggleOwn(id: string, level: BlockLevel, field: BlockField) {
+  const own = scope.blocks.value[id]
+  if (own?.mode !== 'own') return
+  const list = own[level].includes(field) ? own[level].filter((f) => f !== field) : [...own[level], field]
+  scope.setBlock(id, { ...own, [level]: list })
+}
+</script>
+
+<template>
+  <div class="pointer-events-none absolute left-14 top-3 z-[1000] flex max-h-[calc(100%-6rem)] flex-col gap-2 overflow-y-auto" data-testid="scope-sheets">
+    <div
+      v-for="c in sheets"
+      :key="c.id"
+      class="pointer-events-auto w-64 rounded-lg bg-white p-3 text-sm shadow-lg"
+      :data-testid="`scope-sheet-${c.id}`"
+    >
+      <div class="flex items-center gap-1">
+        <i :class="['fa-solid', c.kind === 'helicopter' ? 'fa-helicopter' : 'fa-plane']" :style="{ color: sideColor(c.side) }"></i>
+        <span class="font-semibold">{{ c.name }}</span>
+        <button
+          class="ml-auto text-gray-400 hover:text-gray-700"
+          :title="t(scope.pinned.value.includes(c.id) ? 'scope.unpin' : 'scope.pin')"
+          data-testid="scope-pin"
+          @click="scope.togglePin(c.id)"
+        >
+          <i :class="['fa-solid fa-thumbtack', scope.pinned.value.includes(c.id) ? 'text-veaf-600' : '']"></i>
+        </button>
+        <button
+          class="text-gray-400 hover:text-gray-700"
+          :title="t('closePanel')"
+          @click="scope.pinned.value.includes(c.id) ? scope.togglePin(c.id) : scope.select(null)"
+        >
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div v-for="(line, i) in sheetLines(c)" :key="i" class="text-xs text-gray-600">{{ line }}</div>
+      <div class="mt-2 flex flex-wrap gap-1">
+        <button
+          class="btn-secondary px-2 py-0.5 text-xs"
+          :class="{ 'ring-1 ring-veaf-500': scope.following.value === c.id }"
+          data-testid="scope-follow"
+          @click="scope.follow(scope.following.value === c.id ? null : c.id)"
+        >
+          <i class="fa-solid fa-location-crosshairs mr-1"></i>{{ t(scope.following.value === c.id ? 'scope.unfollow' : 'scope.follow') }}
+        </button>
+        <button
+          class="btn-secondary px-2 py-0.5 text-xs"
+          :class="{ 'ring-1 ring-veaf-500': scope.ringsOn.value.includes(c.id) }"
+          data-testid="scope-rings"
+          @click="scope.toggleRings(c.id)"
+        >
+          <i class="fa-regular fa-circle-dot mr-1"></i>{{ t('scope.rings') }}
+        </button>
+        <button
+          v-if="radioReady && c.player"
+          class="btn-secondary px-2 py-0.5 text-xs"
+          :title="t('radio.aircraftHint')"
+          data-testid="scope-radio"
+          @click="emit('radioTarget', radioOf(c))"
+        >
+          <i class="fa-solid fa-headset mr-1"></i>{{ t('radio.aircraft') }}
+        </button>
+      </div>
+      <label class="mt-2 flex items-center gap-2 text-xs">
+        <span class="text-gray-500">{{ t('scope.blockMode') }}</span>
+        <select
+          class="input py-0.5 text-xs"
+          autocomplete="off"
+          data-1p-ignore
+          :value="blockMode(c.id)"
+          data-testid="scope-block-mode"
+          @change="setMode(c.id, ($event.target as HTMLSelectElement).value as 'global' | 'hidden' | 'own')"
+        >
+          <option v-for="m in ['global', 'hidden', 'own']" :key="m" :value="m">{{ t(`scope.blockMode.${m}`) }}</option>
+        </select>
+      </label>
+      <div v-if="blockMode(c.id) === 'own'" class="mt-1 grid grid-cols-[auto_1fr_1fr] gap-x-2 text-xs">
+        <span></span><span class="text-gray-500">{{ t('scope.blockShort') }}</span><span class="text-gray-500">{{ t('scope.blockFull') }}</span>
+        <template v-for="f in BLOCK_FIELDS" :key="f">
+          <span>{{ t(`scope.field.${f}`) }}</span>
+          <input type="checkbox" autocomplete="off" data-1p-ignore :checked="ownHas(c.id, 'short', f)" @change="toggleOwn(c.id, 'short', f)" />
+          <input type="checkbox" autocomplete="off" data-1p-ignore :checked="ownHas(c.id, 'full', f)" @change="toggleOwn(c.id, 'full', f)" />
+        </template>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style>
+.scope-contact.scope-selected i {
+  filter: drop-shadow(0 0 3px #facc15) drop-shadow(0 0 2px #facc15);
+}
+.scope-block {
+  background: rgba(17, 24, 39, 0.72);
+  color: #f9fafb;
+  font: 11px/13px ui-monospace, SFMono-Regular, Menlo, monospace;
+  padding: 1px 4px;
+  border-radius: 3px;
+  white-space: nowrap;
+  width: auto !important;
+  height: auto !important;
+  cursor: move;
+}
+.scope-block .scope-block-full,
+.scope-block.scope-block-hover .scope-block-short,
+.scope-block:hover .scope-block-short {
+  display: none;
+}
+.scope-block.scope-block-hover .scope-block-full,
+.scope-block:hover .scope-block-full {
+  display: block;
+}
+.scope-block .scope-alert {
+  color: #f87171;
+  font-weight: 700;
+}
+.scope-braa-label {
+  width: auto !important;
+  height: auto !important;
+}
+.scope-braa-label > span {
+  display: inline-block;
+  transform: translate(-50%, -50%);
+  background: rgba(17, 24, 39, 0.8);
+  color: #facc15;
+  font: 11px/13px ui-monospace, SFMono-Regular, Menlo, monospace;
+  padding: 1px 4px;
+  border-radius: 3px;
+  white-space: nowrap;
+}
+</style>

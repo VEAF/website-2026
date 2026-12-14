@@ -341,6 +341,10 @@ export interface MapUnit {
   zone?: string
   detected?: boolean
   route: LatLon[]
+  name?: string
+  heading?: number // degrees true
+  speed?: number // ground speed, m/s
+  threat?: number // an air defence unit's engagement range, metres
 }
 
 /** A destroyed unit (FEAT-CAMPAIGN-SITAC-LOSSES): `at` the simulation time of the loss, `by` a player's name or `ai`. */
@@ -496,6 +500,10 @@ export function buildMapModel(sitac: CampaignSitac | null | undefined): MapModel
       zone: u.zone,
       detected: u.detected,
       route: toPoints(u.route),
+      name: typeof u.name === 'string' && u.name ? u.name : undefined,
+      heading: isNumber(u.heading) ? u.heading : undefined,
+      speed: isNumber(u.speed) ? u.speed : undefined,
+      threat: isNumber(u.threat) && u.threat > 0 ? u.threat : undefined,
     }))
 
   const convoys = rawConvoys.map((c) => ({ ...c, ...convoyTruck(c, rawConvoys, units) }))
