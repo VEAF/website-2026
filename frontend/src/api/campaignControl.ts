@@ -16,8 +16,9 @@ export async function getVeafFlights(): Promise<VeafFlight[]> {
   return data.items
 }
 
+// The admin list's page size is the API's largest: the flights are a short list, ordered as a whole
 export async function getAdminVeafFlights(): Promise<VeafFlight[]> {
-  const { data } = await apiClient.get<{ items: VeafFlight[] }>('/admin/veaf-flights')
+  const { data } = await apiClient.get<{ items: VeafFlight[] }>('/admin/veaf-flights', { params: { skip: 0, limit: 100 } })
   return data.items
 }
 

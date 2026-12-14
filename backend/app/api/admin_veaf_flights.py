@@ -1,7 +1,7 @@
 """The VEAF flights list (« Archer »…), a setting global to the website: the admin adds, renames, removes and orders
 the flights; the contact card of the campaign map offers them for its callsign."""
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,9 +22,16 @@ async def _ordered(db: AsyncSession) -> list[VeafFlight]:
 
 
 @router.get("", response_model=VeafFlightListOut)
-async def list_flights(user: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
-    flights = await _ordered(db)
-    return VeafFlightListOut(items=[VeafFlightOut.model_validate(f) for f in flights], total=len(flights))
+async def list_flights(
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=100),
+    user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    total = (await db.execute(select(func.count()).select_from(VeafFlight))).scalar_one()
+    query = select(VeafFlight).order_by(VeafFlight.position, VeafFlight.id).offset(skip).limit(limit)
+    flights = (await db.execute(query)).scalars().all()
+    return VeafFlightListOut(items=[VeafFlightOut.model_validate(f) for f in flights], total=total)
 
 
 @router.post("", response_model=VeafFlightOut, status_code=status.HTTP_201_CREATED)

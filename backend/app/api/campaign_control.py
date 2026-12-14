@@ -291,6 +291,7 @@ async def answer_respawn(
 
     The shared fields follow the first controller who answers, for all: a later answer finds the new card already
     there and leaves it. Each controller answers for their own notes: kept, they move to the new card; else they go.
+    Any answer settles the question (the old card superseded), also when the new card was written before it.
     """
     author = _require_controller(user)
     if data.to_spawned_at <= data.from_spawned_at:
@@ -307,7 +308,6 @@ async def answer_respawn(
         if data.keep:
             for field in SHARED_FIELDS:
                 setattr(new, field, getattr(old, field))
-        old.superseded = True
         db.add(new)
         try:
             await db.flush()
@@ -318,6 +318,7 @@ async def answer_respawn(
             new = await _card(db, key, data.to_spawned_at)
             if old is None or new is None:
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail={"reason": "respawn_conflict"})
+    old.superseded = True
     note = await _note(db, old.id, author.id)
     kept: str | None = None
     if note is not None:

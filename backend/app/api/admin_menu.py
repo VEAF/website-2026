@@ -85,28 +85,40 @@ def _clean_fields_by_type(item: MenuItem) -> None:
         item.link = None
 
 
-async def _validate_menu_item(data: MenuItemCreate | MenuItemUpdate, db: AsyncSession, exclude_id: int | None = None) -> None:
+async def _validate_menu_item(
+    data: MenuItemCreate | MenuItemUpdate, db: AsyncSession, exclude_id: int | None = None
+) -> None:
     """Validate type-specific required fields and foreign key references."""
     if data.type == MenuItem.TYPE_LINK and not data.link:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Le champ 'link' est requis pour le type 'Url personnalisée'")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Le champ 'link' est requis pour le type 'Url personnalisée'",
+        )
 
     if data.type == MenuItem.TYPE_URL:
         if not data.url_id:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Le champ 'url' est requis pour le type 'Url (redirection)'")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Le champ 'url' est requis pour le type 'Url (redirection)'",
+            )
         url = await db.get(Url, data.url_id)
         if url is None:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="L'URL référencée n'existe pas")
 
     if data.type == MenuItem.TYPE_PAGE:
         if not data.page_id:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Le champ 'page' est requis pour le type 'Page'")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail="Le champ 'page' est requis pour le type 'Page'"
+            )
         page = await db.get(Page, data.page_id)
         if page is None:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="La page référencée n'existe pas")
 
     if data.menu_id is not None:
         if exclude_id is not None and data.menu_id == exclude_id:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Un élément ne peut pas être son propre parent")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail="Un élément ne peut pas être son propre parent"
+            )
         parent = await db.get(MenuItem, data.menu_id)
         if parent is None:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Le menu parent n'existe pas")
@@ -149,7 +161,9 @@ async def list_menu_items(
         count_q = count_q.where(f)
     total = (await db.execute(count_q)).scalar_one()
 
-    query = select(MenuItem).options(selectinload(MenuItem.menu), selectinload(MenuItem.url), selectinload(MenuItem.page))
+    query = select(MenuItem).options(
+        selectinload(MenuItem.menu), selectinload(MenuItem.url), selectinload(MenuItem.page)
+    )
     for f in filters:
         query = query.where(f)
 
@@ -237,14 +251,21 @@ async def reorder_menu_items(
     for entry in data.items:
         item = all_items.get(entry.id)
         if item is None:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Élément de menu {entry.id} non trouvé")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail=f"Élément de menu {entry.id} non trouvé"
+            )
 
         if entry.menu_id is not None:
             parent = all_items.get(entry.menu_id)
             if parent is None:
-                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Parent {entry.menu_id} non trouvé")
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST, detail=f"Parent {entry.menu_id} non trouvé"
+                )
             if parent.type != MenuItem.TYPE_MENU:
-                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Le parent {entry.menu_id} doit être de type 'Menu'")
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Le parent {entry.menu_id} doit être de type 'Menu'",
+                )
 
         item.menu_id = entry.menu_id
         item.position = entry.position

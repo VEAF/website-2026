@@ -25,7 +25,9 @@ ADMIN_ONLY_TYPES = {
 
 @router.get("/{user_id}")
 async def get_recruitment_history(
-    user_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
+    user_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ):
     if not can_access_recruitment(user):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN)
@@ -54,8 +56,11 @@ async def get_recruitment_history(
 
 @router.post("/{user_id}/events")
 async def add_recruitment_event(
-    user_id: int, type: int, comment: str | None = None,
-    user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
+    user_id: int,
+    type: int,
+    comment: str | None = None,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ):
     if type not in RecruitmentEvent.TYPES:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Type d'événement invalide")

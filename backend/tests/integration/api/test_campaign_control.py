@@ -485,3 +485,36 @@ async def test_a_respawn_needs_the_old_card_and_a_later_spawn(client: AsyncClien
     # THEN
     assert unknown.status_code == 404
     assert earlier.status_code == 422
+
+
+async def test_answering_settles_the_question_even_when_the_new_card_was_touched_first(
+    client: AsyncClient, db_session: AsyncSession
+):
+    # GIVEN a card of the first spawn, and the new spawn's card created before anyone answered (its circle shown)
+    controller = await _user(db_session, CONTROLLER)
+    await client.put("/api/campaign-control/cards", json=_card(callsign="Archer 1-1"), headers=_auth(controller))
+    await client.put(
+        "/api/campaign-control/cards", json=_card(spawned_at=900, show_circle=True), headers=_auth(controller)
+    )
+
+    # WHEN the controller keeps the card
+    await client.post("/api/campaign-control/respawn", json=_respawn(True), headers=_auth(controller))
+
+    # THEN the question is settled (the old card superseded), and what was set on the new card stays
+    cards = await _cards(client, controller)
+    assert cards[120]["superseded"] is True
+    assert cards[900]["show_circle"] is True
+
+
+async def test_the_admin_list_pages_its_flights(client: AsyncClient, db_session: AsyncSession):
+    # GIVEN three flights
+    admin = await _user(db_session, "ROLE_USER,ROLE_ADMIN", AdminFactory)
+    for name in ("Archer", "Viper", "Hawg"):
+        await client.post("/api/admin/veaf-flights", json={"name": name}, headers=_auth(admin))
+
+    # WHEN the second page of two is read
+    resp = await client.get("/api/admin/veaf-flights", params={"skip": 2, "limit": 2}, headers=_auth(admin))
+
+    # THEN
+    assert resp.json()["total"] == 3
+    assert [f["name"] for f in resp.json()["items"]] == ["Hawg"]
