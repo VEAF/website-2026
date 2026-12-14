@@ -408,9 +408,12 @@ function onMouseUp(e: MouseEvent) {
   document.removeEventListener('mouseup', onMouseUp)
   endBraa(pointOf(e))
 }
-// the browser's menu stays shut on a Ctrl + right click over the map
+// a Ctrl + right click, or the long press of a BRAA line on touch, is the radar's: neither the browser's menu nor the
+// map's action menu opens (listened in the capture phase, before Leaflet's own `contextmenu`)
 function onContextMenu(e: MouseEvent) {
-  if (e.ctrlKey) e.preventDefault()
+  if (!e.ctrlKey && !drag.from) return
+  e.preventDefault()
+  e.stopPropagation()
 }
 
 // touch: a long press (600 ms, still) on a reference starts the line, the drag draws it
@@ -470,7 +473,7 @@ onMounted(() => {
   props.map.on('dragstart', onDragStart)
   const el = container()
   el.addEventListener('mousedown', onMouseDown, true)
-  el.addEventListener('contextmenu', onContextMenu)
+  el.addEventListener('contextmenu', onContextMenu, true)
   el.addEventListener('touchstart', onTouchStart, { passive: true })
   el.addEventListener('touchmove', onTouchMove, { passive: false })
   el.addEventListener('touchend', onTouchEnd)
@@ -484,7 +487,7 @@ onBeforeUnmount(() => {
   props.map.off('dragstart', onDragStart)
   const el = container()
   el.removeEventListener('mousedown', onMouseDown, true)
-  el.removeEventListener('contextmenu', onContextMenu)
+  el.removeEventListener('contextmenu', onContextMenu, true)
   el.removeEventListener('touchstart', onTouchStart)
   el.removeEventListener('touchmove', onTouchMove)
   el.removeEventListener('touchend', onTouchEnd)

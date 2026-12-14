@@ -265,3 +265,17 @@ describe('the contact sheet, from its controls', () => {
     wrapper.unmount()
   })
 })
+
+describe('the BRAA gesture and the map menu', () => {
+  it('keeps the action menu shut on a Ctrl + right click, and opens it on a plain one', async () => {
+    radarOn()
+    const wrapper = mount(CampaignMap, { props: { sitac: LIVE }, attachTo: document.body })
+    await wrapper.vm.$nextTick()
+    const pane = wrapper.find('.leaflet-map-pane').element
+    pane.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, ctrlKey: true, clientX: 10, clientY: 10 }))
+    expect(wrapper.emitted('mapMenu')).toBeUndefined()
+    pane.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }))
+    expect(wrapper.emitted('mapMenu')).toHaveLength(1)
+    wrapper.unmount()
+  })
+})
