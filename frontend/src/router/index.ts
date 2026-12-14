@@ -128,8 +128,8 @@ const router = createRouter({
       path: '/radio',
       name: 'radio',
       component: () => import('@/views/RadioView.vue'),
+      // open to visitors: the page invites them to sign up (VMCT FEAT-CAMPAIGN-SITAC-ACCESS)
       meta: {
-        requiresAuth: true,
         breadcrumb: [{ label: 'Message radio', icon: 'fa-solid fa-tower-broadcast' }],
       },
     },

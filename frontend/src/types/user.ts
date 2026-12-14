@@ -38,9 +38,9 @@ export interface UserMe extends UserPublic {
   cadet_flights: number
   modules: UserModule[]
   discord_linked: boolean
-  // ROLE_RADIO (or admin) and no active radio ban
+  // May speak on a public server (logged in, no active radio ban); a server's own right comes with /radio/servers
   can_send_radio?: boolean
-  // ROLE_RADIO_LISTEN, ROLE_RADIO or admin, ban or not: hears the live radio on the campaign map
+  // May listen on a public server (logged in, ban or not); the campaign map says it for its server (`radio`)
   can_listen_radio?: boolean
 }
 

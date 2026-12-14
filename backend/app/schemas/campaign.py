@@ -14,6 +14,8 @@ class CampaignOut(BaseModel):
     updated_at: str | None = None
     server_status: str | None = None
     server_label: str | None = None
+    # its DCS server has a password: only its cadets and members are its base pilots (VMCT FEAT-CAMPAIGN-SITAC-ACCESS)
+    private: bool = True
 
 
 class CampaignListOut(BaseModel):
@@ -29,7 +31,14 @@ class CampaignSitacOut(BaseModel):
     theatre: str | None = None
     kind: str | None = None
     view: str  # what the site chose for this visitor: `public`, `advanced` or `full`
-    realtime: bool = False  # the visitor may switch real time on: the game master and the controller
+    realtime: bool = False  # the visitor may switch real time on: the game master and every base pilot
+    private: bool = True  # the campaign's DCS server has a password: its base pilots are its cadets and members
+    # the role the user acts for in the mission (`game_master`, `controller`, `pilot`), None when he acts on nothing
+    action_role: str | None = None
+    # why a visitor acts on nothing, for the map's one line: `register` (anonymous) or `join` (a private campaign)
+    join: str | None = None
+    # the live radio of the campaign's server: the server's rule or a hand-set role (see /radio)
+    radio: bool = False
     updated_at: str | None = None
     age_seconds: float | None = None
     stale: bool = False

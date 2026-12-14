@@ -47,11 +47,19 @@ const MapStub = {
   template: '<div class="map-stub" />',
 }
 
+/** The backend's `action_role` for the roles a spec gives; `PILOT` stands for a base pilot (a member, say). */
+function actionRoleOf(roles: string[] | null): string | null {
+  if (!roles) return null
+  if (roles.includes('ROLE_CAMPAIGN_GAMEMASTER')) return 'game_master'
+  if (roles.includes('ROLE_CAMPAIGN_CONTROLLER')) return 'controller'
+  return roles.includes('PILOT') ? 'pilot' : null
+}
+
 async function mountWorkspace(roles: string[] | null, view = 'advanced', sitac: CampaignSitac = { ...(DATA.sitac as CampaignSitac), shop: SHOP }) {
   auth.user = roles ? { roles } : null
   const router = createRouter({ history: createMemoryHistory(), routes: campaignRoutes })
   await router.push(`/campaign/${encodeURIComponent(DATA.key)}/fullscreen`)
-  const data = { ...DATA, view, sitac } as CampaignData
+  const data = { ...DATA, view, sitac, action_role: actionRoleOf(roles) } as CampaignData
   const wrapper = mount(CampaignWorkspace, {
     props: { data, sitac, model: buildMapModel(sitac), fetchedAt: Date.now(), nextRefreshAt: Date.now() + 30_000, wide: true },
     global: { plugins: [router], stubs: { CampaignMap: MapStub, RadioTool: true } },
@@ -88,9 +96,9 @@ describe('CampaignWorkspace actions', () => {
     expect(wrapper.find('[data-testid="rail-campaign"]').exists()).toBe(false)
   })
 
-  it('lets an advanced pilot pop a red smoke at the point, and tells him it was done', async () => {
+  it('lets a pilot pop a red smoke at the point, and tells him it was done', async () => {
     // GIVEN
-    wrapper = await mountWorkspace(['ROLE_USER', 'ROLE_CAMPAIGN_ADVANCED'])
+    wrapper = await mountWorkspace(['ROLE_USER', 'PILOT'])
     runCampaignAction.mockResolvedValue({ key: DATA.key, id: '1', ok: true, message: 'Zip (site) : -smoke, color red' })
 
     // WHEN
@@ -146,7 +154,7 @@ describe('CampaignWorkspace actions', () => {
 
   it("tells why the mission refused", async () => {
     // GIVEN
-    wrapper = await mountWorkspace(['ROLE_USER', 'ROLE_CAMPAIGN_ADVANCED'])
+    wrapper = await mountWorkspace(['ROLE_USER', 'PILOT'])
     runCampaignAction.mockResolvedValue({ key: DATA.key, id: '1', ok: false, reason: 'level', message: null })
 
     // WHEN
@@ -162,7 +170,7 @@ describe('CampaignWorkspace actions', () => {
 
   it('tells a refusal of the bot by its reason', async () => {
     // GIVEN
-    wrapper = await mountWorkspace(['ROLE_USER', 'ROLE_CAMPAIGN_ADVANCED'])
+    wrapper = await mountWorkspace(['ROLE_USER', 'PILOT'])
     runCampaignAction.mockRejectedValue(
       Object.assign(new Error('429'), { isAxiosError: true, response: { status: 429, data: { detail: { reason: 'rate_limited' } } } }),
     )
@@ -176,9 +184,9 @@ describe('CampaignWorkspace actions', () => {
     expect(toast.warning).toHaveBeenCalledWith("Trop d'actions : attendez une minute")
   })
 
-  it('lets an advanced pilot buy a shop item from the campaign panel, after confirming its price', async () => {
+  it('lets a pilot buy a shop item from the campaign panel, after confirming its price', async () => {
     // GIVEN
-    wrapper = await mountWorkspace(['ROLE_USER', 'ROLE_CAMPAIGN_ADVANCED'])
+    wrapper = await mountWorkspace(['ROLE_USER', 'PILOT'])
     runCampaignAction.mockResolvedValue({ key: DATA.key, id: '1', ok: true, message: 'Zip (site) : CAP' })
 
     // WHEN
@@ -195,7 +203,7 @@ describe('CampaignWorkspace actions', () => {
 
   it('sends the destination the user picked', async () => {
     // GIVEN
-    wrapper = await mountWorkspace(['ROLE_USER', 'ROLE_CAMPAIGN_ADVANCED'])
+    wrapper = await mountWorkspace(['ROLE_USER', 'PILOT'])
     runCampaignAction.mockResolvedValue({ key: DATA.key, id: '1', ok: true })
 
     // WHEN

@@ -85,7 +85,7 @@ const state = computed(() => (data.value ? freshnessState(data.value) : null))
 // server sent for the user's real level: it can show less than that level, never more
 const profiles = useCampaignProfile(computed(() => data.value?.view))
 const { profile, allowed, capabilities, disabled } = profiles
-// The real-time switch of the game master and the controller (`realtime`, the backend's choice): the live players and
+// The real-time switch of the game master, the controller and the base pilots (`realtime`, the backend's choice): the live players and
 // ground units take the place of the saved ones, before the profile filters the block; a capture pushed by the mission
 // reloads the SITAC (zones)
 const realtime = useCampaignRealtime(() => props.campaignKey, () => load())

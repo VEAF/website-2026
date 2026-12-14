@@ -16,12 +16,12 @@ const toast = useToast()
 // Only roles a Discord role may grant: the backend refuses any other (never ROLE_ADMIN)
 const roleOptions = [
   { value: 'ROLE_CAMPAIGN_MAP', label: 'Carte de campagne : visiteur' },
-  { value: 'ROLE_CAMPAIGN_ADVANCED', label: 'Carte de campagne : pilote avancé' },
+  { value: 'ROLE_CAMPAIGN_ADVANCED', label: 'Carte de campagne : pilote avancé (obsolète, sans effet)' },
   { value: 'ROLE_CAMPAIGN_CONTROLLER', label: 'Carte de campagne : contrôleur (GCI, contrôle aérien)' },
   { value: 'ROLE_CAMPAIGN_GAMEMASTER', label: 'Carte de campagne : maître de jeu' },
   { value: 'ROLE_CAMPAIGN_ADMIN', label: 'Campagne : administrateur (restaure même avec des joueurs)' },
-  { value: 'ROLE_RADIO', label: 'Radio : envoyer des messages sur SRS' },
-  { value: 'ROLE_RADIO_LISTEN', label: 'Radio : écouter la radio en direct, sans émettre' },
+  { value: 'ROLE_RADIO', label: 'Radio : parler sur tous les serveurs (pour un invité ; membres et cadets le peuvent déjà)' },
+  { value: 'ROLE_RADIO_LISTEN', label: 'Radio : écouter tous les serveurs, sans émettre (pour un invité)' },
 ]
 
 const mappings = ref<DiscordRoleMapping[]>([])

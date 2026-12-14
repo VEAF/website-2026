@@ -39,12 +39,13 @@ const MapStub = {
   template: '<div class="map-stub" />',
 }
 
-async function mountWorkspace() {
+// the backend's `radio`: the user may listen on the campaign's server
+async function mountWorkspace(radio = true) {
   const router = createRouter({ history: createMemoryHistory(), routes: campaignRoutes })
   await router.push(`/campaign/${encodeURIComponent(DATA.key)}/fullscreen`)
   const wrapper = mount(CampaignWorkspace, {
     props: {
-      data: DATA,
+      data: { ...DATA, radio } as CampaignData,
       sitac: DATA.sitac as CampaignSitac,
       model: buildMapModel(DATA.sitac),
       fetchedAt: Date.now(),
@@ -61,7 +62,7 @@ async function mountWorkspace() {
 describe('CampaignWorkspace radio shortcuts', () => {
   afterEach(() => Object.assign(auth, { canSendRadio: true, canListenRadio: true }))
 
-  it('opens the live radio to a listener who may not send (ROLE_RADIO_LISTEN)', async () => {
+  it('opens the live radio to a listener who may not send', async () => {
     // GIVEN a listener
     Object.assign(auth, { canSendRadio: false, canListenRadio: true })
     live.server.value = DATA.server_name ?? null
@@ -80,7 +81,7 @@ describe('CampaignWorkspace radio shortcuts', () => {
     live.server.value = DATA.server_name ?? null
 
     // WHEN
-    const wrapper = await mountWorkspace()
+    const wrapper = await mountWorkspace(false)
 
     // THEN
     expect(wrapper.findComponent({ name: 'RadioTool' }).exists()).toBe(false)

@@ -47,9 +47,10 @@ class UserMe(UserPublic):
     need_presentation: bool
     cadet_flights: int
     modules: list[UserModuleOut] = Field(default_factory=list)
-    # ROLE_RADIO (or admin) and no active radio ban: the site shows the radio page and its link
+    # May speak on a public server (any logged-in account with no active radio ban): the site shows the radio page and
+    # its link. Each server's own right (private servers: cadets, members, ROLE_RADIO) comes with /radio/servers
     can_send_radio: bool = False
-    # ROLE_RADIO_LISTEN, ROLE_RADIO or admin, ban or not: the campaign map opens the live radio
+    # May listen on a public server (any logged-in account, ban or not); the campaign map says it for its own server
     can_listen_radio: bool = False
 
 

@@ -12,8 +12,11 @@ import type {
   RadioVoice,
 } from '@/types/radio'
 
-export async function getRadioServers(): Promise<{ servers: RadioServer[]; voices: RadioVoice[] }> {
-  const { data } = await apiClient.get<{ servers: RadioServer[]; voices: RadioVoice[] }>('/radio/servers')
+// `join`: a private server was left out for a guest, whom the page invites to join the VEAF
+export async function getRadioServers(): Promise<{ servers: RadioServer[]; voices: RadioVoice[]; join?: string | null }> {
+  const { data } = await apiClient.get<{ servers: RadioServer[]; voices: RadioVoice[]; join?: string | null }>(
+    '/radio/servers',
+  )
   return data
 }
 

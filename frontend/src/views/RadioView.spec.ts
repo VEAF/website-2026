@@ -37,7 +37,7 @@ function httpError(status: number, detail: string): AxiosError {
 }
 
 async function page() {
-  const wrapper = mount(RadioView, { global: { stubs: { AppBreadcrumb: true } } })
+  const wrapper = mount(RadioView, { global: { stubs: { AppBreadcrumb: true, RouterLink: { template: '<a><slot /></a>' } } } })
   await flushPromises()
   return wrapper
 }
@@ -49,14 +49,38 @@ describe('RadioView', () => {
     route.query = {}
   })
 
-  it('says "no access" to a banned user (or one without the role), without asking the backend', async () => {
-    auth.canSendRadio = false
+  it('invites a visitor to sign up, without asking the backend', async () => {
+    auth.user = null
 
     const wrapper = await page()
 
     expect(getRadioServers).not.toHaveBeenCalled()
     expect(wrapper.find('[data-test="radio-form"]').exists()).toBe(false)
-    expect(wrapper.find('[data-test="unavailable"]').text()).toBe("Vous n'avez pas accès à la radio.")
+    expect(wrapper.find('[data-test="register"]').text()).toContain('Inscrivez-vous sur le site')
+    // the private servers stay out of reach without joining the VEAF
+    expect(wrapper.find('[data-test="join"]').text()).toContain('Rejoignez la VEAF')
+  })
+
+  it('offers the form for the servers the user may speak on only, and invites a guest to join', async () => {
+    // GIVEN a guest: listens on the private server (hand-set role), speaks on the public one; another private left out
+    const PUBLIC_1 = 'VEAF (www.veaf.org) [fr] - Public 1'
+    vi.mocked(getRadioServers).mockResolvedValue({
+      ...SERVERS,
+      servers: [
+        { name: PRIVATE_1, label: 'Privé 1', srs_port: 5102, private: true, transmit: false },
+        { name: PUBLIC_1, label: 'Public 1', srs_port: 5002, private: false, transmit: true },
+      ],
+      join: 'join',
+    })
+
+    // WHEN
+    const wrapper = await page()
+
+    // THEN
+    const options = wrapper.findAll('[data-test="radio-form"] option').map((o) => o.text())
+    expect(options.some((o) => o.startsWith('Public 1'))).toBe(true)
+    expect(options.some((o) => o.startsWith('Privé 1'))).toBe(false)
+    expect(wrapper.find('[data-test="join"]').text()).toContain('Rejoignez la VEAF')
   })
 
   it("shows the backend's refusal when the user was banned after the page loaded", async () => {

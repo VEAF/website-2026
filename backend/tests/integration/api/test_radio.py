@@ -1,4 +1,5 @@
-"""Radio messages: ROLE_RADIO (or admin) sends unless banned, the port comes from the bot, the gateway's answers
+"""Radio messages: the server's rule (cadets and members on a private server, every account on a public one) or
+ROLE_RADIO (or admin) sends unless banned, the port comes from the bot, the gateway's answers
 become clear messages, every send is logged; send limit and guard frequencies for non-admins."""
 
 import json
@@ -19,6 +20,7 @@ from app.models.radio import RadioBan, RadioMessage
 from app.services import dcsbot as dcsbot_service
 from app.api import radio as radio_api
 from app.services import discord_role_sync, radio_presets, srs_gateway
+from app.models.user import User
 from tests.factories import AdminFactory, ServerFactory, UserFactory
 
 PRIVATE_1 = "VEAF (www.veaf.org) [fr] - Privé 1"
@@ -27,12 +29,18 @@ BOT_SERVERS = [
     {
         "name": PRIVATE_1,
         "status": "Paused",
+        "password": "secret",
         "extensions": [
             {"name": "SRS", "version": "2.4.1.0", "value": "srs.veaf.org:5102\n🔹 Pass: (hidden)"},
             {"name": "Tacview", "value": "- dcs.veaf.org:42874"},
         ],
     },
-    {"name": PUBLIC_1, "status": "Paused", "extensions": [{"name": "SRS", "value": "srs.veaf.org:5002"}]},
+    {
+        "name": PUBLIC_1,
+        "status": "Paused",
+        "password": "",
+        "extensions": [{"name": "SRS", "value": "srs.veaf.org:5002"}],
+    },
     # A stopped server lists no extension: it cannot be chosen
     {"name": "VEAF (www.veaf.org) [fr] - Public Foothold 1", "status": "Shutdown", "extensions": []},
 ]
@@ -88,8 +96,9 @@ async def _save(db: AsyncSession, user):
     return user
 
 
-async def _radio_user(db: AsyncSession, roles: str = "ROLE_USER,ROLE_RADIO"):
-    return await _save(db, UserFactory.build(roles=roles))
+async def _radio_user(db: AsyncSession, roles: str = "ROLE_USER,ROLE_RADIO", status: int = User.STATUS_GUEST):
+    """A guest by default: the roles alone decide on a private server."""
+    return await _save(db, UserFactory.build(roles=roles, status=status))
 
 
 async def _log(db: AsyncSession) -> list[RadioMessage]:
@@ -148,7 +157,9 @@ async def test_admin_may_send_without_the_radio_role(client: AsyncClient, db_ses
     assert json.loads(gateway["requests"][0].content)["voice"] == "fr_FR-siwis-medium"
 
 
-async def test_member_without_the_radio_role_is_refused(client: AsyncClient, db_session: AsyncSession, gateway):
+async def test_a_guest_without_the_radio_role_is_refused_on_a_private_server(
+    client: AsyncClient, db_session: AsyncSession, gateway
+):
     # GIVEN
     user = await _radio_user(db_session, roles="ROLE_USER,ROLE_CAMPAIGN_GAMEMASTER")
 
@@ -156,9 +167,11 @@ async def test_member_without_the_radio_role_is_refused(client: AsyncClient, db_
     send = await client.post("/api/radio/messages", json=MESSAGE, headers=_auth(user))
     servers = await client.get("/api/radio/servers", headers=_auth(user))
 
-    # THEN
+    # THEN: refused on the private server, which the list leaves out, inviting them to join the VEAF
     assert send.status_code == 403
-    assert servers.status_code == 403
+    assert servers.status_code == 200
+    assert [s["name"] for s in servers.json()["servers"]] == [PUBLIC_1]
+    assert servers.json()["join"] == "join"
     assert gateway["requests"] == []
     assert await _log(db_session) == []
 
@@ -214,9 +227,10 @@ async def test_servers_list_the_running_servers_with_their_srs_port_and_site_lab
     # THEN
     assert resp.status_code == 200
     assert resp.json()["servers"] == [
-        {"name": PRIVATE_1, "label": "Privé 1", "srs_port": 5102},
-        {"name": PUBLIC_1, "label": PUBLIC_1, "srs_port": 5002},
+        {"name": PRIVATE_1, "label": "Privé 1", "srs_port": 5102, "private": True, "transmit": True},
+        {"name": PUBLIC_1, "label": PUBLIC_1, "srs_port": 5002, "private": False, "transmit": True},
     ]
+    assert resp.json()["join"] is None
     assert resp.json()["voices"] == [
         {"id": "fr_FR-siwis-medium", "label": "Française, femme"},
         {"id": "en_GB-cori-medium", "label": "Anglaise (britannique), femme"},
@@ -786,7 +800,7 @@ async def test_admin_live_ticket_has_the_guard_and_no_limit(client: AsyncClient,
 
 
 async def test_live_radio_needs_the_listen_right(client: AsyncClient, db_session: AsyncSession, gateway):
-    # GIVEN
+    # GIVEN a guest, on a private server
     member = await _radio_user(db_session, roles="ROLE_USER")
 
     # WHEN
@@ -833,10 +847,11 @@ async def test_listener_cannot_send_a_radio_message(client: AsyncClient, db_sess
     servers = await client.get("/api/radio/servers", headers=_auth(user))
     me = await client.get("/api/users/me", headers=_auth(user))
 
-    # THEN
+    # THEN: on the private server it listens only; on a public one a guest speaks like everyone
     assert send.status_code == 403
     assert servers.status_code == 200
-    assert me.json()["can_send_radio"] is False
+    assert [(s["name"], s["transmit"]) for s in servers.json()["servers"]] == [(PRIVATE_1, False), (PUBLIC_1, True)]
+    assert me.json()["can_send_radio"] is True
     assert me.json()["can_listen_radio"] is True
     assert gateway["requests"] == []
     assert await _log(db_session) == []
@@ -970,7 +985,7 @@ async def test_airbases_lists_the_vhf_of_the_running_mission(client: AsyncClient
 
 
 async def test_airbases_needs_the_listen_right(client: AsyncClient, db_session: AsyncSession, airbases):
-    # GIVEN
+    # GIVEN a guest, a listener and a banned sender, on a private server
     member = await _radio_user(db_session, roles="ROLE_USER")
     listener = await _radio_user(db_session, roles="ROLE_USER,ROLE_RADIO_LISTEN")
     banned = await _radio_user(db_session)
@@ -1087,7 +1102,7 @@ async def test_presets_lists_the_channels_of_the_running_mission(
 
 
 async def test_presets_needs_the_listen_right(client: AsyncClient, db_session: AsyncSession, channels):
-    # GIVEN
+    # GIVEN a guest, a listener and a banned sender, on a private server
     member = await _radio_user(db_session, roles="ROLE_USER")
     listener = await _radio_user(db_session, roles="ROLE_USER,ROLE_RADIO_LISTEN")
     banned = await _radio_user(db_session)
@@ -1159,3 +1174,115 @@ async def test_presets_needs_a_server_name(client: AsyncClient, db_session: Asyn
 
     # THEN
     assert resp.status_code == 422
+
+
+# (status, roles) x private/public -> (listens, speaks): VMCT FEAT-CAMPAIGN-SITAC-ACCESS, decision 5
+ACCESS_TABLE = [
+    (User.STATUS_CADET, "ROLE_USER", PRIVATE_1, (True, True)),
+    (User.STATUS_MEMBER, "ROLE_USER", PRIVATE_1, (True, True)),
+    (User.STATUS_GUEST, "ROLE_USER", PRIVATE_1, (False, False)),
+    (User.STATUS_GUEST, "ROLE_USER,ROLE_RADIO_LISTEN", PRIVATE_1, (True, False)),
+    (User.STATUS_GUEST, "ROLE_USER,ROLE_RADIO", PRIVATE_1, (True, True)),
+    (User.STATUS_CADET, "ROLE_USER", PUBLIC_1, (True, True)),
+    (User.STATUS_MEMBER, "ROLE_USER", PUBLIC_1, (True, True)),
+    (User.STATUS_GUEST, "ROLE_USER", PUBLIC_1, (True, True)),
+    (User.STATUS_GUEST, "ROLE_USER,ROLE_RADIO_LISTEN", PUBLIC_1, (True, True)),
+]
+
+
+@pytest.mark.parametrize(("status", "roles", "server", "rights"), ACCESS_TABLE)
+async def test_the_radio_follows_the_servers_rule(
+    client: AsyncClient, db_session: AsyncSession, gateway, status, roles, server, rights
+):
+    # GIVEN
+    user = await _radio_user(db_session, roles=roles, status=status)
+    gateway["answer"] = (201, TICKET)
+
+    # WHEN: open the live radio, then send a message
+    live = await client.post("/api/radio/live", json={"server_name": server}, headers=_auth(user))
+    gateway["answer"] = (202, {"id": "abc123", "queued": 1})
+    send = await client.post("/api/radio/messages", json={**MESSAGE, "server_name": server}, headers=_auth(user))
+
+    # THEN
+    listens, speaks = rights
+    assert live.status_code == (201 if listens else 403)
+    if listens:
+        assert live.json()["transmit"] is speaks
+    assert send.status_code == (202 if speaks else 403)
+
+
+@pytest.mark.parametrize("server", [PRIVATE_1, PUBLIC_1])
+async def test_an_anonymous_visitor_neither_listens_nor_speaks(client: AsyncClient, gateway, server):
+    # WHEN
+    live = await client.post("/api/radio/live", json={"server_name": server})
+    send = await client.post("/api/radio/messages", json={**MESSAGE, "server_name": server})
+    servers = await client.get("/api/radio/servers")
+
+    # THEN
+    assert (live.status_code, send.status_code, servers.status_code) == (401, 401, 401)
+    assert gateway["requests"] == []
+
+
+async def test_a_ban_takes_a_members_voice_away_on_every_server(client: AsyncClient, db_session: AsyncSession, gateway):
+    # GIVEN a banned member
+    user = await _radio_user(db_session, roles="ROLE_USER", status=User.STATUS_MEMBER)
+    db_session.add(RadioBan(user_id=user.id, reason="Spam", created_at=datetime.now(UTC), created_by_nickname="x"))
+    await db_session.commit()
+
+    # WHEN
+    servers = await client.get("/api/radio/servers", headers=_auth(user))
+    send = await client.post("/api/radio/messages", json={**MESSAGE, "server_name": PUBLIC_1}, headers=_auth(user))
+
+    # THEN: listening stays, speaking goes
+    assert [(s["name"], s["transmit"]) for s in servers.json()["servers"]] == [(PRIVATE_1, False), (PUBLIC_1, False)]
+    assert send.status_code == 403
+
+
+async def test_a_server_the_bot_does_not_say_is_public_is_private(client: AsyncClient, db_session: AsyncSession):
+    # GIVEN a bot too old to send the password
+    async def old_bot():
+        return [{k: v for k, v in s.items() if k != "password"} for s in BOT_SERVERS]
+
+    guest = await _radio_user(db_session, roles="ROLE_USER")
+
+    # WHEN
+    with patch.object(dcsbot_service, "get_servers", new=old_bot):
+        resp = await client.get("/api/radio/servers", headers=_auth(guest))
+
+    # THEN: a guest gets nothing
+    assert resp.json()["servers"] == []
+    assert resp.json()["join"] == "join"
+
+
+# The banner of the radio page (David, 2026-12-14): `join` for whoever a private server leaves out; nothing for a
+# logged-in account when only public servers run. An anonymous visitor never reaches the list (401): the page itself
+# shows them both ways in, sign up for the public servers and join the VEAF for the private ones.
+@pytest.mark.parametrize("public_only", [False, True], ids=["private and public", "public only"])
+@pytest.mark.parametrize(
+    ("status", "left_out"),
+    [(User.STATUS_GUEST, True), (User.STATUS_CADET, False), (User.STATUS_MEMBER, False)],
+    ids=["logged-in non-member", "cadet", "member"],
+)
+async def test_the_join_banner_by_status_and_servers(
+    client: AsyncClient, db_session: AsyncSession, public_only, status, left_out
+):
+    # GIVEN
+    async def running():
+        return [s for s in BOT_SERVERS if not (public_only and s.get("password", ""))]
+
+    user = await _radio_user(db_session, roles="ROLE_USER", status=status)
+
+    # WHEN
+    with patch.object(dcsbot_service, "get_servers", new=running):
+        resp = await client.get("/api/radio/servers", headers=_auth(user))
+
+    # THEN
+    assert resp.json()["join"] == ("join" if left_out and not public_only else None)
+
+
+async def test_an_anonymous_visitor_gets_no_server_list(client: AsyncClient):
+    # WHEN
+    resp = await client.get("/api/radio/servers")
+
+    # THEN: the page shows its own banners instead
+    assert resp.status_code == 401
