@@ -91,4 +91,12 @@ describe('panelsFor', () => {
   it('always gives the panels every view can fill', () => {
     expect(panelsFor('public', {})).toEqual(['objectives', 'missions', 'pilots', 'ejected', 'markpoints', 'weather', 'tables'])
   })
+
+  it('offers the campaign menu to an advanced pilot or a game master whose block carries the shop, never to a visitor', () => {
+    const shop = { shop: { items: [] } } as CampaignSitac
+    expect(panelsFor('advanced', shop)).toContain('campaign')
+    expect(panelsFor('full', shop)).toContain('campaign')
+    expect(panelsFor('public', shop)).not.toContain('campaign')
+    expect(panelsFor('full', {})).not.toContain('campaign')
+  })
 })

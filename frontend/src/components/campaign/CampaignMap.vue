@@ -36,7 +36,7 @@ import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import type { MapRadioTarget } from '@/utils/radioShortcut'
 import { speakingPlayers, type Speaker } from '@/utils/campaignSpeaking'
 import { airfieldWeatherLines } from '@/utils/campaignWeather'
-import { hasTimers, missionNow, zoneTimerLines, type MissionClock } from '@/utils/campaignTimers'
+import { hasTimers, missionNow, timeLeftText, zoneTimerLines, type MissionClock } from '@/utils/campaignTimers'
 
 // `fullscreen`: the map fills its parent (the workspace) instead of a fixed height. The tools: `tool` turns a click on the map into a
 // ruler point or a markpoint (`mapClick`), `rulerPoints` and `markpoints` are drawn, `coordFormat` and `unit`
@@ -82,6 +82,8 @@ const emit = defineEmits<{
   mapClick: [pos: LatLon]
   markpointClick: [index: number]
   radioTarget: [target: MapRadioTarget]
+  // a right click (a long press on a touch screen) at a point, where the user's actions open (FEAT-CAMPAIGN-SITAC-GAME-MASTER)
+  mapMenu: [pos: LatLon, at: { x: number; y: number }]
 }>()
 
 const { t, locale } = useCampaignMessages()
@@ -723,6 +725,8 @@ function drawLayers() {
   )
 
   // missions on their zone: the kind's icon and the reward, offset so the zone's own marker stays readable
+  // a game master's task tells its order, who posted it and, for a defence, its time left (FEAT-CAMPAIGN-SITAC-GAME-MASTER)
+  const missionClock = missionNow(props.sitac.updated, props.clock, Date.now())
   missionsOnMap(props.sitac, model).forEach((m) => {
     if (!m.pos) return
     const reward = m.reward ? `<span>${escapeHtml(t('reward', { n: m.reward }))}</span>` : ''
@@ -735,7 +739,16 @@ function drawLayers() {
       }),
     })
       .bindTooltip(
-        [m.title, m.kind ? t(`mission.${m.kind}`, {}, m.kind) : ''].filter(Boolean).map(escapeHtml).join('<br>'),
+        [
+          m.title,
+          m.kind ? t(`mission.${m.kind}`, {}, m.kind) : '',
+          m.text && m.text !== m.title ? m.text : '',
+          m.ends != null && missionClock != null ? t('missionEnds', { time: timeLeftText(m.ends - missionClock) }) : '',
+          m.by ? t('missionBy', { by: m.by }) : '',
+        ]
+          .filter(Boolean)
+          .map(escapeHtml)
+          .join('<br>'),
       )
       .addTo(groups.missions)
   })
@@ -909,7 +922,13 @@ onMounted(() => {
   map.on('mousemove', (e: L.LeafletMouseEvent) => emit('cursor', [e.latlng.lat, e.latlng.lng]))
   map.on('mouseout', () => emit('cursor', null))
   map.on('click', (e: L.LeafletMouseEvent) => {
-    if (props.tool) emit('mapClick', [e.latlng.lat, e.latlng.lng])
+    // with no tool on, the workspace only closes the menu of a point
+    emit('mapClick', [e.latlng.lat, e.latlng.lng])
+  })
+  map.on('contextmenu', (e: L.LeafletMouseEvent) => {
+    if (props.tool) return
+    e.originalEvent?.preventDefault()
+    emit('mapMenu', [e.latlng.lat, e.latlng.lng], { x: e.containerPoint.x, y: e.containerPoint.y })
   })
   tools = L.layerGroup().addTo(map)
   level.value = labelLevel(map.getZoom())

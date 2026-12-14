@@ -5,6 +5,8 @@
 // button of the bar switches between them in the same tab.
 // The tools (ruler, markpoints, settings) and their settings live here; the map only draws them.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import axios from 'axios'
+import ActionMenu from './ActionMenu.vue'
 import CampaignMap from './CampaignMap.vue'
 import FreshnessWidget from './FreshnessWidget.vue'
 import LanguageSelect from './LanguageSelect.vue'
@@ -14,12 +16,15 @@ import RulerReadout from './RulerReadout.vue'
 import PilotsPanel from './panels/PilotsPanel.vue'
 import ObjectivesPanel from './panels/ObjectivesPanel.vue'
 import MissionsPanel from './panels/MissionsPanel.vue'
+import CampaignShopPanel from './panels/CampaignShopPanel.vue'
 import EjectedPanel from './panels/EjectedPanel.vue'
 import SupplyPanel from './panels/SupplyPanel.vue'
 import MarkpointsPanel from './panels/MarkpointsPanel.vue'
 import TablesPanel from './panels/TablesPanel.vue'
 import WeatherPanel from './panels/WeatherPanel.vue'
+import { runCampaignAction, type CampaignAction } from '@/api/campaign'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
+import { useConfirm } from '@/composables/useConfirm'
 import { useSharedLiveRadio } from '@/composables/useSharedLiveRadio'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
@@ -36,6 +41,7 @@ import {
   type ToolSettings,
 } from '@/utils/campaignPrefs'
 import { formatCoordinates } from '@/utils/mapTools'
+import { actionErrorNotice, actionNotice, actionRole, markerCommands, type MarkerCommand } from '@/utils/campaignActions'
 import type { CampaignData, CampaignSitac, LatLon } from '@/types/campaign'
 
 const props = defineProps<{
@@ -130,6 +136,8 @@ function setMarkpoints(list: Markpoint[]) {
 }
 
 function onMapClick(pos: LatLon) {
+  // a click elsewhere on the map closes the menu of a point
+  menu.value = null
   if (tool.value === 'ruler') rulerPoints.value = [...rulerPoints.value, pos]
   else if (tool.value === 'markpoint') {
     setMarkpoints([...markpoints.value, { lat: pos[0], lon: pos[1], label: t('markpointDefault', { n: markpoints.value.length + 1 }) }])
@@ -144,10 +152,57 @@ function onMarkpointClick(index: number) {
   open.value = 'markpoints'
 }
 
+// --- a website user's actions in the mission (VMCT FEAT-CAMPAIGN-SITAC-GAME-MASTER): the marker commands of a right
+// click on the map and the campaign menu's orders, for the user's campaign role; the mission checks each as in game
+const { confirm } = useConfirm()
+const commands = computed(() => markerCommands(actionRole(auth.user?.roles)))
+const MENU_WIDTH = 288 // the menu's `w-72`
+const MENU_HEIGHT = 420 // about the game master's menu, the tallest
+const menu = ref<{ pos: LatLon; at: { x: number; y: number } } | null>(null)
+const acting = ref(false)
+function onMapMenu(pos: LatLon, at: { x: number; y: number }) {
+  if (commands.value.length === 0) return
+  // the menu stays inside the map's column
+  const box = mapArea.value?.getBoundingClientRect()
+  const x = box ? Math.max(4, Math.min(at.x, box.width - MENU_WIDTH - 4)) : at.x
+  const y = box ? Math.max(4, Math.min(at.y, box.height - MENU_HEIGHT - 4)) : at.y
+  menu.value = { pos, at: { x, y } }
+}
+async function act(action: CampaignAction, question: string | null): Promise<void> {
+  if (acting.value) return
+  if (question && !(await confirm(question))) return
+  acting.value = true
+  try {
+    const notice = actionNotice(await runCampaignAction(props.data.key, action), t)
+    if (notice.ok) {
+      toast.success(notice.text)
+      // the map shows what changed (credits, a task) at the next read
+      emit('refresh')
+    } else toast.warning(notice.text)
+  } catch (e) {
+    const reason = axios.isAxiosError(e) ? e.response?.data?.detail?.reason : undefined
+    toast.warning(actionErrorNotice(typeof reason === 'string' ? reason : undefined, t))
+  } finally {
+    acting.value = false
+  }
+}
+async function onMenuRun(text: string, command: MarkerCommand | null) {
+  const at = menu.value?.pos
+  if (!at) return
+  menu.value = null
+  const question = command?.confirm ? t('action.confirm', { label: t(`action.${command.id}`) }) : null
+  await act({ kind: 'marker', lat: at[0], lon: at[1], text }, question)
+}
+// every order of the campaign menu costs credits: confirmed first
+async function onShopOrder(action: CampaignAction, label: string, price: number | undefined) {
+  await act(action, price == null ? t('action.confirm', { label }) : t('action.confirmBuy', { label, price }))
+}
+
 // Escape leaves the tool (the ruler keeps its measure until it is cleared or the tool taken again)
 function onKey(event: KeyboardEvent) {
   if (event.key !== 'Escape') return
-  if (tool.value) tool.value = null
+  if (menu.value) menu.value = null
+  else if (tool.value) tool.value = null
   else settingsOpen.value = false
 }
 onMounted(() => window.addEventListener('keydown', onKey))
@@ -310,6 +365,7 @@ const sides = computed(() =>
           :saved-at="data.age_seconds == null ? null : fetchedAt - data.age_seconds * 1000"
           @cursor="cursor = $event"
           @map-click="onMapClick"
+          @map-menu="onMapMenu"
           @markpoint-click="onMarkpointClick"
           :radio-ready="radioReady"
           @radio-target="onRadioTarget"
@@ -327,6 +383,18 @@ const sides = computed(() =>
           >{{ t(tool === 'ruler' ? 'rulerHint' : 'markpointHint') }}</span>
           <slot name="banners" />
         </div>
+
+        <!-- the commands at a point of the map (right click, long press) -->
+        <ActionMenu
+          v-if="menu"
+          :commands="commands"
+          :pos="menu.pos"
+          :at="menu.at"
+          :coord-format="settings.coordFormat"
+          :busy="acting"
+          @run="onMenuRun"
+          @close="menu = null"
+        />
 
         <!-- the ruler's measure -->
         <RulerReadout
@@ -371,7 +439,8 @@ const sides = computed(() =>
             </div>
             <div class="min-h-0 flex-1 overflow-y-auto px-4 py-3">
               <ObjectivesPanel v-if="shown === 'objectives'" :model="model" @focus="focus" />
-              <MissionsPanel v-else-if="shown === 'missions'" :sitac="sitac" :model="model" @focus="focus" />
+              <MissionsPanel v-else-if="shown === 'missions'" :sitac="sitac" :model="model" :clock="clock" @focus="focus" />
+              <CampaignShopPanel v-else-if="shown === 'campaign'" :sitac="sitac" :busy="acting" @order="onShopOrder" />
               <PilotsPanel v-else-if="shown === 'pilots'" :sitac="sitac" :model="model" @focus="focus" />
               <EjectedPanel v-else-if="shown === 'ejected'" :model="model" :coord-format="settings.coordFormat" @focus="focus" />
               <SupplyPanel v-else-if="shown === 'supply'" :model="model" />

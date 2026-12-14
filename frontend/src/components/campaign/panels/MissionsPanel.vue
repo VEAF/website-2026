@@ -3,13 +3,20 @@
 import { computed } from 'vue'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import { MISSION_ICONS, missionsOnMap, type MapModel } from '@/utils/campaign'
+import { missionNow, timeLeftText, type MissionClock } from '@/utils/campaignTimers'
 import type { CampaignSitac } from '@/types/campaign'
 
-const props = defineProps<{ sitac: CampaignSitac; model: MapModel }>()
+// `clock`: the mission's clock, for the time left of a game master's defence task (FEAT-CAMPAIGN-SITAC-GAME-MASTER)
+const props = defineProps<{ sitac: CampaignSitac; model: MapModel; clock?: MissionClock }>()
 const emit = defineEmits<{ focus: [pos: [number, number]] }>()
 const { t } = useCampaignMessages()
 
 const missions = computed(() => missionsOnMap(props.sitac, props.model))
+// read when the panel draws (a refresh of the block draws it again)
+function timeLeft(ends: number): string | null {
+  const now = missionNow(props.sitac.updated, props.clock ?? {}, Date.now())
+  return now == null ? null : timeLeftText(ends - now)
+}
 </script>
 
 <template>
@@ -31,7 +38,14 @@ const missions = computed(() => missionsOnMap(props.sitac, props.model))
             <span class="mt-0.5 flex flex-wrap gap-x-3 text-xs text-gray-500">
               <span v-if="m.kind">{{ t(`mission.${m.kind}`, {}, m.kind) }}</span>
               <span v-if="m.zone"><i class="fa-solid fa-location-dot mr-1"></i>{{ m.zone }}</span>
+              <span v-if="m.ends != null && timeLeft(m.ends)" data-testid="mission-ends"
+                ><i class="fa-solid fa-hourglass-half mr-1"></i>{{ t('missionEnds', { time: timeLeft(m.ends) ?? '' }) }}</span
+              >
+              <span v-if="m.by">{{ t('missionBy', { by: m.by }) }}</span>
             </span>
+            <span v-if="m.text && m.text !== m.title" class="mt-1 block text-sm text-gray-700" data-testid="mission-text">{{
+              m.text
+            }}</span>
           </span>
           <span
             v-if="m.reward"
