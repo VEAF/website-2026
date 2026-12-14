@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import L from 'leaflet'
 import CampaignMap from '@/components/campaign/CampaignMap.vue'
 import type { CampaignSitac } from '@/types/campaign'
-import { PREFS_KEY, readPrefs } from '@/utils/campaignPrefs'
+import { PREFS_KEY, readPrefs, writePrefs } from '@/utils/campaignPrefs'
+import { clearAirfieldCache } from '@/utils/airfields'
+import { BATUMI } from '@/utils/fixtures/airfields'
 
 // Node's own (empty) `localStorage` global shadows the DOM one here: a plain in-memory one instead
 const store = new Map<string, string>()
@@ -14,6 +16,8 @@ vi.stubGlobal('localStorage', {
   removeItem: (k: string) => void store.delete(k),
   clear: () => store.clear(),
 })
+// no airfield file unless a test gives one: the map asks for its theatre's (VMCT FEAT-SITAC-AIRFIELD-DIAGRAMS)
+vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }))
 
 const SITAC = { zones: [{ name: 'Minakh', lat: 36.5, lon: 36.9 }] }
 describe('CampaignMap size', () => {
@@ -925,5 +929,82 @@ describe('CampaignMap terrain elevation (VMCT FEAT-CAMPAIGN-SITAC-ELEVATION)', (
     expect(wrapper.text()).toContain('Minakh')
     expect(height(wrapper)).toContain('1260 ft (384 m)')
     wrapper.unmount()
+  })
+})
+
+// VMCT FEAT-SITAC-AIRFIELD-DIAGRAMS: the theatre's airfield file, drawn in a layer of its own, off by default
+describe('CampaignMap airfield diagrams', () => {
+  const FILE = { theatre: 'Caucasus', airfields: [BATUMI] }
+  const BATUMI_ZONE = { theatre: 'Caucasus', zones: [{ name: 'Batumi', kind: 'airfield', lat: 41.61, lon: 41.6 }] }
+  const row = (w: ReturnType<typeof mount>, label: string) =>
+    w.findAll('.leaflet-control-layers-overlays label').find((l) => l.text() === label)?.find('input')
+  const mountWith = async (sitac: object, file: object | null = FILE) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(file ? { ok: true, json: () => Promise.resolve(file) } : { ok: false }),
+    )
+    const wrapper = mount(CampaignMap, { props: { sitac }, attachTo: document.body })
+    await flushPromises()
+    return wrapper
+  }
+
+  beforeEach(() => {
+    store.clear()
+    clearAirfieldCache()
+  })
+
+  it('offers an « Aérodromes » layer, switched off, for a theatre with a file', async () => {
+    const wrapper = await mountWith(BATUMI_ZONE)
+    const box = row(wrapper, 'Aérodromes')
+    expect(box).toBeDefined()
+    expect((box!.element as HTMLInputElement).checked).toBe(false)
+    expect(fetch).toHaveBeenCalledWith('/airfields/airfields-Caucasus.json')
+    wrapper.unmount()
+  })
+
+  it('offers no such layer when the site has no file for the theatre', async () => {
+    const wrapper = await mountWith(BATUMI_ZONE, null)
+    expect(row(wrapper, 'Aérodromes')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('remembers the layer switched on, and opens with it on', async () => {
+    const first = await mountWith(BATUMI_ZONE)
+    await row(first, 'Aérodromes')!.trigger('click')
+    expect(readPrefs().airfields).toBe(true)
+    first.unmount()
+
+    const second = await mountWith(BATUMI_ZONE)
+    expect((row(second, 'Aérodromes')!.element as HTMLInputElement).checked).toBe(true)
+    second.unmount()
+  })
+
+  it("adds the airfield's runways, frequencies, TACAN and ILS to the popup of the zone standing on it", async () => {
+    const wrapper = await mountWith(BATUMI_ZONE)
+    wrapper.find('.leaflet-marker-icon.campaign-icon').element.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await wrapper.vm.$nextTick()
+    const text = wrapper.element.querySelector('.leaflet-popup-content')?.innerHTML ?? ''
+    expect(text).toContain('Piste 13/31 : 7874 ft (2400 m) × 60 m')
+    expect(text).toContain('TACAN : 16X')
+    expect(text).toContain('ILS 13 : 110.30 MHz, ILU, axe 131° vrai')
+    wrapper.unmount()
+  })
+
+  it("gives back the airfield's own label when the zones layer is hidden", async () => {
+    // happy-dom lays nothing out: give the map a size, or its view is a single point
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800)
+    const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600)
+    writePrefs({ airfields: true })
+    const wrapper = await mountWith(BATUMI_ZONE)
+    ;(wrapper.vm as unknown as { focus: (pos: [number, number], minZoom: number) => void }).focus([BATUMI.lat, BATUMI.lon], 12)
+    const labels = () => wrapper.element.querySelectorAll('.campaign-airfield-label').length
+    expect(labels()).toBe(0)
+    await row(wrapper, 'Zones')!.trigger('click')
+    expect(labels()).toBe(1)
+    await row(wrapper, 'Zones')!.trigger('click')
+    expect(labels()).toBe(0)
+    wrapper.unmount()
+    width.mockRestore()
+    height.mockRestore()
   })
 })
