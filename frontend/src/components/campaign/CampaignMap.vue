@@ -41,6 +41,9 @@ import { airfieldWeatherLines } from '@/utils/campaignWeather'
 import { useCampaignScope } from '@/composables/useCampaignScope'
 import { filterVerdict, formatHeading, formatSpeed, threatCircles } from '@/utils/campaignScope'
 import CampaignScopeLayer from './CampaignScopeLayer.vue'
+import CampaignZonesTool from './CampaignZonesTool.vue'
+import { useCampaignControl } from '@/composables/useCampaignControl'
+import { callsignOf } from '@/utils/campaignControl'
 import { hasTimers, missionNow, timeLeftText, zoneTimerLines, type MissionClock } from '@/utils/campaignTimers'
 
 // `fullscreen`: the map fills its parent (the workspace) instead of a fixed height. The tools: `tool` turns a click on the map into a
@@ -98,6 +101,9 @@ let map: L.Map | null = null
 // the same map for the radar's layer, once it exists
 const leaflet = shallowRef<L.Map | null>(null)
 const scope = useCampaignScope()
+// part C: the contact cards name the pilots by their callsign, and the controllers' zones (VMCT
+// FEAT-CAMPAIGN-SITAC-CONTROLLER 19, 21)
+const campaignControl = useCampaignControl()
 let control: L.Control.Layers | null = null
 // The layer control, whose boxes tell the password managers to keep away (`data-1p-ignore`), as every field of the
 // workspace does: Leaflet builds them again at each draw, every second in real time
@@ -171,6 +177,7 @@ const LAYERS = [
   'ejected',
   'missions',
   'bullseye',
+  'controlZones',
 ]
 
 // The unit or zone whose coordinates the panel shows (click on its marker); DCS's own lat, lon and mgrs
@@ -810,9 +817,16 @@ function drawLayers() {
   })
 
   playerMarkers.clear()
+  const cards = campaignControl.cards.value
   if (!scopeOn) model.players.forEach((p) => {
-    const marker = L.marker(p.pos, { icon: icon('fa-plane', p.color, p.name, p.unit, false, true) })
-      .bindTooltip([escapeHtml(p.name), escapeHtml(p.unit), escapeHtml(feet(p.altitude))].filter(Boolean).join('<br>'))
+    // the callsign of the pilot's contact card in place of his name, his name smaller and in the tooltip
+    const callsign = callsignOf(cards, p.name, p.spawnedAt)
+    const marker = L.marker(p.pos, { icon: icon('fa-plane', p.color, callsign ?? p.name, callsign ? p.name : p.unit, false, true) })
+      .bindTooltip(
+        [callsign ? `<b>${escapeHtml(callsign)}</b>` : '', escapeHtml(p.name), escapeHtml(p.unit), escapeHtml(feet(p.altitude))]
+          .filter(Boolean)
+          .join('<br>'),
+      )
       .on('click', () =>
         select(
           p.name,
@@ -832,11 +846,14 @@ function drawLayers() {
   })
   applySpeaking()
 
-  // an ejected pilot on the ground: the terrain under him, when the block carries it (VMCT FEAT-CAMPAIGN-SITAC-ELEVATION)
-  model.ejected.forEach((p) =>
-    L.marker(p.pos, { icon: icon('fa-parachute-box', '#f59e0b', p.name) })
+  // an ejected pilot on the ground: the terrain under him, when the block carries it (VMCT FEAT-CAMPAIGN-SITAC-ELEVATION);
+  // he keeps his pilot's callsign
+  model.ejected.forEach((p) => {
+    const callsign = callsignOf(cards, p.name, undefined)
+    L.marker(p.pos, { icon: icon('fa-parachute-box', '#f59e0b', callsign ?? p.name) })
       .bindTooltip(
         [
+          callsign ? `<b>${escapeHtml(callsign)}</b>` : '',
           escapeHtml(p.name),
           escapeHtml(t('ejected', { alt: Math.round(p.altitude ?? 0) })),
           typeof p.elevation === 'number' ? escapeHtml(t('heightLine.elevation', { h: formatHeight(p.elevation) })) : '',
@@ -847,8 +864,29 @@ function drawLayers() {
       .on('click', () =>
         select(p.name, t('ejectedPilot'), p.pos[0], p.pos[1], undefined, null, [], { kind: 'elevation', meters: p.elevation }),
       )
-      .addTo(groups.ejected),
-  )
+      .addTo(groups.ejected)
+  })
+
+  // the controllers' zones: a circle or a polygon and its name; a click selects it for the zones tool
+  for (const z of campaignControl.zones.value) {
+    const style = { color: '#a855f7', weight: 2, dashArray: '8, 4', fillOpacity: 0.06 }
+    const geometry = z.geometry as { center?: LatLon; radius_m?: number; points?: LatLon[] }
+    const shape =
+      z.shape === 'circle' && geometry.center && geometry.radius_m
+        ? L.circle(geometry.center, { ...style, radius: geometry.radius_m })
+        : geometry.points && geometry.points.length >= 3
+          ? L.polygon(geometry.points, style)
+          : null
+    if (!shape) continue
+    shape
+      .bindTooltip(escapeHtml(z.name), { permanent: true, direction: 'center', className: 'campaign-control-zone-label' })
+      .on('click', (e: L.LeafletMouseEvent) => {
+        if (!campaignControl.binding.value?.controller || campaignControl.zoneTool.value) return
+        L.DomEvent.stopPropagation(e)
+        campaignControl.selectedZone.value = z.id
+      })
+      .addTo(groups.controlZones)
+  }
 
   // missions on their zone: the kind's icon and the reward, offset so the zone's own marker stays readable
   // a game master's task tells its order, who posted it and, for a defence, its time left (FEAT-CAMPAIGN-SITAC-GAME-MASTER)
@@ -1076,6 +1114,7 @@ onMounted(() => {
 })
 
 watch(() => props.sitac, draw)
+watch([campaignControl.cards, campaignControl.zones], draw)
 // the radar switched on or off, or its filters changed: the aircraft, players and ground units drawn again
 watch(() => [scope.on.value, scope.settings.value.filters], draw, { deep: true })
 // the popups write the wind speed in the unit of the distance setting
@@ -1120,6 +1159,7 @@ onBeforeUnmount(() => {
     data-testid="campaign-map-wrapper"
   >
     <div ref="container" class="campaign-map" :data-label-level="level"></div>
+    <CampaignZonesTool v-if="leaflet && campaignControl.binding.value?.controller" :map="leaflet" />
     <CampaignScopeLayer
       v-if="scope.on.value && leaflet"
       :map="leaflet"

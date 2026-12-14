@@ -110,6 +110,10 @@ export interface CampaignPlayer {
   latitude: number
   longitude: number
   altitude?: number
+  // VMCT FEAT-CAMPAIGN-SITAC-CONTROLLER 16: the slot's callsign (« Enfield11 ») and the mission time the pilot spawned
+  // at, which keys his contact card
+  callsign?: string
+  spawnedAt?: number
 }
 
 export interface CampaignEjectedPilot {
@@ -265,6 +269,9 @@ export interface CampaignSitac {
   theatre?: string
   campaign?: string
   updated?: number
+  // when the mission run started (real time, seconds since the epoch, VMCT FEAT-CAMPAIGN-SITAC-CONTROLLER 16): a new
+  // value is a mission restart, which leaves the contact cards of the run before
+  started?: number
   player_side?: string // the side the players fly, `blue` or `red` (blue when absent)
   zones?: CampaignZone[]
   weather?: CampaignMissionWeather // the mission's weather, the ATIS at sea level (VMCT): the weather panel's one source
@@ -315,6 +322,8 @@ export interface CampaignLive {
     speed?: number
     fuel?: number
     weapons?: { name: string; count: number; kind: string }[]
+    // the pilot's SRS transponder (VMCT FEAT-CAMPAIGN-SITAC-CONTROLLER 17): codes as strings (« 4201 »), null when off
+    iff?: CampaignTransponder
   })[]
   players_age_seconds: number | null
   // the enemy AI aircraft in flight (same shape as a `units` entry of `kind = 'aircraft'`), served with the players
@@ -324,6 +333,14 @@ export interface CampaignLive {
   units_pass: number | null
   // counts the captures the mission pushed since the bot started: the page reads the SITAC again when it moves
   refresh: { seq: number; age_seconds: number | null; captures: { zone?: string; side?: string }[] }
+}
+
+export interface CampaignTransponder {
+  mode1?: string | null
+  mode2?: string | null
+  mode3?: string | null
+  mode4?: boolean
+  ident?: boolean
 }
 
 export interface DiscordRoleMapping {
