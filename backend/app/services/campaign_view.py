@@ -54,17 +54,35 @@ def live_view_for(user: User | None) -> str | None:
     return None
 
 
+def action_role(user: User | None) -> str | None:
+    """The role the bot acts for in a running mission (VMCT FEAT-CAMPAIGN-SITAC-GAME-MASTER): its highest campaign role.
+
+    Game master -> `game_master`, controller -> `controller`, advanced pilot -> `advanced`; anyone else acts on
+    nothing (None). The bot maps the role to a VEAF security level and the mission checks that level as in game.
+    """
+    if user is None:
+        return None
+    if user.has_role(ROLE_CAMPAIGN_GAMEMASTER):
+        return "game_master"
+    if user.has_role(ROLE_CAMPAIGN_CONTROLLER):
+        return "controller"
+    if user.has_role(ROLE_CAMPAIGN_ADVANCED):
+        return "advanced"
+    return None
+
+
 def restrict_sitac(sitac: dict, view: str) -> dict:
     """A copy of the block holding only what *view* allows (the input, which may be cached, is not changed).
 
-    `full` keeps everything; `advanced` keeps `units`, `losses` and the players' `supply`; anything else (the public
-    view, or an unknown name) drops `units`, `losses` and `supply` altogether; below `full`, `sides` keeps only the players' side,
-    without its `priority_base`, and a zone loses `wake_reason` (why the dormancy keeps it awake: the game master's information), its `bans`,
+    `full` keeps everything; `advanced` keeps `units`, `losses`, the players' `supply` and the campaign menu `shop`;
+    anything else (the public view, or an unknown name) drops `units`, `losses`, `supply` and `shop` altogether;
+    below `full`, `sides` keeps only the players' side, without its `priority_base`, and a zone loses `wake_reason` (why the dormancy keeps it awake: the game master's information), its `bans`,
     and the `assaults` of the other side.
     """
     if view == "full":
         return sitac
-    advanced_only = ("units", "losses", "supply")
+    # the players' campaign menu (`shop`) is offered from the advanced pilot up, like what it acts on
+    advanced_only = ("units", "losses", "supply", "shop")
     own = player_side(sitac)
     out = {k: v for k, v in sitac.items() if k not in advanced_only or view == "advanced"}
     for key in SIDE_KEYED:

@@ -24,6 +24,7 @@ import {
   lossGlyph,
   freshnessLevel,
   labelLevel,
+  missionAuthor,
   missionsOnMap,
   zoneIntelLines,
 } from '@/utils/campaign'
@@ -713,6 +714,28 @@ describe('missionsOnMap', () => {
   it('reads a missing or malformed list as none', () => {
     expect(missionsOnMap({ missions: {} as never }, { zones: [] })).toEqual([])
     expect(missionsOnMap(null, { zones: [] })).toEqual([])
+  })
+
+  it("places a game master's free task on its target, and keeps a defend task's text and end time", () => {
+    const zones = [{ name: 'Kutaisi', lat: 42.2, lon: 42.5 }]
+    const sitac: CampaignSitac = {
+      missions: [
+        { id: 1, kind: 'free', title: 'Escort the convoy', text: 'Escort the convoy', reward: 200, target: [42.0, 42.1], by: 'Zip' },
+        { id: 2, kind: 'defend', title: 'Defend Kutaisi', zone: 'Kutaisi', reward: 300, ends: 5400 },
+        { id: 3, kind: 'free', title: 'Recon', target: ['x', 1] as never },
+      ],
+    }
+    const missions = missionsOnMap(sitac, { zones })
+    expect(missions[0]).toMatchObject({ kind: 'free', text: 'Escort the convoy', pos: [42.0, 42.1] })
+    expect(missions[1]).toMatchObject({ kind: 'defend', ends: 5400, pos: [42.2, 42.5] })
+    expect(missions[2].pos).toBeNull()
+  })
+
+  it('says a task the game master posted is his', () => {
+    const t = (key: string, params?: Record<string, string>) => (params?.by ? `${key}:${params.by}` : key)
+    expect(missionAuthor('gm', t)).toBe('missionByGm')
+    expect(missionAuthor('Zip', t)).toBe('missionBy:Zip')
+    expect(missionAuthor(undefined, t)).toBe('')
   })
 })
 

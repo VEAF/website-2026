@@ -3,12 +3,14 @@
 import type { CampaignSitac, CampaignView } from '@/types/campaign'
 
 // `weather`: the mission's weather of the campaign's server, for every view (the weather is no secret)
-export const PANELS = ['objectives', 'missions', 'pilots', 'ejected', 'supply', 'markpoints', 'weather', 'tables'] as const
+// `campaign`: the players' campaign menu (`shop`), advanced pilot and above (VMCT FEAT-CAMPAIGN-SITAC-GAME-MASTER)
+export const PANELS = ['objectives', 'missions', 'campaign', 'pilots', 'ejected', 'supply', 'markpoints', 'weather', 'tables'] as const
 export type PanelId = (typeof PANELS)[number]
 
 export const PANEL_ICONS: Record<PanelId, string> = {
   objectives: 'fa-flag',
   missions: 'fa-bullseye',
+  campaign: 'fa-store',
   pilots: 'fa-trophy',
   ejected: 'fa-parachute-box',
   supply: 'fa-truck-ramp-box',
@@ -26,7 +28,10 @@ export function panelsFor(view: CampaignView | string | null | undefined, sitac:
   const supply = sitac?.supply
   const hasSupply =
     view !== 'public' && !!supply && typeof supply === 'object' && !Array.isArray(supply) && Object.keys(supply).length > 0
-  return PANELS.filter((p) => p !== 'supply' || hasSupply)
+  // the campaign menu needs its `shop`, which the backend drops from the public view
+  const shop = sitac?.shop
+  const hasShop = view !== 'public' && !!shop && typeof shop === 'object' && !Array.isArray(shop)
+  return PANELS.filter((p) => (p !== 'supply' || hasSupply) && (p !== 'campaign' || hasShop))
 }
 
 // The kill columns of `playerStats`, in the order the old SITAC showed them; any other numeric key the bot

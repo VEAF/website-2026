@@ -126,6 +126,44 @@ export interface CampaignMission {
   zone?: string
   reward?: number
   description?: string // progress of an air superiority task, `kills/needed`
+  // a task the game master posted (VMCT FEAT-CAMPAIGN-SITAC-GAME-MASTER): its number, who posted it, its text (a
+  // `free` task's order), the place of a `free` task's target, and the mission time a `defend` task ends at
+  id?: number
+  by?: string
+  text?: string
+  target?: LatLon
+  ends?: number
+}
+
+// The players' campaign menu (VMCT `veafCampaignEconomy.sitacShop`), advanced pilot and above: the shop's items with
+// their price and the places they go, the zone upgrades, and the assault orders blue may give
+export interface CampaignShopTarget {
+  name: string
+  title?: string
+}
+
+export interface CampaignShopItem {
+  id: string
+  title?: string
+  price?: number
+  targets?: CampaignShopTarget[]
+}
+
+export interface CampaignShop {
+  items?: CampaignShopItem[]
+  upgrades?: { id: string; title?: string; price?: number }[]
+  upgrade_zones?: CampaignShopTarget[]
+  assaults?: { price?: number; orders?: { from: string; to: string }[] }
+}
+
+// The answer of a website user's action in the mission (POST .../action): `ok`, else why not (`reason`) and the
+// message the mission told the side
+export interface CampaignActionResult {
+  key: string
+  id: string
+  ok: boolean
+  reason?: string | null
+  message?: string | null
 }
 
 export interface CampaignSupport {
@@ -238,6 +276,7 @@ export interface CampaignSitac {
   playerStats?: Record<string, Record<string, number>>
   ejectedPilots?: CampaignEjectedPilot[]
   missions?: CampaignMission[]
+  shop?: CampaignShop
   support?: CampaignSupport[]
   bullseye?: Record<string, CampaignBullseye>
 }

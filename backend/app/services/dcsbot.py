@@ -340,15 +340,27 @@ async def _campaign_get(path: str, params: dict[str, str] | None = None) -> dict
     return await _campaign_request("GET", path, params)
 
 
-async def _campaign_request(method: str, path: str, params: dict[str, str] | None = None) -> dict | list:
+async def _campaign_request(
+    method: str,
+    path: str,
+    params: dict[str, str] | None = None,
+    body: dict | None = None,
+    keep: tuple[int, ...] = (),
+    timeout: float | None = None,
+) -> dict | list:
     """One call to /serverapi/campaign/<path>; any answer but a 200 (or the 202 of an accepted restore) raises CampaignBotError.
 
-    404 and 409 (the server is not running) keep the bot's status and reason; any other refusal becomes 503.
+    404 and 409 (the server is not running) keep the bot's status and reason, and so do the statuses in *keep*; any
+    other refusal becomes 503. *body*, when given, goes as JSON; *timeout* replaces the client's own.
     """
     try:
         async with _client() as client:
             resp = await client.request(
-                method, f"{settings.API_DCSSERVERBOT_URL}/serverapi/campaign/{path}", params=params
+                method,
+                f"{settings.API_DCSSERVERBOT_URL}/serverapi/campaign/{path}",
+                params=params,
+                json=body,
+                timeout=timeout or TIMEOUT,
             )
     except httpx.HTTPError as exc:
         logger.warning("DCSServerBot /campaign/%s unreachable: %r", path, exc)
@@ -359,6 +371,8 @@ async def _campaign_request(method: str, path: str, params: dict[str, str] | Non
         raise CampaignBotError(409, _bot_reason(resp, "server_not_running"))
     if resp.status_code == 503:
         raise CampaignBotError(503, _bot_reason(resp, "bot_error"))
+    if resp.status_code in keep:
+        raise CampaignBotError(resp.status_code, _bot_reason(resp, "bot_error"))
     if resp.status_code not in (200, 202):
         logger.warning("DCSServerBot /campaign/%s answered HTTP %s", path, resp.status_code)
         raise CampaignBotError(503, "bot_error")
@@ -409,6 +423,36 @@ async def restore_campaign_copy(key: str, copy: str, *, role: str, by: str, warn
         "delay": str(delay),
     }
     data = await _campaign_request("POST", "history/restore", params)
+    if not isinstance(data, dict):
+        raise CampaignBotError(503, "bot_error")
+    return data
+
+
+# --- Campaign map, a website user's action (/serverapi/campaign/action) ---
+#
+# VMCT FEAT-CAMPAIGN-SITAC-GAME-MASTER: a VEAF marker command at a map point, or an action of the players' campaign
+# menu. The site says who acts and for which campaign role; the bot bounds the rate and waits for the mission, which
+# checks the role's level as in game. Nothing is cached.
+
+#: The fields of an action the site hands to the bot; the bot keeps its own whitelist too
+#: Seconds the site waits for an action's answer: longer than the bot waits for the mission (10 s), so that an action
+#: the mission ran late is told as done, or as the bot's `no_answer`, never as a site timeout the user would retry
+ACTION_TIMEOUT = 20.0
+
+ACTION_FIELDS = ("kind", "lat", "lon", "text", "action", "item", "target", "upgrade", "zone", "from", "to")
+
+
+async def run_campaign_action(key: str, user: str, role: str, action: dict) -> dict:
+    """Hand one action to the campaign's mission and return its answer (`ok`, `reason`, `message`).
+
+    Raises CampaignBotError: the bot's 403, 404, 409, 422, 429 (`rate_limited`) and 504 (`no_answer`) keep their status
+    and reason; anything else becomes 503.
+    """
+    body = {k: v for k, v in action.items() if k in ACTION_FIELDS and v is not None}
+    params = {"key": key, "user": user, "role": role}
+    data = await _campaign_request(
+        "POST", "action", params, body=body, keep=(403, 422, 429, 504), timeout=ACTION_TIMEOUT
+    )
     if not isinstance(data, dict):
         raise CampaignBotError(503, "bot_error")
     return data

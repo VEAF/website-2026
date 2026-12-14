@@ -1,5 +1,11 @@
 import apiClient from './client'
-import type { CampaignData, CampaignListItem, CampaignLive, DiscordRoleMapping } from '@/types/campaign'
+import type {
+  CampaignActionResult,
+  CampaignData,
+  CampaignListItem,
+  CampaignLive,
+  DiscordRoleMapping,
+} from '@/types/campaign'
 
 export async function getCampaigns(): Promise<CampaignListItem[]> {
   const { data } = await apiClient.get<{ campaigns: CampaignListItem[] }>('/dcsbot/campaigns')
@@ -21,6 +27,20 @@ export async function openCampaignLease(key: string): Promise<void> {
 
 export async function getCampaignLive(key: string): Promise<CampaignLive> {
   const { data } = await apiClient.get<CampaignLive>(`/dcsbot/campaigns/${encodeURIComponent(key)}/live`)
+  return data
+}
+
+// --- A website user's action in the mission (advanced pilot, controller, game master) ---
+
+/** A marker command at a map point, or an action of the players' campaign menu; the backend picks the role. */
+export type CampaignAction =
+  | { kind: 'marker'; lat: number; lon: number; text: string }
+  | { kind: 'campaign'; action: 'buy'; item: string; target?: string }
+  | { kind: 'campaign'; action: 'upgrade'; upgrade: string; zone: string }
+  | { kind: 'campaign'; action: 'assault'; from: string; to: string }
+
+export async function runCampaignAction(key: string, action: CampaignAction): Promise<CampaignActionResult> {
+  const { data } = await apiClient.post<CampaignActionResult>(`/dcsbot/campaigns/${encodeURIComponent(key)}/action`, action)
   return data
 }
 

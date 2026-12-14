@@ -156,6 +156,8 @@ export const MISSION_ICONS: Record<string, string> = {
   intercept: 'fa-jet-fighter',
   resupply: 'fa-truck-ramp-box',
   air: 'fa-jet-fighter-up',
+  defend: 'fa-shield-halved',
+  free: 'fa-scroll',
 }
 
 export interface MapMission {
@@ -164,7 +166,16 @@ export interface MapMission {
   zone?: string
   reward?: number
   description?: string
-  pos: LatLon | null // the zone's centre; null for a mission with no zone (air superiority) or an unknown one
+  text?: string // a game master's task: its text (a `free` task's order)
+  by?: string // a game master's task: who posted it
+  ends?: number // a `defend` task: the mission time it ends at
+  pos: LatLon | null // its target (a `free` task), else its zone's centre; null for a mission with neither (air superiority)
+}
+
+/** Who posted a task, in words: VMCT writes `gm` for the game master's (FEAT-CAMPAIGN-SITAC-GAME-MASTER). */
+export function missionAuthor(by: string | undefined, t: (key: string, params?: Record<string, string>) => string): string {
+  if (!by) return ''
+  return by === 'gm' ? t('missionByGm') : t('missionBy', { by })
 }
 
 /** The `missions` of the block, each placed on its `zone` when the map knows that zone. */
@@ -180,7 +191,10 @@ export function missionsOnMap(sitac: CampaignSitac | null | undefined, model: Pi
         zone: m.zone,
         reward: m.reward,
         description: m.description || undefined,
-        pos: zone ? ([zone.lat, zone.lon] as LatLon) : null,
+        text: typeof m.text === 'string' && m.text ? m.text : undefined,
+        by: typeof m.by === 'string' && m.by ? m.by : undefined,
+        ends: typeof m.ends === 'number' && Number.isFinite(m.ends) ? m.ends : undefined,
+        pos: isLatLon(m.target) ? m.target : zone ? ([zone.lat, zone.lon] as LatLon) : null,
       }
     })
 }
@@ -239,6 +253,11 @@ function toPoints(value: unknown): LatLon[] {
     const point = toPoint(v)
     return point ? [point] : []
   })
+}
+
+// A `[lat, lon]` pair, two finite numbers
+function isLatLon(value: unknown): value is LatLon {
+  return Array.isArray(value) && value.length === 2 && value.every((v) => typeof v === 'number' && Number.isFinite(v))
 }
 
 // A Lua table that is empty or a list may come as `[]` or `{}`: only an array is a list
