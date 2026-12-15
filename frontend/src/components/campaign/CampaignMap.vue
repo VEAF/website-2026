@@ -50,6 +50,7 @@ import { hasTimers, missionNow, timeLeftText, zoneTimerLines, type MissionClock 
 import { airfieldAt, airfieldCardLines, ilsLine, loadAirfields, type Airfield, type AirfieldFile } from '@/utils/airfields'
 import { drawAirfields } from '@/utils/airfieldsLayer'
 import { airspaceAttribution, airspaceCardLines, airspacesAt, loadAirspaces, type AirspaceFile } from '@/utils/airspaces'
+import { loadUnitNames, typeLabel, typeText, unitName, type UnitNameFile } from '@/utils/unitNames'
 import { drawAirspaces } from '@/utils/airspacesLayer'
 
 // `fullscreen`: the map fills its parent (the workspace) instead of a fixed height. The tools: `tool` turns a click on the map into a
@@ -202,6 +203,10 @@ let airspaceFile: AirspaceFile | null = null
 let airspacesInControl = false
 let airspacesCredit: string | null = null
 
+// The NATO names of the air defence types (VMCT FEAT-SITAC-NATO-NAMES), loaded once: a unit, a loss, a weapon's
+// shooter or target is named « SA-11 Gadfly », its DCS type after it, smaller; until the file comes, by its DCS type
+let unitNames: UnitNameFile | null = null
+
 const LAYERS = [
   'territory',
   'front',
@@ -312,6 +317,8 @@ interface Selection {
   // `unavailable` when it could not answer: the coordinates are then the site's own (`siteCoords`)
   height: { kind: 'altitude' | 'elevation'; text: string | null; pending?: boolean } | null
   siteCoords: boolean
+  // what follows the title, smaller: an air defence unit's role, radar and DCS type (FEAT-SITAC-NATO-NAMES)
+  note?: string
 }
 const selected = ref<Selection | null>(null)
 // a zone of the map is asleep: the layer control's legend line says what its dashed border and its moon mean
@@ -329,6 +336,7 @@ function select(
   radio: MapRadioTarget | null = null,
   lines: string[] = [],
   height: { kind: 'altitude' | 'elevation'; meters?: number } | null = null,
+  note = '',
 ) {
   // a click meant for a tool is not a selection
   if (props.tool) return
@@ -344,6 +352,7 @@ function select(
     lines,
     height: height && typeof height.meters === 'number' ? { kind: height.kind, text: formatHeight(height.meters) } : null,
     siteCoords: false,
+    note,
   }
   copiedField.value = null
 }
@@ -415,6 +424,19 @@ async function copy(field: 'coords' | 'mgrs' | 'height') {
   copiedField.value = field
   if (copiedTimer) clearTimeout(copiedTimer)
   copiedTimer = setTimeout(() => (copiedField.value = null), 1500)
+}
+
+/** A unit named in a tooltip: its NATO name, its role, radar and DCS type after it, smaller, then its group. */
+function typeHtml(named: { name: string; note: string }, group: string): string {
+  const note = named.note ? ` <span class="text-xs text-gray-500">${escapeHtml(named.note)}</span>` : ''
+  const name = named.name ? `${escapeHtml(named.name)}${note}` : ''
+  return [name, escapeHtml(group)].filter(Boolean).join(' · ')
+}
+
+/** Who fired: « Zip (F-16C_50) »; an air defence unit by its NATO name, « Buk-1, SA-11 Gadfly (SA-11 Buk LN 9A310M1) ». */
+function shooterOf(shooter: string, type: string | undefined): string {
+  if (!type) return shooter
+  return unitName(type, unitNames) ? `${shooter}, ${typeText(type, unitNames)}` : `${shooter} (${type})`
 }
 
 function escapeHtml(value: unknown): string {
@@ -888,10 +910,11 @@ function drawLayers() {
     const age = lossAgeOf(u, model.updated, sinceSave, nowSeconds)
     if (!frozen && !withinLossWindow(age, lossWindow.value)) return
     const family = u.role ? t(`role.${u.role}`, {}, u.role) : ''
-    const label = [u.type, u.group].filter(Boolean).join(' · ')
+    const named = typeLabel(u.type, unitNames, t)
+    const label = [named.name, u.group].filter(Boolean).join(' · ')
     const by = u.by === 'ai' ? t('lossByAi') : u.by ? t('lossBy', { by: u.by }) : ''
     L.marker(u.pos, { icon: lossIcon(lossGlyph(u.role, u.kind), ''), pane: 'campaignLossesPane' })
-      .bindTooltip([label || u.kind, t('lossDestroyed')].filter(Boolean).map(escapeHtml).join(' — '))
+      .bindTooltip([typeHtml(named, u.group) || escapeHtml(u.kind), escapeHtml(t('lossDestroyed'))].filter(Boolean).join(' — '))
       .on('click', () =>
         select(
           label || u.kind,
@@ -911,6 +934,7 @@ function drawLayers() {
           null,
           [],
           { kind: 'elevation', meters: u.elevation },
+          named.note,
         ),
       )
       .addTo(groups.losses)
@@ -919,10 +943,9 @@ function drawLayers() {
   model.impacts.forEach((i) => {
     const what = i.name || i.type || t(`weapon.${i.category}`, {}, i.category)
     const age = lossAgeOf(i, model.updated, sinceSave, nowSeconds)
-    const shooter = i.shooter ? t('weaponShooter', { by: i.shooterType ? `${i.shooter} (${i.shooterType})` : i.shooter }) : ''
-    const hit = i.target?.type
-      ? t('impactHit', { target: i.target.player ? `${i.target.type} (${i.target.player})` : i.target.type })
-      : ''
+    const shooter = i.shooter ? t('weaponShooter', { by: shooterOf(i.shooter, i.shooterType) }) : ''
+    const target = typeText(i.target?.type, unitNames)
+    const hit = target ? t('impactHit', { target: i.target?.player ? `${target} (${i.target.player})` : target }) : ''
     const kind = i.count > 1 ? t('weaponSalvo', { n: i.count }) : t(`weapon.${i.category}`, {}, i.category)
     L.marker(i.pos, { icon: impactIcon(i.category, sideColor(i.side)), pane: 'campaignImpactsPane' })
       .bindTooltip([what, hit].filter(Boolean).map(escapeHtml).join(' — '))
@@ -952,7 +975,8 @@ function drawLayers() {
       L.polyline(u.route, { color, weight: 3, opacity: 0.7 * opacity, dashArray: '4, 8', interactive: false }).addTo(
         groups.units,
       )
-    const label = [u.type, u.group].filter(Boolean).join(' · ')
+    const named = typeLabel(u.type, unitNames, t)
+    const label = [named.name, u.group].filter(Boolean).join(' · ')
     const glyph = unitGlyph(u.role, u.kind)
     const family = u.role ? t(`role.${u.role}`, {}, u.role) : ''
     // its name, ground speed and heading (FEAT-CAMPAIGN-SITAC-CONTROLLER), each when the view carries it
@@ -962,7 +986,7 @@ function drawLayers() {
       u.heading != null ? t('unitHeading', { h: `${formatHeading(u.heading)}°` }) : '',
     ].filter(Boolean)
     L.marker(u.pos, { icon: icon(glyph.svg ?? glyph.fa ?? 'fa-crosshairs', color), opacity })
-      .bindTooltip([family, label || u.kind].filter(Boolean).map(escapeHtml).join(' — '))
+      .bindTooltip([escapeHtml(family), typeHtml(named, u.group) || escapeHtml(u.kind)].filter(Boolean).join(' — '))
       .on('click', () =>
         select(
           label || u.kind,
@@ -975,6 +999,7 @@ function drawLayers() {
           null,
           lines,
           { kind: 'elevation', meters: u.elevation },
+          named.note,
         ),
       )
       .addTo(groups.units)
@@ -1045,7 +1070,7 @@ function drawLayers() {
       )
     const what = w.name || w.type || t(`weapon.${w.category}`, {}, w.category)
     const kind = w.count > 1 ? t('weaponSalvo', { n: w.count }) : t(`weapon.${w.category}`, {}, w.category)
-    const shooter = w.shooter ? t('weaponShooter', { by: w.shooterType ? `${w.shooter} (${w.shooterType})` : w.shooter }) : ''
+    const shooter = w.shooter ? t('weaponShooter', { by: shooterOf(w.shooter, w.shooterType) }) : ''
     const ft = w.altitude == null ? '' : t('aircraftAltitude', { ft: Math.round((w.altitude * 3.28084) / 100) * 100 })
     const kt = w.speed == null ? '' : t('aircraftSpeed', { kt: Math.round(w.speed * 1.943844) })
     L.marker(w.pos, { icon: weaponIcon(w.category, color, w.heading, w.count) })
@@ -1449,6 +1474,11 @@ onMounted(() => {
     if (readPrefs().airfields === true) map.addLayer(airfieldsGroup)
     draw()
   })
+  loadUnitNames().then((file) => {
+    if (!map || !file) return
+    unitNames = file
+    draw()
+  })
   loadAirspaces(props.sitac.theatre).then((file) => {
     if (!map || !file) return
     airspaceFile = file
@@ -1535,6 +1565,7 @@ onBeforeUnmount(() => {
         <i class="fa-solid fa-xmark"></i>
       </button>
       <div class="font-semibold pr-5">{{ selected.title }}</div>
+      <div v-if="selected.note" class="text-xs text-gray-400" data-testid="panel-note">{{ selected.note }}</div>
       <div v-if="selected.subtitle" class="text-xs text-gray-500 mb-2">{{ selected.subtitle }}</div>
       <div v-for="(line, i) in selected.lines" :key="i" class="text-xs text-gray-700" data-testid="panel-line">{{ line }}</div>
       <button class="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left hover:bg-gray-100" :title="t('copy')" @click="copy('coords')">
