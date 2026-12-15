@@ -3,6 +3,8 @@ import type { CampaignSitac, LatLon } from '@/types/campaign'
 import { bearingDegrees, distanceMeters } from '@/utils/mapTools'
 import {
   ageBraaLines,
+  braaLinesOf,
+  refLabel,
   blockFields,
   blockLines,
   braa,
@@ -333,5 +335,35 @@ describe('threat circles', () => {
       { side: 'red', group: 'SA-6 Gori', pos: [1, 1], radius: 24000 },
       { side: 'blue', group: 'SA-6 Gori', pos: [3, 3], radius: 3000 },
     ])
+  })
+})
+
+describe('braaLinesOf and refLabel (FEAT-SITAC-BRAA-ON-SHEET)', () => {
+  const viper = { kind: 'contact', id: 'v' } as const
+  const mig = { kind: 'contact', id: 'm' } as const
+  const lines = [
+    { id: 1, from: viper, to: mig, lostAt: null },
+    { id: 2, from: { kind: 'bullseye' } as const, to: viper, lostAt: null },
+    { id: 3, from: mig, to: { kind: 'airfield', name: 'Kutaisi' } as const, lostAt: null },
+  ]
+
+  it("gives a contact the lines on either of its ends, with the other end and the line's direction", () => {
+    expect(braaLinesOf(lines, 'v').map((l) => [l.line.id, l.other, l.outbound])).toEqual([
+      [1, mig, true],
+      [2, { kind: 'bullseye' }, false],
+    ])
+    expect(braaLinesOf(lines, 'x')).toEqual([])
+  })
+
+  it('names an end by its callsign, else its name, else its id once gone', () => {
+    const contacts = [
+      { id: 'v', name: 'Zip', callsign: 'Viper 1-1' },
+      { id: 'm', name: 'Flanker CAP', callsign: null },
+    ]
+    expect(refLabel(viper, contacts, 'Bullseye')).toBe('Viper 1-1')
+    expect(refLabel(mig, contacts, 'Bullseye')).toBe('Flanker CAP')
+    expect(refLabel({ kind: 'contact', id: 'gone' }, contacts, 'Bullseye')).toBe('gone')
+    expect(refLabel({ kind: 'bullseye' }, contacts, 'Bullseye')).toBe('Bullseye')
+    expect(refLabel({ kind: 'airfield', name: 'Kutaisi' }, contacts, 'Bullseye')).toBe('Kutaisi')
   })
 })

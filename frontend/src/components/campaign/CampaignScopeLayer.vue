@@ -18,6 +18,7 @@ import {
   blockFields,
   blockRows,
   braa,
+  braaLinesOf,
   bullseyeReadout,
   filterVerdict,
   formatAltitude,
@@ -32,6 +33,7 @@ import {
   NAUTICAL_MILE,
   ownBullseye,
   RANGE_RINGS_NM,
+  refLabel,
   resolveRef,
   sameRef,
   scopeContacts,
@@ -531,6 +533,12 @@ onBeforeUnmount(() => {
 })
 
 watch(() => props.sitac, feed)
+// a BRAA line added or deleted (on the map, a sheet or the Radar panel's BRAA tab): the map follows at once, without
+// waiting for the next feed (a saved SITAC gets none)
+watch(
+  () => scope.braaLines.value.map((l) => l.id).join(),
+  () => drawBraa(false),
+)
 watch(control.cards, feed)
 watch(() => props.speakers, applySpeaking, { deep: true })
 watch(() => [scope.settings.value, scope.blocks.value, scope.selected.value, scope.ringsOn.value, props.unit], draw, { deep: true })
@@ -584,6 +592,17 @@ function sheetLines(c: ScopeContact): string[] {
     c.weapons ? `${t('scope.field.weapons')} ${formatWeapons(c.weapons)}` : '',
     bullseyeReadout(bull, c.pos, props.unit, variation.value, scope.settings.value.magnetic) ?? '',
   ].filter(Boolean)
+}
+
+/** The BRAA lines of a contact, for its sheet: the other end, the line's reading, whether its contact was lost. */
+function sheetBraa(c: ScopeContact) {
+  return braaLinesOf(scope.braaLines.value, c.id).map(({ line, other, outbound }) => ({
+    id: line.id,
+    other: refLabel(other, scope.contacts.value, t('scope.bullseye')),
+    outbound,
+    lost: line.lostAt != null,
+    text: line.lostAt != null ? null : braaText(line.from, line.to),
+  }))
 }
 
 function blockMode(id: string): 'global' | 'hidden' | 'own' {
@@ -641,6 +660,32 @@ function toggleOwn(id: string, level: BlockLevel, field: BlockField) {
         </button>
       </div>
       <div v-for="(line, i) in sheetLines(c)" :key="i" class="text-xs text-gray-600">{{ line }}</div>
+      <!-- its BRAA lines, the same list as the Radar panel's BRAA tab (FEAT-SITAC-BRAA-ON-SHEET) -->
+      <ul v-if="sheetBraa(c).length" class="mt-1 border-t border-gray-100 pt-1 text-xs" data-testid="scope-sheet-braa">
+        <li
+          v-for="b in sheetBraa(c)"
+          :key="b.id"
+          class="flex items-start gap-1 py-0.5"
+          :class="{ 'text-gray-400': b.lost }"
+          :data-braa-line="b.id"
+        >
+          <i class="fa-solid fa-ruler mt-0.5 text-yellow-500"></i>
+          <span class="min-w-0">
+            <span class="font-medium">{{ b.outbound ? '→' : '←' }} {{ b.other }}</span>
+            <span v-if="b.lost"> ({{ t('scope.lost') }})</span>
+            <span v-else-if="b.text" class="block text-gray-600">{{ b.text }}</span>
+          </span>
+          <button
+            class="ml-auto text-gray-400 hover:text-red-600"
+            :title="t('scope.delete')"
+            :aria-label="t('scope.delete')"
+            :data-braa="b.id"
+            @click="scope.removeBraa(b.id)"
+          >
+            <i class="fa-solid fa-trash"></i>
+          </button>
+        </li>
+      </ul>
       <div class="mt-2 flex flex-wrap gap-1">
         <button
           class="btn-secondary px-2 py-0.5 text-xs"

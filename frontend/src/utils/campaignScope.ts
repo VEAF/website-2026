@@ -425,6 +425,25 @@ export function ageBraaLines(
     .filter((line) => line.lostAt == null || now - line.lostAt < BRAA_LOST_MS)
 }
 
+/** A contact's BRAA lines (VMCT FEAT-SITAC-BRAA-ON-SHEET): those starting or ending on it, each with its other end
+ * and whether the contact is the line's start. The same lines as the Radar panel's BRAA tab, never a copy. */
+export function braaLinesOf(lines: BraaLine[], contactId: string): { line: BraaLine; other: ScopeRef; outbound: boolean }[] {
+  const mine = (ref: ScopeRef) => ref.kind === 'contact' && ref.id === contactId
+  return lines.flatMap((line) => {
+    if (mine(line.from)) return [{ line, other: line.to, outbound: true }]
+    if (mine(line.to)) return [{ line, other: line.from, outbound: false }]
+    return []
+  })
+}
+
+/** How a BRAA end is named: the bullseye, an airfield's name, a contact's callsign or name (its id once gone). */
+export function refLabel(ref: ScopeRef, contacts: Pick<ScopeContact, 'id' | 'name' | 'callsign'>[], bullseye: string): string {
+  if (ref.kind === 'bullseye') return bullseye
+  if (ref.kind === 'airfield') return ref.name
+  const contact = contacts.find((c) => c.id === ref.id)
+  return contact ? contact.callsign || contact.name : ref.id
+}
+
 // --- filters
 
 export interface ScopeFilters {

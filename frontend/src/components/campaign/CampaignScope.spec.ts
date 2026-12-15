@@ -279,3 +279,37 @@ describe('the BRAA gesture and the map menu', () => {
     wrapper.unmount()
   })
 })
+
+// VMCT FEAT-SITAC-BRAA-ON-SHEET: a contact's sheet lists its BRAA lines, each deleted from there as from the BRAA tab
+describe('the BRAA lines on a contact sheet', () => {
+  it('shows a line on both contacts\' sheets, and a delete on one removes it from the map, the other sheet and the tab', async () => {
+    // GIVEN both contacts' sheets open (pinned), a BRAA line between them, and the BRAA tab of the Radar panel
+    const scope = radarOn()
+    const wrapper = mount(CampaignMap, { props: { sitac: LIVE }, attachTo: document.body })
+    const panel = mount(ScopePanel, { props: { sitac: LIVE, unit: 'nm' } })
+    await panel.find('[data-testid="scope-tab-braa"]').trigger('click')
+    await wrapper.vm.$nextTick()
+    scope.togglePin('Viper-1-1')
+    scope.togglePin('MiG-1')
+    scope.addBraa({ kind: 'contact', id: 'Viper-1-1' }, { kind: 'contact', id: 'MiG-1' })
+    await wrapper.vm.$nextTick()
+    const sheetBraa = (id: string) => wrapper.find(`[data-testid="scope-sheet-${id}"] [data-testid="scope-sheet-braa"]`)
+    // THEN each sheet names the other end, with the line's bearing and range
+    expect(sheetBraa('Viper-1-1').text()).toContain('→ Flanker CAP')
+    expect(sheetBraa('Viper-1-1').text()).toMatch(/\d{3}° \w+ \/ \d+ NM/)
+    expect(sheetBraa('MiG-1').text()).toContain('← Zip')
+    expect(wrapper.findAll('.scope-braa-label')).toHaveLength(1)
+    expect(panel.findAll('[data-testid="scope-braa"] li')).toHaveLength(1)
+    // WHEN the line is deleted from the MiG's sheet
+    await sheetBraa('MiG-1').find('[data-braa]').trigger('click')
+    await wrapper.vm.$nextTick()
+    // THEN it is gone everywhere, and neither sheet shows an empty list
+    expect(scope.braaLines.value).toEqual([])
+    expect(wrapper.findAll('.scope-braa-label')).toHaveLength(0)
+    expect(sheetBraa('Viper-1-1').exists()).toBe(false)
+    expect(sheetBraa('MiG-1').exists()).toBe(false)
+    expect(panel.findAll('[data-testid="scope-braa"] li')).toHaveLength(0)
+    panel.unmount()
+    wrapper.unmount()
+  })
+})
