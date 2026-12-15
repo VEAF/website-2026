@@ -427,9 +427,15 @@ export function ageBraaLines(
 
 /** A contact's BRAA lines (VMCT FEAT-SITAC-BRAA-ON-SHEET): those starting or ending on it, each with its other end
  * and whether the contact is the line's start. The same lines as the Radar panel's BRAA tab, never a copy. */
-export function braaLinesOf(lines: BraaLine[], contactId: string): { line: BraaLine; other: ScopeRef; outbound: boolean }[] {
+export interface ContactBraa {
+  line: BraaLine
+  other: ScopeRef
+  outbound: boolean // the contact is the line's start
+}
+
+export function braaLinesOf(lines: BraaLine[], contactId: string): ContactBraa[] {
   const mine = (ref: ScopeRef) => ref.kind === 'contact' && ref.id === contactId
-  return lines.flatMap((line) => {
+  return lines.flatMap((line): ContactBraa[] => {
     if (mine(line.from)) return [{ line, other: line.to, outbound: true }]
     if (mine(line.to)) return [{ line, other: line.from, outbound: false }]
     return []

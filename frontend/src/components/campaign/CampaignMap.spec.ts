@@ -1410,7 +1410,7 @@ describe('CampaignMap own side airfields and airspaces', () => {
   })
   const zones = (w: ReturnType<typeof mount>) =>
     [...w.element.querySelectorAll('.campaign-airspace')].map((e) => e.getAttribute('class')?.match(/campaign-airspace-(\w+)/)?.[1])
-  const mountWith = async (props: object) => {
+  const mountWith = async (props: { sitac: object; ownSideOnly?: boolean }) => {
     vi.stubGlobal(
       'fetch',
       vi.fn((url: string) =>
@@ -1421,7 +1421,10 @@ describe('CampaignMap own side airfields and airspaces', () => {
       ),
     )
     writePrefs({ airspaces: true })
-    const wrapper = mount(CampaignMap, { props, attachTo: document.body })
+    const wrapper = mount(CampaignMap, {
+      props: { ...props, sitac: props.sitac as unknown as CampaignSitac },
+      attachTo: document.body,
+    })
     await flushPromises()
     return wrapper
   }
@@ -1437,11 +1440,11 @@ describe('CampaignMap own side airfields and airspaces', () => {
     const wrapper = await mountWith({ sitac: sitac('blue'), ownSideOnly: true })
     expect(zones(wrapper).sort()).toEqual(['ctr', 'r', 'tma'])
     // WHEN red captures Kutaisi (the next refresh)
-    await wrapper.setProps({ sitac: sitac('red') })
+    await wrapper.setProps({ sitac: sitac('red') as unknown as CampaignSitac })
     // THEN only the restricted area stays
     expect(zones(wrapper)).toEqual(['r'])
     // AND the field taken back brings its zones back
-    await wrapper.setProps({ sitac: sitac('blue') })
+    await wrapper.setProps({ sitac: sitac('blue') as unknown as CampaignSitac })
     expect(zones(wrapper).sort()).toEqual(['ctr', 'r', 'tma'])
     wrapper.unmount()
   })
