@@ -148,6 +148,23 @@ describe('CampaignMap base maps', () => {
     store.clear()
   })
 
+  it('preloads for the base map switched to, and stops for one that forbids it', async () => {
+    // GIVEN a map opened on the satellite
+    const setLayer = vi.spyOn(TilePreloader.prototype, 'setLayer')
+    const wrapper = mount(CampaignMap, { props: { sitac: { ...SITAC, theatre: 'Syria' } }, attachTo: document.body })
+    const choose = (label: string) =>
+      wrapper.findAll('.leaflet-control-layers-base label').find((l) => l.text() === label)!.find('input').trigger('click')
+    // WHEN switching to Olympus, then to the plan THEN
+    await choose('Olympus')
+    expect(setLayer.mock.lastCall?.[1]?.url).toBe('/tiles/olympus/alt-syria/{z}/{x}/{y}.png')
+    await choose('Plan')
+    expect(setLayer).toHaveBeenCalledTimes(3)
+    expect(setLayer.mock.lastCall?.[1]).toBeNull()
+    setLayer.mockRestore()
+    wrapper.unmount()
+    store.clear()
+  })
+
   it('offers no Olympus tiles for a theatre without known ones, or without a theatre', () => {
     expect(baseLabels({ ...SITAC, theatre: 'Sinai' })).toEqual(['Satellite', 'Plan', 'Relief'])
     expect(baseLabels(SITAC)).toEqual(['Satellite', 'Plan', 'Relief'])

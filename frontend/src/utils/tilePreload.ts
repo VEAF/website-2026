@@ -157,8 +157,8 @@ export function connectionAllowsPreload(): boolean {
 }
 
 /**
- * Preloads for the base map given to `setLayer`, whenever the map rests; the least move stops it. A null source (a
- * provider whose terms do not allow it) preloads nothing.
+ * Preloads for the base map given to `setLayer`, whenever the map rests in a visible page; the least move stops it. A
+ * null source (a provider whose terms do not allow it) preloads nothing.
  */
 export class TilePreloader {
   private layer: L.GridLayer | null = null
@@ -166,16 +166,20 @@ export class TilePreloader {
   private timer: ReturnType<typeof setTimeout> | null = null
   private run: AbortController | null = null
   private pointer: L.Point | null = null
-  private restedAt: { zoom: number; centre: L.Point } | null = null
+  private restedAt: { zoom: number; centre: L.Point }
   private direction: Point = { x: 0, y: 0 }
+  private moving = false
   private readonly done = new Set<string>()
 
+  /** `map` must have a view already */
   constructor(private readonly map: L.Map) {
-    map.on('movestart zoomstart', this.stop, this)
+    this.restedAt = this.place()
+    map.on('movestart zoomstart', this.onMoveStart, this)
     map.on('moveend', this.onMoveEnd, this)
     map.on('mousemove', this.onMouseMove, this)
     map.on('mouseout', this.onMouseOut, this)
     map.on('unload', this.destroy, this)
+    document.addEventListener('visibilitychange', this.onVisibilityChange)
   }
 
   setLayer(layer: L.GridLayer, source: PreloadSource | null) {
@@ -190,7 +194,8 @@ export class TilePreloader {
     this.stop()
     this.layer?.off('loading', this.stop, this).off('load', this.schedule, this)
     this.layer = this.source = null
-    this.map.off('movestart zoomstart', this.stop, this)
+    document.removeEventListener('visibilitychange', this.onVisibilityChange)
+    this.map.off('movestart zoomstart', this.onMoveStart, this)
     this.map.off('moveend', this.onMoveEnd, this)
     this.map.off('mousemove', this.onMouseMove, this)
     this.map.off('mouseout', this.onMouseOut, this)
@@ -205,13 +210,27 @@ export class TilePreloader {
     this.pointer = null
   }
 
+  private readonly onVisibilityChange = () => {
+    if (document.hidden) this.stop()
+    else this.schedule()
+  }
+
+  private onMoveStart() {
+    this.moving = true
+    this.stop()
+  }
+
   private onMoveEnd() {
-    const zoom = this.map.getZoom()
-    const centre = this.map.project(this.map.getCenter(), 0)
+    this.moving = false
     const from = this.restedAt
-    this.direction = from && from.zoom === zoom ? { x: centre.x - from.centre.x, y: centre.y - from.centre.y } : { x: 0, y: 0 }
-    this.restedAt = { zoom, centre }
+    const to = (this.restedAt = this.place())
+    this.direction =
+      from.zoom === to.zoom ? { x: to.centre.x - from.centre.x, y: to.centre.y - from.centre.y } : { x: 0, y: 0 }
     this.schedule()
+  }
+
+  private place() {
+    return { zoom: this.map.getZoom(), centre: this.map.project(this.map.getCenter(), 0) }
   }
 
   private stop() {
@@ -223,13 +242,15 @@ export class TilePreloader {
 
   private schedule() {
     this.stop()
-    if (!this.source) return
+    // tiles that load during a drag bring us here too: not at rest yet, `moveend` comes back
+    if (!this.source || this.moving || document.hidden) return
     this.timer = setTimeout(() => void this.preload(), REST_MS)
   }
 
   private async preload() {
-    // the map's own tiles first: `load` comes back here once they are all there
-    if (!this.source || !this.layer || this.layer.isLoading() || document.hidden || !connectionAllowsPreload()) return
+    // The map's own tiles first: `load` comes back here once they are all there. Leaflet may believe it is still loading
+    // after a zoom undone at once: no preload then, until the next move that needs tiles.
+    if (!this.source || !this.layer || this.layer.isLoading() || !connectionAllowsPreload()) return
     const { url } = this.source
     const run = (this.run = new AbortController())
     if (this.done.size > MAX_REMEMBERED) this.done.clear()

@@ -1430,8 +1430,8 @@ const TILE_UPDATE_MS = 50
 
 onMounted(() => {
   if (!container.value) return
-  // no fade: a tile shows as soon as it is there (200 ms sooner)
-  map = L.map(container.value, { center: [35, 38], zoom: 7, fadeAnimation: false })
+  // the tiles show without their fade (`.leaflet-tile-loaded` in the style below)
+  map = L.map(container.value, { center: [35, 38], zoom: 7 })
   leaflet.value = map
   if (typeof ResizeObserver !== 'undefined') {
     resizeObserver = new ResizeObserver(() => map?.invalidateSize())
@@ -1772,6 +1772,12 @@ onBeforeUnmount(() => {
   height: 100%;
   min-height: 0;
   border-radius: 0;
+}
+/* A tile shows as soon as it is there, 200 ms sooner than with Leaflet's fade. Not the map's option
+   `fadeAnimation: false`: without it Leaflet removes the old tiles as soon as a new one loads, and the edges of the map
+   go blank during a zoom in (measured 2026-12-15: 60 to 69 % of the map still covered). */
+.campaign-map .leaflet-tile-loaded {
+  opacity: 1 !important;
 }
 .campaign-icon {
   background: none;

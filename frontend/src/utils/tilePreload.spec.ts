@@ -181,6 +181,95 @@ describe('TilePreloader', () => {
     expect(asked.every(({ signal }) => signal.aborted)).toBe(true)
   })
 
+  it('asks nothing while the map is dragged, even when tiles load on the way', async () => {
+    // GIVEN a drag under way
+    preloader.setLayer(layer, WORLD)
+    map.fire('movestart')
+    // WHEN the tiles it uncovers are there
+    layer.fire('load')
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(asked).toHaveLength(0)
+    // THEN the preload starts after the end of the drag only, with no new tile needed
+    map.fire('moveend')
+    await rest()
+    expect(asked).toHaveLength(PARALLEL)
+  })
+
+  it('stops when the page is hidden, and starts again when it is shown', async () => {
+    preloader.setLayer(layer, WORLD)
+    await rest()
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(asked.every(({ signal }) => signal.aborted)).toBe(true)
+    // GIVEN a map that rests while hidden
+    map.fire('moveend')
+    await rest()
+    expect(asked).toHaveLength(PARALLEL)
+    // WHEN the page is shown THEN
+    hidden.mockRestore()
+    document.dispatchEvent(new Event('visibilitychange'))
+    await rest()
+    expect(asked).toHaveLength(2 * PARALLEL)
+  })
+
+  // the column and the zoom of the first tiles asked, and those of the view's centre
+  const firstTiles = () => asked.map(({ url }) => url.match(/(\d+)\/(\d+)\/(\d+)\.png/)!.slice(1).map(Number))
+  const centreColumn = (zoom: number) => map.project(map.getCenter(), zoom).x / 256
+
+  it('starts with the side of the last pan', async () => {
+    preloader.setLayer(layer, WORLD)
+    map.panBy([600, 0], { animate: false })
+    await rest()
+    // THEN at the same zoom, on the right of the view (4 tiles from its centre)
+    expect(asked).toHaveLength(PARALLEL)
+    expect(firstTiles().every(([z, x]) => z === 7 && x + 1 > centreColumn(7) + 4)).toBe(true)
+  })
+
+  it('aims the zoom steps at the mouse pointer, and at the centre once it has left', async () => {
+    // GIVEN the pointer on the left edge: one zoom step out shows more on the right
+    const meanColumn = async () => {
+      for (let i = 0; i < asked.length && firstTiles().every(([z]) => z === 6); i++) {
+        asked[i].answer(404)
+        await vi.advanceTimersByTimeAsync(0)
+      }
+      const columns = firstTiles().filter(([z]) => z === 6).map(([, x]) => x + 0.5)
+      return columns.reduce((sum, x) => sum + x, 0) / columns.length
+    }
+    map.fire('mousemove', { containerPoint: L.point(0, 512) })
+    preloader.setLayer(layer, WORLD)
+    await rest()
+    expect(await meanColumn()).toBeGreaterThan(centreColumn(6) + 1)
+    // WHEN the pointer leaves (a new map: the tiles it has are not asked again)
+    preloader.destroy()
+    preloader = new TilePreloader(map)
+    map.fire('mousemove', { containerPoint: L.point(0, 512) })
+    asked.length = 0
+    preloader.setLayer(layer, WORLD)
+    map.fire('mouseout')
+    map.fire('moveend')
+    await rest()
+    expect(Math.abs((await meanColumn()) - centreColumn(6))).toBeLessThan(1)
+  })
+
+  it('asks nothing on a connection that saves data', async () => {
+    vi.stubGlobal('navigator', { connection: { saveData: true } })
+    preloader.setLayer(layer, WORLD)
+    await rest()
+    expect(asked).toHaveLength(0)
+  })
+
+  it('stops when the map is removed', async () => {
+    preloader.setLayer(layer, WORLD)
+    await rest()
+    map.remove()
+    expect(asked.every(({ signal }) => signal.aborted)).toBe(true)
+    layer.fire('load')
+    document.dispatchEvent(new Event('visibilitychange'))
+    await rest()
+    expect(asked).toHaveLength(PARALLEL)
+    map = L.map(document.createElement('div')) // for afterEach
+  })
+
   it('does not ask again what it has, after a small move', async () => {
     // GIVEN a first rest, entirely preloaded
     preloader.setLayer(layer, WORLD)
@@ -210,15 +299,10 @@ describe('TilePreloader', () => {
     expect(asked.length).toBeLessThan(3 * (MAX_ABSENT + PARALLEL))
   })
 
-  it('preloads nothing for a base map without a source, in a hidden page or once the map is gone', async () => {
-    preloader.setLayer(layer, null)
-    await rest()
+  it('preloads nothing for a base map without a source', async () => {
     preloader.setLayer(layer, WORLD)
-    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
-    await rest()
-    hidden.mockRestore()
+    preloader.setLayer(layer, null)
     map.fire('moveend')
-    preloader.destroy()
     await rest()
     expect(asked).toHaveLength(0)
   })
