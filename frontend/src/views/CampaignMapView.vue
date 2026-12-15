@@ -100,11 +100,17 @@ const sitac = computed(() => {
 const model = computed(() => buildMapModel(sitac.value))
 // a server's live map (VMCT FEAT-SITAC-LIVE-ANY-MISSION): the real time is all there is to show
 const liveOnly = computed(() => !!data.value?.sitac?.live_only)
-// the mission sends nothing a few seconds into the lease: VEAF scripts without the live feed
-const noFeed = computed(() => {
-  const live = realtime.live.value
-  return !!live && live.received === false && live.lease_seconds_left < 55
-})
+// the mission sent nothing a few seconds into the lease: VEAF scripts without the live feed. Kept once seen, so a
+// renewed lease (its seconds back at 60) does not hide it; a paused server sends nothing either, its timers stopped
+const noFeedSeen = ref(false)
+watch(
+  () => realtime.live.value,
+  (live) => {
+    if (!live || live.received !== false) noFeedSeen.value = false
+    else if (live.lease_seconds_left < 55) noFeedSeen.value = true
+  },
+)
+const noFeed = computed(() => noFeedSeen.value && data.value?.server_status !== 'Paused')
 // switched on by itself on a server's live map, once: the user may switch it off
 let autoStarted = false
 watch(

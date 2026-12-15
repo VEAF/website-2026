@@ -571,6 +571,33 @@ describe('CampaignMapView real time', () => {
 
     // THEN
     expect(wrapper.find('[data-testid="realtime-no-feed"]').exists()).toBe(true)
+
+    // and a renewed lease (its seconds back at 60) keeps it
+    vi.mocked(getCampaignLive).mockResolvedValue({ ...(await getCampaignLive(KEY)), lease_seconds_left: 60 })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(wrapper.find('[data-testid="realtime-no-feed"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('blames no script while the server is paused: its timers are stopped', async () => {
+    vi.mocked(getCampaign).mockResolvedValue({ ...gm, server_status: 'Paused' } as CampaignData)
+    vi.mocked(getCampaignLive).mockResolvedValue({
+      key: KEY,
+      lease_seconds_left: 50,
+      players: [],
+      players_age_seconds: null,
+      units: [],
+      units_age_seconds: null,
+      units_pass: null,
+      refresh: { seq: 0, age_seconds: null, captures: [] },
+      received: false,
+    })
+    const wrapper = await mountAt(PATH)
+
+    await wrapper.find('[data-testid="realtime-toggle"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="realtime-no-feed"]').exists()).toBe(false)
     wrapper.unmount()
   })
 
