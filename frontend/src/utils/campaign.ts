@@ -894,6 +894,21 @@ export function applyProfile(
   return out
 }
 
+/** The key of a server's live map (VMCT FEAT-SITAC-LIVE-ANY-MISSION): the campaign map's routes serve it. */
+export function serverLiveKey(serverName: string): string {
+  return `server:${serverName}`
+}
+
+/** Whether a key is a server's live map rather than a campaign. */
+export function isServerLiveKey(key: string): boolean {
+  return key.startsWith('server:')
+}
+
+/** Whether a DCS server runs a mission whose live map can be opened: the bot's status of a running or paused one. */
+export function hasLiveMap(status: string | null | undefined): boolean {
+  return status === 'Running' || status === 'Paused'
+}
+
 export type ServerMapLink =
   | { kind: 'campaign'; to: RouteLocationRaw; title: string }
   | { kind: 'external'; href: string; title: string }

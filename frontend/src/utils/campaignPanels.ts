@@ -7,6 +7,8 @@ import type { CampaignSitac, CampaignView } from '@/types/campaign'
 // `campaign`: the players' campaign menu (`shop`), advanced pilot and above (VMCT FEAT-CAMPAIGN-SITAC-GAME-MASTER)
 export const PANELS = ['objectives', 'missions', 'campaign', 'pilots', 'ejected', 'supply', 'markpoints', 'weather', 'tables', 'scope'] as const
 export type PanelId = (typeof PANELS)[number]
+// the panels of a server's live map: the pilots in flight, the user's markpoints and the radar
+const LIVE_ONLY_PANELS: PanelId[] = ['pilots', 'markpoints', 'scope']
 
 export const PANEL_ICONS: Record<PanelId, string> = {
   objectives: 'fa-flag',
@@ -38,6 +40,8 @@ export function panelsFor(
   // the campaign menu needs its `shop`, which the backend drops from the public view
   const shop = sitac?.shop
   const hasShop = view !== 'public' && !!shop && typeof shop === 'object' && !Array.isArray(shop)
+  // a server's live map (VMCT FEAT-SITAC-LIVE-ANY-MISSION) has no zone, mission, supply nor saved weather to show
+  if (sitac?.live_only) return PANELS.filter((p) => LIVE_ONLY_PANELS.includes(p) && (p !== 'scope' || scopeOn))
   return PANELS.filter((p) => (p !== 'supply' || hasSupply) && (p !== 'campaign' || hasShop) && (p !== 'scope' || scopeOn))
 }
 

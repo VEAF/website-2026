@@ -138,8 +138,12 @@ async def get_campaign(key: str, user: User | None = Depends(get_user_if_token))
     # No `view` parameter on purpose: a visitor cannot ask for more than their role gives
     private = await dcsbot_service.campaign_is_private(key)
     view = view_for(user, private=private)
+    server = dcsbot_service.server_of_key(key)
     try:
-        data = await dcsbot_service.get_campaign_sitac(key, view)
+        if server is not None:
+            data = await dcsbot_service.get_server_sitac(server)
+        else:
+            data = await dcsbot_service.get_campaign_sitac(key, view)
     except CampaignBotError as exc:
         raise _bot_error(exc) from exc
     # The site's own choice is what the page is told, whatever the bot echoes

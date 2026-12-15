@@ -309,6 +309,8 @@ export interface CampaignSitac {
   // value is a mission restart, which leaves the contact cards of the run before
   started?: number
   player_side?: string // the side the players fly, `blue` or `red` (blue when absent)
+  // a server's live map (VMCT FEAT-SITAC-LIVE-ANY-MISSION): the real time alone, no zone, no front, no economy
+  live_only?: boolean
   zones?: CampaignZone[]
   weather?: CampaignMissionWeather // the mission's weather, the ATIS at sea level (VMCT): the weather panel's one source
   connections?: [string, string][]
@@ -380,6 +382,10 @@ export interface CampaignLive {
   units_pass: number | null
   // counts the captures the mission pushed since the bot started: the page reads the SITAC again when it moves
   refresh: { seq: number; age_seconds: number | null; captures: { zone?: string; side?: string }[] }
+  // when the mission run started, as the mission says, else when the bot saw it load (VMCT FEAT-SITAC-LIVE-ANY-MISSION)
+  started?: number | null
+  // whether the mission sent a feed since it loaded: a mission without VMCT's live feed never does
+  received?: boolean
 }
 
 export interface CampaignTransponder {

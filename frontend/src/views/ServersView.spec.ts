@@ -66,6 +66,32 @@ describe('ServersView campaign map icon', () => {
   })
 })
 
+describe('ServersView live map icon', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it("opens the live map of each running server's mission, never a stopped one's", async () => {
+    // GIVEN a running server and a stopped one
+    vi.mocked(getDcsBotServers).mockResolvedValue({
+      servers: [server('VEAF - Open Training', null), { ...server('VEAF - Off', null), status: 'Shutdown' }],
+      stats: null,
+    } as never)
+    vi.mocked(getCampaigns).mockResolvedValue([])
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [...campaignRoutes, { path: '/servers/:serverName', name: 'server-detail', component: { template: '<div />' } }],
+    })
+
+    // WHEN
+    const wrapper = mount(ServersView, { global: { plugins: [router], stubs: { AppBreadcrumb: true } } })
+    await flushPromises()
+
+    // THEN
+    expect(wrapper.findAll('[data-test="live-map-link"]').map((l) => l.attributes('href'))).toEqual([
+      '/campaign/server:VEAF%20-%20Open%20Training',
+    ])
+  })
+})
+
 describe('ServersView radio button', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -79,6 +105,7 @@ describe('ServersView radio button', () => {
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [
+        ...campaignRoutes,
         { path: '/', component: { template: '<div />' } },
         { path: '/radio', name: 'radio', component: { template: '<div />' } },
         { path: '/servers/:serverName', name: 'server-detail', component: { template: '<div />' } },

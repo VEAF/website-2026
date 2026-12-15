@@ -7,7 +7,7 @@ import CampaignWorkspace from '@/components/campaign/CampaignWorkspace.vue'
 import { useCampaignProfile } from '@/composables/useCampaignProfile'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import { useCampaignRealtime } from '@/composables/useCampaignRealtime'
-import { buildMapModel, freshnessState, applyProfile } from '@/utils/campaign'
+import { buildMapModel, freshnessState, applyProfile, isServerLiveKey } from '@/utils/campaign'
 import { mergeLive } from '@/utils/campaignLive'
 import RadarToggle from '@/components/campaign/RadarToggle.vue'
 import { useCampaignScope } from '@/composables/useCampaignScope'
@@ -25,6 +25,8 @@ const { t, locale } = useCampaignMessages()
 const auth = useAuthStore()
 // the save history is the game master's and the campaign admin's (the backend checks it again)
 const canSeeHistory = computed(() => {
+  // a server's live map has no save, hence no history
+  if (isServerLiveKey(props.campaignKey)) return false
   const roles = auth.user?.roles ?? []
   return ['ROLE_ADMIN', 'ROLE_CAMPAIGN_ADMIN', 'ROLE_CAMPAIGN_GAMEMASTER'].some((role) => roles.includes(role))
 })
@@ -92,9 +94,37 @@ const realtime = useCampaignRealtime(() => props.campaignKey, () => load())
 const sitac = computed(() => {
   if (!data.value) return null
   const block = data.value.realtime ? mergeLive(data.value.sitac, realtime.live.value) : data.value.sitac
-  return allowed.value.length ? applyProfile(block, profile.value, disabled.value) : block
+  // a server's live map has no saved block to preview another level on: the user sees his own level's feed
+  return allowed.value.length && !block.live_only ? applyProfile(block, profile.value, disabled.value) : block
 })
 const model = computed(() => buildMapModel(sitac.value))
+// a server's live map (VMCT FEAT-SITAC-LIVE-ANY-MISSION): the real time is all there is to show
+const liveOnly = computed(() => !!data.value?.sitac?.live_only)
+// the mission sent nothing a few seconds into the lease: VEAF scripts without the live feed. Kept once seen, so a
+// renewed lease (its seconds back at 60) does not hide it; a paused server sends nothing either, its timers stopped
+const noFeedSeen = ref(false)
+watch(
+  () => realtime.live.value,
+  (live) => {
+    if (!live || live.received !== false) noFeedSeen.value = false
+    else if (live.lease_seconds_left < 55) noFeedSeen.value = true
+  },
+)
+const noFeed = computed(() => noFeedSeen.value && data.value?.server_status !== 'Paused')
+// switched on by itself on a server's live map, once: the user may switch it off
+let autoStarted = false
+watch(
+  () => [liveOnly.value, data.value?.realtime] as const,
+  ([only, allowed]) => {
+    if (only && allowed && !autoStarted && !realtime.on.value) {
+      autoStarted = true
+      realtime.toggle()
+    }
+  },
+)
+// the run's start: the save's for a campaign, the live table's for a server's map (`mergeLive`); a computed, so the
+// cards are bound again only when it changes, not at each live read
+const started = computed(() => (typeof sitac.value?.started === 'number' ? sitac.value.started : null))
 
 // The contact cards, the VEAF flights and the zones (VMCT FEAT-CAMPAIGN-SITAC-CONTROLLER part C) follow the campaign
 // and its mission run (`started`); the controller and the game master write them (the backend checks it again)
@@ -104,12 +134,12 @@ const isController = computed(() => {
   return ['ROLE_CAMPAIGN_CONTROLLER', 'ROLE_CAMPAIGN_GAMEMASTER'].some((role) => roles.includes(role))
 })
 watch(
-  () => [props.campaignKey, data.value?.sitac?.started, data.value?.view, isController.value] as const,
-  ([key, started, view, controller]) => {
+  () => [props.campaignKey, started.value, data.value?.view, isController.value] as const,
+  ([key, runStarted, view, controller]) => {
     if (!view) return
     control.bind({
       key,
-      started: typeof started === 'number' ? started : null,
+      started: runStarted,
       controller,
       advanced: view !== 'public',
     })
@@ -132,6 +162,7 @@ watch(
     useCampaignScope().clear()
     data.value = null
     loading.value = true
+    autoStarted = false
     load()
   },
 )
@@ -148,11 +179,12 @@ watch(
       :next-refresh-at="nextRefreshAt"
       :refreshing="refreshing"
       :wide="wide"
-      :own-side-only="profile !== 'full'"
+      :own-side-only="!liveOnly && profile !== 'full'"
       @refresh="refreshNow"
     >
       <template #profile>
         <CampaignProfileMenu
+          v-if="!liveOnly"
           :profile="profile"
           :allowed="allowed"
           :capabilities="capabilities"
@@ -195,10 +227,13 @@ watch(
         <div v-if="realtime.error.value" class="rounded-sm bg-amber-50 px-3 py-1 text-amber-800 shadow-sm" data-testid="realtime-error">
           {{ t('realtimeError', { reason: t(realtime.error.value, {}, t('bot_error')) }) }}
         </div>
+        <div v-else-if="noFeed" class="rounded-sm bg-amber-50 px-3 py-1 text-amber-800 shadow-sm" data-testid="realtime-no-feed">
+          <i class="fa-solid fa-satellite-dish mr-1"></i>{{ t('realtimeNoFeed') }}
+        </div>
         <div v-else-if="realtime.lagging.value" class="rounded-sm bg-amber-50 px-3 py-1 text-amber-800 shadow-sm" data-testid="realtime-lagging">
           <i class="fa-solid fa-hourglass-half mr-1"></i>{{ t('realtimeLagging') }}
         </div>
-        <span v-if="allowed.length && profile !== data.view" class="rounded-sm bg-amber-50 px-3 py-1 text-xs text-amber-800 shadow-sm" data-testid="profile-preview">{{ t('profilePreview', { profile: t(`profile.${profile}`) }) }}</span>
+        <span v-if="allowed.length && !liveOnly && profile !== data.view" class="rounded-sm bg-amber-50 px-3 py-1 text-xs text-amber-800 shadow-sm" data-testid="profile-preview">{{ t('profilePreview', { profile: t(`profile.${profile}`) }) }}</span>
         <div v-if="error" class="rounded-sm bg-amber-50 px-3 py-1 text-amber-800 shadow-sm" data-testid="refresh-error">
           {{ error }}<template v-if="data.updated_at"> · {{ t('updatedAt', { date: formatDate(data.updated_at) }) }}</template>
         </div>

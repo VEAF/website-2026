@@ -5,6 +5,7 @@ import { getDcsBotServers } from '@/api/servers'
 import { useServerCampaigns } from '@/composables/useServerCampaigns'
 import { useAuthStore } from '@/stores/auth'
 import { formatMissionName, shortMissionName } from '@/utils/format'
+import { hasLiveMap, serverLiveKey } from '@/utils/campaign'
 import type { DcsBotPage } from '@/types/api'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
 import ServerMapLink from '@/components/ui/ServerMapLink.vue'
@@ -154,6 +155,17 @@ function formatAvgPlaytime(seconds: number): string {
                 >
                   <i class="fa-solid fa-map-location-dot"></i>
                 </ServerMapLink>
+                <!-- The live map of a running server's VMCT mission (VMCT FEAT-SITAC-LIVE-ANY-MISSION) -->
+                <RouterLink
+                  v-if="hasLiveMap(server.status)"
+                  :to="{ name: 'campaign', params: { campaignKey: serverLiveKey(server.name) } }"
+                  class="ml-2 text-gray-500 hover:text-veaf-600"
+                  title="Carte temps réel"
+                  aria-label="Carte temps réel"
+                  data-test="live-map-link"
+                >
+                  <i class="fa-solid fa-satellite-dish"></i>
+                </RouterLink>
                 <!-- Radio message on this server's SRS: only for users who may send (role, not banned) -->
                 <RouterLink
                   v-if="auth.canSendRadio"

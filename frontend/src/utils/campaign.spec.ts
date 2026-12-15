@@ -12,6 +12,9 @@ import {
   isCutOff,
   campaignKeyForServer,
   serverMapLink,
+  serverLiveKey,
+  isServerLiveKey,
+  hasLiveMap,
   olympusBasemap,
   playerSide,
   PROFILES,
@@ -578,6 +581,18 @@ describe('profiles: what a profile shows of the block the server sent', () => {
   it('never invents what the block lacks (an advanced block shown as game master stays an advanced block)', () => {
     const advancedBlock = backend(FULL, 'advanced')
     expect(applyProfile(advancedBlock, 'full', none)).toEqual(advancedBlock)
+  })
+})
+
+describe("a server's live map", () => {
+  it('is keyed by the bot server name, apart from any campaign key', () => {
+    expect(serverLiveKey('VEAF - Open Training')).toBe('server:VEAF - Open Training')
+    expect(isServerLiveKey('server:VEAF - Open Training')).toBe(true)
+    expect(isServerLiveKey('foothold2_server@Bouclier')).toBe(false)
+  })
+
+  it('opens for a running or paused server only', () => {
+    expect(['Running', 'Paused', 'Shutdown', 'Loading', null].map(hasLiveMap)).toEqual([true, true, false, false, false])
   })
 })
 
