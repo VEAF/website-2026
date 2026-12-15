@@ -23,6 +23,7 @@ import {
   radiosInMask,
 } from '@/utils/liveRadio'
 import { WebAudioRadio, type LiveAudio } from '@/utils/liveRadioAudio'
+import { keyLabel, pttKeyConflict, readRadioPttKeys, validPttKey, writeRadioPttKeys } from '@/utils/pttKeys'
 
 export type LiveState = 'idle' | 'connecting' | 'live' | 'closed'
 
@@ -97,44 +98,8 @@ const PILOT_GONE = (name: string) => `${name} n'est plus dans SRS : suivi arrêt
 // empty list though everyone is still flying)
 export const PILOT_GONE_MS = 5_000
 
-// Keys push-to-talk may not take: 1 to 0 select the radios, Escape leaves the map tools, Tab moves the focus, the
-// system key opens the system's menus
-export function validPttKey(code: string): boolean {
-  return !!code && !/^Digit\d$/.test(code) && !['Escape', 'Tab', 'MetaLeft', 'MetaRight', 'OSLeft', 'OSRight'].includes(code)
-}
-
-const KEY_NAMES: Record<string, string> = {
-  Space: 'Espace',
-  ShiftLeft: 'Maj gauche',
-  ShiftRight: 'Maj droite',
-  ControlLeft: 'Ctrl gauche',
-  ControlRight: 'Ctrl droite',
-  AltLeft: 'Alt',
-  AltRight: 'Alt Gr',
-  CapsLock: 'Verr. maj',
-  Enter: 'Entrée',
-  Backspace: 'Retour arrière',
-  Insert: 'Inser',
-  Delete: 'Suppr',
-  Home: 'Début',
-  End: 'Fin',
-  PageUp: 'Page préc.',
-  PageDown: 'Page suiv.',
-  ArrowUp: 'Flèche haut',
-  ArrowDown: 'Flèche bas',
-  ArrowLeft: 'Flèche gauche',
-  ArrowRight: 'Flèche droite',
-  Backquote: '²',
-}
-
-// A key's name as the user reads it on the keyboard (`KeyA` is A, `Numpad5` is "Pavé num. 5")
-export function keyLabel(code: string): string {
-  if (KEY_NAMES[code]) return KEY_NAMES[code]
-  const m = /^(?:Key|Digit)(.)$/.exec(code)
-  if (m) return m[1]
-  if (code.startsWith('Numpad')) return `Pavé num. ${code.slice(6)}`
-  return code
-}
+// The push-to-talk keys' rules and names live in `utils/pttKeys.ts`; kept exported here for the existing imports
+export { keyLabel, validPttKey }
 
 function storedPttKey(): string {
   try {
@@ -213,6 +178,10 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
   // Push-to-talk key, and whether the next key pressed becomes it
   const pttKey = ref(storedPttKey())
   const pttCapture = ref(false)
+  // One key per radio (FEAT-WEB-RADIO-PTT-PER-RADIO), none by default; the radio whose key the next key pressed
+  // becomes (null: none)
+  const radioPttKeys = ref<(string | null)[]>(readRadioPttKeys().map((key) => (key === pttKey.value ? null : key)))
+  const pttCaptureRadio = ref<number | null>(null)
   // Pilots the gateway lists (protocol 3), the one followed, and the name of a followed pilot who left SRS
   const pilots = ref<RadioPilot[]>([])
   const following = ref<string | null>(null)
@@ -398,13 +367,27 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
 
   // The key pressed while `pttCapture` is on: null when taken, else why not
   function setPttKey(code: string): string | null {
-    if (!validPttKey(code)) return `La touche ${keyLabel(code)} est déjà prise (1 à 0 : choix de la radio).`
+    const refused = pttKeyConflict(code, pttKey.value, radioPttKeys.value, null)
+    if (refused) return refused
     pttKey.value = code
     try {
       localStorage.setItem(PTT_KEY, code)
     } catch {
       // Private browsing or storage full: the choice lasts for the page only
     }
+    return null
+  }
+
+  // Radio `index`'s own key: null when taken (or removed, with `code` null), else why not
+  function setRadioPttKey(index: number, code: string | null): string | null {
+    if (code !== null) {
+      const refused = pttKeyConflict(code, pttKey.value, radioPttKeys.value, index)
+      if (refused) return refused
+    }
+    const keys = [...radioPttKeys.value]
+    keys[index] = code
+    radioPttKeys.value = keys
+    writeRadioPttKeys(keys)
     return null
   }
 
@@ -748,12 +731,13 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
     socket.send(multiTx() ? buildUpFrame(sending.mask, sending.guardMask, opus) : buildUpFrameV1(sending.radio, opus))
   }
 
-  // Push-to-talk on a radio: it becomes the selected radio, as a click in SRS's overlay
-  async function startTx(index: number, onGuard = false) {
+  // Push-to-talk on a radio: it becomes the selected radio, as a click in SRS's overlay; a radio's own key
+  // (`select` false) talks on it and leaves the selection alone
+  async function startTx(index: number, onGuard = false, select = true) {
     if (state.value !== 'live' || !audio || txRadio.value !== null) return
     const plan = txPlan(index, onGuard)
     if (plan.problem !== null) return
-    if (!onGuard) selected.value = index
+    if (!onGuard && select) selected.value = index
     txDenied.value = null
     const mine = ++press
     txRadio.value = index
@@ -817,6 +801,9 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
     pttKey,
     pttCapture,
     setPttKey,
+    radioPttKeys,
+    pttCaptureRadio,
+    setRadioPttKey,
     pilots,
     following,
     followLost,

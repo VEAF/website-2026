@@ -38,6 +38,9 @@ const live = {
   dirty: ref(false),
   pttKey: ref('Space'),
   pttCapture: ref(false),
+  radioPttKeys: ref<(string | null)[]>([]),
+  pttCaptureRadio: ref<number | null>(null),
+  setRadioPttKey: vi.fn((): string | null => null),
   setPttKey: vi.fn(() => null),
   pilots: ref([]),
   following: ref<string | null>(null),
@@ -158,7 +161,7 @@ describe('RadioTool', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }))
     window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space' }))
 
-    expect(live.startTx).toHaveBeenCalledWith(0, false)
+    expect(live.startTx).toHaveBeenCalledWith(0, false, true)
     expect(live.stopTx).toHaveBeenCalled()
   })
 

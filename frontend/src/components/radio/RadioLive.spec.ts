@@ -39,6 +39,9 @@ const live = {
   dirty: ref(false),
   pttKey: ref('Space'),
   pttCapture: ref(false),
+  radioPttKeys: ref<(string | null)[]>([]),
+  pttCaptureRadio: ref<number | null>(null),
+  setRadioPttKey: vi.fn((): string | null => null),
   setPttKey: vi.fn((code: string): string | null => {
     live.pttKey.value = code
     return null
@@ -125,6 +128,11 @@ describe('RadioLive while live', () => {
     live.setPttKey.mockClear()
     live.pttKey.value = 'Space'
     live.pttCapture.value = false
+    live.radioPttKeys.value = []
+    live.pttCaptureRadio.value = null
+    live.setRadioPttKey.mockReset()
+    live.setRadioPttKey.mockImplementation(() => null)
+    live.txRadio.value = null
     live.pilots.value = []
     live.following.value = null
     live.followLost.value = null
@@ -137,10 +145,15 @@ describe('RadioLive while live', () => {
     live.radios[0].freq_mhz = 251
     live.radios[0].modulation = 'AM'
     const servers = [...SERVERS, { name: 'VEAF - Privé 2', label: 'Privé 2', srs_port: 5202 }]
-    return mount(RadioLive, { props: { servers, serverName: 'VEAF - Privé 1' }, attachTo: document.body })
+    const wrapper = mount(RadioLive, { props: { servers, serverName: 'VEAF - Privé 1' }, attachTo: document.body })
+    mounted.push(wrapper)
+    return wrapper
   }
+  // each page listens to the window's keys: one left mounted would answer the next test's keys too
+  const mounted: ReturnType<typeof mount>[] = []
 
   afterEach(() => {
+    mounted.splice(0).forEach((w) => w.unmount())
     vi.unstubAllGlobals()
     fakeLive = false
     document.body.innerHTML = ''
@@ -186,7 +199,7 @@ describe('RadioLive while live', () => {
     slider.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', bubbles: true }))
     slider.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space', bubbles: true }))
 
-    expect(live.startTx).toHaveBeenCalledWith(0, false)
+    expect(live.startTx).toHaveBeenCalledWith(0, false, true)
     expect(live.stopTx).toHaveBeenCalled()
   })
 
@@ -199,7 +212,7 @@ describe('RadioLive while live', () => {
     await wrapper.vm.$nextTick()
 
     expect(live.selected.value).toBe(1)
-    expect(live.startTx).toHaveBeenCalledWith(1, false)
+    expect(live.startTx).toHaveBeenCalledWith(1, false, true)
   })
 
   it('leaves the digit keys to a focused list (modulation)', async () => {
@@ -242,7 +255,7 @@ describe('RadioLive while live', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyT' }))
     window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyT' }))
 
-    expect(live.startTx).toHaveBeenCalledWith(0, false)
+    expect(live.startTx).toHaveBeenCalledWith(0, false, true)
     expect(live.stopTx).toHaveBeenCalled()
   })
 
@@ -288,6 +301,66 @@ describe('RadioLive while live', () => {
     } finally {
       window.removeEventListener('keydown', page)
     }
+  })
+
+  // FEAT-WEB-RADIO-PTT-PER-RADIO: one push-to-talk key per radio
+  it("talks on radio 2 with radio 2's key while radio 1 is selected, and stops at its release", async () => {
+    // GIVEN radio 1 selected, KeyB the key of radio 2
+    livePage()
+    live.selected.value = 0
+    live.radioPttKeys.value = [null, 'KeyB']
+    // WHEN KeyB is held then released
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyB' }))
+    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyB' }))
+    // THEN radio 2 talked, without becoming the selected radio
+    expect(live.startTx).toHaveBeenCalledWith(1, false, false)
+    expect(live.selected.value).toBe(0)
+    expect(live.stopTx).toHaveBeenCalled()
+  })
+
+  it('lets the first of two keys held talk, and ignores the second, its release too', async () => {
+    livePage()
+    live.radioPttKeys.value = ['KeyA', 'KeyB']
+    live.startTx.mockImplementation((i: number) => {
+      live.txRadio.value = i
+    })
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyA' }))
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyB' }))
+    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyB' }))
+    expect(live.startTx).toHaveBeenCalledTimes(1)
+    expect(live.startTx).toHaveBeenCalledWith(0, false, false)
+    expect(live.stopTx).not.toHaveBeenCalled()
+    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyA' }))
+    expect(live.stopTx).toHaveBeenCalled()
+  })
+
+  it('ignores the key of a radio that does not exist', () => {
+    livePage()
+    live.radioPttKeys.value = [null, null, 'KeyC']
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyC' }))
+    expect(live.startTx).not.toHaveBeenCalled()
+  })
+
+  it("takes the next key pressed as a radio's key, and shows a refused one's reason", async () => {
+    const wrapper = livePage()
+    live.setRadioPttKey.mockImplementation(() => 'La touche Espace est déjà prise (parler sur la radio choisie).')
+    await wrapper.find('[data-test="radio-ptt-change-1"]').trigger('click')
+    expect(live.pttCaptureRadio.value).toBe(1)
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }))
+    expect(live.setRadioPttKey).toHaveBeenCalledWith(1, 'Space')
+    expect(toast.error).toHaveBeenCalledWith('La touche Espace est déjà prise (parler sur la radio choisie).')
+    expect(live.pttCaptureRadio.value).toBeNull()
+    expect(live.startTx).not.toHaveBeenCalled()
+  })
+
+  it("shows a radio's key and takes it away", async () => {
+    const wrapper = livePage()
+    live.radioPttKeys.value = [null, 'KeyB']
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('[data-test="radio-ptt-change-1"]').text()).toBe('B')
+    expect(wrapper.find('[data-test="radio-ptt-clear-0"]').exists()).toBe(false)
+    await wrapper.find('[data-test="radio-ptt-clear-1"]').trigger('click')
+    expect(live.setRadioPttKey).toHaveBeenCalledWith(1, null)
   })
 
   it('stops waiting for a key when the radio leaves the page', () => {
