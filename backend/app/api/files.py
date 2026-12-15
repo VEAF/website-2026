@@ -66,7 +66,7 @@ async def upload_file(file: UploadFile, user: User = Depends(get_current_user), 
     content = await file.read()
 
     if len(content) > MAX_UPLOAD_SIZE:
-        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Fichier trop volumineux (max 20 Mo)")
+        raise HTTPException(status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail="Fichier trop volumineux (max 20 Mo)")
 
     # Convert JPEG/PNG to WebP; keep PDF and native WebP as-is
     if content_type in CONVERTIBLE_IMAGE_TYPES:
@@ -74,7 +74,7 @@ async def upload_file(file: UploadFile, user: User = Depends(get_current_user), 
             content = await run_in_threadpool(_to_webp, content)
         except (ImageTooLargeError, Image.DecompressionBombError):
             raise HTTPException(
-                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Image trop grande (max 50 mégapixels)"
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail="Image trop grande (max 50 mégapixels)"
             )
         except (OSError, SyntaxError, ValueError):
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Image illisible ou corrompue")

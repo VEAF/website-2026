@@ -58,7 +58,7 @@ async def add_recruitment_event(
     user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
 ):
     if type not in RecruitmentEvent.TYPES:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Type d'événement invalide")
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Type d'événement invalide")
     if not can_access_recruitment(user):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN)
     if type in ADMIN_ONLY_TYPES and not user.is_admin:
