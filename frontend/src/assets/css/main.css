@@ -368,32 +368,30 @@
   background-image: linear-gradient(145deg, #3b9cea 50%, #3db8eb 100%);
 }
 
-/* Markdown rendered with the "prose" class (pages, event descriptions, editor preview) */
-@layer components {
-  .prose {
-    --tw-prose-links: var(--color-veaf-600);
-    /* the plugin's own grays are Tailwind 4's OKLCH ones: back to the palette above */
-    --tw-prose-body: var(--color-gray-700);
-    --tw-prose-headings: var(--color-gray-900);
-    --tw-prose-lead: var(--color-gray-600);
-    --tw-prose-bold: var(--color-gray-900);
-    --tw-prose-counters: var(--color-gray-500);
-    --tw-prose-bullets: var(--color-gray-300);
-    --tw-prose-hr: var(--color-gray-200);
-    --tw-prose-quotes: var(--color-gray-900);
-    --tw-prose-quote-borders: var(--color-gray-200);
-    --tw-prose-captions: var(--color-gray-500);
-    --tw-prose-kbd: var(--color-gray-900);
-    --tw-prose-kbd-shadows: rgb(17 24 39 / 10%);
-    --tw-prose-code: var(--color-gray-900);
-    --tw-prose-pre-code: var(--color-gray-200);
-    --tw-prose-pre-bg: var(--color-gray-800);
-    --tw-prose-th-borders: var(--color-gray-300);
-    --tw-prose-td-borders: var(--color-gray-200);
-  }
+/* Markdown rendered with the "prose" class (pages, event descriptions, editor preview). An @utility, so it lands
+   after the plugin's own `prose` rules (in the utilities layer); its grays are Tailwind 4's OKLCH ones otherwise. */
+@utility prose {
+  --tw-prose-links: var(--color-veaf-600);
+  --tw-prose-body: var(--color-gray-700);
+  --tw-prose-headings: var(--color-gray-900);
+  --tw-prose-lead: var(--color-gray-600);
+  --tw-prose-bold: var(--color-gray-900);
+  --tw-prose-counters: var(--color-gray-500);
+  --tw-prose-bullets: var(--color-gray-300);
+  --tw-prose-hr: var(--color-gray-200);
+  --tw-prose-quotes: var(--color-gray-900);
+  --tw-prose-quote-borders: var(--color-gray-200);
+  --tw-prose-captions: var(--color-gray-500);
+  --tw-prose-kbd: var(--color-gray-900);
+  --tw-prose-kbd-shadows: rgb(17 24 39 / 10%);
+  --tw-prose-code: var(--color-gray-900);
+  --tw-prose-pre-code: var(--color-gray-200);
+  --tw-prose-pre-bg: var(--color-gray-800);
+  --tw-prose-th-borders: var(--color-gray-300);
+  --tw-prose-td-borders: var(--color-gray-200);
 
-  .prose :where(code)::before,
-  .prose :where(code)::after {
+  & :where(code)::before,
+  & :where(code)::after {
     content: none;
   }
 }
@@ -435,8 +433,25 @@
     background-color: revert;
   }
 
-  /* and options and date fields kept the browser's padding (a date field is 2 to 5 px taller with it). */
+  /* options, date and file fields kept the browser's layout (a date field is 2 to 5 px taller with it). */
+  ::-webkit-datetime-edit {
+    display: revert;
+  }
+
+  ::-webkit-date-and-time-value {
+    min-height: revert;
+  }
+
+  /* The « Choose a file » button keeps the browser's look, which Tailwind 4 flattens to plain text. */
+  ::file-selector-button {
+    padding: revert;
+    border: revert;
+    background-color: revert;
+    color: revert;
+  }
+
   option,
+  ::-webkit-datetime-edit-fields-wrapper,
   ::-webkit-date-and-time-value,
   ::-webkit-datetime-edit,
   ::-webkit-datetime-edit-year-field,
