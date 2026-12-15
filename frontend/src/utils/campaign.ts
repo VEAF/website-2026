@@ -746,7 +746,8 @@ export interface Basemap {
 // DCS Olympus' tile sets, by theatre (name lowercased, without spaces, dashes or underscores).
 // Checked against maps.dcsolympus.com; whole-theatre coverage of the Caucasus stops at zoom 13.
 // `bounds`: the extent of the tiles the set has, read from the index of maps.dcsolympus.com on 2026-12-15 (zooms 11 to
-// 13) and rounded inwards by less than a tile, so that Leaflet asks for every existing tile and not for its neighbours.
+// 13) and rounded inwards by less than a tile, so that Leaflet asks for every existing tile and for
+// none outside that rectangle (a set is not quite one: some tiles inside it are missing too).
 interface OlympusSet {
   folder: string
   maxNativeZoom: number

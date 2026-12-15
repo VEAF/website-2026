@@ -201,7 +201,7 @@ python3 prefill-olympus-tiles.py               # everything; --set alt-syria for
 
 The dry run of 2026-12-15:
 
-| Set | Tiles | Size | Duration |
+| Set | Tiles | Size | Duration, at least |
 |---|---|---|---|
 | `alt-caucasus` | 4732 | 18 MB | 39 min |
 | `alt-syria` | 3897 | 49 MB | 32 min |
@@ -213,9 +213,9 @@ The dry run of 2026-12-15:
 | `alt-GermanyCW` | 4663 | 55 MB | 39 min |
 | **Total** | **42760** | **206 MB** | **5 h 56** |
 
-It asks one tile at a time, 2 a second at most (`--rate`): a tenth of what one visitor may do, and about the pace of a single request in flight to a source that answers in 300 to 800 ms. A tile already cached costs the source nothing and is not slowed down.
+It asks one tile at a time, 2 a second at most (`--rate`): a tenth of what one visitor may do, and about the pace of a single request in flight to a source that answers in 300 to 800 ms. It is slower when the source takes more than half a second a tile. A tile already cached costs the source nothing and is not slowed down.
 
-The index and the progress are kept in `./tiles-prefill` (`--state-dir`): run the script again after a stop and it goes on from there. It stops after 5 errors in a row on a tile. After emptying the cache, delete `./tiles-prefill/*.done` too.
+The index and the progress are kept in `./tiles-prefill` (`--state-dir`): run the script again after a stop and it goes on from there. A tile that fails is asked again by the next run; after 5 errors in a row, the script stops. After emptying the cache, delete `./tiles-prefill/*.done` too.
 
 ### Rate limiting
 

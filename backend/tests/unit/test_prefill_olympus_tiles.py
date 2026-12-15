@@ -1,5 +1,6 @@
 """The tile pre-fill script of the deploy folder (deploy/prefill-olympus-tiles.py)."""
 
+import http.client
 import importlib.util
 import re
 from pathlib import Path
@@ -94,19 +95,39 @@ def test_goes_on_where_it_stopped(run, web):
     assert web.index_reads == reads
 
 
-def test_stops_on_repeated_errors_and_retries_the_tile_next_time(run, web, capsys):
-    # GIVEN a tile that fails
-    web.fail["1/1/0"] = 502
+def test_stops_on_errors_in_a_row_and_asks_these_tiles_again(run, web, capsys):
+    # GIVEN a source that is down
+    web.fail = {"1/1/0": 502, "1/1/1": 0}
     # WHEN
-    assert run("--max-errors", "3") == 1
-    # THEN it stopped there after three tries
-    assert web.asked == ["1/1/0"] * 3
-    assert "3 errors in a row" in capsys.readouterr().err
+    assert run("--max-errors", "2") == 1
+    # THEN it stopped at the second error
+    assert web.asked == ["1/1/0", "1/1/1"]
+    assert "2 errors in a row" in capsys.readouterr().err
     # WHEN the source is back THEN the tile is asked again
     web.fail.clear()
     web.asked.clear()
     assert run() == 0
     assert web.asked == ["1/1/0", "1/1/1"]
+
+
+def test_one_bad_tile_does_not_block_the_others(run, web):
+    # GIVEN a tile of the index that does not exist
+    web.fail["1/1/0"] = 404
+    # WHEN it runs twice
+    assert run() == 0
+    assert run() == 0
+    # THEN the other tile was asked once, and the bad one each time
+    assert web.asked == ["1/1/0", "1/1/1", "1/1/0"]
+
+
+def test_a_cut_answer_is_an_error_like_another(script, monkeypatch):
+    # GIVEN a connection cut in the middle of a tile
+    def cut(*_args, **_kwargs):
+        raise http.client.IncompleteRead(b"")
+
+    monkeypatch.setattr(script.urllib.request, "urlopen", cut)
+    # WHEN / THEN
+    assert script.fetch("https://site/tile.png")[0] == 0
 
 
 def test_stops_when_the_answer_does_not_come_from_the_tile_cache(run, web):

@@ -15,6 +15,7 @@ Olympus only: OpenStreetMap's tile policy forbids fetching tiles nobody is looki
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import re
 import sys
@@ -53,7 +54,7 @@ def fetch(url: str) -> tuple[int, dict[str, str], bytes]:
             return response.status, {k.lower(): v for k, v in response.headers.items()}, response.read()
     except urllib.error.HTTPError as error:
         return error.code, {k.lower(): v for k, v in error.headers.items()}, b""
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, http.client.HTTPException) as error:
         return 0, {"error": str(error)}, b""
 
 
@@ -115,35 +116,38 @@ def prefill(base_url: str, tileset: str, tiles: list[Tile], args: argparse.Names
     done = read_done(done_file)
     todo = [tile for tile in tiles if f"{tile[0]}/{tile[1]}/{tile[2]}" not in done]
     print(f"{tileset}: {len(todo)} tiles to ask, {len(tiles) - len(todo)} already done", flush=True)
-    asked = fetched = errors = 0
+    asked = fetched = errors = in_a_row = 0
     with done_file.open("a") as log:
         for zoom, x, y, _ in todo:
             if budget is not None and asked >= budget:
                 break
             started = time.monotonic()
             path = f"{zoom}/{x}/{y}"
-            for failures in range(1, args.max_errors + 1):
-                status, headers, body = fetch(f"{base_url}/tiles/olympus/{tileset}/{path}.png")
-                if status == 200:
-                    break
+            status, headers, body = fetch(f"{base_url}/tiles/olympus/{tileset}/{path}.png")
+            asked += 1
+            if status != 200:
+                # left out of the done file: the next run asks it again
                 errors += 1
+                in_a_row += 1
                 print(f"  {path}: {status or headers.get('error')}", file=sys.stderr, flush=True)
-                if failures == args.max_errors:
-                    raise Stop(f"{failures} errors in a row on {tileset}/{path}; run again later to go on from there")
-                time.sleep(args.retry_pause * 2 ** (failures - 1))
+                if in_a_row >= args.max_errors:
+                    raise Stop(f"{in_a_row} errors in a row, the last on {tileset}/{path}; run again later to go on")
+                time.sleep(args.retry_pause * 2 ** (in_a_row - 1))
+                continue
+            in_a_row = 0
             cache = headers.get("x-tile-cache", "")
             if not cache or not body.startswith(b"\x89PNG"):
                 raise Stop(f"{base_url} did not answer {tileset}/{path} as the tile cache does (X-Tile-Cache, PNG)")
             log.write(path + "\n")
             log.flush()
-            asked += 1
-            if asked % 200 == 0:
-                print(f"  {asked}/{len(todo)} (zoom {zoom}), {fetched} from the source, {errors} errors", flush=True)
             # a tile already cached costs the source nothing: no pause
             if cache not in CACHED:
                 fetched += 1
                 time.sleep(max(0.0, 1 / args.rate - (time.monotonic() - started)))
-    print(f"{tileset}: {asked} asked, {fetched} from the source, {errors} errors", flush=True)
+            if asked % 200 == 0:
+                print(f"  {asked}/{len(todo)} (zoom {zoom}), {fetched} from the source, {errors} errors", flush=True)
+    again = ", run again to retry them" if errors else ""
+    print(f"{tileset}: {asked} asked, {fetched} from the source, {errors} errors{again}", flush=True)
     return asked
 
 
@@ -161,9 +165,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--max-zoom", type=int, default=11, help="deepest zoom (default 11)")
     parser.add_argument("--rate", type=positive, default=2.0, help="tiles a second fetched from the source (default 2)")
     parser.add_argument("--limit", type=int, help="stop after this many tiles (to try it out)")
-    parser.add_argument(
-        "--max-errors", type=int, default=5, help="errors in a row on a tile before stopping (default 5)"
-    )
+    parser.add_argument("--max-errors", type=int, default=5, help="errors in a row before stopping (default 5)")
     parser.add_argument("--retry-pause", type=float, default=5.0, help="first pause after an error, doubled each time")
     parser.add_argument("--base-url", default="https://www.veaf.org", help="the site whose cache is filled")
     parser.add_argument("--source", default="https://maps.dcsolympus.com/maps", help="where the index is read")
