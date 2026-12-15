@@ -5,10 +5,11 @@ import type { CampaignSitac, CampaignView } from '@/types/campaign'
 // `weather`: the mission's weather of the campaign's server, for every view (the weather is no secret)
 // `scope`: the radar's track list, filters and BRAA lines, while real time and the radar are on
 // `campaign`: the players' campaign menu (`shop`), advanced pilot and above (VMCT FEAT-CAMPAIGN-SITAC-GAME-MASTER)
-export const PANELS = ['objectives', 'missions', 'campaign', 'pilots', 'ejected', 'supply', 'markpoints', 'weather', 'tables', 'scope'] as const
+export const PANELS = ['objectives', 'missions', 'campaign', 'pilots', 'ejected', 'supply', 'notes', 'markpoints', 'weather', 'tables', 'scope'] as const
 export type PanelId = (typeof PANELS)[number]
-// the panels of a server's live map: the pilots in flight, the user's markpoints and the radar
-const LIVE_ONLY_PANELS: PanelId[] = ['pilots', 'markpoints', 'scope']
+// the panels of a server's live map: the pilots in flight, the side's tactical notes (VMCT FEAT-SITAC-LIVE-FEEDBACK),
+// the user's markpoints and the radar
+const LIVE_ONLY_PANELS: PanelId[] = ['pilots', 'notes', 'markpoints', 'scope']
 
 export const PANEL_ICONS: Record<PanelId, string> = {
   objectives: 'fa-flag',
@@ -17,6 +18,7 @@ export const PANEL_ICONS: Record<PanelId, string> = {
   pilots: 'fa-trophy',
   ejected: 'fa-parachute-box',
   supply: 'fa-truck-ramp-box',
+  notes: 'fa-note-sticky',
   markpoints: 'fa-location-pin',
   weather: 'fa-cloud-sun',
   tables: 'fa-table',
@@ -41,8 +43,9 @@ export function panelsFor(
   const shop = sitac?.shop
   const hasShop = view !== 'public' && !!shop && typeof shop === 'object' && !Array.isArray(shop)
   // a server's live map (VMCT FEAT-SITAC-LIVE-ANY-MISSION) has no zone, mission, supply nor saved weather to show
-  if (sitac?.live_only) return PANELS.filter((p) => LIVE_ONLY_PANELS.includes(p) && (p !== 'scope' || scopeOn))
-  return PANELS.filter((p) => (p !== 'supply' || hasSupply) && (p !== 'campaign' || hasShop) && (p !== 'scope' || scopeOn))
+  if (sitac?.live_only)
+    return PANELS.filter((p) => LIVE_ONLY_PANELS.includes(p) && (p !== 'scope' || scopeOn) && (p !== 'notes' || view !== 'public'))
+  return PANELS.filter((p) => p !== 'notes' && (p !== 'supply' || hasSupply) && (p !== 'campaign' || hasShop) && (p !== 'scope' || scopeOn))
 }
 
 // The kill columns of `playerStats`, in the order the old SITAC showed them; any other numeric key the bot

@@ -50,8 +50,14 @@ function onKeydown(e: KeyboardEvent) {
           class="relative bg-white rounded-lg shadow-lg border border-gray-200 p-6 max-w-md w-full mx-4"
         >
           <div class="flex items-start space-x-4">
-            <div class="shrink-0 w-10 h-10 rounded-full bg-red-100 flex items-center justify-center">
-              <i class="fa-solid fa-triangle-exclamation text-red-600 text-xl"></i>
+            <div
+              class="shrink-0 w-10 h-10 rounded-full flex items-center justify-center"
+              :class="button.tone === 'primary' ? 'bg-veaf-100' : 'bg-red-100'"
+            >
+              <i
+                class="fa-solid text-xl"
+                :class="button.tone === 'primary' ? 'fa-circle-question text-veaf-600' : 'fa-triangle-exclamation text-red-600'"
+              ></i>
             </div>
 
             <div class="flex-1">
@@ -70,7 +76,7 @@ function onKeydown(e: KeyboardEvent) {
             </button>
             <button
               ref="confirmButtonRef"
-              class="btn-danger"
+              :class="button.tone === 'primary' ? 'btn-primary' : 'btn-danger'"
               @click="handleResponse(true)"
             >
               <i :class="[button.icon, 'mr-1']"></i>{{ button.label }}

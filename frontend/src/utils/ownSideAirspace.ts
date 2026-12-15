@@ -2,7 +2,7 @@
 // master's full view, the « Aérodromes » layer keeps the airfields the side holds, and the « Espaces aériens » layer
 // the airspaces of those airfields. A restricted, prohibited or danger area (R, P, D) is a hazard, not an ownership:
 // it stays for everyone. Any other airspace tied to no held airfield is hidden.
-import type { CampaignZone } from '@/types/campaign'
+import type { CampaignZone, LiveAirfield } from '@/types/campaign'
 import { airfieldAt, type Airfield, type AirfieldFile } from './airfields'
 import { insidePolygon, type Airspace, type AirspaceFile } from './airspaces'
 
@@ -43,6 +43,12 @@ export function heldAirfieldIds(airfields: Airfield[], zones: CampaignZone[], si
     if (field) held.add(field.id)
   }
   return held
+}
+
+/** The side of each airfield as the mission says it (VMCT FEAT-SITAC-LIVE-FEEDBACK), by id; null when it did not. */
+export function airfieldSides(airfields: LiveAirfield[] | undefined): Map<number, string> | null {
+  if (!Array.isArray(airfields)) return null
+  return new Map(airfields.filter((a) => typeof a?.id === 'number').map((a) => [a.id, a.side]))
 }
 
 /** The airfield file cut to the airfields in `held`. */

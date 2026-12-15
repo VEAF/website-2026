@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  CONTROLLED_COLOR,
+  CROSS_HATCH,
+  HAZARD_COLOR,
+  SINGLE_HATCH,
   airspaceAttribution,
   airspaceCardLines,
   airspaceStyle,
@@ -10,6 +14,7 @@ import {
   loadAirspaces,
   polygonArea,
 } from './airspaces'
+import { SIDE_COLORS } from './campaign'
 import { AIRSPACES } from './fixtures/airspaces'
 import { airspaceEn, airspaceFr } from '@/composables/campaignAirspaceMessages'
 
@@ -17,7 +22,7 @@ const translator = (dictionary: Record<string, string>) => (key: string, params:
   (dictionary[key] ?? key).replace(/\{(\w+)\}/g, (_, name) => String(params[name] ?? ''))
 const fr = translator(airspaceFr)
 const en = translator(airspaceEn)
-const [TMA, CTR, RESTRICTED] = AIRSPACES.airspaces
+const [, CTR, RESTRICTED] = AIRSPACES.airspaces
 
 describe('loadAirspaces', () => {
   beforeEach(() => clearAirspaceCache())
@@ -112,21 +117,27 @@ describe('airspacesAt', () => {
 })
 
 describe('airspaceStyle', () => {
-  it('outlines the controlled zones in their class colour: CTR solid, TMA dashed, unfilled', () => {
-    const ctr = airspaceStyle(CTR)
-    const tma = airspaceStyle(TMA)
+  it('draws the controlled zones in one green, the line telling them apart, whatever their class', () => {
+    const [ctr, atz, tma] = (['CTR', 'ATZ', 'TMA'] as const).map((type) => airspaceStyle({ type }))
+    expect(new Set([ctr.color, atz.color, tma.color])).toEqual(new Set([CONTROLLED_COLOR]))
+    expect(new Set([ctr.dashArray, atz.dashArray, tma.dashArray]).size).toBe(3)
     expect(ctr.dashArray).toBeUndefined()
-    expect(tma.dashArray).toBeDefined()
     expect(tma.fillOpacity).toBe(0)
-    expect(ctr.color).not.toBe(tma.color) // class D and class C
-    expect(airspaceStyle({ type: 'CTR', class: 'D' }).color).toBe(ctr.color)
-    expect(airspaceStyle({ type: 'ATZ', class: null }).dashArray).toBeDefined()
+    expect(airspaceStyle(CTR)).toEqual(ctr)
   })
 
-  it('tints the restricted, prohibited and danger areas, each its own colour', () => {
-    const styles = (['R', 'P', 'D', 'TRA'] as const).map((type) => airspaceStyle({ type, class: null }))
-    expect(styles.every((s) => s.fillOpacity > 0)).toBe(true)
-    expect(new Set(styles.map((s) => s.color)).size).toBe(4)
-    expect(airspaceStyle({ type: 'P', class: null }).fillOpacity).toBeGreaterThan(airspaceStyle({ type: 'R', class: null }).fillOpacity)
+  it('draws the prohibited, restricted and danger areas in one orange, told apart by the line and the hatching', () => {
+    const [p, r, dng] = (['P', 'R', 'D'] as const).map((type) => airspaceStyle({ type }))
+    expect(new Set([p.color, r.color, dng.color])).toEqual(new Set([HAZARD_COLOR]))
+    expect(p.fillColor).toBe(`url(#${CROSS_HATCH})`)
+    expect(r.fillColor).toBe(`url(#${SINGLE_HATCH})`)
+    expect(p.weight).toBeGreaterThan(r.weight)
+    expect(dng.dashArray).toBeDefined()
+    expect(dng.fillColor).toBe(HAZARD_COLOR)
+  })
+
+  it("uses neither side's colour, for any type", () => {
+    for (const type of ['CTR', 'MCTR', 'ATZ', 'MATZ', 'TMA', 'CTA', 'P', 'R', 'D', 'TRA', 'TSA'] as const)
+      expect([SIDE_COLORS.blue, SIDE_COLORS.red]).not.toContain(airspaceStyle({ type } as never).color)
   })
 })

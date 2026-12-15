@@ -31,8 +31,9 @@ export interface MarkerCommand {
   asks?: 'taskText' // the entry asks for a text, appended as the task's `text`
 }
 
-/** The marker commands the map's menu offers to *role*: none for a visitor. */
-export function markerCommands(role: ActionRole | null): MarkerCommand[] {
+/** The marker commands the map's menu offers to *role*: none for a visitor. The tasks are a campaign's: on a server's
+ * map (*tasks* false), the tactical notes take their place (VMCT FEAT-SITAC-LIVE-FEEDBACK). */
+export function markerCommands(role: ActionRole | null, tasks = true): MarkerCommand[] {
   if (!role) return []
   const commands: MarkerCommand[] = [
     ...SMOKE_COLORS.map((c) => ({ id: `smoke.${c}`, group: 'smoke' as const, text: `-smoke, color ${c}`, color: c })),
@@ -42,6 +43,10 @@ export function markerCommands(role: ActionRole | null): MarkerCommand[] {
     commands.push(
       { id: 'light', group: 'fire', text: '-light', confirm: true },
       { id: 'shell', group: 'fire', text: '-shell', confirm: true },
+    )
+  }
+  if (role === 'game_master' && tasks) {
+    commands.push(
       ...TASK_KINDS.map((k) => ({ id: `task.${k}`, group: 'task' as const, text: `_task ${k}` })),
       { id: 'task.free', group: 'task', asks: 'taskText' },
     )

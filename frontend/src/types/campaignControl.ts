@@ -30,8 +30,43 @@ export interface CampaignZone {
   created_by_nickname: string
 }
 
+/** The side a controller or a game master works for on a server's map; a campaign's is its players' side. */
+export type Side = 'blue' | 'red'
+
+export const NOTE_KINDS = ['attack', 'capture', 'resupply', 'defend', 'free'] as const
+export type NoteKind = (typeof NOTE_KINDS)[number]
+
+/** A tactical note on a server's map (VMCT FEAT-SITAC-LIVE-FEEDBACK), for the human players of its side. */
+export interface MapNote {
+  id: number
+  side: Side
+  kind: NoteKind
+  lat: number
+  lon: number
+  text: string
+  author_nickname: string
+  updated_at: string
+}
+
+export interface MapNoteIn {
+  key: string
+  theatre: string
+  side: Side
+  kind: NoteKind
+  lat: number
+  lon: number
+  text: string
+}
+
+/** A side's notes; `drawn`, after a write, tells whether the running mission got them for its F10 map. */
+export interface MapNoteList {
+  notes: MapNote[]
+  drawn: boolean | null
+}
+
 export interface CampaignZoneIn {
   key: string
+  side?: Side
   name: string
   shape: 'circle' | 'polygon'
   geometry: Partial<CircleGeometry & PolygonGeometry>

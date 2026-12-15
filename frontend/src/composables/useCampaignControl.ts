@@ -1,18 +1,22 @@
 // The controller's part C on the campaign map (VMCT FEAT-CAMPAIGN-SITAC-CONTROLLER 19 to 21): the contact cards of the
-// mission run, the VEAF flights list they offer and the campaign's zones. One state for the page (it shows one
+// mission run, the VEAF flights list they offer, the campaign's zones and, on a server's map, the tactical notes. One state for the page (it shows one
 // campaign map at a time), shared by the map, the radar's sheets and the zones layer; `resetCampaignControl` gives
 // the tests a fresh one. The cards are read again every 10 s, so what another controller writes shows up.
 import { ref } from 'vue'
 import {
   answerRespawn,
   createCampaignZone,
+  createMapNote,
   deleteCampaignZone,
+  deleteMapNote,
   getCampaignZones,
   getContactCards,
+  getMapNotes,
   getVeafFlights,
   saveContactCard,
   saveContactNote,
   updateCampaignZone,
+  updateMapNote,
 } from '@/api/campaignControl'
 import type {
   CampaignZone,
@@ -20,6 +24,10 @@ import type {
   ContactCard,
   ContactCardIn,
   ContactCardKey,
+  MapNote,
+  MapNoteIn,
+  MapNoteList,
+  Side,
   VeafFlight,
 } from '@/types/campaignControl'
 
@@ -30,6 +38,10 @@ export interface ControlBinding {
   started: number | null // the sitac's `started`; null: a mission too old to say it, no card
   controller: boolean // controller or game master: writes the cards and the zones
   advanced: boolean // advanced pilot and up: reads the zones
+  // a server's map only (VMCT FEAT-SITAC-LIVE-FEEDBACK): the side its zones and tactical notes are read and written
+  // for, and the theatre the notes belong to; a campaign has neither
+  side?: Side | null
+  theatre?: string | null
 }
 
 function createState() {
@@ -37,6 +49,7 @@ function createState() {
   const cards = ref<ContactCard[]>([])
   const flights = ref<VeafFlight[]>([])
   const zones = ref<CampaignZone[]>([])
+  const notes = ref<MapNote[]>([])
   const zonesShown = ref(true)
   // the zones layer's tool: drawing a circle or a polygon, or moving a zone (its id)
   const zoneTool = ref<{ kind: 'circle' | 'polygon' } | { kind: 'move'; id: number } | null>(null)
@@ -62,9 +75,24 @@ function createState() {
       zones.value = []
       return
     }
-    const read = await getCampaignZones(b.key)
+    const read = await getCampaignZones(b.key, b.side)
     if (binding.value === b) zones.value = read
   }
+
+  // each read and write of the notes answers the whole list: the last one asked is the one shown
+  let notesAsked = 0
+  async function takeNotes(asked: (b: ControlBinding & { side: Side; theatre: string }) => Promise<MapNoteList>) {
+    const b = binding.value
+    if (!b?.advanced || !b.side || !b.theatre) {
+      notes.value = []
+      return null
+    }
+    const turn = ++notesAsked
+    const read = await asked({ ...b, side: b.side, theatre: b.theatre })
+    if (binding.value === b && turn === notesAsked) notes.value = read.notes
+    return read.drawn
+  }
+  const loadNotes = () => takeNotes((b) => getMapNotes(b.key, b.theatre, b.side))
 
   function stop() {
     if (timer) clearInterval(timer)
@@ -80,7 +108,9 @@ function createState() {
       b.key === next.key &&
       b.started === next.started &&
       b.controller === next.controller &&
-      b.advanced === next.advanced
+      b.advanced === next.advanced &&
+      b.side === next.side &&
+      b.theatre === next.theatre
     )
       return
     stop()
@@ -88,23 +118,28 @@ function createState() {
     cards.value = []
     if (!next) {
       zones.value = []
+      notes.value = []
       selectedZone.value = null
       zoneTool.value = null
       return
     }
-    if (b?.key !== next.key) {
+    if (b?.key !== next.key || b.side !== next.side || b.theatre !== next.theatre) {
       zones.value = []
+      notes.value = []
       selectedZone.value = null
       zoneTool.value = null
     }
-    timer = setInterval(() => loadCards().catch(() => {}), CARDS_POLL_MS)
+    timer = setInterval(() => {
+      loadCards().catch(() => {})
+      loadNotes().catch(() => {})
+    }, CARDS_POLL_MS)
     if (next.controller && !flightsRead) {
       flightsRead = true
       getVeafFlights()
         .then((read) => (flights.value = read))
         .catch(() => (flightsRead = false))
     }
-    await Promise.all([loadCards().catch(() => {}), loadZones().catch(() => {})])
+    await Promise.all([loadCards().catch(() => {}), loadZones().catch(() => {}), loadNotes().catch(() => {})])
   }
 
   function cardKey(player: string, spawnedAt: number): ContactCardKey | null {
@@ -143,8 +178,9 @@ function createState() {
   async function saveZone(zone: Omit<CampaignZoneIn, 'key'>, id?: number) {
     const b = binding.value
     if (!b) return
-    if (id == null) await createCampaignZone({ ...zone, key: b.key })
-    else await updateCampaignZone(id, { ...zone, key: b.key })
+    const body = { ...zone, key: b.key, ...(b.side ? { side: b.side } : {}) }
+    if (id == null) await createCampaignZone(body)
+    else await updateCampaignZone(id, body)
     await loadZones()
   }
 
@@ -156,11 +192,25 @@ function createState() {
     await loadZones()
   }
 
+  /** Write a tactical note, or change one (`id`); true when the running mission got it for its F10 map. */
+  async function saveMapNote(note: Pick<MapNoteIn, 'kind' | 'text' | 'lat' | 'lon'>, id?: number): Promise<boolean> {
+    const drawn = await takeNotes((b) => {
+      const body = { ...note, key: b.key, theatre: b.theatre, side: b.side }
+      return id == null ? createMapNote(body) : updateMapNote(id, body)
+    })
+    return drawn === true
+  }
+
+  async function removeMapNote(id: number): Promise<void> {
+    await takeNotes((b) => deleteMapNote(id, b.key))
+  }
+
   return {
     binding,
     cards,
     flights,
     zones,
+    notes,
     zonesShown,
     zoneTool,
     selectedZone,
@@ -172,6 +222,9 @@ function createState() {
     respawn,
     saveZone,
     removeZone,
+    loadNotes,
+    saveMapNote,
+    removeMapNote,
   }
 }
 

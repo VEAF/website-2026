@@ -12,8 +12,10 @@ import { mergeLive } from '@/utils/campaignLive'
 import RadarToggle from '@/components/campaign/RadarToggle.vue'
 import { useCampaignScope } from '@/composables/useCampaignScope'
 import { useCampaignControl } from '@/composables/useCampaignControl'
+import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
 import type { CampaignData } from '@/types/campaign'
+import type { Side } from '@/types/campaignControl'
 
 // One workspace, two sizes: the width of a site page, or `wide`, the whole page under the site header (route
 // `campaign-fullscreen`); both routes render this same view, so switching keeps the data and the refresh
@@ -22,6 +24,7 @@ const props = defineProps<{ campaignKey: string; wide?: boolean }>()
 const REFRESH_MS = 30_000 // the bot saves every minute and the backend caches for 30 s
 
 const { t, locale } = useCampaignMessages()
+const toast = useToast()
 const auth = useAuthStore()
 // the save history is the game master's and the campaign admin's (the backend checks it again)
 const canSeeHistory = computed(() => {
@@ -82,24 +85,54 @@ function formatAge(seconds: number | null): string {
   return hours < 48 ? `${hours} h` : `${Math.floor(hours / 24)} j`
 }
 
+// a server's live map (VMCT FEAT-SITAC-LIVE-ANY-MISSION): the real time is all there is to show
+const liveOnly = computed(() => !!data.value?.sitac?.live_only)
 const state = computed(() => (data.value ? freshnessState(data.value) : null))
 // The profile previewed (state of the page, kept in the browser, never on the account) only FILTERS the block the
 // server sent for the user's real level: it can show less than that level, never more
-const profiles = useCampaignProfile(computed(() => data.value?.view))
+const profiles = useCampaignProfile(computed(() => data.value?.view), liveOnly)
 const { profile, allowed, capabilities, disabled } = profiles
+// On a server's map, the side the picture is cut for (VMCT FEAT-SITAC-LIVE-FEEDBACK): the controller and the game
+// master choose it, every other account is blue (the backend refuses him red); a campaign's is its players' side
+const isController = computed(() => {
+  const roles = auth.user?.roles ?? []
+  return ['ROLE_CAMPAIGN_CONTROLLER', 'ROLE_CAMPAIGN_GAMEMASTER'].some((role) => roles.includes(role))
+})
+const chosenSide = ref<Side>('blue')
+const side = computed<Side | null>(() => (liveOnly.value ? (isController.value ? chosenSide.value : 'blue') : null))
+function chooseSide(event: Event) {
+  chosenSide.value = (event.target as HTMLSelectElement).value as Side
+  // the radar's selection and BRAA lines were drawn on the other side's picture
+  useCampaignScope().clear()
+  if (realtime.on.value) realtime.sideChanged()
+}
 // The real-time switch of the game master, the controller and the base pilots (`realtime`, the backend's choice): the live players and
 // ground units take the place of the saved ones, before the profile filters the block; a capture pushed by the mission
 // reloads the SITAC (zones)
-const realtime = useCampaignRealtime(() => props.campaignKey, () => load())
+const realtime = useCampaignRealtime(
+  () => props.campaignKey,
+  () => load(),
+  () => side.value,
+)
 const sitac = computed(() => {
   if (!data.value) return null
-  const block = data.value.realtime ? mergeLive(data.value.sitac, realtime.live.value) : data.value.sitac
-  // a server's live map has no saved block to preview another level on: the user sees his own level's feed
-  return allowed.value.length && !block.live_only ? applyProfile(block, profile.value, disabled.value) : block
+  const saved = side.value
+    ? { ...data.value.sitac, player_side: realtime.live.value?.side ?? side.value }
+    : data.value.sitac
+  const block = data.value.realtime ? mergeLive(saved, realtime.live.value) : saved
+  return allowed.value.length ? applyProfile(block, profile.value, disabled.value) : block
 })
 const model = computed(() => buildMapModel(sitac.value))
-// a server's live map (VMCT FEAT-SITAC-LIVE-ANY-MISSION): the real time is all there is to show
-const liveOnly = computed(() => !!data.value?.sitac?.live_only)
+// A server's mission may be a campaign's: the bot then reads for its players' side, whatever was asked. The page follows,
+// the zones and the notes with it
+watch(
+  () => realtime.live.value?.side,
+  (read) => {
+    if (!read || !side.value || read === side.value || !isController.value) return
+    chosenSide.value = read
+    toast.info(t('side.campaign'))
+  },
+)
 // the mission sent nothing a few seconds into the lease: VEAF scripts without the live feed. Kept once seen, so a
 // renewed lease (its seconds back at 60) does not hide it; a paused server sends nothing either, its timers stopped
 const noFeedSeen = ref(false)
@@ -129,19 +162,19 @@ const started = computed(() => (typeof sitac.value?.started === 'number' ? sitac
 // The contact cards, the VEAF flights and the zones (VMCT FEAT-CAMPAIGN-SITAC-CONTROLLER part C) follow the campaign
 // and its mission run (`started`); the controller and the game master write them (the backend checks it again)
 const control = useCampaignControl()
-const isController = computed(() => {
-  const roles = auth.user?.roles ?? []
-  return ['ROLE_CAMPAIGN_CONTROLLER', 'ROLE_CAMPAIGN_GAMEMASTER'].some((role) => roles.includes(role))
-})
 watch(
-  () => [props.campaignKey, started.value, data.value?.view, isController.value] as const,
-  ([key, runStarted, view, controller]) => {
+  () =>
+    [props.campaignKey, started.value, data.value?.view, isController.value, side.value, data.value?.theatre] as const,
+  ([key, runStarted, view, controller, workedSide, theatre]) => {
     if (!view) return
     control.bind({
       key,
       started: runStarted,
       controller,
       advanced: view !== 'public',
+      side: workedSide,
+      // the notes belong to a theatre: a server that loads another map shows that map's
+      theatre: workedSide ? (theatre ?? null) : null,
     })
   },
 )
@@ -163,6 +196,7 @@ watch(
     data.value = null
     loading.value = true
     autoStarted = false
+    chosenSide.value = 'blue'
     load()
   },
 )
@@ -179,12 +213,25 @@ watch(
       :next-refresh-at="nextRefreshAt"
       :refreshing="refreshing"
       :wide="wide"
-      :own-side-only="!liveOnly && profile !== 'full'"
+      :own-side-only="profile !== 'full'"
+      :side="side"
       @refresh="refreshNow"
     >
       <template #profile>
+        <select
+          v-if="liveOnly && isController"
+          class="bar-select ml-1"
+          :aria-label="t('side.label')"
+          :title="t('side.label')"
+          :value="chosenSide"
+          autocomplete="off"
+          data-1p-ignore
+          data-testid="side-select"
+          @change="chooseSide"
+        >
+          <option v-for="s in ['blue', 'red']" :key="s" :value="s" class="text-gray-900">{{ t(`side.${s}`) }}</option>
+        </select>
         <CampaignProfileMenu
-          v-if="!liveOnly"
           :profile="profile"
           :allowed="allowed"
           :capabilities="capabilities"
@@ -233,7 +280,7 @@ watch(
         <div v-else-if="realtime.lagging.value" class="rounded-sm bg-amber-50 px-3 py-1 text-amber-800 shadow-sm" data-testid="realtime-lagging">
           <i class="fa-solid fa-hourglass-half mr-1"></i>{{ t('realtimeLagging') }}
         </div>
-        <span v-if="allowed.length && !liveOnly && profile !== data.view" class="rounded-sm bg-amber-50 px-3 py-1 text-xs text-amber-800 shadow-sm" data-testid="profile-preview">{{ t('profilePreview', { profile: t(`profile.${profile}`) }) }}</span>
+        <span v-if="allowed.length && profile !== data.view" class="rounded-sm bg-amber-50 px-3 py-1 text-xs text-amber-800 shadow-sm" data-testid="profile-preview">{{ t('profilePreview', { profile: t(`profile.${profile}`) }) }}</span>
         <div v-if="error" class="rounded-sm bg-amber-50 px-3 py-1 text-amber-800 shadow-sm" data-testid="refresh-error">
           {{ error }}<template v-if="data.updated_at"> · {{ t('updatedAt', { date: formatDate(data.updated_at) }) }}</template>
         </div>

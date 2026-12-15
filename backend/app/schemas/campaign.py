@@ -67,6 +67,8 @@ class CampaignActionIn(BaseModel):
     zone: str | None = Field(default=None, max_length=200)
     from_: str | None = Field(default=None, alias="from", max_length=200)
     to: str | None = Field(default=None, max_length=200)
+    # the side a marker command runs for on a server map; a campaign runs it for its players' side
+    side: Literal["blue", "red"] = "blue"
 
 
 class DiscordRoleMappingIn(BaseModel):

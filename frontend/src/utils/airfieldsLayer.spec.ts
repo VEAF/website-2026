@@ -28,6 +28,17 @@ describe('drawAirfields', () => {
     expect(group.getLayers()).toHaveLength(0)
   })
 
+  it("draws the label alone from far on a server's map, in the colour of the side that holds the field", () => {
+    const group = L.layerGroup()
+    const drawn = options({ far: true, color: () => '#123456' })
+    expect(drawAirfields(group, FILE, { zoom: 7, bounds: AROUND_BATUMI }, drawn)).toBe(1)
+    expect(group.getLayers()).toHaveLength(1)
+    expect(((group.getLayers()[0] as L.Marker).options.icon!.options as L.DivIconOptions).html).toContain('color:#123456')
+    drawAirfields(group, FILE, { zoom: 11, bounds: AROUND_BATUMI }, drawn)
+    const runway = group.getLayers().find((l) => l instanceof L.Polygon) as L.Polygon
+    expect(runway.options.color).toBe('#123456')
+  })
+
   it('draws nothing without a file', () => {
     expect(drawAirfields(L.layerGroup(), null, { zoom: 12, bounds: AROUND_BATUMI }, options())).toBe(0)
   })

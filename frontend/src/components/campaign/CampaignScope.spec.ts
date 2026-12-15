@@ -129,7 +129,7 @@ describe('the radar layer', () => {
     await wrapper.vm.$nextTick()
     expect(wrapper.findAll('.scope-contact')).toHaveLength(2)
     const blocks = wrapper.findAll('.scope-block')
-    expect(blocks.map((b) => b.find('.scope-block-short').text())).toEqual(['Zip20000 ft', 'Flanker CAP26200 ft'])
+    expect(blocks.map((b) => b.find('.scope-block-short').text())).toEqual(['Zip20000 ft', 'Su-2726200 ft'])
     // the full block: altitude, speed and heading on one line; the fuel under the threshold in the alert colour
     const full = blocks[0].find('.scope-block-full')
     expect(full.text()).toContain('20000 ft 486 kt 090')
@@ -295,7 +295,7 @@ describe('the BRAA lines on a contact sheet', () => {
     await wrapper.vm.$nextTick()
     const sheetBraa = (id: string) => wrapper.find(`[data-testid="scope-sheet-${id}"] [data-testid="scope-sheet-braa"]`)
     // THEN each sheet names the other end, with the line's bearing and range
-    expect(sheetBraa('Viper-1-1').text()).toContain('→ Flanker CAP')
+    expect(sheetBraa('Viper-1-1').text()).toContain('→ Su-27')
     expect(sheetBraa('Viper-1-1').text()).toMatch(/\d{3}° \w+ \/ \d+ NM/)
     expect(sheetBraa('MiG-1').text()).toContain('← Zip')
     expect(wrapper.findAll('.scope-braa-label')).toHaveLength(1)

@@ -1,5 +1,5 @@
 // Draws a theatre's airfield diagrams (`airfields.ts`) into a Leaflet layer group, for the view the map shows:
-// nothing below AIRFIELDS_MIN_ZOOM, the airfields of the view only, the parking stands from PARKING_MIN_ZOOM.
+// nothing below AIRFIELDS_MIN_ZOOM (the labels alone on a server's map), the airfields of the view only, the parking stands from PARKING_MIN_ZOOM.
 // The campaign map calls it on its own events (layer switched on, zoom, move), never at a data refresh: an
 // airfield does not move, and the realtime feed redraws the other layers every second.
 import L from 'leaflet'
@@ -32,18 +32,24 @@ export interface AirfieldsDrawOptions {
   onClick: (airfield: Airfield, at: LatLon) => void
   // an ILS's hover text
   ilsTooltip: (airfield: Airfield, index: number) => string
+  // the colour of the side that holds it, its runways' edge and its label's icon; none: the layer's own colours
+  color?: (airfield: Airfield) => string | undefined
+  // below AIRFIELDS_MIN_ZOOM, each field by its label alone: a server's map has no zone to tell where they are
+  far?: boolean
 }
 
 /** Redraws `group` for `view`; returns how many airfields were drawn. */
 export function drawAirfields(group: L.LayerGroup, file: AirfieldFile | null, view: AirfieldsView, options: AirfieldsDrawOptions): number {
   group.clearLayers()
-  if (!file || view.zoom < AIRFIELDS_MIN_ZOOM) return 0
+  const far = view.zoom < AIRFIELDS_MIN_ZOOM
+  if (!file || (far && !options.far)) return 0
   // a field whose ILS line crosses the view is drawn too: 10 NM is about 0.3° of latitude
   const area = view.bounds.pad(0.5)
   let drawn = 0
   for (const airfield of file.airfields) {
     if (!area.contains([airfield.lat, airfield.lon])) continue
-    drawAirfield(group, airfield, view.zoom, options)
+    if (far) drawLabel(group, airfield, options)
+    else drawAirfield(group, airfield, view.zoom, options)
     drawn += 1
   }
   return drawn
@@ -73,8 +79,8 @@ function drawAirfield(group: L.LayerGroup, airfield: Airfield, zoom: number, opt
     )
   airfield.runways?.forEach((runway) => {
     L.polygon(runwayOutline(runway), {
-      color: RUNWAY_EDGE,
-      weight: 1,
+      color: options.color?.(airfield) ?? RUNWAY_EDGE,
+      weight: options.color?.(airfield) ? 2 : 1,
       fillColor: RUNWAY_COLOR,
       fillOpacity: 0.85,
       // a click on the runway is the airfield's, never an empty point of the map as well
@@ -93,13 +99,20 @@ function drawAirfield(group: L.LayerGroup, airfield: Airfield, zoom: number, opt
       }).addTo(group),
     )
   })
+  drawLabel(group, airfield, options)
+}
+
+function drawLabel(group: L.LayerGroup, airfield: Airfield, options: AirfieldsDrawOptions) {
+  const click = (e: L.LeafletMouseEvent) => options.onClick(airfield, [e.latlng.lat, e.latlng.lng])
+  const color = options.color?.(airfield)
   const label = options.label(airfield)
   if (label)
     L.marker([airfield.lat, airfield.lon], {
       bubblingMouseEvents: false,
       icon: L.divIcon({
         className: 'campaign-airfield-label',
-        html: `<span><i class="fa-solid fa-plane-departure"></i> ${options.escape(label)}</span>`,
+        // its name follows the zoom, as the other labels do
+        html: `<span><i class="fa-solid fa-plane-departure"${color ? ` style="color:${color}"` : ''}></i><span class="campaign-airfield-name"> ${options.escape(label)}</span></span>`,
         iconSize: [0, 0],
       }),
     })

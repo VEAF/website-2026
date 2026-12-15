@@ -203,6 +203,9 @@ export interface CampaignUnit {
   role?: string // the unit's family (VMCT `unitRole`): sam, aaa, heavy_armor, light_vehicle, infantry, other
   type?: string
   group?: string
+  // an enemy unit below the game master's view: its group under a neutral name, the bot keeps the real one
+  // (VMCT FEAT-SITAC-LIVE-FEEDBACK)
+  group_id?: string
   lat: number
   lon: number
   mgrs?: string
@@ -311,6 +314,8 @@ export interface CampaignSitac {
   player_side?: string // the side the players fly, `blue` or `red` (blue when absent)
   // a server's live map (VMCT FEAT-SITAC-LIVE-ANY-MISSION): the real time alone, no zone, no front, no economy
   live_only?: boolean
+  // the side of each airfield, from the live table (`mergeLive`)
+  airfields?: LiveAirfield[]
   zones?: CampaignZone[]
   weather?: CampaignMissionWeather // the mission's weather, the ATIS at sea level (VMCT): the weather panel's one source
   connections?: [string, string][]
@@ -361,6 +366,8 @@ export interface CampaignData {
 // no lease runs, or for a table older than the lease
 export interface CampaignLive {
   key: string
+  // the side the bot cut the tables for: the one asked, or the players' when the server runs a campaign
+  side?: 'blue' | 'red'
   lease_seconds_left: number
   // `fuel` (fraction of internal fuel) and `weapons` (count per weapon, guns left out): the players' side only
   players: (CampaignPlayer & {
@@ -386,6 +393,15 @@ export interface CampaignLive {
   started?: number | null
   // whether the mission sent a feed since it loaded: a mission without VMCT's live feed never does
   received?: boolean
+  // the side of each airfield (VMCT FEAT-SITAC-LIVE-FEEDBACK), the own side's only below the game master's view; null
+  // until the mission sends them, and from one whose scripts do not
+  airfields?: LiveAirfield[] | null
+}
+
+export interface LiveAirfield {
+  id: number // DCS's airdrome id, the same as in the airfield files
+  name?: string
+  side: string
 }
 
 export interface CampaignTransponder {
