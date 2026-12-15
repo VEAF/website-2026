@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { AxiosError, AxiosHeaders } from 'axios'
 import { effectScope } from 'vue'
 import type { CampaignLive } from '@/types/campaign'
@@ -42,7 +42,7 @@ async function tick(ms: number) {
 
 describe('useCampaignRealtime', () => {
   let scope: ReturnType<typeof effectScope>
-  let onCapture: ReturnType<typeof vi.fn>
+  let onCapture: Mock<() => void>
 
   function start() {
     scope = effectScope()

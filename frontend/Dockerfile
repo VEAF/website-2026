@@ -1,11 +1,11 @@
 # Development stage: source mounted at runtime, deps installed via scripts/npm.sh
-FROM node:20-alpine AS dev
+FROM node:24-alpine AS dev
 WORKDIR /app
 EXPOSE 5173
 CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
 
 # Build stage: install deps + build
-FROM node:20-alpine AS build
+FROM node:24-alpine AS build
 ARG APP_VERSION=dev
 WORKDIR /app
 COPY package.json package-lock.json ./
