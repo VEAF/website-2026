@@ -396,10 +396,74 @@ async def get_campaign_list() -> list[dict]:
     return campaigns
 
 
+# --- A server's live map (VMCT FEAT-SITAC-LIVE-ANY-MISSION) ---
+#
+# Any server running a VMCT mission, a campaign or not, sends the live feed. Its map is the campaign map under the key
+# `server:<bot server name>`: the routes below ask the bot by `server` rather than by `key`, its privacy is its
+# password in the bot's server list, and its block holds the real time alone (no zone, no front, no economy). A campaign
+# key is `<instance>@<folder>`, and an instance name never holds a colon: the two never meet.
+
+SERVER_KEY_PREFIX = "server:"
+
+
+def server_of_key(key: str) -> str | None:
+    """The bot server name of a server map's key, None for a campaign's key."""
+    return key[len(SERVER_KEY_PREFIX) :] or None if key.startswith(SERVER_KEY_PREFIX) else None
+
+
+def _target(key: str) -> dict[str, str]:
+    """How the bot's campaign routes name what a key names: `server` for a server map, `key` for a campaign."""
+    server = server_of_key(key)
+    return {"server": server} if server else {"key": key}
+
+
+async def _server_entry(name: str) -> dict | None:
+    """The bot's entry of a server (`/serverapi/servers`), None when it lists none of that name.
+
+    Raises CampaignBotError 503 when the bot does not answer."""
+    servers = await get_servers()
+    if servers is None:
+        raise CampaignBotError(503, "bot_unreachable")
+    return next((s for s in servers if isinstance(s, dict) and s.get("name") == name), None)
+
+
+async def get_server_sitac(name: str) -> dict:
+    """A server map's envelope, in the shape of a campaign's: its mission's name and map, its status, and a block that
+    holds the real time alone (`live_only`); the live tables fill it once the real time is on.
+
+    Raises CampaignBotError: 404 `unknown_server`, 503 when the bot does not answer."""
+    entry = await _server_entry(name)
+    if entry is None:
+        raise CampaignBotError(404, "unknown_server")
+    mission = entry.get("mission") if isinstance(entry.get("mission"), dict) else {}
+    theatre = mission.get("theatre") if isinstance(mission.get("theatre"), str) else None
+    return {
+        "server_name": name,
+        "campaign": mission.get("name") if isinstance(mission.get("name"), str) else None,
+        "theatre": theatre,
+        "kind": "server",
+        "updated_at": None,
+        "age_seconds": None,
+        "stale": False,
+        "server_status": entry.get("status") if isinstance(entry.get("status"), str) else None,
+        "sitac": {"theatre": theatre, "player_side": "blue", "live_only": True, "zones": []},
+    }
+
+
 async def campaign_is_private(key: str) -> bool:
     """Whether a campaign is private: its DCS server has a password, as the bot says in its list (VMCT
     FEAT-CAMPAIGN-SITAC-ACCESS). Private when the bot does not say `false`: a campaign the list does not hold, a bot too
-    old to say, or a bot that cannot answer, never opens a campaign wider than its server."""
+    old to say, or a bot that cannot answer, never opens a campaign wider than its server.
+
+    A server map's key (`server:<name>`) is private when the server has a password in the bot's server list, or when
+    the list does not hold it or the bot does not answer."""
+    server = server_of_key(key)
+    if server is not None:
+        try:
+            entry = await _server_entry(server)
+        except CampaignBotError:
+            return True
+        return entry is None or entry.get("password") != ""
     try:
         campaigns = await get_campaign_list()
     except CampaignBotError:
@@ -466,7 +530,7 @@ async def run_campaign_action(key: str, user: str, role: str, action: dict, disc
     and reason; anything else becomes 503.
     """
     body = {k: v for k, v in action.items() if k in ACTION_FIELDS and v is not None}
-    params = {"key": key, "user": user, "role": role}
+    params = {**_target(key), "user": user, "role": role}
     if discord_id and discord_id.isdigit():
         params["discord_id"] = discord_id
     data = await _campaign_request(
@@ -493,7 +557,7 @@ async def get_campaign_point(key: str, user: str, role: str, lat: float, lon: fl
     Raises CampaignBotError: the bot's 403, 404, 409 (`server_not_running`, `other_theatre`), 422 (`outside_theatre`),
     429 (`rate_limited`), 502 (`dcs_error`) and 504 (`no_answer`) keep their status and reason; anything else becomes 503.
     """
-    params = {"key": key, "user": user, "role": role, "lat": repr(float(lat)), "lon": repr(float(lon))}
+    params = {**_target(key), "user": user, "role": role, "lat": repr(float(lat)), "lon": repr(float(lon))}
     data = await _campaign_request("GET", "point", params, keep=(403, 422, 429, 502, 504), timeout=POINT_TIMEOUT)
     if not isinstance(data, dict) or not isinstance(data.get("elevation"), (int, float)):
         raise CampaignBotError(503, "bot_error")
@@ -572,7 +636,7 @@ async def open_campaign_lease(key: str, view: str) -> dict:
     CampaignBotError."""
 
     async def fetch() -> dict:
-        data = await _campaign_request("POST", "live/lease", {"key": key, "view": view})
+        data = await _campaign_request("POST", "live/lease", {**_target(key), "view": view})
         if not isinstance(data, dict):
             raise CampaignBotError(503, "bot_error")
         return data
@@ -587,7 +651,7 @@ async def get_campaign_live(key: str, view: str) -> dict:
 
 
 async def _read_campaign_live(key: str, view: str) -> dict:
-    data = await _campaign_get("live", {"key": key, "view": view})
+    data = await _campaign_get("live", {**_target(key), "view": view})
     if not isinstance(data, dict):
         raise CampaignBotError(503, "bot_error")
     # A bot without VEAF/DCSServerBot#20 ignores `view` and serves `full` with no `view` in its answer: fine for the
