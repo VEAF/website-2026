@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import { useCampaignProfile } from '@/composables/useCampaignProfile'
 import { PREFS_KEY } from '@/utils/campaignPrefs'
 
@@ -56,6 +56,32 @@ describe('useCampaignProfile', () => {
     expect([...p.disabled.value]).toEqual([])
     p.setProfile('public')
     expect(p.capabilities.value).toEqual([])
+  })
+
+  it("starts a server's map without the undetected enemies, at each visit and each profile chosen", async () => {
+    const liveOnly = ref(false)
+    const p = useCampaignProfile(ref('full'), liveOnly)
+    p.setProfile('full')
+    p.toggle('ownUnits')
+    p.toggle('ownUnits')
+
+    // what was ticked on a campaign does not follow
+    liveOnly.value = true
+    await nextTick()
+    expect(p.profile.value).toBe('full')
+    expect([...p.disabled.value]).toEqual(['enemyHiddenUnits'])
+
+    p.toggle('enemyHiddenUnits')
+    expect([...p.disabled.value]).toEqual([])
+    p.setProfile('advanced')
+    expect([...p.disabled.value]).toEqual([])
+    p.setProfile('full')
+    expect([...p.disabled.value]).toEqual(['enemyHiddenUnits'])
+
+    // and the campaign starts again with everything
+    liveOnly.value = false
+    await nextTick()
+    expect([...p.disabled.value]).toEqual([])
   })
 
   it('ignores a capability the current profile does not have', () => {

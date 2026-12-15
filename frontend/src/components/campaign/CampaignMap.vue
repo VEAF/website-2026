@@ -47,12 +47,13 @@ import CampaignZonesTool from './CampaignZonesTool.vue'
 import { useCampaignControl } from '@/composables/useCampaignControl'
 import { callsignOf } from '@/utils/campaignControl'
 import { hasTimers, missionNow, timeLeftText, zoneTimerLines, type MissionClock } from '@/utils/campaignTimers'
-import { airfieldAt, airfieldCardLines, ilsLine, loadAirfields, type Airfield, type AirfieldFile } from '@/utils/airfields'
+import { airfieldAt, airfieldCardLines, ilsLine, loadAirfields, shownFromAfar, type Airfield, type AirfieldFile } from '@/utils/airfields'
 import { drawAirfields } from '@/utils/airfieldsLayer'
 import { airspaceAttribution, airspaceCardLines, airspacesAt, loadAirspaces, type AirspaceFile } from '@/utils/airspaces'
 import { loadUnitNames, typeLabel, typeText, unitName, type UnitNameFile } from '@/utils/unitNames'
 import { drawAirspaces } from '@/utils/airspacesLayer'
 import { airfieldSides, heldAirfieldIds, ownSideAirfields, ownSideAirspaces } from '@/utils/ownSideAirspace'
+import AirfieldLegend from './AirfieldLegend.vue'
 import AirspaceLegend from './AirspaceLegend.vue'
 
 // `fullscreen`: the map fills its parent (the workspace) instead of a fixed height. The tools: `tool` turns a click on the map into a
@@ -216,8 +217,8 @@ let airspacesCredit: string | null = null
 // two layers were last cut to: a capture or a change of view redraws them
 let heldAirfields = new Set<number>()
 let ownSideKey = ''
-// on a server's live map, the side of each field as the mission says it; null until it does: every field is then drawn
-// in grey, for everyone
+// on a server's live map, the side of each field as the mission says it; null until it does: the fields are then drawn
+// in grey, for everyone (those `shownFromAfar` leaves out, from AIRFIELDS_MIN_ZOOM only)
 let fieldSides: Map<number, string> | null = null
 /** Whether the two layers are cut to the side's fields: below the game master's view, once the fields' sides are known. */
 const cutToOwnSide = () => props.ownSideOnly && !(props.sitac.live_only && !fieldSides)
@@ -363,6 +364,8 @@ const sleeping = ref(false)
 const intelShown = ref(false)
 // the airspaces' layer is on: their legend is shown
 const airspacesOn = ref(false)
+// the sides the airfields of a server's map may show, for its legend; none while the layer is off
+const airfieldSidesShown = ref<string[]>([])
 const copiedField = ref<'coords' | 'mgrs' | 'height' | null>(null)
 let copiedTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -710,11 +713,14 @@ function airfieldPopupHtml(airfield: Airfield): string {
 
 function redrawAirfields() {
   if (!map) return
+  if (!map.hasLayer(airfieldsGroup) || !props.sitac.live_only || !airfieldFile) airfieldSidesShown.value = []
+  else airfieldSidesShown.value = cutToOwnSide() ? [playerSide(props.sitac)] : ['blue', 'red', 'neutral']
   if (!map.hasLayer(airfieldsGroup)) {
     airfieldsGroup.clearLayers()
     return
   }
   const zonesShown = map.hasLayer(groups.zones)
+  const fromAfar = airfieldFile ? shownFromAfar(airfieldFile) : () => false
   drawAirfields(airfieldsGroup, shownAirfieldFile(), { zoom: map.getZoom(), bounds: map.getBounds() }, {
     escape: escapeHtml,
     // a campaign zone's marker already names its airfield
@@ -727,7 +733,7 @@ function redrawAirfields() {
     },
     ilsTooltip: (airfield, index) => `${airfield.name} · ${ilsLine(airfield.ils![index], t)}`,
     ...(props.sitac.live_only
-      ? { far: true, color: (airfield: Airfield) => sideColor(fieldSides?.get(airfield.id)) }
+      ? { far: (airfield: Airfield) => fromAfar(airfield, fieldSides?.get(airfield.id)), color: (airfield: Airfield) => sideColor(fieldSides?.get(airfield.id)) }
       : {}),
   })
 }
@@ -1329,7 +1335,7 @@ function drawLayers() {
   else heldAirfields = airfieldFile ? heldAirfieldIds(airfieldFile.airfields, model.zones, own) : new Set()
   // the fields' colours follow their sides too
   const sides = fieldSides ? [...fieldSides].sort(([a], [b]) => a - b).join(';') : ''
-  const nextOwnSideKey = `${cutToOwnSide() ? [...heldAirfields].sort((a, b) => a - b).join() : 'all'}|${sides}`
+  const nextOwnSideKey = `${cutToOwnSide() ? own + [...heldAirfields].sort((a, b) => a - b).join() : 'all'}|${sides}`
   const ownSideChanged = nextOwnSideKey !== ownSideKey
   ownSideKey = nextOwnSideKey
   if (ownSideChanged) redrawAirspaces()
@@ -1493,7 +1499,7 @@ onMounted(() => {
   groups = Object.fromEntries(LAYERS.map((name) => [name, L.layerGroup()]))
   map.on('overlayremove', (e: L.LayersControlEvent) => {
     if (e.layer === airfieldsGroup) {
-      airfieldsGroup.clearLayers()
+      redrawAirfields()
       if (!closing) writePrefs({ airfields: false })
       return
     }
@@ -1644,7 +1650,14 @@ onBeforeUnmount(() => {
         :map="leaflet"
       />
     </div>
-    <AirspaceLegend :shown="airspacesOn" />
+    <!-- above the bottom stack where the map is too narrow for both side by side; a click beside them is the map's -->
+    <div
+      class="pointer-events-none absolute bottom-28 left-3 z-999 flex flex-col items-start gap-2 lg:bottom-3"
+      data-testid="map-legends"
+    >
+      <AirfieldLegend :sides="airfieldSidesShown" />
+      <AirspaceLegend :shown="airspacesOn" />
+    </div>
     <CampaignScopeLayer
       v-if="scope.on.value && leaflet"
       :map="leaflet"

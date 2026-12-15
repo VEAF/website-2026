@@ -45,6 +45,16 @@ export interface AirfieldFile {
 // wait for a closer zoom.
 export const AIRFIELDS_MIN_ZOOM = 10
 export const PARKING_MIN_ZOOM = 13
+
+/**
+ * Whether a server's map shows a field from afar, below AIRFIELDS_MIN_ZOOM: one a side holds, or one with a runway. The
+ * others are mostly helipads (145 of Syria's 225 fields), shown from that zoom on. A theatre whose
+ * runways are not captured (Kola, Iraq, Nevada, Marianas WWII) cannot tell them apart: all its fields are shown.
+ */
+export function shownFromAfar(file: AirfieldFile): (airfield: Airfield, side: string | undefined) => boolean {
+  const captured = file.airfields.some((a) => a.runways?.length)
+  return (airfield, side) => !captured || !!airfield.runways?.length || side === 'blue' || side === 'red'
+}
 // the extended centreline of an ILS and its ticks, in nautical miles
 export const ILS_LENGTH_NM = 10
 export const ILS_TICKS_NM = [2, 4, 6, 8, 10]

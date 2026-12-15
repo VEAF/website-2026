@@ -27,7 +27,7 @@ const lines = AIRSPACE_LEGEND.map((entry) => ({ ...entry, style: airspaceStyle(e
     <details
       v-if="shown"
       :open="roomy"
-      class="absolute bottom-3 left-3 z-999 rounded-lg bg-white/90 px-2 py-1 text-xs shadow-sm"
+      class="pointer-events-auto rounded-lg bg-white/90 px-2 py-1 text-xs shadow-sm"
       data-testid="airspace-legend"
     >
       <summary class="cursor-pointer font-semibold text-gray-700">{{ t('airspace.legend') }}</summary>

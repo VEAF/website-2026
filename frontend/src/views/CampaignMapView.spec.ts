@@ -633,6 +633,31 @@ describe('CampaignMapView real time', () => {
       wrapper.unmount()
     })
 
+    it('shows the game master what the chosen side sees, until he ticks the undetected enemies', async () => {
+      // GIVEN a blue and a red unit, none seen by the other side
+      auth.user = { roles: ['ROLE_CAMPAIGN_GAMEMASTER'] }
+      const live = await getCampaignLive(SERVER_KEY)
+      const unit = live.units[0]
+      vi.mocked(getCampaignLive).mockImplementation(async (_key, side) => ({
+        ...live,
+        units: ['blue', 'red'].map((s) => ({ ...unit, side: s, group: s, detected: s === side })),
+      }))
+      const wrapper = await mountServer('full')
+      const sides = () => shown(wrapper).sitac!.units!.filter((u) => u.kind !== 'aircraft').map((u) => u.side)
+      expect(sides()).toEqual(['blue'])
+
+      // WHEN
+      await wrapper.find('[data-testid="side-select"]').setValue('red')
+      await flushPromises()
+
+      // THEN
+      expect(sides()).toEqual(['red'])
+      await wrapper.find('[data-testid="customize-toggle"]').trigger('click')
+      await wrapper.find('[data-capability="enemyHiddenUnits"]').setValue(true)
+      expect(sides()).toEqual(['blue', 'red'])
+      wrapper.unmount()
+    })
+
     it("starts on the user's own level, and shows him another one", async () => {
       auth.user = { roles: ['ROLE_CAMPAIGN_GAMEMASTER'] }
       const wrapper = await mountServer('full')
