@@ -217,8 +217,8 @@ let airspacesCredit: string | null = null
 // two layers were last cut to: a capture or a change of view redraws them
 let heldAirfields = new Set<number>()
 let ownSideKey = ''
-// on a server's live map, the side of each field as the mission says it; null until it does: every field is then drawn
-// in grey, for everyone
+// on a server's live map, the side of each field as the mission says it; null until it does: the fields are then drawn
+// in grey, for everyone (those `shownFromAfar` leaves out, from AIRFIELDS_MIN_ZOOM only)
 let fieldSides: Map<number, string> | null = null
 /** Whether the two layers are cut to the side's fields: below the game master's view, once the fields' sides are known. */
 const cutToOwnSide = () => props.ownSideOnly && !(props.sitac.live_only && !fieldSides)
@@ -1650,7 +1650,11 @@ onBeforeUnmount(() => {
         :map="leaflet"
       />
     </div>
-    <div class="absolute bottom-3 left-3 z-999 flex flex-col items-start gap-2">
+    <!-- above the bottom stack where the map is too narrow for both side by side; a click beside them is the map's -->
+    <div
+      class="pointer-events-none absolute bottom-28 left-3 z-999 flex flex-col items-start gap-2 lg:bottom-3"
+      data-testid="map-legends"
+    >
       <AirfieldLegend :sides="airfieldSidesShown" />
       <AirspaceLegend :shown="airspacesOn" />
     </div>

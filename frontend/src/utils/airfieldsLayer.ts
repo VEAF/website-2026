@@ -1,5 +1,5 @@
 // Draws a theatre's airfield diagrams (`airfields.ts`) into a Leaflet layer group, for the view the map shows:
-// nothing below AIRFIELDS_MIN_ZOOM (the labels alone on a server's map), the airfields of the view only, the parking stands from PARKING_MIN_ZOOM.
+// nothing below AIRFIELDS_MIN_ZOOM (on a server's map, the labels alone of the fields `far` keeps), the airfields of the view only, the parking stands from PARKING_MIN_ZOOM.
 // The campaign map calls it on its own events (layer switched on, zoom, move), never at a data refresh: an
 // airfield does not move, and the realtime feed redraws the other layers every second.
 import L from 'leaflet'

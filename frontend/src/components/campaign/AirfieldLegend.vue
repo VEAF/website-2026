@@ -14,7 +14,7 @@ const roomy = typeof window.matchMedia !== 'function' || window.matchMedia('(min
   <details
     v-if="sides.length"
     :open="roomy"
-    class="rounded-lg bg-white/90 px-2 py-1 text-xs shadow-sm"
+    class="pointer-events-auto rounded-lg bg-white/90 px-2 py-1 text-xs shadow-sm"
     data-testid="airfield-legend"
   >
     <summary class="cursor-pointer font-semibold text-gray-700">{{ t('layer.airfields') }}</summary>

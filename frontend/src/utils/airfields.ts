@@ -48,8 +48,8 @@ export const PARKING_MIN_ZOOM = 13
 
 /**
  * Whether a server's map shows a field from afar, below AIRFIELDS_MIN_ZOOM: one a side holds, or one with a runway. The
- * others are mostly helipads (144 of Syria's 225 fields on an Open Training), shown from that zoom on. A theatre whose
- * runways are not captured (Kola, Iraq, Nevada) cannot tell them apart: all its fields are shown.
+ * others are mostly helipads (145 of Syria's 225 fields), shown from that zoom on. A theatre whose
+ * runways are not captured (Kola, Iraq, Nevada, Marianas WWII) cannot tell them apart: all its fields are shown.
  */
 export function shownFromAfar(file: AirfieldFile): (airfield: Airfield, side: string | undefined) => boolean {
   const captured = file.airfields.some((a) => a.runways?.length)
