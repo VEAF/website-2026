@@ -7,6 +7,6 @@ describe('parseRoleList', () => {
   })
 
   it('returns an empty list for an empty input', () => {
-    expect(parseRoleList('   ')).toEqual(['x'])
+    expect(parseRoleList('   ')).toEqual([])
   })
 })
