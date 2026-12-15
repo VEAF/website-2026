@@ -93,7 +93,7 @@ describe('CampaignWorkspace', () => {
     expect(bar.classes().filter((c) => /nowrap|^(\w+:)?h-\d/.test(c))).toEqual([])
     bar.findAll('div').forEach((div) => expect(div.classes().filter((c) => c.includes('nowrap') && c.includes('flex'))).toEqual([]))
     // the campaign's name gives way before it reaches nothing
-    expect(wrapper.find('[data-testid="campaign-name"]').classes()).toContain('min-w-[8rem]')
+    expect(wrapper.find('[data-testid="campaign-name"]').classes()).toContain('min-w-32')
   })
 
   it("shows a control's word by the bar's room, not by the window's width", async () => {

@@ -92,8 +92,8 @@ const current = computed(() => tables.value[tab.value])
         :key="name"
         role="tab"
         :aria-selected="tab === name"
-        class="flex-1 rounded px-2 py-1 text-xs font-medium"
-        :class="tab === name ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-800'"
+        class="flex-1 rounded-sm px-2 py-1 text-xs font-medium"
+        :class="tab === name ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-500 hover:text-gray-800'"
         :data-testid="`tables-tab-${name}`"
         @click="tab = name"
       >

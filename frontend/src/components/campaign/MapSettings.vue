@@ -69,8 +69,8 @@ function speed(event: Event) {
         <button
           v-for="u in DISTANCE_UNITS"
           :key="u"
-          class="flex-1 rounded px-2 py-1 text-xs font-medium"
-          :class="settings.unit === u ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-800'"
+          class="flex-1 rounded-sm px-2 py-1 text-xs font-medium"
+          :class="settings.unit === u ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-500 hover:text-gray-800'"
           :data-unit="u"
           @click="emit('change', { unit: u })"
         >

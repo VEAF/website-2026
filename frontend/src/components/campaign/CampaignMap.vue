@@ -1572,7 +1572,7 @@ onBeforeUnmount(() => {
     <!-- the bottom centre of the map, one stack: the page's status line (the workspace's cursor coordinates) sits on
          top of the controllers' zones tool, whatever the tool's height while drawing; nothing overlaps -->
     <div
-      class="pointer-events-none absolute inset-x-0 bottom-3 z-[1000] flex flex-col items-center gap-2"
+      class="pointer-events-none absolute inset-x-0 bottom-3 z-1000 flex flex-col items-center gap-2"
       data-testid="map-bottom-stack"
     >
       <slot name="status" />
@@ -1593,7 +1593,7 @@ onBeforeUnmount(() => {
     />
     <div
       v-if="selected"
-      class="absolute left-3 bottom-3 z-[1000] w-72 rounded-lg bg-white shadow-lg p-3 text-sm"
+      class="absolute left-3 bottom-3 z-1000 w-72 rounded-lg bg-white shadow-lg p-3 text-sm"
       data-testid="coordinate-panel"
     >
       <button class="absolute right-2 top-1 text-gray-400 hover:text-gray-700" :title="t('closePanel')" @click="selected = null">
@@ -1603,17 +1603,17 @@ onBeforeUnmount(() => {
       <div v-if="selected.note" class="text-xs text-gray-500" data-testid="panel-note">{{ selected.note }}</div>
       <div v-if="selected.subtitle" class="text-xs text-gray-500 mb-2">{{ selected.subtitle }}</div>
       <div v-for="(line, i) in selected.lines" :key="i" class="text-xs text-gray-700" data-testid="panel-line">{{ line }}</div>
-      <button class="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left hover:bg-gray-100" :title="t('copy')" @click="copy('coords')">
+      <button class="flex w-full items-center justify-between gap-2 rounded-sm px-2 py-1 text-left hover:bg-gray-100" :title="t('copy')" @click="copy('coords')">
         <span><span class="text-xs text-gray-500 mr-1">{{ t(`coordFormat.${coordFormat}`) }}</span><span class="font-mono text-xs">{{ selected.coords }}</span></span>
         <i :class="['fa-solid text-xs', copiedField === 'coords' ? 'fa-check text-green-600' : 'fa-copy text-gray-400']"></i>
       </button>
-      <button v-if="selected.mgrs" class="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left hover:bg-gray-100" :title="t('copy')" @click="copy('mgrs')">
+      <button v-if="selected.mgrs" class="flex w-full items-center justify-between gap-2 rounded-sm px-2 py-1 text-left hover:bg-gray-100" :title="t('copy')" @click="copy('mgrs')">
         <span><span class="text-xs text-gray-500 mr-1">{{ t('coordMgrs') }}</span><span class="font-mono text-xs">{{ selected.mgrs }}</span></span>
         <i :class="['fa-solid text-xs', copiedField === 'mgrs' ? 'fa-check text-green-600' : 'fa-copy text-gray-400']"></i>
       </button>
       <button
         v-if="selected.height?.text"
-        class="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left hover:bg-gray-100"
+        class="flex w-full items-center justify-between gap-2 rounded-sm px-2 py-1 text-left hover:bg-gray-100"
         :title="t('copy')"
         data-testid="panel-height"
         @click="copy('height')"
@@ -1637,7 +1637,7 @@ onBeforeUnmount(() => {
     </div>
     <div
       v-if="hasLosses && frozenAt == null"
-      class="absolute right-3 bottom-8 z-[1000] rounded-lg bg-white/90 px-3 py-2 text-xs shadow"
+      class="absolute right-3 bottom-8 z-1000 rounded-lg bg-white/90 px-3 py-2 text-xs shadow-sm"
       :title="t('lossesAlwaysHint')"
       data-testid="losses-timeline"
     >

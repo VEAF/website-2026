@@ -287,7 +287,7 @@ onMounted(loadPages)
           </div>
           <div class="flex items-end">
             <label class="flex items-center space-x-2 pb-2">
-              <input v-model="pageForm.enabled" type="checkbox" class="rounded" />
+              <input v-model="pageForm.enabled" type="checkbox" class="rounded-sm" />
               <span class="text-sm">Page activée</span>
             </label>
           </div>
@@ -341,7 +341,7 @@ onMounted(loadPages)
             <td class="p-2 font-mono text-xs">{{ p.path }}</td>
             <td class="p-2">
               <span
-                class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium"
+                class="inline-flex items-center px-2 py-0.5 rounded-sm text-xs font-medium"
                 :class="p.enabled ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-800'"
               >
                 {{ p.enabled ? 'Oui' : 'Non' }}

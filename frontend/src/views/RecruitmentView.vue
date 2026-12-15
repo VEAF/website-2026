@@ -26,7 +26,7 @@ onMounted(async () => {
     <div v-if="events.length === 0" class="text-center py-8 text-gray-500">Aucun événement</div>
 
     <div class="space-y-3">
-      <div v-for="e in events" :key="e.id" class="card !p-4">
+      <div v-for="e in events" :key="e.id" class="card p-4!">
         <div class="flex justify-between">
           <span class="font-medium capitalize">{{ e.type_as_string }}</span>
           <span class="text-sm text-gray-500">{{ e.event_at ? new Date(e.event_at).toLocaleDateString('fr-FR') : '' }}</span>

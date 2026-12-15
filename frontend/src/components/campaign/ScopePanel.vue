@@ -101,8 +101,8 @@ function refName(ref: ScopeRef): string {
         <button
           v-for="name in ['contacts', 'filters', 'braa'] as const"
           :key="name"
-          class="flex-1 rounded px-2 py-1 text-xs font-medium"
-          :class="tab === name ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-800'"
+          class="flex-1 rounded-sm px-2 py-1 text-xs font-medium"
+          :class="tab === name ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-500 hover:text-gray-800'"
           :data-testid="`scope-tab-${name}`"
           @click="tab = name"
         >

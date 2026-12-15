@@ -96,8 +96,8 @@ const visible = computed(() => weeks.value.length > 0 || hasHours.value || aircr
             <tr v-for="a in aircraft" :key="a.slot" class="border-b last:border-b-0">
               <td class="py-1.5 pr-3 whitespace-nowrap">{{ aircraftLabel(a.slot) }}</td>
               <td class="py-1.5 w-full">
-                <div class="h-2 bg-gray-100 rounded">
-                  <div class="h-2 bg-veaf-500 rounded" :style="{ width: `${maxAircraft ? (a.playtime / maxAircraft) * 100 : 0}%` }"></div>
+                <div class="h-2 bg-gray-100 rounded-sm">
+                  <div class="h-2 bg-veaf-500 rounded-sm" :style="{ width: `${maxAircraft ? (a.playtime / maxAircraft) * 100 : 0}%` }"></div>
                 </div>
               </td>
               <td class="py-1.5 pl-3 text-right text-gray-600 whitespace-nowrap" :title="`${a.sessions} sessions`">

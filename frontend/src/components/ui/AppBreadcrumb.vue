@@ -39,7 +39,7 @@ const lastItem = computed(() => items.value[items.value.length - 1] ?? null)
   <div v-if="items.length > 1" class="mb-6">
     <nav class="flex items-center overflow-x-auto scrollbar-hide" aria-label="Fil d'Ariane">
       <ol class="flex items-center flex-nowrap">
-        <li v-for="(item, index) in items" :key="index" class="flex-shrink-0">
+        <li v-for="(item, index) in items" :key="index" class="shrink-0">
           <component
             :is="index < items.length - 1 && item.to ? 'RouterLink' : 'span'"
             v-bind="index < items.length - 1 && item.to ? { to: { name: item.to } } : {}"

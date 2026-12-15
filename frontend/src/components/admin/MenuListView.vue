@@ -324,7 +324,7 @@ onMounted(async () => {
           </div>
           <div class="flex items-end">
             <label class="flex items-center space-x-2 pb-2">
-              <input v-model="itemForm.enabled" type="checkbox" class="rounded" />
+              <input v-model="itemForm.enabled" type="checkbox" class="rounded-sm" />
               <span class="text-sm">Activé</span>
             </label>
           </div>
@@ -419,13 +419,13 @@ onMounted(async () => {
               </div>
             </td>
             <td class="p-2">
-              <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-veaf-100 text-veaf-800">
+              <span class="inline-flex items-center px-2 py-0.5 rounded-sm text-xs font-medium bg-veaf-100 text-veaf-800">
                 {{ typeLabels[item.type] ?? 'Inconnu' }}
               </span>
             </td>
             <td class="p-2">
               <span
-                class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium"
+                class="inline-flex items-center px-2 py-0.5 rounded-sm text-xs font-medium"
                 :class="item.enabled ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-800'"
               >
                 {{ item.enabled ? 'Oui' : 'Non' }}

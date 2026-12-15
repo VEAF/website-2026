@@ -343,7 +343,7 @@ function isLevelDisabled(moduleType: number, level: number): boolean {
               >
                 <span class="flex-1 min-w-0 truncate mr-3">{{ mod.long_name }}</span>
 
-                <div class="flex items-center gap-3 flex-shrink-0">
+                <div class="flex items-center gap-3 shrink-0">
                   <!-- Saved feedback -->
                   <Transition
                     enter-active-class="transition duration-200 ease-out"
@@ -360,7 +360,7 @@ function isLevelDisabled(moduleType: number, level: number): boolean {
                   </Transition>
 
                   <!-- Activity buttons -->
-                  <div class="inline-flex rounded-md shadow-sm">
+                  <div class="inline-flex rounded-md shadow-xs">
                     <button
                       :class="activityClass(mod.id, 'active')"
                       class="px-2 py-1.5 text-xs rounded-l-md border transition-colors"
@@ -388,7 +388,7 @@ function isLevelDisabled(moduleType: number, level: number): boolean {
                   </div>
 
                   <!-- Level buttons -->
-                  <div class="inline-flex rounded-md shadow-sm">
+                  <div class="inline-flex rounded-md shadow-xs">
                     <button
                       :class="levelClass(mod.id, 1)"
                       :disabled="isLevelDisabled(mod.type, 1)"

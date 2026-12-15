@@ -52,7 +52,7 @@ function pick(name: string) {
     <ul v-else class="mb-4 space-y-1">
       <li v-for="(p, i) in model.players" :key="i">
         <button
-          class="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-sm hover:bg-veaf-50"
+          class="flex w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-sm hover:bg-veaf-50"
           @click="emit('focus', p.pos)"
         >
           <i class="fa-solid fa-plane text-xs" :style="{ color: p.color }"></i>
@@ -68,7 +68,7 @@ function pick(name: string) {
         <button
           v-for="a in board"
           :key="a.key"
-          class="rounded-lg border border-gray-200 bg-gradient-to-b from-amber-50 to-white p-2 text-center hover:border-amber-300"
+          class="rounded-lg border border-gray-200 bg-linear-to-b from-amber-50 to-white p-2 text-center hover:border-amber-300"
           :title="t(`award.${a.key}.description`)"
           @click="picked = a.player"
         >

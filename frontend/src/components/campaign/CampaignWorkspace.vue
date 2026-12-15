@@ -278,7 +278,7 @@ const sides = computed(() =>
          workspace, whose `overflow-hidden` would cut it: at the width of a page the bar is 1 248 px at most whatever
          the window, and a game master's controls take more than that with their words (measured 2026-12-14) -->
     <header
-      class="relative z-[1100] flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1 text-white shadow-md"
+      class="relative z-1100 flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1 text-white shadow-md"
       data-testid="campaign-bar"
       style="background: linear-gradient(#04519b, #033c73 60%, #02325f)"
     >
@@ -292,7 +292,7 @@ const sides = computed(() =>
         <i class="fa-solid fa-arrow-left"></i>
       </RouterLink>
       <!-- the campaign's name keeps some room: the bar wraps before it is crushed to nothing -->
-      <div class="min-w-[8rem] max-w-xs leading-tight" data-testid="campaign-name">
+      <div class="min-w-32 max-w-xs leading-tight" data-testid="campaign-name">
         <div class="truncate text-sm font-bold">{{ data.campaign || t('title') }}</div>
         <div class="truncate text-[11px] text-white/60">
           {{ data.theatre }}<template v-if="data.server_name"> · {{ data.server_name }}</template>
@@ -300,14 +300,14 @@ const sides = computed(() =>
       </div>
       <!-- what the user's role lets them see: a label with its explanation, not a button -->
       <span
-        class="group relative inline-flex shrink-0 cursor-help items-center gap-1 rounded text-[11px] text-white/70 outline-none focus-visible:ring-1 focus-visible:ring-white/60"
+        class="group relative inline-flex shrink-0 cursor-help items-center gap-1 rounded-sm text-[11px] text-white/70 outline-hidden focus-visible:ring-1 focus-visible:ring-white/60"
         tabindex="0"
         aria-describedby="campaign-view-level-hint"
         data-testid="view-level"
       ><i class="fa-solid fa-eye text-[10px]"></i><span class="bar-label">{{ t(`level.${data.view}`, {}, data.view) }}</span><span
           id="campaign-view-level-hint"
           role="tooltip"
-          class="pointer-events-none invisible absolute right-0 top-full z-[1200] mt-2 w-72 sm:left-0 sm:right-auto rounded-md bg-gray-900 px-3 py-2 text-xs font-normal leading-snug text-white opacity-0 shadow-lg transition-opacity group-hover:visible group-hover:opacity-100 group-focus:visible group-focus:opacity-100"
+          class="pointer-events-none invisible absolute right-0 top-full z-1200 mt-2 w-72 sm:left-0 sm:right-auto rounded-md bg-gray-900 px-3 py-2 text-xs font-normal leading-snug text-white opacity-0 shadow-lg transition-opacity group-hover:visible group-hover:opacity-100 group-focus:visible group-focus:opacity-100"
           data-testid="view-level-hint"
         >{{ t(`levelHint.${data.view}`, {}, '') }}</span></span>
       <!-- why the visitor acts on nothing, and the way in: join the VEAF on a private campaign, sign up (anonymous) on a public one -->
@@ -436,7 +436,7 @@ const sides = computed(() =>
             <!-- status bar: the point under the cursor, in the format of the settings; the map stacks it at its bottom
                  centre, above the controllers' zones tool -->
             <div
-              class="rounded-md bg-gray-900/75 px-3 py-1 font-mono text-xs text-white shadow"
+              class="rounded-md bg-gray-900/75 px-3 py-1 font-mono text-xs text-white shadow-sm"
               data-testid="cursor-coordinates"
             >
               <i class="fa-solid fa-crosshairs mr-1.5 text-white/60"></i
@@ -448,11 +448,11 @@ const sides = computed(() =>
 
         <!-- banners of today (stopped, paused, failed refresh), over the map -->
         <div
-          class="pointer-events-none absolute left-1/2 top-3 z-[1000] flex -translate-x-1/2 flex-col items-center gap-1 text-sm"
+          class="pointer-events-none absolute left-1/2 top-3 z-1000 flex -translate-x-1/2 flex-col items-center gap-1 text-sm"
         >
           <span
             v-if="tool"
-            class="rounded bg-gray-900/80 px-3 py-1 text-xs text-white shadow"
+            class="rounded-sm bg-gray-900/80 px-3 py-1 text-xs text-white shadow-sm"
             data-testid="tool-hint"
           >{{ t(tool === 'ruler' ? 'rulerHint' : 'markpointHint') }}</span>
           <slot name="banners" />
@@ -474,7 +474,7 @@ const sides = computed(() =>
         <!-- the ruler's measure -->
         <RulerReadout
           v-if="tool === 'ruler' || rulerPoints.length"
-          class="absolute bottom-12 left-3 z-[1000]"
+          class="absolute bottom-12 left-3 z-1000"
           :points="rulerPoints"
           :speed="settings.speed"
           :unit="settings.unit"
@@ -492,8 +492,8 @@ const sides = computed(() =>
         >
           <aside
             v-if="shown"
-            class="absolute bottom-0 right-0 top-0 z-[1050] flex max-w-full flex-col bg-white shadow-2xl"
-            :class="WIDE_PANELS.includes(shown) ? 'w-[42rem]' : 'w-[28rem]'"
+            class="absolute bottom-0 right-0 top-0 z-1050 flex max-w-full flex-col bg-white shadow-2xl"
+            :class="WIDE_PANELS.includes(shown) ? 'w-2xl' : 'w-md'"
             :data-testid="`drawer-${shown}`"
           >
             <div class="flex items-center gap-2 border-b border-gray-200 px-4 py-3">
@@ -529,7 +529,7 @@ const sides = computed(() =>
 
       <!-- panel rail -->
       <nav
-        class="z-[1100] flex w-16 shrink-0 flex-col items-center gap-1 border-l border-gray-200 bg-white py-2"
+        class="z-1100 flex w-16 shrink-0 flex-col items-center gap-1 border-l border-gray-200 bg-white py-2"
         :aria-label="t('panels')"
       >
         <button
@@ -550,6 +550,7 @@ const sides = computed(() =>
 </template>
 
 <style scoped>
+@reference '../../assets/css/main.css';
 .rail-button {
   @apply flex w-14 flex-col items-center rounded-md px-1 py-2 text-gray-500 hover:bg-veaf-50 hover:text-veaf-700;
 }
@@ -559,6 +560,7 @@ const sides = computed(() =>
 </style>
 
 <style>
+@reference '../../assets/css/main.css';
 /* the controls of the top bar, shared with the components placed in it (profile menu, language) */
 /* a control's word beside its icon (« Temps réel », « Radar », « Historique des sauvegardes », the view): only on the
    whole page of a very wide screen, where the bar has room for it; elsewhere the icon alone, its name in its tooltip

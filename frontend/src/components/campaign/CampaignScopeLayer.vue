@@ -632,7 +632,7 @@ function toggleOwn(id: string, level: BlockLevel, field: BlockField) {
 </script>
 
 <template>
-  <div class="pointer-events-none absolute left-14 top-3 z-[1000] flex max-h-[calc(100%-6rem)] flex-col gap-2 overflow-y-auto" data-testid="scope-sheets">
+  <div class="pointer-events-none absolute left-14 top-3 z-1000 flex max-h-[calc(100%-6rem)] flex-col gap-2 overflow-y-auto" data-testid="scope-sheets">
     <div
       v-for="c in sheets"
       :key="c.id"
@@ -736,7 +736,7 @@ function toggleOwn(id: string, level: BlockLevel, field: BlockField) {
         </template>
       </div>
     </div>
-    <div v-if="gone.length" class="pointer-events-auto w-64 rounded-lg bg-white/80 p-2 text-xs text-gray-500 shadow" data-testid="cards-gone">
+    <div v-if="gone.length" class="pointer-events-auto w-64 rounded-lg bg-white/80 p-2 text-xs text-gray-500 shadow-sm" data-testid="cards-gone">
       <div class="font-semibold">{{ t('card.absent') }}</div>
       <div class="mb-1 text-[11px]">{{ t('card.absentHint') }}</div>
       <div v-for="g in gone" :key="`${g.player_name}:${g.spawned_at}`" data-testid="card-gone">

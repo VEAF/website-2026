@@ -257,7 +257,7 @@ onBeforeUnmount(() => {
         <div ref="userPickerRef" class="relative">
           <label class="label">Utilisateur associé</label>
           <div v-if="linkedUserNickname" class="flex items-center gap-2">
-            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-veaf-100 text-veaf-800">
+            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm text-xs font-medium bg-veaf-100 text-veaf-800">
               {{ linkedUserNickname }}
               <button type="button" class="opacity-60 hover:opacity-100" aria-label="Dissocier l'utilisateur" @click="unlinkUser">
                 <i class="fa-solid fa-xmark text-xs"></i>

@@ -48,8 +48,8 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60))
         :key="s"
         role="tab"
         :aria-selected="current === s"
-        class="flex flex-1 items-center justify-center gap-1.5 rounded px-2 py-1 text-xs font-medium"
-        :class="current === s ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-800'"
+        class="flex flex-1 items-center justify-center gap-1.5 rounded-sm px-2 py-1 text-xs font-medium"
+        :class="current === s ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-500 hover:text-gray-800'"
         @click="picked = s"
       >
         <span class="inline-block h-2.5 w-2.5 rounded-full" :style="{ background: sideColor(s) }"></span>
@@ -70,7 +70,7 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60))
             <i :class="['fa-solid text-xs text-gray-400', KIND_ICONS[row.kind] ?? 'fa-circle']"></i>{{ row.name }}
           </span>
           <span v-else-if="column.key === 'garrison' && row.garrison >= 0" class="whitespace-nowrap">
-            <span class="mr-1 inline-block h-1.5 w-12 overflow-hidden rounded bg-gray-200 align-middle">
+            <span class="mr-1 inline-block h-1.5 w-12 overflow-hidden rounded-sm bg-gray-200 align-middle">
               <span class="block h-full bg-gray-500" :style="{ width: `${row.garrison}%` }"></span> </span
             >{{ row.garrison }} %
           </span>

@@ -155,7 +155,7 @@ function connect() {
     <div
       v-show="open"
       ref="panel"
-      class="fixed z-[1100] overflow-y-auto rounded-lg bg-white p-4 text-sm text-gray-800 shadow-xl"
+      class="fixed z-1100 overflow-y-auto rounded-lg bg-white p-4 text-sm text-gray-800 shadow-xl"
       :style="panelStyle"
       :data-columns="columns"
       data-testid="radio-tool-panel"
@@ -170,14 +170,14 @@ function connect() {
         </button>
       </div>
 
-      <p v-if="!supported" class="rounded bg-red-50 p-2 text-red-700" data-testid="radio-unsupported">
+      <p v-if="!supported" class="rounded-sm bg-red-50 p-2 text-red-700" data-testid="radio-unsupported">
         Ce navigateur ne sait pas lire la radio en direct. Utilisez un Chrome, Edge ou Firefox récent.
       </p>
       <p v-else-if="!serverName" class="text-gray-600" data-testid="radio-no-campaign-server">
         Cette campagne ne dit pas sur quel serveur DCS elle tourne.
       </p>
       <p v-else-if="loading" class="text-gray-500">Chargement...</p>
-      <p v-else-if="unavailable" class="rounded bg-red-50 p-2 text-red-700" data-testid="radio-unavailable">
+      <p v-else-if="unavailable" class="rounded-sm bg-red-50 p-2 text-red-700" data-testid="radio-unavailable">
         {{ unavailable }}
       </p>
       <p v-else-if="loaded && !server" class="text-gray-600" data-testid="radio-no-server">
@@ -185,7 +185,7 @@ function connect() {
       </p>
 
       <template v-else-if="server">
-        <div v-if="elsewhere" class="mb-3 rounded bg-amber-50 p-2 text-amber-800" data-testid="radio-elsewhere">
+        <div v-if="elsewhere" class="mb-3 rounded-sm bg-amber-50 p-2 text-amber-800" data-testid="radio-elsewhere">
           La radio écoute un autre serveur ({{ liveServer }}).
           <button type="button" class="btn-secondary ml-1 text-xs" data-testid="radio-switch" @click="connect">
             Passer sur {{ server.label }}
@@ -211,6 +211,7 @@ function connect() {
 </template>
 
 <style scoped>
+@reference '../../assets/css/main.css';
 /* the toolbar's buttons (CampaignWorkspace) */
 .tool-button {
   @apply flex h-8 w-8 items-center justify-center rounded text-sm text-white/80 hover:bg-white/15 hover:text-white;

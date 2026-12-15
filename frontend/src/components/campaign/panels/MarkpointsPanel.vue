@@ -57,7 +57,7 @@ async function clearAll() {
         <div class="flex items-center gap-2">
           <i class="fa-solid fa-location-pin text-purple-500"></i>
           <input
-            class="min-w-0 flex-1 rounded border border-transparent px-1 py-0.5 text-sm font-medium hover:border-gray-300 focus:border-veaf-500 focus:outline-none"
+            class="min-w-0 flex-1 rounded-sm border border-transparent px-1 py-0.5 text-sm font-medium hover:border-gray-300 focus:border-veaf-500 focus:outline-hidden"
             :value="m.label"
             :aria-label="t('markpointName')"
             autocomplete="off"

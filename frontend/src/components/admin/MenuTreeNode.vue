@@ -63,7 +63,7 @@ onUnmounted(() => {
 <template>
   <div class="menu-tree-node" :data-id="item.id">
     <div
-      class="flex items-center gap-2 px-3 py-2 rounded border bg-white transition-opacity"
+      class="flex items-center gap-2 px-3 py-2 rounded-sm border bg-white transition-opacity"
       :class="{ 'opacity-50': !item.enabled }"
     >
       <i class="fa-solid fa-grip-vertical text-gray-400 cursor-grab drag-handle"></i>
@@ -82,20 +82,20 @@ onUnmounted(() => {
 
       <span class="font-medium text-sm flex-1">{{ item.label || '(sans libellé)' }}</span>
 
-      <span class="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-veaf-100 text-veaf-800">
+      <span class="inline-flex items-center px-1.5 py-0.5 rounded-sm text-xs font-medium bg-veaf-100 text-veaf-800">
         {{ typeLabels[item.type] ?? '?' }}
       </span>
 
       <span
         v-if="!item.enabled"
-        class="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-gray-100 text-gray-600"
+        class="inline-flex items-center px-1.5 py-0.5 rounded-sm text-xs font-medium bg-gray-100 text-gray-600"
       >
         <i class="fa-solid fa-eye-slash mr-1"></i>Masqué
       </span>
 
       <span
         v-if="item.restriction > 0"
-        class="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-amber-100 text-amber-800"
+        class="inline-flex items-center px-1.5 py-0.5 rounded-sm text-xs font-medium bg-amber-100 text-amber-800"
       >
         <i class="fa-solid fa-lock mr-1"></i>{{ restrictionLabels[item.restriction] }}
       </span>

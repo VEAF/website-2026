@@ -131,13 +131,13 @@ async function toggleCircle() {
     <div class="mb-1 font-semibold text-gray-700">{{ t('card.title') }}</div>
     <div :class="['mb-1', identing ? 'font-semibold text-amber-600' : 'text-gray-600']" data-testid="card-transponder">
       {{ mode3 ? t('card.transponder', { code: mode3 }) : t('card.transponderOff') }}
-      <span v-if="identing" class="ml-1 rounded bg-amber-100 px-1">{{ t('scope.ident') }}</span>
+      <span v-if="identing" class="ml-1 rounded-sm bg-amber-100 px-1">{{ t('scope.ident') }}</span>
     </div>
     <div class="mb-1 font-mono text-gray-700" data-testid="card-position">{{ position }}</div>
 
     <p v-if="noRun" class="text-gray-500" data-testid="card-no-run">{{ t('card.noRun') }}</p>
     <template v-else>
-      <div v-if="question" class="mb-2 rounded bg-amber-50 p-2 text-amber-900" data-testid="card-respawn">
+      <div v-if="question" class="mb-2 rounded-sm bg-amber-50 p-2 text-amber-900" data-testid="card-respawn">
         <div>{{ t('card.respawn', { callsign: question.callsign || player }) }}</div>
         <div class="mt-1 flex gap-1">
           <button class="btn-primary px-2 py-0.5 text-xs" data-testid="card-keep" @click="answer(true)">

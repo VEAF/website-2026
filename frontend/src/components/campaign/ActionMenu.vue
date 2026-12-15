@@ -55,7 +55,7 @@ function sendTyped() {
 
 <template>
   <div
-    class="absolute z-[1200] w-72 rounded-lg border border-gray-200 bg-white text-sm shadow-xl"
+    class="absolute z-1200 w-72 rounded-lg border border-gray-200 bg-white text-sm shadow-xl"
     :style="{ left: `${at.x}px`, top: `${at.y}px` }"
     role="menu"
     data-testid="action-menu"
@@ -79,17 +79,17 @@ function sendTyped() {
         v-model="order"
         rows="3"
         maxlength="180"
-        class="w-full rounded border border-gray-300 px-2 py-1 text-sm"
+        class="w-full rounded-sm border border-gray-300 px-2 py-1 text-sm"
         data-1p-ignore
         autocomplete="off"
       ></textarea>
       <div class="flex justify-end gap-2">
-        <button type="button" class="rounded px-2 py-1 text-gray-600 hover:bg-gray-100" @click="asking = null">
+        <button type="button" class="rounded-sm px-2 py-1 text-gray-600 hover:bg-gray-100" @click="asking = null">
           {{ t('action.cancel') }}
         </button>
         <button
           type="submit"
-          class="rounded bg-veaf-600 px-3 py-1 font-medium text-white hover:bg-veaf-700 disabled:opacity-50"
+          class="rounded-sm bg-veaf-600 px-3 py-1 font-medium text-white hover:bg-veaf-700 disabled:opacity-50"
           :disabled="busy || !freeTaskText(order)"
         >
           {{ t('action.send') }}
@@ -106,7 +106,7 @@ function sendTyped() {
             :key="c.id"
             type="button"
             role="menuitem"
-            class="flex items-center gap-1.5 rounded px-2 py-1 text-left hover:bg-veaf-50 disabled:opacity-50"
+            class="flex items-center gap-1.5 rounded-sm px-2 py-1 text-left hover:bg-veaf-50 disabled:opacity-50"
             :class="{ 'w-full': !c.color }"
             :disabled="busy"
             :data-testid="`action-${c.id}`"
@@ -126,7 +126,7 @@ function sendTyped() {
         <input
           v-model="typed"
           maxlength="200"
-          class="min-w-0 flex-1 rounded border border-gray-300 px-2 py-1 font-mono text-xs"
+          class="min-w-0 flex-1 rounded-sm border border-gray-300 px-2 py-1 font-mono text-xs"
           :placeholder="t('action.typed')"
           :aria-label="t('action.typed')"
           data-1p-ignore
@@ -135,7 +135,7 @@ function sendTyped() {
         />
         <button
           type="submit"
-          class="rounded bg-veaf-600 px-2 py-1 text-white hover:bg-veaf-700 disabled:opacity-50"
+          class="rounded-sm bg-veaf-600 px-2 py-1 text-white hover:bg-veaf-700 disabled:opacity-50"
           :disabled="busy || !typedCommand(typed)"
           :title="t('action.send')"
         >

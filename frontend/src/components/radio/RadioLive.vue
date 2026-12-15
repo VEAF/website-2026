@@ -48,7 +48,7 @@ watch(
       </span>
     </div>
 
-    <p v-if="!supported" class="text-sm text-red-700 bg-red-50 p-2 rounded" data-test="unsupported">
+    <p v-if="!supported" class="text-sm text-red-700 bg-red-50 p-2 rounded-sm" data-test="unsupported">
       Ce navigateur ne sait pas lire la radio en direct. Utilisez un Chrome, Edge ou Firefox récent.
     </p>
 

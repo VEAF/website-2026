@@ -122,7 +122,7 @@ onMounted(load)
           </tr>
           <tr v-for="b in bans" :key="b.id" class="border-b hover:bg-gray-50 align-top" data-test="ban-row">
             <td class="p-2">{{ b.user_nickname }}</td>
-            <td class="p-2 max-w-md break-words">{{ b.reason }}</td>
+            <td class="p-2 max-w-md wrap-break-word">{{ b.reason }}</td>
             <td class="p-2 whitespace-nowrap">{{ formatDate(b.created_at) }}</td>
             <td class="p-2">{{ b.created_by_nickname }}</td>
             <td class="p-2 whitespace-nowrap">{{ b.ends_at ? formatDate(b.ends_at) : 'Définitif' }}</td>

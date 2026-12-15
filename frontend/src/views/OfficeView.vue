@@ -52,7 +52,7 @@ function sections(): Section[] {
     </div>
 
     <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-      <div v-for="section in sections()" :key="section.title" class="card !p-0 overflow-hidden">
+      <div v-for="section in sections()" :key="section.title" class="card p-0! overflow-hidden">
         <!-- Header with gradient and icon -->
         <div class="bg-veaf-gradient text-white text-center py-6">
           <i :class="section.icon" class="text-5xl mb-2"></i>
