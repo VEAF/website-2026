@@ -428,7 +428,7 @@ async function copy(field: 'coords' | 'mgrs' | 'height') {
 
 /** A unit named in a tooltip: its NATO name, its role, radar and DCS type after it, smaller, then its group. */
 function typeHtml(named: { name: string; note: string }, group: string): string {
-  const note = named.note ? ` <span class="text-xs text-gray-500">${escapeHtml(named.note)}</span>` : ''
+  const note = named.note ? ` <span class="campaign-type-note">${escapeHtml(named.note)}</span>` : ''
   const name = named.name ? `${escapeHtml(named.name)}${note}` : ''
   return [name, escapeHtml(group)].filter(Boolean).join(' · ')
 }
@@ -1565,7 +1565,7 @@ onBeforeUnmount(() => {
         <i class="fa-solid fa-xmark"></i>
       </button>
       <div class="font-semibold pr-5">{{ selected.title }}</div>
-      <div v-if="selected.note" class="text-xs text-gray-400" data-testid="panel-note">{{ selected.note }}</div>
+      <div v-if="selected.note" class="text-xs text-gray-500" data-testid="panel-note">{{ selected.note }}</div>
       <div v-if="selected.subtitle" class="text-xs text-gray-500 mb-2">{{ selected.subtitle }}</div>
       <div v-for="(line, i) in selected.lines" :key="i" class="text-xs text-gray-700" data-testid="panel-line">{{ line }}</div>
       <button class="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left hover:bg-gray-100" :title="t('copy')" @click="copy('coords')">
@@ -1706,6 +1706,12 @@ onBeforeUnmount(() => {
 .campaign-map-tool .leaflet-marker-icon.leaflet-interactive,
 .campaign-map-tool .leaflet-pane > svg path.leaflet-interactive {
   pointer-events: none;
+}
+/* an air defence unit's role, radar and DCS type after its NATO name, smaller (FEAT-SITAC-NATO-NAMES): in em, since a
+   tooltip's own text is already 12 px */
+.campaign-type-note {
+  font-size: 0.85em;
+  color: #6b7280;
 }
 /* labels that follow the zoom (`labelLevel`): icons alone from afar, details up close
    (as specific as needed to beat `.campaign-icon .campaign-label`, declared below) */
