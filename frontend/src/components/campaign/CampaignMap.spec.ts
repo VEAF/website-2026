@@ -7,6 +7,7 @@ import type { CampaignSitac } from '@/types/campaign'
 import { PREFS_KEY, readPrefs, writePrefs } from '@/utils/campaignPrefs'
 import { clearAirfieldCache } from '@/utils/airfields'
 import { clearAirspaceCache } from '@/utils/airspaces'
+import { clearUnitNameCache } from '@/utils/unitNames'
 import { AIRSPACES } from '@/utils/fixtures/airspaces'
 import { BATUMI } from '@/utils/fixtures/airfields'
 
@@ -1310,6 +1311,87 @@ describe('CampaignMap weapons and impacts', () => {
     const labels = wrapper.findAll('.leaflet-control-layers-overlays label').map((l) => l.text())
     expect(labels).not.toContain('Impacts')
     expect(labels).not.toContain('Armes en vol')
+    wrapper.unmount()
+  })
+})
+
+describe('CampaignMap NATO names of the air defences (VMCT FEAT-SITAC-NATO-NAMES)', () => {
+  const NAMES = {
+    units: { 'SA-11 Buk LN 9A310M1': { name: 'SA-11 Gadfly', nato: true, role: 'launcher', radar: 'Fire Dome' } },
+  }
+  const buk = { side: 'red', kind: 'garrison', type: 'SA-11 Buk LN 9A310M1', role: 'sam', group: 'Buk-1', lat: 36.4, lon: 37.1 }
+  const mountWith = async (sitac: object, file: object | null = NAMES) => {
+    clearUnitNameCache()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) =>
+        Promise.resolve(url === '/units/nato-names.json' && file ? { ok: true, json: () => Promise.resolve(file) } : { ok: false }),
+      ),
+    )
+    const wrapper = mount(CampaignMap, { props: { sitac: sitac as CampaignSitac }, attachTo: document.body })
+    await flushPromises()
+    return wrapper
+  }
+  const hover = (wrapper: ReturnType<typeof mount>, selector: string) => {
+    const icon = wrapper.find(selector).element.closest('.leaflet-marker-icon') as HTMLElement
+    icon.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    return { icon, tip: document.querySelector('.leaflet-tooltip')?.innerHTML ?? '' }
+  }
+
+  it('names a Buk launcher « SA-11 Gadfly » on hover and in the panel, its DCS type after it, smaller', async () => {
+    const wrapper = await mountWith({ zones: [], units: [buk] })
+    expect(fetch).toHaveBeenCalledWith('/units/nato-names.json')
+    const { icon, tip } = hover(wrapper, '.leaflet-marker-icon')
+    expect(tip).toContain('SA-11 Gadfly <span class="campaign-type-note">lanceur · Fire Dome · SA-11 Buk LN 9A310M1</span> · Buk-1')
+    icon.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await wrapper.vm.$nextTick()
+    const panel = wrapper.find('[data-testid="coordinate-panel"]')
+    expect(panel.find('.font-semibold').text()).toBe('SA-11 Gadfly · Buk-1')
+    expect(panel.find('[data-testid="panel-note"]').text()).toBe('lanceur · Fire Dome · SA-11 Buk LN 9A310M1')
+    wrapper.unmount()
+  })
+
+  it('keeps the DCS type of a type the file does not know, with no note', async () => {
+    const wrapper = await mountWith({ zones: [], units: [{ ...buk, type: 'T-72B', role: 'heavy_armor' }] })
+    const { icon, tip } = hover(wrapper, '.leaflet-marker-icon')
+    expect(tip).toContain('T-72B · Buk-1')
+    expect(tip).not.toContain('campaign-type-note')
+    icon.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('[data-testid="panel-note"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('keeps the DCS type when the site has no name file', async () => {
+    const wrapper = await mountWith({ zones: [], units: [buk] }, null)
+    expect(hover(wrapper, '.leaflet-marker-icon').tip).toContain('SA-11 Buk LN 9A310M1 · Buk-1')
+    wrapper.unmount()
+  })
+
+  it('names an air defence unit that fires or is hit by its NATO name, its DCS type in brackets', async () => {
+    const names = { units: { ...NAMES.units, 'Kub 1S91 str': { name: 'SA-6 Gainful', nato: true, role: 'search-track-radar' } } }
+    const impact = {
+      lat: 36.43, lon: 37.05, at: 5280, type: 'AGM_88', name: 'AGM-88C HARM', category: 'missile', shooter: 'Zip',
+      shooterType: 'F-16C_50', side: 'blue', count: 1, target: { type: 'Kub 1S91 str', side: 'red' },
+    }
+    const missile = { ...impact, lat: 36.3, type: 'SA9M38M1', name: '9M38M1', shooter: 'Buk-1', shooterType: 'SA-11 Buk LN 9A310M1', side: 'red', target: undefined }
+    const wrapper = await mountWith({ zones: [], updated: 5400, impacts: [impact, missile] }, names)
+    const marks = wrapper.findAll('[data-impact]').map((m) => m.element.closest('.leaflet-marker-icon') as HTMLElement)
+    marks[0].dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await wrapper.vm.$nextTick()
+    expect(wrapper.text()).toContain('a touché SA-6 Gainful (Kub 1S91 str)')
+    expect(wrapper.text()).toContain('Zip (F-16C_50)')
+    marks[1].dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await wrapper.vm.$nextTick()
+    expect(wrapper.text()).toContain('Buk-1, SA-11 Gadfly (SA-11 Buk LN 9A310M1)')
+    wrapper.unmount()
+  })
+
+  it('names a destroyed Buk launcher the same way', async () => {
+    const wrapper = await mountWith({ zones: [], losses: [buk], updated: 5400 })
+    const { tip } = hover(wrapper, '[data-loss="true"]')
+    expect(tip).toContain('SA-11 Gadfly <span class="campaign-type-note">lanceur · Fire Dome · SA-11 Buk LN 9A310M1</span> · Buk-1')
+    expect(tip).toContain('Détruit')
     wrapper.unmount()
   })
 })
