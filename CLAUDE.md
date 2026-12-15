@@ -247,7 +247,8 @@ npm run lint                         # ESLint (the CI runs it, with vue-tsc -b a
 
 **Confirmation modals**: Use the `useConfirm()` composable which returns `confirm(msg): Promise<boolean>`. The `ConfirmModal` component is mounted once in `App.vue`. Never use native `window.confirm()`.
 
-**Icons (FontAwesome 6 Free)**: Installed via `@fortawesome/fontawesome-free` (CSS approach). Imported globally in `main.ts` as `import '@fortawesome/fontawesome-free/css/all.min.css'`. Use `<i>` tags with FA6 long-form classes:
+**Icons (FontAwesome 6 Free)**: Installed via `@fortawesome/fontawesome-free` (CSS approach). Imported globally at the top of `src/assets/css/main.css`, in the `vendor` layer below Tailwind's utilities (`@import '@fortawesome/fontawesome-free/css/all.min.css' layer(vendor);`), so `text-xl` and the like win over FontAwesome's own sizes.
+Use `<i>` tags with FA6 long-form classes:
 - Solid: `<i class="fa-solid fa-icon-name mr-1"></i>` before button text
 - Brands: `<i class="fa-brands fa-discord"></i>` (or shorthand `fab`)
 - Spacing: `mr-1` before text, `ml-1` after text. Sizing: use Tailwind classes (`text-xs`, `text-xl`) not FA sizing classes.
