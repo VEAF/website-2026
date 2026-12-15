@@ -37,11 +37,15 @@ onMounted(async () => {
       dragHandle: '.drag-handle',
       draggingClass: 'opacity-50',
       dropZoneClass: 'bg-veaf-50',
+      // The tree is one object owned by MenuTreeView, which reads it back on `changed`: each node
+      // writes its new children into it rather than emitting them up through every level.
       onSort: () => {
+        // eslint-disable-next-line vue/no-mutating-props
         props.item.items = children.value
         emit('changed')
       },
       onTransfer: () => {
+        // eslint-disable-next-line vue/no-mutating-props
         props.item.items = children.value
         emit('changed')
       },

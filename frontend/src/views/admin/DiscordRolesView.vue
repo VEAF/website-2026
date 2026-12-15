@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import axios from 'axios'
 import {
   createDiscordRoleMapping,
   deleteDiscordRoleMapping,
@@ -56,8 +57,8 @@ async function add() {
     form.value.label = ''
     await load()
     toast.success('Correspondance ajoutée')
-  } catch (e: any) {
-    toast.error(e?.response?.status === 409 ? 'Ce rôle Discord donne déjà ce rôle' : "Impossible d'ajouter la correspondance")
+  } catch (e) {
+    toast.error(axios.isAxiosError(e) && e.response?.status === 409 ? 'Ce rôle Discord donne déjà ce rôle' : "Impossible d'ajouter la correspondance")
   }
 }
 
