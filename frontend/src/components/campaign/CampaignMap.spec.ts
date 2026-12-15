@@ -6,6 +6,7 @@ import CampaignMap from '@/components/campaign/CampaignMap.vue'
 import type { CampaignSitac } from '@/types/campaign'
 import { olympusBasemap } from '@/utils/campaign'
 import { PREFS_KEY, readPrefs, writePrefs } from '@/utils/campaignPrefs'
+import { TilePreloader } from '@/utils/tilePreload'
 import { clearAirfieldCache } from '@/utils/airfields'
 import { clearAirspaceCache } from '@/utils/airspaces'
 import { SIDE_COLORS } from '@/utils/campaign'
@@ -126,6 +127,42 @@ describe('CampaignMap base maps', () => {
     // THEN what is left is exactly the extent of the set
     expect([Math.min(...tiles.map(([x]) => x)), Math.max(...tiles.map(([x]) => x))]).toEqual(columns)
     expect([Math.min(...tiles.map(([, y]) => y)), Math.max(...tiles.map(([, y]) => y))]).toEqual(rows)
+  })
+
+  it.each([
+    ['imagery', null],
+    ['streets', null],
+    ['topo', '/tiles/otm/{z}/{x}/{y}.png'],
+    ['olympus', '/tiles/olympus/alt-syria/{z}/{x}/{y}.png'],
+  ])('preloads only where the provider allows it: %s', (base, url) => {
+    // GIVEN the base map remembered, whose terms are quoted in CampaignMap.vue
+    store.set(PREFS_KEY, JSON.stringify({ base }))
+    const setLayer = vi.spyOn(TilePreloader.prototype, 'setLayer')
+    // WHEN the map opens
+    const wrapper = mount(CampaignMap, { props: { sitac: { ...SITAC, theatre: 'Syria' } }, attachTo: document.body })
+    // THEN
+    expect(setLayer).toHaveBeenCalledTimes(1)
+    expect(setLayer.mock.calls[0][1]?.url ?? null).toBe(url)
+    setLayer.mockRestore()
+    wrapper.unmount()
+    store.clear()
+  })
+
+  it('preloads for the base map switched to, and stops for one that forbids it', async () => {
+    // GIVEN a map opened on the satellite
+    const setLayer = vi.spyOn(TilePreloader.prototype, 'setLayer')
+    const wrapper = mount(CampaignMap, { props: { sitac: { ...SITAC, theatre: 'Syria' } }, attachTo: document.body })
+    const choose = (label: string) =>
+      wrapper.findAll('.leaflet-control-layers-base label').find((l) => l.text() === label)!.find('input').trigger('click')
+    // WHEN switching to Olympus, then to the plan THEN
+    await choose('Olympus')
+    expect(setLayer.mock.lastCall?.[1]?.url).toBe('/tiles/olympus/alt-syria/{z}/{x}/{y}.png')
+    await choose('Plan')
+    expect(setLayer).toHaveBeenCalledTimes(3)
+    expect(setLayer.mock.lastCall?.[1]).toBeNull()
+    setLayer.mockRestore()
+    wrapper.unmount()
+    store.clear()
   })
 
   it('offers no Olympus tiles for a theatre without known ones, or without a theatre', () => {

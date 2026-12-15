@@ -26,6 +26,7 @@ import {
   zoneRadius,
 } from '@/utils/campaign'
 import { mgrsAsWritten } from '@/utils/coordinates'
+import { TilePreloader, type PreloadSource } from '@/utils/tilePreload'
 import {
   distanceMeters,
   formatCoordinates,
@@ -1424,9 +1425,12 @@ let byDefault = false
 // the workspace changes size (page width / whole page) without a window resize: Leaflet must measure again, or
 // it leaves the new area without tiles
 let resizeObserver: ResizeObserver | null = null
+// how often a pan asks for the tiles it uncovers (Leaflet: 200 ms)
+const TILE_UPDATE_MS = 50
 
 onMounted(() => {
   if (!container.value) return
+  // the tiles show without their fade (`.leaflet-tile-loaded` in the style below)
   map = L.map(container.value, { center: [35, 38], zoom: 7 })
   leaflet.value = map
   if (typeof ResizeObserver !== 'undefined') {
@@ -1437,15 +1441,17 @@ onMounted(() => {
   // terms grant no caching or proxying of its tiles
   const imagery = L.tileLayer(
     'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    { maxZoom: 18, attribution: 'Tiles &copy; Esri' },
+    { maxZoom: 18, updateInterval: TILE_UPDATE_MS, attribution: 'Tiles &copy; Esri' },
   )
   const streets = L.tileLayer('/tiles/osm/{z}/{x}/{y}.png', {
     maxZoom: 19,
+    updateInterval: TILE_UPDATE_MS,
     attribution: '&copy; OpenStreetMap',
   })
   const topo = L.tileLayer('/tiles/otm/{z}/{x}/{y}.png', {
     maxZoom: 18,
     maxNativeZoom: 17,
+    updateInterval: TILE_UPDATE_MS,
     attribution: '&copy; OpenStreetMap, SRTM | &copy; OpenTopoMap (CC-BY-SA)',
   })
   // base maps by stable key (what is remembered), shown under their label
@@ -1459,12 +1465,28 @@ onMounted(() => {
       maxNativeZoom: olympus.maxNativeZoom,
       // no request for the tiles around the set: they do not exist (404)
       bounds: olympus.bounds,
+      updateInterval: TILE_UPDATE_MS,
       attribution: olympus.attribution,
     })
   }
   // the remembered base map, unless it does not exist here (Olympus of another theatre, a removed one)
   const remembered = readPrefs().base
-  ;(remembered && baseLayers[remembered] ? baseLayers[remembered] : imagery).addTo(map)
+  const shown = remembered && baseLayers[remembered] ? remembered : 'imagery'
+  baseLayers[shown].addTo(map)
+  // The tiles around the view and one zoom away, preloaded for the base maps whose terms allow it (read 2026-12-15):
+  // - Olympus: no published terms. OpenTopoMap: free to use as long as its server is not overloaded, « sofern unser
+  //   Server z.B. durch Massendownloads nicht zu stark beansprucht wird » (opentopomap.org/about). A preload only reads
+  //   the site's own cache, so neither of them gets a single request more.
+  // - OpenStreetMap: no. Its tile policy forbids « any pre-emptive fetching of tiles other than those a user is
+  //   actively viewing » (operations.osmfoundation.org/policies/tiles, section 4).
+  // - Esri: no. Its Master Agreement (E204, 3.2.c) says a customer « may not otherwise scrape, download, or store
+  //   Data », with no exception for a preload, and the site holds no cache of its tiles.
+  const preloadSources: Record<string, PreloadSource | null> = {
+    topo: { url: '/tiles/otm/{z}/{x}/{y}.png', minNativeZoom: 0, maxNativeZoom: 17 },
+    olympus,
+  }
+  const preloader = new TilePreloader(map)
+  preloader.setLayer(baseLayers[shown], preloadSources[shown] ?? null)
   // the control names its layers in the page language: rebuilt (empty) when it changes, `draw` refills it
   buildControl = () => {
     if (!map) return
@@ -1539,7 +1561,10 @@ onMounted(() => {
   })
   map.on('baselayerchange', (e: L.LayersControlEvent) => {
     const key = Object.keys(baseLayers).find((k) => baseLayers[k] === e.layer)
-    if (key && !closing) writePrefs({ base: key })
+    if (key && !closing) {
+      writePrefs({ base: key })
+      preloader.setLayer(baseLayers[key], preloadSources[key] ?? null)
+    }
   })
   map.on('mousemove', (e: L.LeafletMouseEvent) => emit('cursor', [e.latlng.lat, e.latlng.lng]))
   map.on('mouseout', () => emit('cursor', null))
@@ -1747,6 +1772,12 @@ onBeforeUnmount(() => {
   height: 100%;
   min-height: 0;
   border-radius: 0;
+}
+/* A tile shows as soon as it is there, 200 ms sooner than with Leaflet's fade. Not the map's option
+   `fadeAnimation: false`: without it Leaflet removes the old tiles as soon as a new one loads, and the edges of the map
+   go blank during a zoom in (measured 2026-12-15: 60 to 69 % of the map still covered). */
+.campaign-map .leaflet-tile-loaded {
+  opacity: 1 !important;
 }
 .campaign-icon {
   background: none;
