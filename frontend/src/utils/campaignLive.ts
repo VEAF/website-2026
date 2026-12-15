@@ -13,6 +13,8 @@ export function isLiveFresh(live: CampaignLive): boolean {
 export function mergeLive(sitac: CampaignSitac, live: CampaignLive | null): CampaignSitac {
   if (!live || !isLiveFresh(live)) return sitac
   const out: CampaignSitac = { ...sitac }
+  // a server's map has no save to say when its mission run started: the live table says it (the contact cards key on it)
+  if (typeof sitac.started !== 'number' && typeof live.started === 'number') out.started = live.started
   if (live.players_age_seconds !== null) out.players = live.players
   // the weapons in flight travel with the players (VMCT FEAT-CAMPAIGN-SITAC-WEAPONS); a bot that does not send them
   // leaves none

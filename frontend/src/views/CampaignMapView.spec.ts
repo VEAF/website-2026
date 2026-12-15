@@ -515,6 +515,65 @@ describe('CampaignMapView real time', () => {
     wrapper.unmount()
   })
 
+  it("switches real time on by itself on a server's live map, with no save history and the run's start from the feed", async () => {
+    // GIVEN a server's live map, for the game master
+    const SERVER_KEY = 'server:VEAF - Open Training'
+    store.clear()
+    vi.mocked(getCampaign).mockResolvedValue({
+      ...gm,
+      key: SERVER_KEY,
+      kind: 'server',
+      sitac: { theatre: 'Caucasus', player_side: 'blue', live_only: true, zones: [] },
+    } as unknown as CampaignData)
+    vi.mocked(getCampaignLive).mockResolvedValue({
+      ...(await getCampaignLive(KEY)),
+      started: 1765000000,
+      received: true,
+    })
+
+    // WHEN
+    const wrapper = mount(CampaignMapView, {
+      props: { campaignKey: SERVER_KEY },
+      global: {
+        plugins: [createRouter({ history: createMemoryHistory(), routes: campaignRoutes })],
+        stubs: { CampaignMap: { name: 'CampaignMap', props: { sitac: Object }, template: '<div />' } },
+      },
+    })
+    await flushPromises()
+
+    // THEN
+    expect(openCampaignLease).toHaveBeenCalledWith(SERVER_KEY)
+    expect(wrapper.find('[data-testid="realtime-toggle"]').attributes('aria-pressed')).toBe('true')
+    expect(groups(wrapper)).toEqual(['live'])
+    expect((wrapper.findComponent({ name: 'CampaignMap' }).props('sitac') as CampaignData['sitac']).started).toBe(1765000000)
+    expect(wrapper.find('[data-testid="save-history-link"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('says when the mission sends no live feed', async () => {
+    // GIVEN a mission that sent nothing a few seconds into the lease
+    vi.mocked(getCampaignLive).mockResolvedValue({
+      key: KEY,
+      lease_seconds_left: 50,
+      players: [],
+      players_age_seconds: null,
+      units: [],
+      units_age_seconds: null,
+      units_pass: null,
+      refresh: { seq: 0, age_seconds: null, captures: [] },
+      received: false,
+    })
+    const wrapper = await mountAt(PATH)
+
+    // WHEN
+    await wrapper.find('[data-testid="realtime-toggle"]').trigger('click')
+    await flushPromises()
+
+    // THEN
+    expect(wrapper.find('[data-testid="realtime-no-feed"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   it('says why the switch went off', async () => {
     vi.mocked(openCampaignLease).mockRejectedValue(
       Object.assign(new Error('409'), { isAxiosError: true, response: { status: 409, data: { detail: { reason: 'server_not_running' } } } }),

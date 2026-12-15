@@ -25,6 +25,12 @@ function live(over: Partial<CampaignLive> = {}): CampaignLive {
 }
 
 describe('mergeLive', () => {
+  it("takes the run's start from the live table when the block has none (a server's live map)", () => {
+    expect(mergeLive(SITAC, live({ started: 1765000000 })).started).toBe(1765000000)
+    expect(mergeLive({ ...SITAC, started: 1 }, live({ started: 1765000000 })).started).toBe(1)
+    expect(mergeLive(SITAC, live({ started: null })).started).toBeUndefined()
+  })
+
   it('replaces the saved players and units with the live ones', () => {
     const out = mergeLive(SITAC, live())
     expect(out.players?.map((p) => p.playerName)).toEqual(['Live'])

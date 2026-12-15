@@ -1508,6 +1508,11 @@ onMounted(() => {
     offerAirfields()
     if (readPrefs().airfields === true) map.addLayer(airfieldsGroup)
     draw()
+    // a block with no zone (a server's live map, VMCT FEAT-SITAC-LIVE-ANY-MISSION) is framed on its theatre's airfields
+    if (!fitted && file.airfields.length) {
+      map.fitBounds(L.latLngBounds(file.airfields.map((a) => [a.lat, a.lon] as [number, number])).pad(0.05))
+      fitted = true
+    }
   })
   loadUnitNames().then((file) => {
     if (!map || !file) return
