@@ -185,6 +185,8 @@ The cache holds 3 GB at most (`max_size`), and nginx deletes tiles when less tha
 
 **Rate limit.** A tile already cached is never limited. A visitor can make nginx fetch 20 tiles a second from the providers: 300 at once, 300 more that wait for their turn, then `429`. This keeps anyone from downloading the tiles in bulk through the site, which would get it blocked. To count only these tiles, nginx calls itself on `127.0.0.1:8081`, where the limit is.
 
+**Preloads.** The map preloads the tiles around the view with the header `X-Tile-Preload`. nginx answers them from its cache only; for a tile it does not have, the answer is `204`, with no request to the provider and nothing counted in the rate limit. Those `204` are normal in the access log, in areas nobody has visited yet: the pre-fill below avoids them up to zoom 11.
+
 **Checks.** Each response carries `X-Tile-Cache` (`MISS`, `HIT`, `REVALIDATED`, `STALE`...). To empty the cache, delete the content of `./tiles-cache`, then restart nginx.
 
 nginx looks up the providers' names while it runs, through Docker's DNS (`127.0.0.11`), so it starts even when a provider does not resolve. This needs **nginx 1.27.3 or later** (`resolve` in an `upstream`); with an older image nginx does not start.
