@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick } from 'vue'
+import { RADIO_PTT_KEY } from '@/utils/pttKeys'
 import { flushPromises, mount } from '@vue/test-utils'
 import { AxiosError, AxiosHeaders } from 'axios'
 import {
@@ -921,6 +922,29 @@ describe('useLiveRadio: following a pilot, airfield presets, push-to-talk key', 
     expect(live.pttKey.value).toBe('KeyT')
     expect(localStorage.getItem(PTT_KEY)).toBe('KeyT')
     expect(setup().live.pttKey.value).toBe('KeyT')
+  })
+
+  it("keeps each radio's key in the browser, and refuses a key already used, with the reason", () => {
+    // GIVEN the global key T chosen before this lot (the old preference)
+    localStorage.setItem(PTT_KEY, 'KeyT')
+    const { live } = setup()
+    expect(live.pttKey.value).toBe('KeyT')
+    expect(live.radioPttKeys.value.every((k) => k === null)).toBe(true)
+    // WHEN radio 2 gets B
+    expect(live.setRadioPttKey(1, 'KeyB')).toBeNull()
+    // THEN B is kept in the browser and comes back on the next page
+    expect(JSON.parse(localStorage.getItem(RADIO_PTT_KEY)!)[1]).toBe('KeyB')
+    expect(setup().live.radioPttKeys.value[1]).toBe('KeyB')
+    // AND every key already used is refused, with its use
+    expect(live.setRadioPttKey(0, 'KeyB')).toContain('parler sur la radio 2')
+    expect(live.setRadioPttKey(0, 'KeyT')).toContain('parler sur la radio choisie')
+    expect(live.setRadioPttKey(0, 'Digit1')).toContain('1 à 0')
+    expect(live.setPttKey('KeyB')).toContain('parler sur la radio 2')
+    expect(live.pttKey.value).toBe('KeyT')
+    // AND radio 2 keeps its own key when given it again, and loses it when it is taken away
+    expect(live.setRadioPttKey(1, 'KeyB')).toBeNull()
+    expect(live.setRadioPttKey(1, null)).toBeNull()
+    expect(setup().live.radioPttKeys.value[1]).toBeNull()
   })
 
   it('names the keys as the keyboard shows them', () => {

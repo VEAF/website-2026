@@ -52,6 +52,7 @@ import { drawAirfields } from '@/utils/airfieldsLayer'
 import { airspaceAttribution, airspaceCardLines, airspacesAt, loadAirspaces, type AirspaceFile } from '@/utils/airspaces'
 import { loadUnitNames, typeLabel, typeText, unitName, type UnitNameFile } from '@/utils/unitNames'
 import { drawAirspaces } from '@/utils/airspacesLayer'
+import { heldAirfieldIds, ownSideAirfields, ownSideAirspaces } from '@/utils/ownSideAirspace'
 
 // `fullscreen`: the map fills its parent (the workspace) instead of a fixed height. The tools: `tool` turns a click on the map into a
 // ruler point or a markpoint (`mapClick`), `rulerPoints` and `markpoints` are drawn, `coordFormat` and `unit`
@@ -77,6 +78,9 @@ const props = withDefaults(
     // the mission's clock since the save (its age, when it was read, whether it runs): a zone popup counts its
     // timers down from it; without it, the time left is the one of the save
     clock?: MissionClock
+    // the airfields and airspaces of the players' side only (VMCT FEAT-SITAC-ATC-OWN-SIDE): every view below the game
+    // master's full one; R, P and D areas stay for everyone
+    ownSideOnly?: boolean
   }>(),
   {
     tool: null,
@@ -89,6 +93,7 @@ const props = withDefaults(
     savedAt: null,
     frozenAt: null,
     clock: () => ({}),
+    ownSideOnly: false,
   },
 )
 
@@ -189,7 +194,7 @@ let fitted = false
 
 // The airfield diagrams (VMCT FEAT-SITAC-AIRFIELD-DIAGRAMS): the theatre's file, loaded once, drawn into a layer of its
 // own, off unless the user switched it on. Not one of LAYERS: those are rebuilt at each data refresh, and an airfield
-// does not move; this one is drawn when it is switched on, zoomed or moved.
+// does not move; this one is drawn when it is switched on, zoomed or moved, and when the fields its side holds change.
 const airfieldsGroup = L.layerGroup()
 let airfieldFile: AirfieldFile | null = null
 let airfieldsInControl = false
@@ -197,11 +202,33 @@ let airfieldsInControl = false
 let zoneAirfields = new Map<number, string>()
 
 // The real airspaces (VMCT FEAT-SITAC-AIRSPACES): like the airfields, the theatre's file, loaded once, in a layer of
-// its own, off unless switched on, drawn once when switched on. Its attribution shows while it is on.
+// its own, off unless switched on, drawn when switched on and when the fields its side holds change. Its attribution
+// shows while it is on.
 const airspacesGroup = L.layerGroup()
 let airspaceFile: AirspaceFile | null = null
 let airspacesInControl = false
 let airspacesCredit: string | null = null
+// the airfields the players' side holds (FEAT-SITAC-ATC-OWN-SIDE), from the last draw of the zones, and what the
+// two layers were last cut to: a capture or a change of view redraws them
+let heldAirfields = new Set<number>()
+let ownSideKey = ''
+
+/** The airfield file the layer draws: the side's held fields in a view below the game master's, else all of them. */
+function shownAirfieldFile(): AirfieldFile | null {
+  if (!airfieldFile || !props.ownSideOnly) return airfieldFile
+  return ownSideAirfields(airfieldFile, heldAirfields)
+}
+
+/** The airspace file the layer draws: the held fields' airspaces and the hazards below the game master's view. Cut
+ * once per set of held fields: a click in a zone reads it again. */
+let ownSideAirspaceCut: { key: string; file: AirspaceFile } | null = null
+function shownAirspaceFile(): AirspaceFile | null {
+  if (!airspaceFile || !props.ownSideOnly) return airspaceFile
+  const key = `${ownSideKey}|${airfieldFile ? airfieldFile.airfields.length : 0}`
+  if (ownSideAirspaceCut?.key !== key)
+    ownSideAirspaceCut = { key, file: ownSideAirspaces(airspaceFile, airfieldFile?.airfields ?? [], heldAirfields) }
+  return ownSideAirspaceCut.file
+}
 
 // The NATO names of the air defence types (VMCT FEAT-SITAC-NATO-NAMES), loaded once: a unit, a loss, a weapon's
 // shooter or target is named « SA-11 Gadfly », its DCS type after it, smaller; until the file comes, by its DCS type
@@ -630,8 +657,8 @@ function offerAirspaces() {
 
 /** Every zone stacked at a point, the smallest first, each with its card. */
 function airspacesPopupHtml(at: [number, number]): string {
-  if (!airspaceFile) return ''
-  const file = airspaceFile
+  const file = shownAirspaceFile()
+  if (!file) return ''
   return airspacesAt(file, at)
     .map((airspace) => {
       const [title, ...rest] = airspaceCardLines(airspace, file, t)
@@ -646,11 +673,12 @@ function redrawAirspaces() {
   const credits = map.attributionControl
   if (airspacesCredit) credits?.removeAttribution(airspacesCredit)
   airspacesCredit = null
-  if (!map.hasLayer(airspacesGroup) || !airspaceFile) {
+  const file = shownAirspaceFile()
+  if (!map.hasLayer(airspacesGroup) || !file) {
     airspacesGroup.clearLayers()
     return
   }
-  drawAirspaces(airspacesGroup, airspaceFile, {
+  drawAirspaces(airspacesGroup, file, {
     pane: 'airspacePane',
     // the zones tool listens to the map's clicks: a point placed inside a CTR must reach it
     passThrough: () => !!campaignControl.zoneTool.value,
@@ -659,7 +687,7 @@ function redrawAirspaces() {
       if (map && html) L.popup().setLatLng(at).setContent(html).openOn(map)
     },
   })
-  airspacesCredit = escapeHtml(airspaceAttribution(airspaceFile))
+  airspacesCredit = escapeHtml(airspaceAttribution(file))
   credits?.addAttribution(airspacesCredit)
 }
 
@@ -674,7 +702,7 @@ function redrawAirfields() {
     return
   }
   const zonesShown = map.hasLayer(groups.zones)
-  drawAirfields(airfieldsGroup, airfieldFile, { zoom: map.getZoom(), bounds: map.getBounds() }, {
+  drawAirfields(airfieldsGroup, shownAirfieldFile(), { zoom: map.getZoom(), bounds: map.getBounds() }, {
     escape: escapeHtml,
     // a campaign zone's marker already names its airfield
     label: (airfield) => (zonesShown && zoneAirfields.has(airfield.id) ? null : airfield.name),
@@ -1252,8 +1280,15 @@ function drawLayers() {
   }
 
   drawTools()
+  // the airfields the players' side holds: a capture, the airfield file arriving or a change of view cuts the two
+  // layers again (FEAT-SITAC-ATC-OWN-SIDE)
+  heldAirfields = airfieldFile ? heldAirfieldIds(airfieldFile.airfields, model.zones, playerSide(props.sitac)) : new Set()
+  const nextOwnSideKey = props.ownSideOnly ? [...heldAirfields].sort((a, b) => a - b).join() : 'all'
+  const ownSideChanged = nextOwnSideKey !== ownSideKey
+  ownSideKey = nextOwnSideKey
+  if (ownSideChanged) redrawAirspaces()
   // which zone names which airfield changed (a zone appeared, or the file arrived): the labels follow
-  if ([...zoneAirfields].join() !== previousZoneAirfields) redrawAirfields()
+  if (ownSideChanged || [...zoneAirfields].join() !== previousZoneAirfields) redrawAirfields()
 
   if (!fitted && model.zones.length) {
     map.fitBounds(L.latLngBounds(model.zones.map((z) => [z.lat, z.lon] as [number, number])).pad(0.15))
@@ -1488,7 +1523,7 @@ onMounted(() => {
   timerTick = setInterval(tickOpenPopup, TIMER_TICK_MS)
 })
 
-watch(() => props.sitac, draw)
+watch(() => [props.sitac, props.ownSideOnly], draw)
 watch([campaignControl.cards, campaignControl.zones], draw)
 // the radar switched on or off, or its filters changed: the aircraft, players and ground units drawn again
 watch(() => [scope.on.value, scope.settings.value.filters], draw, { deep: true })

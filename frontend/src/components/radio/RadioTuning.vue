@@ -46,6 +46,8 @@ const {
   dirty,
   pttKey,
   pttCapture,
+  radioPttKeys,
+  pttCaptureRadio,
   pilots,
   following,
   followLost,
@@ -57,6 +59,20 @@ const {
 
 const isLive = computed(() => state.value === 'live')
 const ptt = computed(() => keyLabel(pttKey.value))
+// a radio's own push-to-talk key (FEAT-WEB-RADIO-PTT-PER-RADIO), by name; null when it has none
+function radioKey(i: number): string | null {
+  const code = radioPttKeys.value[i]
+  return code ? keyLabel(code) : null
+}
+// Choosing a radio's key: the next key pressed (the radio's keyboard takes it); a second click gives it up
+function chooseRadioKey(i: number) {
+  pttCapture.value = false
+  pttCaptureRadio.value = pttCaptureRadio.value === i ? null : i
+}
+function chooseGlobalKey() {
+  pttCaptureRadio.value = null
+  pttCapture.value = !pttCapture.value
+}
 // A listen-only ticket (ROLE_RADIO_LISTEN, or a radio ban): no talk button, no text-to-speech, no push-to-talk key
 const mayTransmit = computed(() => !!hello.value?.transmit)
 
@@ -104,7 +120,9 @@ function canTalk(i: number, onGuard = false): boolean {
 function talkTitle(i: number): string {
   const others = radios.filter((r, j) => r.simul && j !== i).length
   const hint = others ? ` avec ${others} radio${others > 1 ? 's' : ''} en simultané` : ''
-  return talkProblem(live, i) ?? `Maintenir pour parler${hint} (ou la touche ${ptt.value} si la radio est choisie)`
+  const own = radioKey(i)
+  const keys = own ? `la touche ${own}, ou ${ptt.value} si la radio est choisie` : `la touche ${ptt.value} si la radio est choisie`
+  return talkProblem(live, i) ?? `Maintenir pour parler${hint} (ou ${keys})`
 }
 
 function guardTitle(i: number): string {
@@ -274,6 +292,32 @@ function pickChannel(i: number, event: Event) {
               <input data-1p-ignore autocomplete="off" v-model="selected" type="radio" name="live-selected" :value="i" :data-test="`select-${i}`" />
               Radio {{ i + 1 }}
             </label>
+            <span v-if="mayTransmit" class="inline-flex shrink-0 items-center gap-0.5" :data-test="`radio-ptt-${i}`">
+              <button
+                type="button"
+                class="rounded border px-1 font-mono text-[11px] leading-4"
+                :class="pttCaptureRadio === i ? 'border-veaf-400 bg-veaf-100' : radioKey(i) ? 'border-gray-300 bg-gray-50' : 'border-dashed border-gray-300 text-gray-400'"
+                :title="
+                  pttCaptureRadio === i
+                    ? 'Appuyez sur une touche (Échap : annuler)'
+                    : `Touche pour parler sur la radio ${i + 1}, choisie ou non : cliquer pour la changer`
+                "
+                :data-test="`radio-ptt-change-${i}`"
+                @click="chooseRadioKey(i)"
+              >
+                {{ pttCaptureRadio === i ? '…' : (radioKey(i) ?? 'touche') }}
+              </button>
+              <button
+                v-if="radioKey(i) && pttCaptureRadio !== i"
+                type="button"
+                class="text-[11px] text-gray-400 hover:text-red-600"
+                :title="`Retirer la touche de la radio ${i + 1}`"
+                :data-test="`radio-ptt-clear-${i}`"
+                @click="live.setRadioPttKey(i, null)"
+              >
+                <i class="fa-solid fa-xmark"></i>
+              </button>
+            </span>
             <span
               v-if="channelLabel(i)"
               class="truncate text-xs"
@@ -482,7 +526,7 @@ function pickChannel(i: number, event: Event) {
             class="btn-secondary py-0.5 text-xs"
             :class="pttCapture ? '!bg-veaf-100' : ''"
             data-test="ptt-change"
-            @click="pttCapture = !pttCapture"
+            @click="chooseGlobalKey"
           >
             {{ pttCapture ? 'Appuyez sur une touche (Échap : annuler)' : 'Changer' }}
           </button>
@@ -493,7 +537,9 @@ function pickChannel(i: number, event: Event) {
       </div>
       <p v-if="mayTransmit" class="text-xs text-gray-500">
         Touche {{ ptt }} : parler sur la radio choisie et sur les radios en simultané, même panneau fermé. Touches 1 à
-        0 : choisir la radio 1 à 10. Sans effet pendant la saisie dans un champ. Émission limitée à
+        0 : choisir la radio 1 à 10. Le bouton « touche » d'une radio lui donne sa propre touche, qui parle sur elle
+        sans la choisir ; deux touches tenues ensemble : la première parle. Sans effet pendant la saisie dans un champ.
+        Émission limitée à
         {{ hello?.max_tx_s }} s.
       </p>
     </template>

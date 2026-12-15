@@ -15,6 +15,7 @@ import {
   formatSpeed,
   magneticVariation,
   ownBullseye,
+  refLabel,
   searchContacts,
   sortContacts,
   type ContactColumn,
@@ -88,9 +89,7 @@ function band(key: 'altitudeMin' | 'altitudeMax' | 'speedMin' | 'speedMax', fact
 
 // --- BRAA
 function refName(ref: ScopeRef): string {
-  if (ref.kind === 'bullseye') return t('scope.bullseye')
-  if (ref.kind === 'airfield') return ref.name
-  return scope.contacts.value.find((c) => c.id === ref.id)?.name ?? ref.id
+  return refLabel(ref, scope.contacts.value, t('scope.bullseye'))
 }
 </script>
 

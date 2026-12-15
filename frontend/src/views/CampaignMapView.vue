@@ -148,6 +148,7 @@ watch(
       :next-refresh-at="nextRefreshAt"
       :refreshing="refreshing"
       :wide="wide"
+      :own-side-only="profile !== 'full'"
       @refresh="refreshNow"
     >
       <template #profile>
