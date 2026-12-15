@@ -9,10 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.jwt import create_access_token
 from app.config import settings
-from app.models.calendar import CalendarEvent
 from app.models.content import File
-from app.models.module import Module
-from app.models.user import User
 from tests.factories import AdminFactory, EventFactory, FileFactory, ModuleFactory, UserFactory
 
 

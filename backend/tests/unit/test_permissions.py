@@ -13,7 +13,6 @@ from app.auth.permissions import (
 )
 from tests.factories import EventFactory, UserFactory
 from app.models.user import User
-from app.models.calendar import CalendarEvent
 from datetime import UTC, datetime, timedelta
 
 

@@ -14,7 +14,7 @@ from app.api import files as files_api
 from app.auth.jwt import create_access_token
 from app.config import settings
 from app.models.content import File
-from tests.factories import FileFactory, UserFactory
+from tests.factories import UserFactory
 
 
 async def _create_user(db: AsyncSession) -> tuple:

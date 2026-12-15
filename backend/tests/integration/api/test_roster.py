@@ -4,7 +4,6 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.module import Module
 from app.models.user import User, UserModule
 from tests.factories import ModuleFactory, UserFactory
 

@@ -6,12 +6,12 @@ from uuid import uuid4
 import factory
 
 from app.auth.password import hash_password
-from app.models.calendar import CalendarEvent, Choice, Flight, Slot, Vote
+from app.models.calendar import CalendarEvent
 from app.models.content import File, MenuItem, Page, PageBlock, Url
 from app.models.dcs import Player, Server
 from app.models.module import Module, ModuleRole, ModuleSystem
 from app.models.recruitment import RecruitmentEvent
-from app.models.user import User, UserModule
+from app.models.user import User
 
 # Pre-hashed "password123" — computed once at import time to avoid
 # repeated bcrypt hashing (~200ms each) in every test.
