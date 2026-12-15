@@ -7,6 +7,7 @@ import type {
   CampaignPoint,
   DiscordRoleMapping,
 } from '@/types/campaign'
+import type { Side } from '@/types/campaignControl'
 
 export async function getCampaigns(): Promise<CampaignListItem[]> {
   const { data } = await apiClient.get<{ campaigns: CampaignListItem[] }>('/dcsbot/campaigns')
@@ -26,8 +27,11 @@ export async function openCampaignLease(key: string): Promise<void> {
   await apiClient.post(`/dcsbot/campaigns/${encodeURIComponent(key)}/live/lease`)
 }
 
-export async function getCampaignLive(key: string): Promise<CampaignLive> {
-  const { data } = await apiClient.get<CampaignLive>(`/dcsbot/campaigns/${encodeURIComponent(key)}/live`)
+/** The live tables; `side`, on a server's map only, is the side they are cut for. */
+export async function getCampaignLive(key: string, side?: Side | null): Promise<CampaignLive> {
+  const { data } = await apiClient.get<CampaignLive>(`/dcsbot/campaigns/${encodeURIComponent(key)}/live`, {
+    params: side ? { side } : {},
+  })
   return data
 }
 
@@ -35,7 +39,7 @@ export async function getCampaignLive(key: string): Promise<CampaignLive> {
 
 /** A marker command at a map point, or an action of the players' campaign menu; the backend picks the role. */
 export type CampaignAction =
-  | { kind: 'marker'; lat: number; lon: number; text: string }
+  | { kind: 'marker'; lat: number; lon: number; text: string; side?: Side }
   | { kind: 'campaign'; action: 'buy'; item: string; target?: string }
   | { kind: 'campaign'; action: 'upgrade'; upgrade: string; zone: string }
   | { kind: 'campaign'; action: 'assault'; from: string; to: string }

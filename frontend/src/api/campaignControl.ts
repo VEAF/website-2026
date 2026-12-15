@@ -6,6 +6,9 @@ import type {
   ContactCardIn,
   ContactCardKey,
   ContactRespawnIn,
+  MapNoteIn,
+  MapNoteList,
+  Side,
   VeafFlight,
   VeafFlightIn,
 } from '@/types/campaignControl'
@@ -42,8 +45,9 @@ export async function reorderVeafFlights(ids: number[]): Promise<VeafFlight[]> {
 }
 
 // The campaign's zones: base pilots and up read, controllers and the game master write
-export async function getCampaignZones(key: string): Promise<CampaignZone[]> {
-  const { data } = await apiClient.get<{ zones: CampaignZone[] }>('/campaign-control/zones', { params: { key } })
+export async function getCampaignZones(key: string, side?: Side | null): Promise<CampaignZone[]> {
+  const params = side ? { key, side } : { key }
+  const { data } = await apiClient.get<{ zones: CampaignZone[] }>('/campaign-control/zones', { params })
   return data.zones
 }
 
@@ -59,6 +63,28 @@ export async function updateCampaignZone(id: number, zone: CampaignZoneIn): Prom
 
 export async function deleteCampaignZone(id: number, key: string): Promise<void> {
   await apiClient.delete(`/campaign-control/zones/${id}`, { params: { key } })
+}
+
+// The tactical notes of a server's map: its side's pilots read them, controllers and the game master write them. Each
+// write answers the side's whole list.
+export async function getMapNotes(key: string, theatre: string, side: Side): Promise<MapNoteList> {
+  const { data } = await apiClient.get<MapNoteList>('/campaign-control/map-notes', { params: { key, theatre, side } })
+  return data
+}
+
+export async function createMapNote(note: MapNoteIn): Promise<MapNoteList> {
+  const { data } = await apiClient.post<MapNoteList>('/campaign-control/map-notes', note)
+  return data
+}
+
+export async function updateMapNote(id: number, note: MapNoteIn): Promise<MapNoteList> {
+  const { data } = await apiClient.put<MapNoteList>(`/campaign-control/map-notes/${id}`, note)
+  return data
+}
+
+export async function deleteMapNote(id: number, key: string): Promise<MapNoteList> {
+  const { data } = await apiClient.delete<MapNoteList>(`/campaign-control/map-notes/${id}`, { params: { key } })
+  return data
 }
 
 // The contact cards of a mission run

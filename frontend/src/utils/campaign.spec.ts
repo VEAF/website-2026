@@ -32,7 +32,7 @@ import {
   missionsOnMap,
   zoneIntelLines,
 } from '@/utils/campaign'
-import type { CampaignSitac } from '@/types/campaign'
+import type { CampaignSitac, CampaignUnit } from '@/types/campaign'
 import type { Capability } from '@/utils/campaign'
 import realPublic from './fixtures/northern-syria-public.json'
 import realFull from './fixtures/northern-syria-full.json'
@@ -441,14 +441,20 @@ describe('profiles: what a profile shows of the block the server sent', () => {
   // bot's rule for the advanced view: the players' units and the enemy's detected ones
   function backend(s: CampaignSitac, view: 'public' | 'advanced'): CampaignSitac {
     const own = (s.player_side as string) ?? 'blue'
+    // the bot's: an enemy's group under a neutral name
+    const masked = (u: CampaignUnit) => {
+      if (u.side === own) return u
+      const { group, ...rest } = u
+      return { ...rest, group_id: group }
+    }
     const out: Record<string, unknown> = { ...s }
     if (view === 'public') {
       delete out.units
       delete out.losses
       delete out.supply
     } else {
-      out.units = s.units!.filter((u) => u.side === own || u.detected === true)
-      out.losses = s.losses!.filter((u) => u.side === own || u.detected === true)
+      out.units = s.units!.filter((u) => u.side === own || u.detected === true).map(masked)
+      out.losses = s.losses!.filter((u) => u.side === own || u.detected === true).map(masked)
     }
     for (const key of ['sides', 'supply']) {
       const value = out[key] as Record<string, unknown> | undefined
@@ -535,11 +541,11 @@ describe('profiles: what a profile shows of the block the server sent', () => {
   })
 
   it('unticking a capability removes exactly that capability', () => {
-    const groups = (s: CampaignSitac) => s.units!.map((u) => u.group)
+    const groups = (s: CampaignSitac) => s.units!.map((u) => u.group ?? u.group_id)
     const advanced = backend(FULL, 'advanced')
 
     expect(groups(applyProfile(FULL, 'advanced', new Set(['ownUnits'])))).toEqual(['seen'])
-    const lost = (s: CampaignSitac) => s.losses!.map((u) => u.group)
+    const lost = (s: CampaignSitac) => s.losses!.map((u) => u.group ?? u.group_id)
     expect(lost(applyProfile(FULL, 'advanced', new Set(['ownUnits'])))).toEqual(['seen lost'])
     expect(lost(applyProfile(FULL, 'advanced', new Set(['enemyDetectedUnits'])))).toEqual(['B lost'])
     expect(lost(applyProfile(FULL, 'full', new Set(['enemyHiddenUnits'])))).toEqual(['B lost', 'seen lost'])

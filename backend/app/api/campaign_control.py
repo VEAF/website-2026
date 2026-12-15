@@ -4,8 +4,13 @@ contact cards of the pilots and their private notes, and the VEAF flights list t
 Rights: the controller and the game master write; the base pilots and up read the zones; everyone who sees an
 aircraft reads its callsign; the mission, the zone and the parameters are read by the controllers and the game master;
 a note by its writer only.
+
+On a server's map (no campaign), the zones have a side, and the controllers leave tactical notes the side's players read
+here and on their F10 map (VMCT FEAT-SITAC-LIVE-FEEDBACK). Red is read by the controllers and the game master only.
 """
 
+import asyncio
+import logging
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
@@ -13,9 +18,16 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.campaign import server_side
 from app.auth.dependencies import get_user_if_token
 from app.database import get_db
-from app.models.campaign_control import CampaignContactCard, CampaignContactNote, CampaignZone, VeafFlight
+from app.models.campaign_control import (
+    CampaignContactCard,
+    CampaignContactNote,
+    CampaignMapNote,
+    CampaignZone,
+    VeafFlight,
+)
 from app.models.user import User
 from app.schemas.campaign_control import (
     CampaignZoneIn,
@@ -27,12 +39,19 @@ from app.schemas.campaign_control import (
     ContactCardOut,
     ContactNoteIn,
     ContactRespawnIn,
+    MapNoteIn,
+    MapNoteListOut,
+    MapNoteOut,
+    Side,
     VeafFlightListOut,
     VeafFlightOut,
 )
 from app.services import dcsbot as dcsbot_service
-from app.services.campaign_view import view_for
+from app.services.campaign_view import action_role, view_for
+from app.services.dcsbot import CampaignBotError
 from app.services.discord_role_sync import ROLE_CAMPAIGN_CONTROLLER, ROLE_CAMPAIGN_GAMEMASTER
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/campaign-control", tags=["campaign-control"])
 
@@ -67,20 +86,26 @@ async def list_flights(db: AsyncSession = Depends(get_db)):
 # ----------------------------------------------------------------------------------------------------------------------
 
 
+async def _require_reader(key: str, user: User | None) -> None:
+    """Base pilots and up read what the controllers draw; a visitor does not."""
+    if view_for(user, private=await dcsbot_service.campaign_is_private(key)) == "public":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail={"reason": "advanced_needed"})
+
+
 @router.get("/zones", response_model=CampaignZoneListOut)
 async def list_zones(
     key: str = Query(min_length=1, max_length=255),
+    side: Side = "blue",
     user: User | None = Depends(get_user_if_token),
     db: AsyncSession = Depends(get_db),
 ):
-    # Base pilots and up; a visitor does not see the zones
-    if view_for(user, private=await dcsbot_service.campaign_is_private(key)) == "public":
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail={"reason": "advanced_needed"})
-    zones = (
-        (await db.execute(select(CampaignZone).where(CampaignZone.campaign_key == key).order_by(CampaignZone.id)))
-        .scalars()
-        .all()
-    )
+    """The zones of a campaign; on a server's map, those of `side`."""
+    await _require_reader(key, user)
+    wanted = [CampaignZone.campaign_key == key]
+    asked = server_side(key, side, user)
+    if asked is not None:
+        wanted.append(CampaignZone.side == asked)
+    zones = (await db.execute(select(CampaignZone).where(*wanted).order_by(CampaignZone.id))).scalars().all()
     return CampaignZoneListOut(zones=[CampaignZoneOut.model_validate(z) for z in zones])
 
 
@@ -95,6 +120,7 @@ async def create_zone(
         raise _bad_request("bad_geometry") from exc
     zone = CampaignZone(
         campaign_key=data.key,
+        side=server_side(data.key, data.side, user),
         name=data.name,
         shape=data.shape,
         geometry=geometry,
@@ -144,6 +170,130 @@ async def delete_zone(
     await db.delete(await _zone(db, zone_id, key))
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Tactical notes of a server's map
+# ----------------------------------------------------------------------------------------------------------------------
+
+# Notes of one side on one theatre; the bot takes both sides' in one set of 100
+MAX_NOTES_PER_SIDE = 50
+
+# A write and its push go one at a time: the bot gets whole sets, and the last one it gets must be the last one written
+_notes_lock = asyncio.Lock()
+
+
+def _require_server(key: str) -> None:
+    """A campaign has its own tasks (`_task`): the notes are a server map's."""
+    if dcsbot_service.server_of_key(key) is None:
+        raise _bad_request("server_only")
+
+
+async def _map_notes(db: AsyncSession, key: str, theatre: str, side: str | None = None) -> list[CampaignMapNote]:
+    wanted = [CampaignMapNote.campaign_key == key, CampaignMapNote.theatre == theatre]
+    if side is not None:
+        wanted.append(CampaignMapNote.side == side)
+    return list((await db.execute(select(CampaignMapNote).where(*wanted).order_by(CampaignMapNote.id))).scalars())
+
+
+async def _push_map_notes(db: AsyncSession, key: str, theatre: str, user: User) -> bool:
+    """Hand the bot the notes of both sides for the F10 map. False when no mission got them: the notes are kept here
+    all the same, and the next write hands the whole set again."""
+    notes = [
+        {
+            "id": str(n.id),
+            "side": n.side,
+            "kind": n.kind,
+            "text": n.text,
+            "author": n.author_nickname[:100],
+            "lat": n.lat,
+            "lon": n.lon,
+        }
+        for n in await _map_notes(db, key, theatre)
+    ]
+    role = action_role(user, private=await dcsbot_service.campaign_is_private(key)) or ""
+    try:
+        return await dcsbot_service.push_server_notes(key, user.nickname, role, theatre, notes)
+    except CampaignBotError as exc:
+        logger.warning("The tactical notes of %s did not reach the bot: %s", key, exc.reason)
+        return False
+
+
+async def _notes_answer(db: AsyncSession, key: str, theatre: str, side: str, user: User) -> MapNoteListOut:
+    drawn = await _push_map_notes(db, key, theatre, user)
+    notes = await _map_notes(db, key, theatre, side)
+    return MapNoteListOut(notes=[MapNoteOut.model_validate(n) for n in notes], drawn=drawn)
+
+
+@router.get("/map-notes", response_model=MapNoteListOut)
+async def list_map_notes(
+    key: str = Query(min_length=1, max_length=255),
+    theatre: str = Query(min_length=1, max_length=64),
+    side: Side = "blue",
+    user: User | None = Depends(get_user_if_token),
+    db: AsyncSession = Depends(get_db),
+):
+    """The notes of a side on a server and a theatre, for its pilots and controllers."""
+    _require_server(key)
+    await _require_reader(key, user)
+    server_side(key, side, user)
+    return MapNoteListOut(notes=[MapNoteOut.model_validate(n) for n in await _map_notes(db, key, theatre, side)])
+
+
+@router.post("/map-notes", response_model=MapNoteListOut, status_code=status.HTTP_201_CREATED)
+async def create_map_note(
+    data: MapNoteIn, user: User | None = Depends(get_user_if_token), db: AsyncSession = Depends(get_db)
+):
+    author = _require_controller(user)
+    _require_server(data.key)
+    async with _notes_lock:
+        if len(await _map_notes(db, data.key, data.theatre, data.side)) >= MAX_NOTES_PER_SIDE:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail={"reason": "too_many_notes"})
+        fields = data.model_dump(exclude={"key"})
+        db.add(CampaignMapNote(campaign_key=data.key, author_nickname=author.nickname, **fields))
+        await db.commit()
+        return await _notes_answer(db, data.key, data.theatre, data.side, author)
+
+
+async def _map_note(db: AsyncSession, note_id: int, key: str) -> CampaignMapNote:
+    note = await db.get(CampaignMapNote, note_id)
+    if note is None or note.campaign_key != key:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"reason": "unknown_note"})
+    return note
+
+
+@router.put("/map-notes/{note_id}", response_model=MapNoteListOut)
+async def update_map_note(
+    note_id: int,
+    data: MapNoteIn,
+    user: User | None = Depends(get_user_if_token),
+    db: AsyncSession = Depends(get_db),
+):
+    """Change or move a note, whoever wrote it: its side and its theatre stay."""
+    writer = _require_controller(user)
+    async with _notes_lock:
+        note = await _map_note(db, note_id, data.key)
+        note.kind, note.text, note.lat, note.lon = data.kind, data.text, data.lat, data.lon
+        note.author_nickname, note.updated_at = writer.nickname, datetime.now(UTC)
+        theatre, side = note.theatre, note.side
+        await db.commit()
+        return await _notes_answer(db, data.key, theatre, side, writer)
+
+
+@router.delete("/map-notes/{note_id}", response_model=MapNoteListOut)
+async def delete_map_note(
+    note_id: int,
+    key: str = Query(min_length=1, max_length=255),
+    user: User | None = Depends(get_user_if_token),
+    db: AsyncSession = Depends(get_db),
+):
+    writer = _require_controller(user)
+    async with _notes_lock:
+        note = await _map_note(db, note_id, key)
+        theatre, side = note.theatre, note.side
+        await db.delete(note)
+        await db.commit()
+        return await _notes_answer(db, key, theatre, side, writer)
 
 
 # ----------------------------------------------------------------------------------------------------------------------

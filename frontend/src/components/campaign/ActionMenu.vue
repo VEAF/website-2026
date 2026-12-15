@@ -1,10 +1,13 @@
 <script setup lang="ts">
 // The map's menu at a point (VMCT FEAT-CAMPAIGN-SITAC-GAME-MASTER): the marker commands the user's campaign role may
-// run there, by group, a free task's order for the game master, and a field for any other VEAF command. It only
-// chooses: the workspace confirms what costs or destroys, sends it and tells the answer.
+// run there, by group, a free task's order for the game master, the tactical notes of a server's map, and a field for
+// any other VEAF command. It only chooses: the workspace confirms what costs or destroys, sends it and hands the answer
+// back (`notice`), which stays in the menu until another command is chosen or the menu is closed.
 import { computed, ref } from 'vue'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import { freeTaskText, typedCommand, type MarkerCommand } from '@/utils/campaignActions'
+import { MISSION_ICONS } from '@/utils/campaign'
+import { NOTE_KINDS, type NoteKind } from '@/types/campaignControl'
 import { formatCoordinates, type CoordFormat } from '@/utils/mapTools'
 import type { LatLon } from '@/types/campaign'
 
@@ -14,8 +17,16 @@ const props = defineProps<{
   at: { x: number; y: number } // where the menu opens, in the map's pixels
   coordFormat: CoordFormat
   busy?: boolean
+  // the tactical notes of a server's map, for its controllers and its game master
+  notes?: boolean
+  notice?: { ok: boolean; text: string } | null
 }>()
-const emit = defineEmits<{ run: [text: string, command: MarkerCommand | null]; close: [] }>()
+const emit = defineEmits<{
+  run: [text: string, command: MarkerCommand | null]
+  note: [kind: NoteKind, text: string]
+  again: []
+  close: []
+}>()
 const { t } = useCampaignMessages()
 
 const GROUPS = ['smoke', 'signal', 'fire', 'task'] as const
@@ -33,6 +44,8 @@ const SWATCHES: Record<string, string> = {
 }
 
 const asking = ref<MarkerCommand | null>(null)
+const noting = ref<NoteKind | null>(null)
+const noteText = ref('')
 const order = ref('')
 const typed = ref('')
 
@@ -46,6 +59,18 @@ function pick(command: MarkerCommand) {
 function sendOrder() {
   const text = freeTaskText(order.value)
   if (text && asking.value) emit('run', text, asking.value)
+}
+function sendNote() {
+  const text = noteText.value.trim()
+  if (text && noting.value) emit('note', noting.value, text)
+}
+/** Back to the commands, after an answer; what was typed stays after a refusal, to be corrected. */
+function again() {
+  if (props.notice?.ok) {
+    asking.value = noting.value = null
+    order.value = noteText.value = typed.value = ''
+  }
+  emit('again')
 }
 function sendTyped() {
   const text = typedCommand(typed.value)
@@ -72,7 +97,47 @@ function sendTyped() {
       </button>
     </div>
 
-    <form v-if="asking" class="space-y-2 px-3 py-2" data-testid="action-task-form" @submit.prevent="sendOrder">
+    <div v-if="busy" class="flex items-center gap-2 px-3 py-4 text-gray-700" role="status" data-testid="action-sending">
+      <i class="fa-solid fa-spinner fa-spin text-veaf-600"></i>{{ t('action.sending') }}
+    </div>
+    <div v-else-if="notice" class="space-y-2 px-3 py-3" role="status" data-testid="action-notice">
+      <p class="flex gap-2" :class="notice.ok ? 'text-gray-800' : 'text-amber-800'">
+        <i class="fa-solid mt-0.5" :class="notice.ok ? 'fa-circle-check text-green-600' : 'fa-triangle-exclamation text-amber-500'"></i>
+        <span class="min-w-0 whitespace-pre-line wrap-break-word">{{ notice.text }}</span>
+      </p>
+      <button type="button" class="rounded-sm px-2 py-1 text-veaf-700 hover:bg-veaf-50" data-testid="action-again" @click="again">
+        <i class="fa-solid fa-arrow-left mr-1"></i>{{ t('action.back') }}
+      </button>
+    </div>
+
+    <form v-else-if="noting" class="space-y-2 px-3 py-2" data-testid="action-note-form" @submit.prevent="sendNote">
+      <label class="block text-xs font-medium text-gray-700" for="action-note-text">
+        <i :class="['fa-solid mr-1 text-teal-700', MISSION_ICONS[noting]]"></i>{{ t(`note.${noting}`) }} : {{ t('note.text') }}
+      </label>
+      <textarea
+        id="action-note-text"
+        v-model="noteText"
+        rows="3"
+        maxlength="200"
+        class="w-full rounded-sm border border-gray-300 px-2 py-1 text-sm"
+        data-1p-ignore
+        autocomplete="off"
+      ></textarea>
+      <div class="flex justify-end gap-2">
+        <button type="button" class="rounded-sm px-2 py-1 text-gray-600 hover:bg-gray-100" @click="noting = null">
+          {{ t('action.cancel') }}
+        </button>
+        <button
+          type="submit"
+          class="rounded-sm bg-veaf-600 px-3 py-1 font-medium text-white hover:bg-veaf-700 disabled:opacity-50"
+          :disabled="!noteText.trim()"
+        >
+          {{ t('note.save') }}
+        </button>
+      </div>
+    </form>
+
+    <form v-else-if="asking" class="space-y-2 px-3 py-2" data-testid="action-task-form" @submit.prevent="sendOrder">
       <label class="block text-xs font-medium text-gray-700" for="action-task-text">{{ t('action.taskText') }}</label>
       <textarea
         id="action-task-text"
@@ -119,6 +184,22 @@ function sendTyped() {
             ></span>
             <i v-else-if="c.confirm" class="fa-solid fa-triangle-exclamation text-amber-500"></i>
             <span>{{ t(`action.${c.id}`) }}</span>
+          </button>
+        </div>
+      </div>
+      <div v-if="notes" class="border-b border-gray-100 px-3 py-2" data-testid="action-group-note">
+        <div class="mb-1 text-xs font-medium uppercase tracking-wide text-gray-500">{{ t('action.group.note') }}</div>
+        <div class="flex flex-wrap gap-1">
+          <button
+            v-for="k in NOTE_KINDS"
+            :key="k"
+            type="button"
+            role="menuitem"
+            class="flex items-center gap-1.5 rounded-sm px-2 py-1 text-left hover:bg-veaf-50"
+            :data-testid="`action-note.${k}`"
+            @click="noting = k"
+          >
+            <i :class="['fa-solid text-teal-700', MISSION_ICONS[k]]"></i>{{ t(`note.${k}`) }}
           </button>
         </div>
       </div>

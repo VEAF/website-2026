@@ -587,6 +587,7 @@ function sheetLines(c: ScopeContact): string[] {
     ]
       .filter(Boolean)
       .join(' · '),
+    c.group ? t('unitGroup', { name: c.group }) : '',
     c.detected === false ? t('unitDetected') : '',
     c.fuel != null ? `${t('scope.field.fuel')} ${formatFuel(c.fuel)}` : '',
     c.weapons ? `${t('scope.field.weapons')} ${formatWeapons(c.weapons)}` : '',

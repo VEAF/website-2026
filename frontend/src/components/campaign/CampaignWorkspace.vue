@@ -20,6 +20,7 @@ import MissionsPanel from './panels/MissionsPanel.vue'
 import CampaignShopPanel from './panels/CampaignShopPanel.vue'
 import EjectedPanel from './panels/EjectedPanel.vue'
 import SupplyPanel from './panels/SupplyPanel.vue'
+import NotesPanel from './panels/NotesPanel.vue'
 import MarkpointsPanel from './panels/MarkpointsPanel.vue'
 import TablesPanel from './panels/TablesPanel.vue'
 import WeatherPanel from './panels/WeatherPanel.vue'
@@ -45,6 +46,8 @@ import { actionErrorNotice, actionNotice, actionRole, markerCommands, type Marke
 import { useCampaignScope } from '@/composables/useCampaignScope'
 import { bullseyeReadout, magneticVariation, ownBullseye } from '@/utils/campaignScope'
 import type { CampaignData, CampaignSitac, LatLon } from '@/types/campaign'
+import { useCampaignControl } from '@/composables/useCampaignControl'
+import type { NoteKind, Side } from '@/types/campaignControl'
 
 const props = defineProps<{
   data: CampaignData
@@ -56,6 +59,8 @@ const props = defineProps<{
   wide?: boolean // the whole page under the site header, instead of the width of a page
   // the airfields and airspaces of the players' side only: the profile shown is below the game master's (FEAT-SITAC-ATC-OWN-SIDE)
   ownSideOnly?: boolean
+  // the side the user works for on a server's live map: his commands run for it; null on a campaign
+  side?: Side | null
 }>()
 const emit = defineEmits<{ refresh: [] }>()
 const { t } = useCampaignMessages()
@@ -199,13 +204,26 @@ function onMarkpointClick(index: number) {
 // --- a website user's actions in the mission (VMCT FEAT-CAMPAIGN-SITAC-GAME-MASTER): the marker commands of a right
 // click on the map and the campaign menu's orders, for the user's campaign role; the mission checks each as in game
 const { confirm } = useConfirm()
-const commands = computed(() => markerCommands(actionRole(props.data.action_role)))
+const liveOnly = computed(() => props.sitac.live_only === true)
+const commands = computed(() => markerCommands(actionRole(props.data.action_role), !liveOnly.value))
+// the tactical notes of a server's map (VMCT FEAT-SITAC-LIVE-FEEDBACK)
+const control = useCampaignControl()
+const writesNotes = computed(() => liveOnly.value && control.binding.value?.controller === true)
+const highlightedNote = ref<number | null>(null)
+function onNoteClick(id: number) {
+  highlightedNote.value = id
+  open.value = 'notes'
+}
 const MENU_WIDTH = 288 // the menu's `w-72`
 const menu = ref<{ pos: LatLon; at: { x: number; y: number } } | null>(null)
 const menuEl = ref<{ $el?: HTMLElement } | null>(null)
 const acting = ref(false)
+// the answer to the last command of the menu, shown in it until another is chosen
+type Notice = { ok: boolean; text: string }
+const menuNotice = ref<Notice | null>(null)
 function onMapMenu(pos: LatLon, at: { x: number; y: number }) {
   if (commands.value.length === 0) return
+  menuNotice.value = null
   // the menu stays inside the map's column
   const box = mapArea.value?.getBoundingClientRect()
   const x = box ? Math.max(4, Math.min(at.x, box.width - MENU_WIDTH - 4)) : at.x
@@ -217,34 +235,62 @@ function onMapMenu(pos: LatLon, at: { x: number; y: number }) {
     if (menu.value && height) menu.value.at.y = Math.max(4, Math.min(at.y, box.height - height - 4))
   })
 }
-async function act(action: CampaignAction, question: string | null): Promise<void> {
-  if (acting.value) return
-  if (question && !(await confirm(question))) return
+function errorNotice(e: unknown): Notice {
+  const reason = axios.isAxiosError(e) ? e.response?.data?.detail?.reason : undefined
+  return { ok: false, text: actionErrorNotice(typeof reason === 'string' ? reason : undefined, t) }
+}
+/** Ask for what costs or destroys, send, and answer what became of it; null when the user declined. */
+async function act(send: () => Promise<Notice>, question: string | null): Promise<Notice | null> {
+  if (acting.value) return null
+  const button = { label: t('action.validate'), icon: 'fa-solid fa-check', tone: 'primary' as const }
+  if (question && !(await confirm(question, { button }))) return null
   acting.value = true
   try {
-    const notice = actionNotice(await runCampaignAction(props.data.key, action), t)
-    if (notice.ok) {
-      toast.success(notice.text)
-      // the map shows what changed (credits, a task) at the next read
-      emit('refresh')
-    } else toast.warning(notice.text)
+    return await send()
   } catch (e) {
-    const reason = axios.isAxiosError(e) ? e.response?.data?.detail?.reason : undefined
-    toast.warning(actionErrorNotice(typeof reason === 'string' ? reason : undefined, t))
+    return errorNotice(e)
   } finally {
     acting.value = false
   }
 }
+async function runAction(action: CampaignAction): Promise<Notice> {
+  const notice = actionNotice(await runCampaignAction(props.data.key, action), t)
+  // the map shows what changed (credits, a task) at the next read
+  if (notice.ok) emit('refresh')
+  return notice
+}
+function toastNotice(notice: Notice) {
+  if (notice.ok) toast.success(notice.text)
+  else toast.warning(notice.text)
+}
+/** The answer stays in the menu it was asked from; a menu closed meanwhile leaves it to a toast. */
+async function actFromMenu(send: () => Promise<Notice>, question: string | null) {
+  const asked = menu.value
+  const notice = await act(send, question)
+  if (!notice) return
+  if (menu.value && menu.value === asked) menuNotice.value = notice
+  else toastNotice(notice)
+}
 async function onMenuRun(text: string, command: MarkerCommand | null) {
   const at = menu.value?.pos
   if (!at) return
-  menu.value = null
   const question = command?.confirm ? t('action.confirm', { label: t(`action.${command.id}`) }) : null
-  await act({ kind: 'marker', lat: at[0], lon: at[1], text }, question)
+  const side = props.side ? { side: props.side } : {}
+  await actFromMenu(() => runAction({ kind: 'marker', lat: at[0], lon: at[1], text, ...side }), question)
+}
+async function onMenuNote(kind: NoteKind, text: string) {
+  const at = menu.value?.pos
+  if (!at) return
+  await actFromMenu(async () => {
+    const drawn = await control.saveMapNote({ kind, text, lat: at[0], lon: at[1] })
+    return { ok: true, text: t(drawn ? 'note.saved' : 'note.savedSiteOnly') }
+  }, null)
 }
 // every order of the campaign menu costs credits: confirmed first
 async function onShopOrder(action: CampaignAction, label: string, price: number | undefined) {
-  await act(action, price == null ? t('action.confirm', { label }) : t('action.confirmBuy', { label, price }))
+  const question = price == null ? t('action.confirm', { label }) : t('action.confirmBuy', { label, price })
+  const notice = await act(() => runAction(action), question)
+  if (notice) toastNotice(notice)
 }
 
 // Escape leaves the tool (the ruler keeps its measure until it is cleared or the tool taken again)
@@ -427,6 +473,7 @@ const sides = computed(() =>
           @map-click="onMapClick"
           @map-menu="onMapMenu"
           @markpoint-click="onMarkpointClick"
+          @note-click="onNoteClick"
           :radio-ready="radioReady"
           @radio-target="onRadioTarget"
           :speakers="speakers"
@@ -467,7 +514,11 @@ const sides = computed(() =>
           :at="menu.at"
           :coord-format="settings.coordFormat"
           :busy="acting"
+          :notes="writesNotes"
+          :notice="menuNotice"
           @run="onMenuRun"
+          @note="onMenuNote"
+          @again="menuNotice = null"
           @close="menu = null"
         />
 
@@ -510,6 +561,7 @@ const sides = computed(() =>
               <PilotsPanel v-else-if="shown === 'pilots'" :sitac="sitac" :model="model" @focus="focus" />
               <EjectedPanel v-else-if="shown === 'ejected'" :model="model" :coord-format="settings.coordFormat" @focus="focus" />
               <SupplyPanel v-else-if="shown === 'supply'" :model="model" />
+              <NotesPanel v-else-if="shown === 'notes'" :highlight="highlightedNote" @focus="focus" />
               <MarkpointsPanel
                 v-else-if="shown === 'markpoints'"
                 :markpoints="markpoints"

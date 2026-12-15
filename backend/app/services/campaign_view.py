@@ -92,6 +92,12 @@ def join_hint(user: User | None, *, private: bool) -> str | None:
     return "join" if private else "register"
 
 
+def may_play_red(user: User | None) -> bool:
+    """Whether the user may read a server map for the red side (VMCT FEAT-SITAC-LIVE-FEEDBACK): the controller and the
+    game master, who work for the side they are asked to; anyone else would read his opponents' picture."""
+    return user is not None and (user.has_role(ROLE_CAMPAIGN_GAMEMASTER) or user.has_role(ROLE_CAMPAIGN_CONTROLLER))
+
+
 def restrict_sitac(sitac: dict, view: str) -> dict:
     """A copy of the block holding only what *view* allows (the input, which may be cached, is not changed).
 

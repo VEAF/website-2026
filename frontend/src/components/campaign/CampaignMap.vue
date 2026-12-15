@@ -52,7 +52,8 @@ import { drawAirfields } from '@/utils/airfieldsLayer'
 import { airspaceAttribution, airspaceCardLines, airspacesAt, loadAirspaces, type AirspaceFile } from '@/utils/airspaces'
 import { loadUnitNames, typeLabel, typeText, unitName, type UnitNameFile } from '@/utils/unitNames'
 import { drawAirspaces } from '@/utils/airspacesLayer'
-import { heldAirfieldIds, ownSideAirfields, ownSideAirspaces } from '@/utils/ownSideAirspace'
+import { airfieldSides, heldAirfieldIds, ownSideAirfields, ownSideAirspaces } from '@/utils/ownSideAirspace'
+import AirspaceLegend from './AirspaceLegend.vue'
 
 // `fullscreen`: the map fills its parent (the workspace) instead of a fixed height. The tools: `tool` turns a click on the map into a
 // ruler point or a markpoint (`mapClick`), `rulerPoints` and `markpoints` are drawn, `coordFormat` and `unit`
@@ -104,6 +105,8 @@ const emit = defineEmits<{
   radioTarget: [target: MapRadioTarget]
   // a right click (a long press on a touch screen) at a point, where the user's actions open (FEAT-CAMPAIGN-SITAC-GAME-MASTER)
   mapMenu: [pos: LatLon, at: { x: number; y: number }]
+  // a click on a tactical note (VMCT FEAT-SITAC-LIVE-FEEDBACK): the workspace opens its panel
+  noteClick: [id: number]
 }>()
 
 const { t, locale } = useCampaignMessages()
@@ -193,7 +196,8 @@ let groups: Record<string, L.LayerGroup> = {}
 let fitted = false
 
 // The airfield diagrams (VMCT FEAT-SITAC-AIRFIELD-DIAGRAMS): the theatre's file, loaded once, drawn into a layer of its
-// own, off unless the user switched it on. Not one of LAYERS: those are rebuilt at each data refresh, and an airfield
+// own, off unless the user switched it on; on a server's live map, on unless he switched it off (VMCT
+// FEAT-SITAC-LIVE-FEEDBACK): it has no zone to tell where the fields are. Not one of LAYERS: those are rebuilt at each data refresh, and an airfield
 // does not move; this one is drawn when it is switched on, zoomed or moved, and when the fields its side holds change.
 const airfieldsGroup = L.layerGroup()
 let airfieldFile: AirfieldFile | null = null
@@ -212,10 +216,15 @@ let airspacesCredit: string | null = null
 // two layers were last cut to: a capture or a change of view redraws them
 let heldAirfields = new Set<number>()
 let ownSideKey = ''
+// on a server's live map, the side of each field as the mission says it; null until it does: every field is then drawn
+// in grey, for everyone
+let fieldSides: Map<number, string> | null = null
+/** Whether the two layers are cut to the side's fields: below the game master's view, once the fields' sides are known. */
+const cutToOwnSide = () => props.ownSideOnly && !(props.sitac.live_only && !fieldSides)
 
 /** The airfield file the layer draws: the side's held fields in a view below the game master's, else all of them. */
 function shownAirfieldFile(): AirfieldFile | null {
-  if (!airfieldFile || !props.ownSideOnly) return airfieldFile
+  if (!airfieldFile || !cutToOwnSide()) return airfieldFile
   return ownSideAirfields(airfieldFile, heldAirfields)
 }
 
@@ -223,7 +232,7 @@ function shownAirfieldFile(): AirfieldFile | null {
  * once per set of held fields: a click in a zone reads it again. */
 let ownSideAirspaceCut: { key: string; file: AirspaceFile } | null = null
 function shownAirspaceFile(): AirspaceFile | null {
-  if (!airspaceFile || !props.ownSideOnly) return airspaceFile
+  if (!airspaceFile || !cutToOwnSide()) return airspaceFile
   const key = `${ownSideKey}|${airfieldFile ? airfieldFile.airfields.length : 0}`
   if (ownSideAirspaceCut?.key !== key)
     ownSideAirspaceCut = { key, file: ownSideAirspaces(airspaceFile, airfieldFile?.airfields ?? [], heldAirfields) }
@@ -253,6 +262,7 @@ const LAYERS = [
   'missions',
   'bullseye',
   'controlZones',
+  'notes',
 ]
 
 // The opacity of each data layer, by its key (FEAT-CAMPAIGN-LAYER-OPACITY): 1 unless its slider moved, kept with the
@@ -351,6 +361,8 @@ const selected = ref<Selection | null>(null)
 // a zone of the map is asleep: the layer control's legend line says what its dashed border and its moon mean
 const sleeping = ref(false)
 const intelShown = ref(false)
+// the airspaces' layer is on: their legend is shown
+const airspacesOn = ref(false)
 const copiedField = ref<'coords' | 'mgrs' | 'height' | null>(null)
 let copiedTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -670,6 +682,7 @@ function airspacesPopupHtml(at: [number, number]): string {
 /** Draws the airspaces and shows their attribution, or clears both, as the layer is on or off. */
 function redrawAirspaces() {
   if (!map) return
+  airspacesOn.value = map.hasLayer(airspacesGroup)
   const credits = map.attributionControl
   if (airspacesCredit) credits?.removeAttribution(airspacesCredit)
   airspacesCredit = null
@@ -713,6 +726,9 @@ function redrawAirfields() {
       else if (map) L.popup().setLatLng([airfield.lat, airfield.lon]).setContent(airfieldPopupHtml(airfield)).openOn(map)
     },
     ilsTooltip: (airfield, index) => `${airfield.name} · ${ilsLine(airfield.ils![index], t)}`,
+    ...(props.sitac.live_only
+      ? { far: true, color: (airfield: Airfield) => sideColor(fieldSides?.get(airfield.id)) }
+      : {}),
   })
 }
 
@@ -930,6 +946,12 @@ function drawLayers() {
     }),
   )
 
+  // an enemy is named by its type on the map; its name is in the game master's card alone, opened by a click
+  // (VMCT FEAT-SITAC-LIVE-FEEDBACK): a group called « SA-6 nord » tells what no radar sees
+  const own = playerSide(props.sitac)
+  const onMap = (side: string, name: string) => (side === own ? name : '')
+  const inCard = (side: string, name: string | undefined) => (side === own || !props.ownSideOnly ? (name ?? '') : '')
+
   hasLosses.value = model.losses.length > 0
   const frozen = props.frozenAt != null
   const nowSeconds = (props.frozenAt ?? Date.now()) / 1000
@@ -939,10 +961,10 @@ function drawLayers() {
     if (!frozen && !withinLossWindow(age, lossWindow.value)) return
     const family = u.role ? t(`role.${u.role}`, {}, u.role) : ''
     const named = typeLabel(u.type, unitNames, t)
-    const label = [named.name, u.group].filter(Boolean).join(' · ')
+    const label = [named.name, inCard(u.side, u.group)].filter(Boolean).join(' · ')
     const by = u.by === 'ai' ? t('lossByAi') : u.by ? t('lossBy', { by: u.by }) : ''
     L.marker(u.pos, { icon: lossIcon(lossGlyph(u.role, u.kind), ''), pane: 'campaignLossesPane' })
-      .bindTooltip([typeHtml(named, u.group) || escapeHtml(u.kind), escapeHtml(t('lossDestroyed'))].filter(Boolean).join(' — '))
+      .bindTooltip([typeHtml(named, onMap(u.side, u.group)) || escapeHtml(u.kind), escapeHtml(t('lossDestroyed'))].filter(Boolean).join(' — '))
       .on('click', () =>
         select(
           label || u.kind,
@@ -1004,17 +1026,17 @@ function drawLayers() {
         groups.units,
       )
     const named = typeLabel(u.type, unitNames, t)
-    const label = [named.name, u.group].filter(Boolean).join(' · ')
+    const label = [named.name, inCard(u.side, u.group)].filter(Boolean).join(' · ')
     const glyph = unitGlyph(u.role, u.kind)
     const family = u.role ? t(`role.${u.role}`, {}, u.role) : ''
     // its name, ground speed and heading (FEAT-CAMPAIGN-SITAC-CONTROLLER), each when the view carries it
     const lines = [
-      u.name ?? '',
+      inCard(u.side, u.name),
       u.speed != null ? t('unitSpeed', { v: formatSpeed(u.speed, props.unit) }) : '',
       u.heading != null ? t('unitHeading', { h: `${formatHeading(u.heading)}°` }) : '',
     ].filter(Boolean)
     L.marker(u.pos, { icon: icon(glyph.svg ?? glyph.fa ?? 'fa-crosshairs', color), opacity })
-      .bindTooltip([escapeHtml(family), typeHtml(named, u.group) || escapeHtml(u.kind)].filter(Boolean).join(' — '))
+      .bindTooltip([escapeHtml(family), typeHtml(named, onMap(u.side, u.group)) || escapeHtml(u.kind)].filter(Boolean).join(' — '))
       .on('click', () =>
         select(
           label || u.kind,
@@ -1040,7 +1062,7 @@ function drawLayers() {
     const v = scopeOn ? filterVerdict({ kind: 'ground', side }, scope.settings.value.filters) : 'show'
     return v === 'hide' ? 0 : v === 'fade' ? scope.settings.value.filters.opacity : 1
   }
-  threatCircles(model.units.map((u) => ({ side: u.side, group: u.group || u.zone || u.type, pos: u.pos, threat: u.threat })))
+  threatCircles(model.units.map((u) => ({ side: u.side, group: u.groupKey || u.zone || u.type, pos: u.pos, threat: u.threat })))
     .filter((c) => circleOpacity(c.side) > 0)
     .forEach((c) =>
       L.circle(c.pos, {
@@ -1058,7 +1080,8 @@ function drawLayers() {
   // with the radar on, the scope draws the aircraft and the players (`CampaignScopeLayer`)
   if (!scopeOn) model.aircraft.forEach((a) => {
     const color = sideColor(a.side)
-    const label = [a.type, a.group].filter(Boolean).join(' · ')
+    const label = [a.type, onMap(a.side, a.group)].filter(Boolean).join(' · ')
+    const card = [a.type, inCard(a.side, a.group)].filter(Boolean).join(' · ')
     const family = a.role ? t(`role.${a.role}`, {}, a.role) : ''
     const ft = a.altitude == null ? '' : t('aircraftAltitude', { ft: Math.round((a.altitude * 3.28084) / 100) * 100 })
     const kt = a.speed == null ? '' : t('aircraftSpeed', { kt: Math.round(a.speed * 1.943844) })
@@ -1072,7 +1095,7 @@ function drawLayers() {
       )
       .on('click', () =>
         select(
-          label || family,
+          card || family,
           [t(`side.${a.side}`, {}, a.side), family, flight, a.detected === false ? t('unitDetected') : '']
             .filter(Boolean)
             .join(' · '),
@@ -1089,6 +1112,7 @@ function drawLayers() {
 
   // the weapons in flight (live only), each with a short trail of its last positions
   weaponTrails = followTrails(weaponTrails, props.sitac?.weapons ?? [])
+  const pilots = new Set(model.players.map((p) => p.name))
   model.weapons.forEach((w) => {
     const color = sideColor(w.side)
     const trail = weaponTrails.get(w.id) ?? []
@@ -1099,10 +1123,13 @@ function drawLayers() {
     const what = w.name || w.type || t(`weapon.${w.category}`, {}, w.category)
     const kind = w.count > 1 ? t('weaponSalvo', { n: w.count }) : t(`weapon.${w.category}`, {}, w.category)
     const shooter = w.shooter ? t('weaponShooter', { by: shooterOf(w.shooter, w.shooterType) }) : ''
+    // on hover, an enemy's shooter by his type, unless he is a pilot
+    const named = !w.shooter || w.side === own || pilots.has(w.shooter) || !w.shooterType
+    const hover = named ? shooter : t('weaponShooter', { by: typeText(w.shooterType, unitNames) || w.shooterType! })
     const ft = w.altitude == null ? '' : t('aircraftAltitude', { ft: Math.round((w.altitude * 3.28084) / 100) * 100 })
     const kt = w.speed == null ? '' : t('aircraftSpeed', { kt: Math.round(w.speed * 1.943844) })
     L.marker(w.pos, { icon: weaponIcon(w.category, color, w.heading, w.count) })
-      .bindTooltip([`<b>${escapeHtml(what)}</b>`, escapeHtml(shooter)].filter(Boolean).join('<br>'))
+      .bindTooltip([`<b>${escapeHtml(what)}</b>`, escapeHtml(hover)].filter(Boolean).join('<br>'))
       .on('click', () =>
         select(
           what,
@@ -1171,7 +1198,7 @@ function drawLayers() {
       .on('click', () =>
         select(
           p.name,
-          [p.unit, p.unitName].filter(Boolean).join(' · '),
+          [p.unit, inCard(p.side ?? '', p.unitName ?? undefined)].filter(Boolean).join(' · '),
           p.pos[0],
           p.pos[1],
           undefined,
@@ -1229,6 +1256,21 @@ function drawLayers() {
       .addTo(groups.controlZones)
   }
 
+  // the tactical notes of a server's map, at their point: the kind's icon and the text
+  for (const n of campaignControl.notes.value)
+    L.marker([n.lat, n.lon], {
+      icon: L.divIcon({
+        className: 'campaign-mission campaign-note',
+        html: `<i class="fa-solid ${MISSION_ICONS[n.kind] ?? 'fa-scroll'}" data-note="${n.id}"></i><span>${escapeHtml(n.text)}</span>`,
+        iconSize: [0, 0],
+        iconAnchor: [10, 10],
+      }),
+      bubblingMouseEvents: false,
+    })
+      .bindTooltip([t(`note.${n.kind}`), n.text, t('note.by', { name: n.author_nickname })].map(escapeHtml).join('<br>'))
+      .on('click', () => emit('noteClick', n.id))
+      .addTo(groups.notes)
+
   // missions on their zone: the kind's icon and the reward, offset so the zone's own marker stays readable
   // a game master's task tells its order, who posted it and, for a defence, its time left (FEAT-CAMPAIGN-SITAC-GAME-MASTER)
   const missionClock = missionNow(props.sitac.updated, props.clock, Date.now())
@@ -1282,8 +1324,12 @@ function drawLayers() {
   drawTools()
   // the airfields the players' side holds: a capture, the airfield file arriving or a change of view cuts the two
   // layers again (FEAT-SITAC-ATC-OWN-SIDE)
-  heldAirfields = airfieldFile ? heldAirfieldIds(airfieldFile.airfields, model.zones, playerSide(props.sitac)) : new Set()
-  const nextOwnSideKey = props.ownSideOnly ? [...heldAirfields].sort((a, b) => a - b).join() : 'all'
+  fieldSides = airfieldSides(props.sitac.airfields)
+  if (fieldSides) heldAirfields = new Set([...fieldSides].filter(([, side]) => side === own).map(([id]) => id))
+  else heldAirfields = airfieldFile ? heldAirfieldIds(airfieldFile.airfields, model.zones, own) : new Set()
+  // the fields' colours follow their sides too
+  const sides = fieldSides ? [...fieldSides].sort(([a], [b]) => a - b).join(';') : ''
+  const nextOwnSideKey = `${cutToOwnSide() ? [...heldAirfields].sort((a, b) => a - b).join() : 'all'}|${sides}`
   const ownSideChanged = nextOwnSideKey !== ownSideKey
   ownSideKey = nextOwnSideKey
   if (ownSideChanged) redrawAirspaces()
@@ -1506,7 +1552,8 @@ onMounted(() => {
     if (!map || !file) return
     airfieldFile = file
     offerAirfields()
-    if (readPrefs().airfields === true) map.addLayer(airfieldsGroup)
+    const wanted = readPrefs().airfields
+    if (wanted ?? props.sitac.live_only === true) map.addLayer(airfieldsGroup)
     draw()
     // a block with no zone (a server's live map, VMCT FEAT-SITAC-LIVE-ANY-MISSION) is framed on its theatre's airfields
     if (!fitted && file.airfields.length) {
@@ -1529,7 +1576,7 @@ onMounted(() => {
 })
 
 watch(() => [props.sitac, props.ownSideOnly], draw)
-watch([campaignControl.cards, campaignControl.zones], draw)
+watch([campaignControl.cards, campaignControl.zones, campaignControl.notes], draw)
 // the radar switched on or off, or its filters changed: the aircraft, players and ground units drawn again
 watch(() => [scope.on.value, scope.settings.value.filters], draw, { deep: true })
 // the popups write the wind speed in the unit of the distance setting
@@ -1587,6 +1634,7 @@ onBeforeUnmount(() => {
         :map="leaflet"
       />
     </div>
+    <AirspaceLegend :shown="airspacesOn" />
     <CampaignScopeLayer
       v-if="scope.on.value && leaflet"
       :map="leaflet"
@@ -1757,6 +1805,7 @@ onBeforeUnmount(() => {
    (as specific as needed to beat `.campaign-icon .campaign-label`, declared below) */
 .campaign-labels-icon .campaign-icon .campaign-label,
 .campaign-labels-icon .campaign-mission span,
+.campaign-labels-icon .campaign-airfield-name,
 .campaign-labels-name .campaign-label-detail {
   display: none;
 }
@@ -1778,6 +1827,18 @@ onBeforeUnmount(() => {
   border-radius: 4px;
   background: rgb(180 83 9 / 0.9);
   font-weight: 600;
+}
+/* a tactical note: neither a side's colour nor a campaign task's */
+.campaign-note i {
+  background: #0f766e;
+}
+.campaign-note span {
+  display: inline-block;
+  max-width: 16rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+  background: rgb(15 118 110 / 0.9);
 }
 .campaign-runway-number {
   white-space: nowrap;

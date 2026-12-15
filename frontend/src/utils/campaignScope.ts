@@ -57,6 +57,7 @@ export interface ScopeContact {
   side: string
   kind: 'aircraft' | 'helicopter'
   player: boolean
+  group?: string // an enemy's group, the game master's: written in its sheet only
   detected?: boolean // false: an enemy aircraft no radar of the players' side sees (the game master's view)
   pos: LatLon
   mgrs: string | null
@@ -86,6 +87,7 @@ function weaponsOf(value: unknown): ScopeWeapon[] | undefined {
 /** The aircraft of the block: the players' (their unit name the id) and the AI aircraft of `units`. */
 export function scopeContacts(sitac: CampaignSitac | null | undefined): ScopeContact[] {
   const contacts: ScopeContact[] = []
+  const own = playerSide(sitac)
   const players = Array.isArray(sitac?.players) ? sitac.players : []
   players.forEach((p, index) => {
     if (!p || !isNumber(p.latitude) || !isNumber(p.longitude)) return
@@ -121,8 +123,11 @@ export function scopeContacts(sitac: CampaignSitac | null | undefined): ScopeCon
   units.forEach((u: CampaignUnit & { name?: unknown }, index) => {
     if (!u || u.kind !== 'aircraft' || !isNumber(u.lat) || !isNumber(u.lon)) return
     contacts.push({
-      id: typeof u.name === 'string' && u.name ? u.name : `${u.group ?? 'aircraft'}#${index}`,
-      name: u.group ?? u.type ?? '?',
+      id: typeof u.name === 'string' && u.name ? u.name : `${u.group ?? u.group_id ?? 'aircraft'}#${index}`,
+      // an enemy is named by its type on the map and in the lists (VMCT FEAT-SITAC-LIVE-FEEDBACK); its group, which
+      // the game master's view alone carries, is for its sheet
+      name: (u.side === own ? u.group : undefined) ?? u.type ?? '?',
+      group: u.side === own ? undefined : u.group,
       type: u.type ?? '',
       side: u.side ?? 'neutral',
       kind: u.role === 'helicopter' ? 'helicopter' : 'aircraft',
@@ -274,6 +279,8 @@ export function blockRows(
   }
   return BLOCK_LINES.map((line) => {
     const shown = line.filter((f) => fields.includes(f) && value(f))
+    // an enemy is named by its type: once is enough
+    if (shown.includes('name') && shown.includes('type') && value('name') === value('type')) shown.splice(shown.indexOf('type'), 1)
     return { text: shown.map(value).join(' '), fields: shown }
   }).filter((row) => row.text)
 }

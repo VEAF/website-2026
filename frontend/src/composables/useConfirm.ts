@@ -3,6 +3,8 @@ import { ref } from 'vue'
 export interface ConfirmButton {
   label: string
   icon: string
+  // `danger` (the default) is red, for what destroys; `primary` validates an order
+  tone?: 'danger' | 'primary'
 }
 
 const defaultButton: ConfirmButton = { label: 'Supprimer', icon: 'fa-solid fa-trash' }

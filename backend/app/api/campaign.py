@@ -1,6 +1,7 @@
 """Campaign map (SITAC): the bot's campaign plugin data, in the view the visitor's role allows."""
 
 import logging
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, select
@@ -24,7 +25,7 @@ from app.schemas.campaign import (
 from app.services import dcsbot as dcsbot_service
 from app.services.dcsbot import CampaignBotError
 from app.auth.permissions import can_listen_radio
-from app.services.campaign_view import action_role, join_hint, live_view_for, restrict_sitac, view_for
+from app.services.campaign_view import action_role, join_hint, live_view_for, may_play_red, restrict_sitac, view_for
 from app.services.discord_role_sync import MAPPABLE_ROLES
 
 logger = logging.getLogger(__name__)
@@ -67,6 +68,17 @@ async def list_campaigns(db: AsyncSession = Depends(get_db)):
     return CampaignListOut(campaigns=campaigns)
 
 
+def server_side(key: str, side: Literal["blue", "red"], user: User | None) -> str | None:
+    """The side a server map is read and acted on for, None for a campaign (its players' side is its own to say).
+
+    403 for the red side but for the controller and the game master."""
+    if dcsbot_service.server_of_key(key) is None:
+        return None
+    if side == "red" and not may_play_red(user):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail={"reason": "side_forbidden"})
+    return side
+
+
 async def _require_live_view(key: str, user: User | None) -> str:
     """The view of the live feed the user reads on that campaign: `full` for the game master, `advanced` for a base
     pilot; 403 for anyone else."""
@@ -87,10 +99,13 @@ async def open_campaign_lease(key: str, user: User | None = Depends(get_user_if_
 
 
 @router.get("/dcsbot/campaigns/{key:path}/live")
-async def get_campaign_live(key: str, user: User | None = Depends(get_user_if_token)) -> dict:
+async def get_campaign_live(
+    key: str, side: Literal["blue", "red"] = "blue", user: User | None = Depends(get_user_if_token)
+) -> dict:
     view = await _require_live_view(key, user)
+    asked = server_side(key, side, user)
     try:
-        return await dcsbot_service.get_campaign_live(key, view)
+        return await dcsbot_service.get_campaign_live(key, view, asked)
     except CampaignBotError as exc:
         raise _bot_error(exc) from exc
 
@@ -107,10 +122,12 @@ async def run_campaign_action(
     role = action_role(user, private=await dcsbot_service.campaign_is_private(key))
     if user is None or role is None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail={"reason": "campaign_role_needed"})
+    body = action.model_dump(by_alias=True, exclude_none=True, exclude={"side"})
+    side = server_side(key, action.side, user)
+    if side is not None:
+        body["side"] = side
     try:
-        return await dcsbot_service.run_campaign_action(
-            key, user.nickname, role, action.model_dump(by_alias=True, exclude_none=True), user.discord_id
-        )
+        return await dcsbot_service.run_campaign_action(key, user.nickname, role, body, user.discord_id)
     except CampaignBotError as exc:
         raise _bot_error(exc) from exc
 

@@ -3,6 +3,7 @@ import axios from 'axios'
 import { getCampaignLive, openCampaignLease } from '@/api/campaign'
 import { isLiveFresh } from '@/utils/campaignLive'
 import type { CampaignLive } from '@/types/campaign'
+import type { Side } from '@/types/campaignControl'
 
 // The "Temps réel" switch of the game master, the controller and the base pilots (the backend picks the bot's view for each). Switched on, and while the tab is visible, it opens the bot's lease (the
 // mission then sends the players every second and the ground units every few seconds, for 60 s), renews it every
@@ -30,8 +31,9 @@ function reasonOf(e: unknown): string {
 /**
  * @param key the campaign key, read at each call
  * @param onCapture called when the bot counts a capture pushed by the mission: the caller reads the SITAC again
+ * @param side the side a server's map is read for, at each call; null for a campaign
  */
-export function useCampaignRealtime(key: () => string, onCapture: () => void) {
+export function useCampaignRealtime(key: () => string, onCapture: () => void, side: () => Side | null = () => null) {
   const on = ref(false)
   const live = ref<CampaignLive | null>(null)
   const lagging = ref(false)
@@ -70,8 +72,10 @@ export function useCampaignRealtime(key: () => string, onCapture: () => void) {
     if (polling || !on.value) return
     polling = true
     try {
-      const data = await getCampaignLive(key())
-      if (!on.value) return
+      const asked = side()
+      const data = await getCampaignLive(key(), asked)
+      // the side changed while the answer travelled: it is the other side's picture
+      if (!on.value || asked !== side()) return
       error.value = null
       live.value = data
       if (isLiveFresh(data)) freshAt = Date.now()
@@ -112,6 +116,12 @@ export function useCampaignRealtime(key: () => string, onCapture: () => void) {
     run()
   }
 
+  /** Forget the tables read for the side left, until the first ones of the new side. */
+  function sideChanged() {
+    live.value = null
+    void poll()
+  }
+
   // run() stops while the tab is hidden, and starts again once it is shown if the switch is on
   document.addEventListener('visibilitychange', run)
   onScopeDispose(() => {
@@ -119,5 +129,5 @@ export function useCampaignRealtime(key: () => string, onCapture: () => void) {
     document.removeEventListener('visibilitychange', run)
   })
 
-  return { on, live, lagging, error, toggle }
+  return { on, live, lagging, error, toggle, sideChanged }
 }

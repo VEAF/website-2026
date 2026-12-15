@@ -6,6 +6,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { campaignRoutes } from '@/router/campaignRoutes'
 import CampaignWorkspace from '@/components/campaign/CampaignWorkspace.vue'
+import { useCampaignControl } from '@/composables/useCampaignControl'
 import { buildMapModel } from '@/utils/campaign'
 import type { CampaignData, CampaignSitac, LatLon } from '@/types/campaign'
 import realFull from '@/utils/fixtures/northern-syria-full.json'
@@ -21,8 +22,22 @@ vi.mock('@/api/campaign', () => ({
   runCampaignAction: (...args: unknown[]) => runCampaignAction(...args),
   getCampaignPoint: vi.fn(async () => ({ elevation: 0, latitude: 0, longitude: 0 })),
 }))
+const createMapNote = vi.fn()
+const updateMapNote = vi.fn()
+const deleteMapNote = vi.fn()
+vi.mock('@/api/campaignControl', async (original) => ({
+  ...(await original<typeof import('@/api/campaignControl')>()),
+  getCampaignZones: vi.fn(async () => []),
+  getContactCards: vi.fn(async () => []),
+  getVeafFlights: vi.fn(async () => []),
+  getMapNotes: vi.fn(async () => ({ notes: [], drawn: null })),
+  createMapNote: (...args: unknown[]) => createMapNote(...args),
+  updateMapNote: (...args: unknown[]) => updateMapNote(...args),
+  deleteMapNote: (...args: unknown[]) => deleteMapNote(...args),
+}))
 vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {}, clear: () => {} })
 
+const VALIDATE = { button: { label: 'Valider', icon: 'fa-solid fa-check', tone: 'primary' } }
 const DATA = realFull as unknown as CampaignData
 const SHOP = {
   items: [
@@ -70,6 +85,15 @@ async function mountWorkspace(roles: string[] | null, view = 'advanced', sitac: 
 }
 type Wrapper = Awaited<ReturnType<typeof mountWorkspace>>
 const POINT: LatLon = [42.1, 41.7]
+const SERVER = { theatre: 'Syria', player_side: 'red', live_only: true, zones: [] } as unknown as CampaignSitac
+const NOTE = { id: 7, side: 'red', kind: 'attack', lat: 42.1, lon: 41.7, text: 'Hit the SA-6', author_nickname: 'Zip', updated_at: '' }
+/** A server's live map, whose controller (or pilot) works for red. */
+async function mountServer(roles: string[], controller: boolean) {
+  useCampaignControl().bind({ key: 'server:X', started: 1, controller, advanced: true, side: 'red', theatre: 'Syria' })
+  const w = await mountWorkspace(roles, 'advanced', SERVER)
+  await w.setProps({ side: 'red' })
+  return w
+}
 async function rightClick(w: Wrapper) {
   w.findComponent({ name: 'CampaignMap' }).vm.$emit('mapMenu', POINT, { x: 100, y: 120 })
   await flushPromises()
@@ -96,7 +120,7 @@ describe('CampaignWorkspace actions', () => {
     expect(wrapper.find('[data-testid="rail-campaign"]').exists()).toBe(false)
   })
 
-  it('lets a pilot pop a red smoke at the point, and tells him it was done', async () => {
+  it('lets a pilot pop a red smoke at the point, and tells him in the menu it was done', async () => {
     // GIVEN
     wrapper = await mountWorkspace(['ROLE_USER', 'PILOT'])
     runCampaignAction.mockResolvedValue({ key: DATA.key, id: '1', ok: true, message: 'Zip (site) : -smoke, color red' })
@@ -111,9 +135,47 @@ describe('CampaignWorkspace actions', () => {
     // THEN
     expect(confirm).not.toHaveBeenCalled()
     expect(runCampaignAction).toHaveBeenCalledWith(DATA.key, { kind: 'marker', lat: 42.1, lon: 41.7, text: '-smoke, color red' })
-    expect(toast.success).toHaveBeenCalledWith('Zip (site) : -smoke, color red')
-    expect(wrapper.find('[data-testid="action-menu"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="action-notice"]').text()).toContain('Zip (site) : -smoke, color red')
+    expect(toast.success).not.toHaveBeenCalled()
     expect(wrapper.emitted('refresh')).toHaveLength(1)
+
+    // AND the menu goes back to its commands for another one
+    await wrapper.find('[data-testid="action-again"]').trigger('click')
+    expect(wrapper.find('[data-testid="action-smoke.red"]').exists()).toBe(true)
+  })
+
+  it('says it is sending while the mission has not answered, and tells the answer in a toast once the menu is closed', async () => {
+    // GIVEN a mission that takes its time
+    wrapper = await mountWorkspace(['ROLE_USER', 'PILOT'])
+    let answer: (a: unknown) => void = () => {}
+    runCampaignAction.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+
+    // WHEN
+    await rightClick(wrapper)
+    await wrapper.find('[data-testid="action-smoke.red"]').trigger('click')
+    await flushPromises()
+
+    // THEN
+    expect(wrapper.find('[data-testid="action-sending"]').text()).toContain('Envoi en cours…')
+    expect(wrapper.find('[data-testid="action-smoke.red"]').exists()).toBe(false)
+
+    // AND WHEN the menu is closed before the answer
+    wrapper.findComponent({ name: 'ActionMenu' }).vm.$emit('close')
+    await flushPromises()
+    answer({ key: DATA.key, id: '1', ok: true, message: 'done' })
+    await flushPromises()
+    expect(toast.success).toHaveBeenCalledWith('done')
+  })
+
+  it('tells that the server must be restarted when its plugin is too old', async () => {
+    wrapper = await mountWorkspace(['ROLE_USER', 'PILOT'])
+    runCampaignAction.mockRejectedValue(
+      Object.assign(new Error('409'), { isAxiosError: true, response: { status: 409, data: { detail: { reason: 'hook_outdated' } } } }),
+    )
+    await rightClick(wrapper)
+    await wrapper.find('[data-testid="action-smoke.red"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="action-notice"]').text()).toContain('Ce serveur doit être relancé')
   })
 
   it("asks the game master to confirm a shelling, and sends nothing when he declines", async () => {
@@ -128,6 +190,8 @@ describe('CampaignWorkspace actions', () => {
 
     // THEN
     expect(confirm).toHaveBeenCalledOnce()
+    // a validation, not a red « Supprimer »
+    expect(confirm).toHaveBeenCalledWith(expect.any(String), VALIDATE)
     expect(runCampaignAction).not.toHaveBeenCalled()
   })
 
@@ -164,7 +228,7 @@ describe('CampaignWorkspace actions', () => {
     await flushPromises()
 
     // THEN
-    expect(toast.warning).toHaveBeenCalledWith('Refusé : votre rôle ne le permet pas')
+    expect(wrapper.find('[data-testid="action-notice"]').text()).toContain('Refusé : votre rôle ne le permet pas')
     expect(wrapper.emitted('refresh')).toBeUndefined()
   })
 
@@ -181,7 +245,7 @@ describe('CampaignWorkspace actions', () => {
     await flushPromises()
 
     // THEN
-    expect(toast.warning).toHaveBeenCalledWith("Trop d'actions : attendez une minute")
+    expect(wrapper.find('[data-testid="action-notice"]').text()).toContain("Trop d'actions : attendez une minute")
   })
 
   it('lets a pilot buy a shop item from the campaign panel, after confirming its price', async () => {
@@ -196,7 +260,7 @@ describe('CampaignWorkspace actions', () => {
 
     // THEN the destination shown is the one sent, and the confirmation names it
     expect((wrapper.find('[data-testid="shop-item"] select').element as HTMLSelectElement).value).toBe('Kutaisi')
-    expect(confirm).toHaveBeenCalledWith('CAP → Kutaisi pour 500 crédits : confirmer ?')
+    expect(confirm).toHaveBeenCalledWith('CAP → Kutaisi pour 500 crédits : confirmer ?', VALIDATE)
     expect(runCampaignAction).toHaveBeenCalledWith(DATA.key, { kind: 'campaign', action: 'buy', item: 'cap', target: 'Kutaisi' })
     expect(toast.success).toHaveBeenCalledWith('Zip (site) : CAP')
   })
@@ -213,7 +277,72 @@ describe('CampaignWorkspace actions', () => {
     await flushPromises()
 
     // THEN
-    expect(confirm).toHaveBeenCalledWith('CAP → Senaki-Kolkhi pour 500 crédits : confirmer ?')
+    expect(confirm).toHaveBeenCalledWith('CAP → Senaki-Kolkhi pour 500 crédits : confirmer ?', VALIDATE)
     expect(runCampaignAction).toHaveBeenCalledWith(DATA.key, { kind: 'campaign', action: 'buy', item: 'cap', target: 'Senaki' })
+  })
+
+  describe("on a server's map", () => {
+    afterEach(() => useCampaignControl().bind(null))
+
+    it('offers the notes in place of the tasks, and runs a command for the side worked for', async () => {
+      wrapper = await mountServer(['ROLE_USER', 'ROLE_CAMPAIGN_GAMEMASTER'], true)
+      runCampaignAction.mockResolvedValue({ key: 'x', id: '1', ok: true })
+      await rightClick(wrapper)
+      expect(wrapper.find('[data-testid="action-group-task"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="action-group-note"]').exists()).toBe(true)
+      await wrapper.find('[data-testid="action-smoke.red"]').trigger('click')
+      await flushPromises()
+      expect(runCampaignAction).toHaveBeenCalledWith(DATA.key, expect.objectContaining({ side: 'red' }))
+    })
+
+    it('adds a note at the point, and tells whether the F10 map has it', async () => {
+      wrapper = await mountServer(['ROLE_USER', 'ROLE_CAMPAIGN_CONTROLLER'], true)
+      createMapNote.mockResolvedValue({ notes: [NOTE], drawn: false })
+      await rightClick(wrapper)
+      await wrapper.find('[data-testid="action-note.attack"]').trigger('click')
+      await wrapper.find('#action-note-text').setValue(' Hit the SA-6 ')
+      await wrapper.find('[data-testid="action-note-form"]').trigger('submit')
+      await flushPromises()
+      expect(createMapNote).toHaveBeenCalledWith({
+        key: 'server:X', theatre: 'Syria', side: 'red', kind: 'attack', text: 'Hit the SA-6', lat: 42.1, lon: 41.7,
+      })
+      expect(runCampaignAction).not.toHaveBeenCalled()
+      expect(wrapper.find('[data-testid="action-notice"]').text()).toContain('Note ajoutée sur le site.')
+      expect(useCampaignControl().notes.value).toEqual([NOTE])
+    })
+
+    it('edits and deletes a note from its panel, opened by a click on the map', async () => {
+      wrapper = await mountServer(['ROLE_USER', 'ROLE_CAMPAIGN_CONTROLLER'], true)
+      useCampaignControl().notes.value = [NOTE] as never
+      wrapper.findComponent({ name: 'CampaignMap' }).vm.$emit('noteClick', 7)
+      await flushPromises()
+      expect(wrapper.find('[data-testid="note-7"]').text()).toContain('Hit the SA-6')
+
+      updateMapNote.mockResolvedValue({ notes: [{ ...NOTE, text: 'Wait' }], drawn: true })
+      await wrapper.find('[data-testid="note-edit"]').trigger('click')
+      await wrapper.find('[data-testid="note-text"]').setValue('Wait')
+      await wrapper.find('[data-testid="note-7"] form').trigger('submit')
+      await flushPromises()
+      expect(updateMapNote).toHaveBeenCalledWith(7, expect.objectContaining({ text: 'Wait', kind: 'attack', side: 'red', lat: 42.1 }))
+      expect(wrapper.find('[data-testid="note-7"]').text()).toContain('Wait')
+
+      deleteMapNote.mockResolvedValue({ notes: [], drawn: true })
+      await wrapper.find('[data-testid="note-delete"]').trigger('click')
+      await flushPromises()
+      expect(confirm).toHaveBeenCalledOnce()
+      expect(deleteMapNote).toHaveBeenCalledWith(7, 'server:X')
+      expect(wrapper.find('[data-testid="note-7"]').exists()).toBe(false)
+    })
+
+    it('lets a pilot read the notes, not write them', async () => {
+      wrapper = await mountServer(['ROLE_USER', 'PILOT'], false)
+      useCampaignControl().notes.value = [NOTE] as never
+      await rightClick(wrapper)
+      expect(wrapper.find('[data-testid="action-group-note"]').exists()).toBe(false)
+      await wrapper.find('[data-testid="rail-notes"]').trigger('click')
+      expect(wrapper.find('[data-testid="note-7"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="note-edit"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="note-delete"]').exists()).toBe(false)
+    })
   })
 })

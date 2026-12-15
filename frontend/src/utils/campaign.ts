@@ -11,6 +11,7 @@ import type {
   CampaignSupplyDelivery,
   CampaignSupplyRoute,
   CampaignSitac,
+  CampaignUnit,
   CampaignZone,
   LatLon,
 } from '@/types/campaign'
@@ -340,6 +341,7 @@ export interface MapUnit {
   role?: string
   type: string
   group: string
+  groupKey?: string // its group, or the neutral name the bot gives an enemy's: never shown
   pos: LatLon
   mgrs: string | null
   zone?: string
@@ -537,6 +539,7 @@ export function buildMapModel(sitac: CampaignSitac | null | undefined): MapModel
       role: u.role,
       type: u.type ?? '',
       group: u.group ?? '',
+      groupKey: u.group ?? u.group_id ?? '',
       pos: [u.lat, u.lon] as LatLon,
       mgrs: mgrsAsWritten(u.mgrs),
       zone: u.zone,
@@ -669,7 +672,9 @@ function convoyTruck(
     (u) =>
       u.kind === 'convoy' &&
       u.side === convoy.side &&
-      (convoy.group ? u.group === convoy.group : sameTarget.length === 1 && u.zone === convoy.toName),
+      // by its group, or by its zone when one of the two carries no group's name (an enemy's, below Maître de jeu)
+      ((convoy.group && (u.groupKey || u.group) === convoy.group) ||
+        ((!convoy.group || !u.group) && sameTarget.length === 1 && u.zone === convoy.toName)),
   )
   const ambiguous = !convoy.group && sameTarget.length > 1
   if (vehicles.length === 0) return { pos: along(2 / 3), placed: false, ambiguous }
@@ -795,6 +800,14 @@ export function defaultProfile(_view?: string | null): Profile {
   return 'public'
 }
 
+/** An enemy unit without its group's name (VMCT FEAT-SITAC-LIVE-FEEDBACK). */
+function withoutEnemyName<T extends CampaignUnit>(unit: T, own: string): T {
+  if (!unit || unit.side === own || unit.group === undefined) return unit
+  // the group keeps a key, for the threat circles and the tracks; the map never writes it
+  const { group, ...rest } = unit
+  return { ...rest, group_id: group } as T
+}
+
 /**
  * The block as the profile shows it, its unticked capabilities (`disabled`) taken out. Own = the players' side.
  * Public: no `units`, no `losses`, no `supply`, only the players' entry of `sides`. Below Maître de jeu, a side loses
@@ -849,6 +862,13 @@ export function applyProfile(
   else if (Array.isArray(sitac.units)) out.units = sitac.units.filter(shown)
   if (profile === 'public') delete out.losses
   else if (Array.isArray(sitac.losses)) out.losses = sitac.losses.filter(shown)
+  // below Maître de jeu, an enemy's names are not told, as the bot does (VMCT FEAT-SITAC-LIVE-FEEDBACK)
+  if (profile !== 'full') {
+    if (Array.isArray(out.units)) out.units = out.units.map((u) => withoutEnemyName(u, own))
+    if (Array.isArray(out.losses)) out.losses = out.losses.map((u) => withoutEnemyName(u, own))
+    // the airfields of the players' side only (VMCT FEAT-SITAC-ATC-OWN-SIDE)
+    if (Array.isArray(sitac.airfields)) out.airfields = sitac.airfields.filter((a) => a?.side === own)
+  }
   // the weapons in flight and their impacts are the game master's (VMCT FEAT-CAMPAIGN-SITAC-WEAPONS), as the backend
   if (profile !== 'full') {
     delete out.impacts

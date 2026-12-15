@@ -104,8 +104,15 @@ describe('contacts of the block', () => {
     expect(contacts[0].weapons).toEqual([{ name: 'AIM-120C', count: 4, kind: 'missile' }])
     expect(contacts[1].kind).toBe('helicopter')
     expect(contacts[2].weapons).toEqual([]) // Lua's empty table, `{}`
-    expect(contacts[3]).toMatchObject({ name: 'Flanker CAP', side: 'red', player: false, altitude: 8000 })
+    // an enemy by its type; its group stays apart, for its sheet
+    expect(contacts[3]).toMatchObject({ name: 'Su-27', group: 'Flanker CAP', side: 'red', player: false, altitude: 8000 })
     expect(contacts[3].fuel).toBeUndefined()
+  })
+
+  it("names an aircraft of the players' side by its group, whichever side they are", () => {
+    const mig = scopeContacts({ ...sitac, player_side: 'red' } as CampaignSitac)[3]
+    expect(mig.name).toBe('Flanker CAP')
+    expect(mig.group).toBeUndefined()
   })
 
   it('reads an empty or absent block', () => {

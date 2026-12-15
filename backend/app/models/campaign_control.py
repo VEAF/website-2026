@@ -3,7 +3,7 @@ campaign's zones and the contact cards of the pilots, with each controller's pri
 
 from datetime import UTC, datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, false
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -29,6 +29,29 @@ class VeafFlight(Base):
     aircraft_types: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]", nullable=False)
 
 
+class CampaignMapNote(Base):
+    """A tactical note on a server's map, for the human players of one side (VMCT FEAT-SITAC-LIVE-FEEDBACK).
+
+    It belongs to a server (`campaign_key`, `server:<name>`) and to a theatre, outlives the mission's restarts and is
+    deleted by hand. The bot draws it on its side's F10 map.
+    """
+
+    __tablename__ = "campaign_map_note"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    campaign_key: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    theatre: Mapped[str] = mapped_column(String(64), nullable=False)
+    side: Mapped[str] = mapped_column(String(8), nullable=False)
+    # `attack`, `capture`, `resupply`, `defend` or `free`
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    lat: Mapped[float] = mapped_column(Float, nullable=False)
+    lon: Mapped[float] = mapped_column(Float, nullable=False)
+    text: Mapped[str] = mapped_column(String(200), nullable=False)
+    author_nickname: Mapped[str] = mapped_column(String(255), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
+
+
 class CampaignZone(Base):
     """A zone a controller drew on a campaign's map (« CAP Nord »): it stays from one mission to the next.
 
@@ -40,6 +63,8 @@ class CampaignZone(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     campaign_key: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    # on a server map, the side whose controller drew it; None on a campaign, where everyone plays the same side
+    side: Mapped[str | None] = mapped_column(String(8), nullable=True)
     name: Mapped[str] = mapped_column(String(64), nullable=False)
     shape: Mapped[str] = mapped_column(String(16), nullable=False)
     geometry: Mapped[dict] = mapped_column(JSON, nullable=False)

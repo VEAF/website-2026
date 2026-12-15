@@ -145,7 +145,7 @@ async def test_the_lease_and_the_live_table_are_asked_by_server(client: AsyncCli
     assert live.json()["started"] == 1765000000
     assert bot.campaign_requests() == [
         ("POST", "/serverapi/campaign/live/lease", {"server": SERVER, "view": "full"}),
-        ("GET", "/serverapi/campaign/live", {"server": SERVER, "view": "full"}),
+        ("GET", "/serverapi/campaign/live", {"server": SERVER, "view": "full", "side": "blue"}),
     ]
 
 

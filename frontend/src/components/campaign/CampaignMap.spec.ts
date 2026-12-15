@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import L from 'leaflet'
 import CampaignMap from '@/components/campaign/CampaignMap.vue'
@@ -7,6 +7,7 @@ import type { CampaignSitac } from '@/types/campaign'
 import { PREFS_KEY, readPrefs, writePrefs } from '@/utils/campaignPrefs'
 import { clearAirfieldCache } from '@/utils/airfields'
 import { clearAirspaceCache } from '@/utils/airspaces'
+import { SIDE_COLORS } from '@/utils/campaign'
 import { clearUnitNameCache } from '@/utils/unitNames'
 import { AIRSPACES } from '@/utils/fixtures/airspaces'
 import { BATUMI } from '@/utils/fixtures/airfields'
@@ -583,7 +584,9 @@ describe('CampaignMap enemy aircraft', () => {
     const marker = wrapper.find('i.fa-plane').element.closest('.leaflet-marker-icon') as HTMLElement
     marker.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
     const tip = document.querySelector('.leaflet-tooltip')?.textContent ?? ''
-    expect(tip).toContain('MiG-29A · CAP 2')
+    // its type alone: its group's name is in the game master's card
+    expect(tip).toContain('MiG-29A')
+    expect(tip).not.toContain('CAP 2')
     expect(tip).toContain('23 000 ft'.replace(' ', '')) // 7000 m, to 100 ft
     expect(tip).toContain('486 kt')
     expect(tip).toContain('cap 270°')
@@ -1342,7 +1345,8 @@ describe('CampaignMap NATO names of the air defences (VMCT FEAT-SITAC-NATO-NAMES
     const wrapper = await mountWith({ zones: [], units: [buk] })
     expect(fetch).toHaveBeenCalledWith('/units/nato-names.json')
     const { icon, tip } = hover(wrapper, '.leaflet-marker-icon')
-    expect(tip).toContain('SA-11 Gadfly <span class="campaign-type-note">lanceur · Fire Dome · SA-11 Buk LN 9A310M1</span> · Buk-1')
+    expect(tip).toContain('SA-11 Gadfly <span class="campaign-type-note">lanceur · Fire Dome · SA-11 Buk LN 9A310M1</span>')
+    expect(tip).not.toContain('Buk-1')
     icon.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     await wrapper.vm.$nextTick()
     const panel = wrapper.find('[data-testid="coordinate-panel"]')
@@ -1351,10 +1355,26 @@ describe('CampaignMap NATO names of the air defences (VMCT FEAT-SITAC-NATO-NAMES
     wrapper.unmount()
   })
 
+  it("tells an enemy's group in the card of the game master's profile only, and the players' own everywhere", async () => {
+    for (const [ownSideOnly, side, title] of [
+      [false, 'red', 'SA-11 Gadfly · Buk-1'],
+      [true, 'red', 'SA-11 Gadfly'],
+      [true, 'blue', 'SA-11 Gadfly · Buk-1'],
+    ] as const) {
+      const wrapper = await mountWith({ zones: [], units: [{ ...buk, side }] })
+      await wrapper.setProps({ ownSideOnly })
+      const { icon } = hover(wrapper, '.leaflet-marker-icon')
+      icon.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('[data-testid="coordinate-panel"] .font-semibold').text()).toBe(title)
+      wrapper.unmount()
+    }
+  })
+
   it('keeps the DCS type of a type the file does not know, with no note', async () => {
     const wrapper = await mountWith({ zones: [], units: [{ ...buk, type: 'T-72B', role: 'heavy_armor' }] })
     const { icon, tip } = hover(wrapper, '.leaflet-marker-icon')
-    expect(tip).toContain('T-72B · Buk-1')
+    expect(tip).toContain('T-72B')
     expect(tip).not.toContain('campaign-type-note')
     icon.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     await wrapper.vm.$nextTick()
@@ -1364,7 +1384,7 @@ describe('CampaignMap NATO names of the air defences (VMCT FEAT-SITAC-NATO-NAMES
 
   it('keeps the DCS type when the site has no name file', async () => {
     const wrapper = await mountWith({ zones: [], units: [buk] }, null)
-    expect(hover(wrapper, '.leaflet-marker-icon').tip).toContain('SA-11 Buk LN 9A310M1 · Buk-1')
+    expect(hover(wrapper, '.leaflet-marker-icon').tip).toContain('SA-11 Buk LN 9A310M1')
     wrapper.unmount()
   })
 
@@ -1390,7 +1410,8 @@ describe('CampaignMap NATO names of the air defences (VMCT FEAT-SITAC-NATO-NAMES
   it('names a destroyed Buk launcher the same way', async () => {
     const wrapper = await mountWith({ zones: [], losses: [buk], updated: 5400 })
     const { tip } = hover(wrapper, '[data-loss="true"]')
-    expect(tip).toContain('SA-11 Gadfly <span class="campaign-type-note">lanceur · Fire Dome · SA-11 Buk LN 9A310M1</span> · Buk-1')
+    expect(tip).toContain('SA-11 Gadfly <span class="campaign-type-note">lanceur · Fire Dome · SA-11 Buk LN 9A310M1</span>')
+    expect(tip).not.toContain('Buk-1')
     expect(tip).toContain('Détruit')
     wrapper.unmount()
   })
@@ -1447,6 +1468,59 @@ describe('CampaignMap own side airfields and airspaces', () => {
     await wrapper.setProps({ sitac: sitac('blue') as unknown as CampaignSitac })
     expect(zones(wrapper).sort()).toEqual(['ctr', 'r', 'tma'])
     wrapper.unmount()
+  })
+
+  describe("on a server's live map", () => {
+    const server = (airfields?: object[]) => ({ theatre: 'Caucasus', player_side: 'blue', live_only: true, zones: [], airfields })
+    const fields = (w: ReturnType<typeof mount>) =>
+      w.findAll('.campaign-airfield-label').map((f) => [f.text().trim(), f.find('i').attributes('style') ?? ''])
+    // a map with a size, which happy-dom gives none: the layer draws the fields of the view
+    beforeEach(() => {
+      vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000)
+      vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800)
+    })
+    afterEach(() => vi.restoreAllMocks())
+
+    it("shows the side's fields in its colour by default, then the one it captures", async () => {
+      const wrapper = await mountWith({
+        sitac: server([{ id: KUTAISI.id, side: 'blue' }, { id: BATUMI.id, side: 'red' }]),
+        ownSideOnly: true,
+      })
+      expect(fields(wrapper)).toEqual([['Kutaisi', expect.stringContaining(SIDE_COLORS.blue)]])
+      await wrapper.setProps({
+        sitac: server([{ id: KUTAISI.id, side: 'blue' }, { id: BATUMI.id, side: 'blue' }]) as unknown as CampaignSitac,
+      })
+      expect(fields(wrapper).map(([name]) => name).sort()).toEqual([BATUMI.name, 'Kutaisi'].sort())
+      wrapper.unmount()
+    })
+
+    it('shows every field in grey while the mission did not say who holds them', async () => {
+      const wrapper = await mountWith({ sitac: server(), ownSideOnly: true })
+      expect(fields(wrapper)).toHaveLength(2)
+      for (const [, style] of fields(wrapper)) {
+        expect(style).not.toContain(SIDE_COLORS.blue)
+        expect(style).not.toContain(SIDE_COLORS.red)
+      }
+      wrapper.unmount()
+    })
+
+    it('keeps the layer off for the user who unticked it', async () => {
+      writePrefs({ airfields: false })
+      const wrapper = await mountWith({ sitac: server() })
+      expect(fields(wrapper)).toEqual([])
+      wrapper.unmount()
+    })
+  })
+
+  it('shows the legend of the airspaces while their layer is on', async () => {
+    const wrapper = await mountWith({ sitac: sitac('blue') })
+    expect(wrapper.findAll('[data-legend]').map((l) => l.attributes('data-legend'))).toEqual(['CTR', 'ATZ', 'TMA', 'P', 'R', 'D', 'TRA'])
+    wrapper.unmount()
+    writePrefs({ airspaces: false })
+    const off = mount(CampaignMap, { props: { sitac: sitac('blue') as unknown as CampaignSitac }, attachTo: document.body })
+    await flushPromises()
+    expect(off.find('[data-testid="airspace-legend"]').exists()).toBe(false)
+    off.unmount()
   })
 
   it("leaves the game master's full view whole", async () => {

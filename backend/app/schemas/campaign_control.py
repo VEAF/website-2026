@@ -1,8 +1,11 @@
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 CoordFormat = Literal["mgrs", "ddm", "dms"]
+Side = Literal["blue", "red"]
+NoteKind = Literal["attack", "capture", "resupply", "defend", "free"]
 
 
 def _strip_or_none(value: str | None) -> str | None:
@@ -66,6 +69,7 @@ class CampaignZoneIn(BaseModel):
     name: str = Field(min_length=1, max_length=64)
     shape: Literal["circle", "polygon"]
     geometry: ZoneGeometry
+    side: Side = "blue"  # on a server map only
 
     @field_validator("name")
     @classmethod
@@ -98,6 +102,46 @@ class CampaignZoneOut(BaseModel):
 
 class CampaignZoneListOut(BaseModel):
     zones: list[CampaignZoneOut] = Field(default_factory=list)
+
+
+class MapNoteIn(BaseModel):
+    """A tactical note on a server's map (VMCT FEAT-SITAC-LIVE-FEEDBACK)."""
+
+    key: str = Field(min_length=1, max_length=255)
+    theatre: str = Field(min_length=1, max_length=64)
+    side: Side = "blue"
+    kind: NoteKind
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    text: str = Field(min_length=1, max_length=200)
+
+    @field_validator("text")
+    @classmethod
+    def _text_not_blank(cls, v: str) -> str:
+        v = " ".join(v.split())
+        if not v:
+            raise ValueError("text is empty")
+        return v
+
+
+class MapNoteOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    side: str
+    kind: str
+    lat: float
+    lon: float
+    text: str
+    author_nickname: str
+    updated_at: datetime
+
+
+class MapNoteListOut(BaseModel):
+    """The notes of a side; `drawn`, after a write, says whether the running mission got them for its F10 map."""
+
+    notes: list[MapNoteOut] = Field(default_factory=list)
+    drawn: bool | None = None
 
 
 class ContactCardKey(BaseModel):

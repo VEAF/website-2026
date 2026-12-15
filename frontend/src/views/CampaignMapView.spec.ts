@@ -8,7 +8,8 @@ import type { CampaignData } from '@/types/campaign'
 
 vi.mock('@/api/campaign', () => ({ getCampaign: vi.fn(), openCampaignLease: vi.fn(), getCampaignLive: vi.fn() }))
 // the radio tool shows for the users the radio is open to: none here
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canSendRadio: false }) }))
+const auth = vi.hoisted(() => ({ canSendRadio: false, user: null as { roles: string[] } | null }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
 import { getCampaign, getCampaignLive, openCampaignLease } from '@/api/campaign'
 
 // Node's own (empty) `localStorage` global shadows the DOM one here: a plain in-memory one instead
@@ -261,7 +262,7 @@ describe('CampaignMapView profile preview', () => {
   type Wrapper = Mounted
   const groups = (w: Wrapper) =>
     ((w.findComponent({ name: 'CampaignMap' }).props('sitac') as NonNullable<CampaignData['sitac']>).units ?? []).map(
-      (u) => u.group,
+      (u) => u.group ?? u.group_id,
     )
   const options = (w: Wrapper) => w.findAll('[data-testid="profile-select"] option').map((o) => o.attributes('value'))
   // the capabilities sit in a floating panel, opened from the bar's sliders icon
@@ -443,7 +444,7 @@ describe('CampaignMapView real time', () => {
   } as unknown as CampaignData
   const PATH = `/campaign/${encodeURIComponent(KEY)}`
   const groups = (w: Mounted) =>
-    ((w.findComponent({ name: 'CampaignMap' }).props('sitac') as CampaignData['sitac']).units ?? []).map((u) => u.group)
+    ((w.findComponent({ name: 'CampaignMap' }).props('sitac') as CampaignData['sitac']).units ?? []).map((u) => u.group ?? u.group_id)
 
   beforeEach(() => {
     store.clear()
@@ -548,6 +549,87 @@ describe('CampaignMapView real time', () => {
     expect((wrapper.findComponent({ name: 'CampaignMap' }).props('sitac') as CampaignData['sitac']).started).toBe(1765000000)
     expect(wrapper.find('[data-testid="save-history-link"]').exists()).toBe(false)
     wrapper.unmount()
+  })
+
+  describe("the side of a server's map", () => {
+    const SERVER_KEY = 'server:VEAF - Open Training'
+    const mountServer = async (view: string) => {
+      vi.mocked(getCampaign).mockResolvedValue({
+        ...gm,
+        key: SERVER_KEY,
+        view,
+        kind: 'server',
+        sitac: { theatre: 'Caucasus', player_side: 'blue', live_only: true, zones: [] },
+      } as unknown as CampaignData)
+      const wrapper = mount(CampaignMapView, {
+        props: { campaignKey: SERVER_KEY },
+        global: {
+          plugins: [createRouter({ history: createMemoryHistory(), routes: campaignRoutes })],
+          stubs: { CampaignMap: { name: 'CampaignMap', props: { sitac: Object, ownSideOnly: Boolean }, template: '<div />' } },
+        },
+      })
+      await flushPromises()
+      return wrapper
+    }
+    const shown = (w: Awaited<ReturnType<typeof mountServer>>) =>
+      w.findComponent({ name: 'CampaignMap' }).props() as { sitac: CampaignData['sitac']; ownSideOnly: boolean }
+    afterEach(() => {
+      auth.user = null
+    })
+
+    it('offers the controller both sides, blue first, and reads the one he picks', async () => {
+      // GIVEN
+      auth.user = { roles: ['ROLE_CAMPAIGN_CONTROLLER'] }
+      const wrapper = await mountServer('advanced')
+      expect(getCampaignLive).toHaveBeenLastCalledWith(SERVER_KEY, 'blue')
+      expect(shown(wrapper).ownSideOnly).toBe(true)
+
+      // WHEN
+      await wrapper.find('[data-testid="side-select"]').setValue('red')
+      await flushPromises()
+
+      // THEN
+      expect(getCampaignLive).toHaveBeenLastCalledWith(SERVER_KEY, 'red')
+      expect(shown(wrapper).sitac!.player_side).toBe('red')
+      wrapper.unmount()
+    })
+
+    it("drops the other side's picture that arrives after the change", async () => {
+      // GIVEN a blue answer still on its way
+      auth.user = { roles: ['ROLE_CAMPAIGN_CONTROLLER'] }
+      const wrapper = await mountServer('advanced')
+      const live = await getCampaignLive(SERVER_KEY)
+      let late: (l: typeof live) => void = () => {}
+      vi.mocked(getCampaignLive).mockReturnValue(new Promise((resolve) => (late = resolve)))
+      await vi.advanceTimersByTimeAsync(5000)
+
+      // WHEN red is picked, then blue's answer lands
+      await wrapper.find('[data-testid="side-select"]').setValue('red')
+      late({ ...live, units: [{ ...live.units[0], group: undefined, group_id: 'blue picture' }] })
+      await flushPromises()
+
+      // THEN
+      expect(groups(wrapper)).not.toContain('blue picture')
+      wrapper.unmount()
+    })
+
+    it('keeps a pilot on blue, with no choice', async () => {
+      auth.user = { roles: ['ROLE_USER'] }
+      const wrapper = await mountServer('advanced')
+      expect(wrapper.find('[data-testid="side-select"]').exists()).toBe(false)
+      expect(getCampaignLive).toHaveBeenLastCalledWith(SERVER_KEY, 'blue')
+      wrapper.unmount()
+    })
+
+    it("starts on the user's own level, and shows him another one", async () => {
+      auth.user = { roles: ['ROLE_CAMPAIGN_GAMEMASTER'] }
+      const wrapper = await mountServer('full')
+      expect((wrapper.find('[data-testid="profile-select"]').element as HTMLSelectElement).value).toBe('full')
+      expect(shown(wrapper).ownSideOnly).toBe(false)
+      await wrapper.find('[data-testid="profile-select"]').setValue('advanced')
+      expect(shown(wrapper).ownSideOnly).toBe(true)
+      wrapper.unmount()
+    })
   })
 
   it('says when the mission sends no live feed', async () => {

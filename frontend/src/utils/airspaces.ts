@@ -135,42 +135,56 @@ export interface AirspaceStyle {
   fillOpacity: number
 }
 
-// ICAO class colours for the controlled zones (the blues of a chart for A to D, violet for E, grey for F and G)
-const CLASS_COLORS: Record<string, string> = {
-  A: '#1d4ed8',
-  B: '#2563eb',
-  C: '#3b82f6',
-  D: '#06b6d4',
-  E: '#8b5cf6',
-  F: '#94a3b8',
-  G: '#94a3b8',
-}
-const CONTROLLED_COLOR = '#38bdf8' // a controlled zone with no class given
-const RESTRICTED_COLOR = '#ef4444'
-const PROHIBITED_COLOR = '#b91c1c'
-const DANGER_COLOR = '#f59e0b'
-const RESERVED_COLOR = '#d946ef'
+// Blue and red are the two sides' colours on this map, and nothing else's (David, 2026-12-15): green for the controlled
+// zones, orange for the prohibited, restricted and danger areas, white for the reserved ones. Within a colour, the line
+// and the hatching tell the types apart. The ICAO class is in the click card, no longer a colour.
+export const CONTROLLED_COLOR = '#4ade80'
+export const HAZARD_COLOR = '#ff7a1a'
+export const RESERVED_COLOR = '#f8fafc'
+// a dark line under each outline: it is read on the satellite imagery and on the light maps alike
+export const AIRSPACE_CASING = '#111827'
+// the SVG patterns of the hatchings, defined once by the map (`AirspacePatterns.vue`)
+export const CROSS_HATCH = 'airspace-cross-hatch'
+export const SINGLE_HATCH = 'airspace-single-hatch'
 
-/** How a zone is drawn: CTR and ATZ solid, TMA and CTA dashed, in their class colour; R, D, P tinted. */
-export function airspaceStyle(airspace: Pick<Airspace, 'type' | 'class'>): AirspaceStyle {
-  const classColor = (airspace.class && CLASS_COLORS[airspace.class]) || CONTROLLED_COLOR
+const line = (color: string, weight: number, dashArray?: string): AirspaceStyle => ({
+  color,
+  weight,
+  ...(dashArray ? { dashArray } : {}),
+  fillColor: color,
+  fillOpacity: 0,
+})
+
+/** How a zone is drawn: see the colours above; the legend (`AIRSPACE_LEGEND`) shows the same styles. */
+export function airspaceStyle(airspace: Pick<Airspace, 'type'>): AirspaceStyle {
   switch (airspace.type) {
     case 'CTR':
     case 'MCTR':
-      return { color: classColor, weight: 2, fillColor: classColor, fillOpacity: 0.08 }
+      return { ...line(CONTROLLED_COLOR, 2), fillOpacity: 0.08 }
     case 'ATZ':
     case 'MATZ':
-      return { color: classColor, weight: 2, dashArray: '2, 4', fillColor: classColor, fillOpacity: 0.06 }
+      return { ...line(CONTROLLED_COLOR, 2, '2, 5'), fillOpacity: 0.08 }
     case 'TMA':
     case 'CTA':
-      return { color: classColor, weight: 1.5, dashArray: '8, 6', fillColor: classColor, fillOpacity: 0 }
-    case 'R':
-      return { color: RESTRICTED_COLOR, weight: 1.5, fillColor: RESTRICTED_COLOR, fillOpacity: 0.15 }
+      return line(CONTROLLED_COLOR, 2, '12, 7')
     case 'P':
-      return { color: PROHIBITED_COLOR, weight: 2, fillColor: PROHIBITED_COLOR, fillOpacity: 0.25 }
+      return { ...line(HAZARD_COLOR, 3), fillColor: `url(#${CROSS_HATCH})`, fillOpacity: 0.6 }
+    case 'R':
+      return { ...line(HAZARD_COLOR, 2), fillColor: `url(#${SINGLE_HATCH})`, fillOpacity: 0.6 }
     case 'D':
-      return { color: DANGER_COLOR, weight: 1.5, dashArray: '6, 4', fillColor: DANGER_COLOR, fillOpacity: 0.12 }
+      return { ...line(HAZARD_COLOR, 2, '6, 5'), fillOpacity: 0.1 }
     default:
-      return { color: RESERVED_COLOR, weight: 1.5, dashArray: '6, 4', fillColor: RESERVED_COLOR, fillOpacity: 0.08 }
+      return line(RESERVED_COLOR, 2, '6, 5')
   }
 }
+
+/** The lines of the legend: a type to draw its swatch from, and its text's key. */
+export const AIRSPACE_LEGEND: { type: Airspace['type']; label: string }[] = [
+  { type: 'CTR', label: 'airspace.legend.ctr' },
+  { type: 'ATZ', label: 'airspace.legend.atz' },
+  { type: 'TMA', label: 'airspace.legend.tma' },
+  { type: 'P', label: 'airspace.legend.p' },
+  { type: 'R', label: 'airspace.legend.r' },
+  { type: 'D', label: 'airspace.legend.d' },
+  { type: 'TRA', label: 'airspace.legend.tra' },
+]

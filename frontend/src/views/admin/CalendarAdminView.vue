@@ -89,7 +89,9 @@ async function loadEvents() {
 }
 
 async function handleRestore(event: AdminEvent) {
-  const ok = await confirm(`Restaurer l'événement « ${event.title} » ?`)
+  const ok = await confirm(`Restaurer l'événement « ${event.title} » ?`, {
+    button: { label: 'Restaurer', icon: 'fa-solid fa-rotate-left', tone: 'primary' },
+  })
   if (!ok) return
   try {
     await restoreAdminEvent(event.id)

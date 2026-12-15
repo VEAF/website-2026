@@ -517,7 +517,7 @@ async def restore_campaign_copy(key: str, copy: str, *, role: str, by: str, warn
 #: the mission ran late is told as done, or as the bot's `no_answer`, never as a site timeout the user would retry
 ACTION_TIMEOUT = 20.0
 
-ACTION_FIELDS = ("kind", "lat", "lon", "text", "action", "item", "target", "upgrade", "zone", "from", "to")
+ACTION_FIELDS = ("kind", "lat", "lon", "text", "action", "item", "target", "upgrade", "zone", "from", "to", "side")
 
 
 async def run_campaign_action(key: str, user: str, role: str, action: dict, discord_id: str | None = None) -> dict:
@@ -539,6 +539,19 @@ async def run_campaign_action(key: str, user: str, role: str, action: dict, disc
     if not isinstance(data, dict):
         raise CampaignBotError(503, "bot_error")
     return data
+
+
+# --- A server's tactical notes (/serverapi/campaign/action, kind `notes`) ---
+
+
+async def push_server_notes(key: str, user: str, role: str, theatre: str, notes: list[dict]) -> bool:
+    """Hand the bot the whole set of a server's tactical notes for a theatre (VMCT FEAT-SITAC-LIVE-FEEDBACK): it draws
+    them on the F10 map, and again each time a mission starts. True when a running mission got them.
+
+    Raises CampaignBotError: the bot is out of reach, or too old to know the notes."""
+    body = {"kind": "notes", "theatre": theatre, "notes": notes}
+    data = await _campaign_request("POST", "action", {**_target(key), "user": user, "role": role}, body=body)
+    return isinstance(data, dict) and data.get("drawn") is True
 
 
 # --- Campaign map, DCS's answer for a point (/serverapi/campaign/point) ---
@@ -572,7 +585,7 @@ async def get_campaign_point(key: str, user: str, role: str, lat: float, lon: fl
 # tables every second. The bot counts the captures the mission pushed (`refresh.seq`); when the count moves, the cached
 # SITAC of that campaign is dropped, so the next read shows the zone's new owner.
 #
-# One bot read per campaign and view, whatever the number of viewers (VMCT FEAT-CAMPAIGN-SITAC-ACCESS 04): a live answer
+# One bot read per campaign, view and side, whatever the number of viewers (VMCT FEAT-CAMPAIGN-SITAC-ACCESS 04): a live answer
 # serves every browser for LIVE_SECONDS, and requests arriving while a read is in flight wait for it instead of
 # starting their own. The lease is one per mission: it is forwarded to the bot at most every LEASE_FORWARD_SECONDS,
 # whoever asks, and stays open while any viewer renews it. The backend runs one uvicorn worker, so this memory is shared
@@ -644,14 +657,15 @@ async def open_campaign_lease(key: str, view: str) -> dict:
     return await campaign_lease_shared.get(key, fetch)
 
 
-async def get_campaign_live(key: str, view: str) -> dict:
+async def get_campaign_live(key: str, view: str, side: str | None = None) -> dict:
     """The live tables of a campaign in `view` (`full` or `advanced`), empty lists while no lease runs; one bot read per
-    campaign and view every LIVE_SECONDS, whatever the number of viewers. Raises CampaignBotError."""
-    return await campaign_live_shared.get((key, view), lambda: _read_campaign_live(key, view))
+    campaign, view and side every LIVE_SECONDS, whatever the number of viewers. *side* (`blue` or `red`) is the side a
+    server map is cut for, None for a campaign. Raises CampaignBotError."""
+    return await campaign_live_shared.get((key, view, side), lambda: _read_campaign_live(key, view, side))
 
 
-async def _read_campaign_live(key: str, view: str) -> dict:
-    data = await _campaign_get("live", {**_target(key), "view": view})
+async def _read_campaign_live(key: str, view: str, side: str | None = None) -> dict:
+    data = await _campaign_get("live", {**_target(key), "view": view, **({"side": side} if side else {})})
     if not isinstance(data, dict):
         raise CampaignBotError(503, "bot_error")
     # A bot without VEAF/DCSServerBot#20 ignores `view` and serves `full` with no `view` in its answer: fine for the
