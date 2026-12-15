@@ -56,7 +56,7 @@ function assault(order: { from: string; to: string }) {
 
 <template>
   <section class="space-y-5 text-sm" data-testid="panel-campaign">
-    <p v-if="credits != null" class="rounded bg-amber-50 px-3 py-2 font-medium text-amber-900" data-testid="shop-credits">
+    <p v-if="credits != null" class="rounded-sm bg-amber-50 px-3 py-2 font-medium text-amber-900" data-testid="shop-credits">
       <i class="fa-solid fa-coins mr-1.5"></i>{{ t('shop.credits', { n: credits }) }}
     </p>
 
@@ -69,7 +69,7 @@ function assault(order: { from: string; to: string }) {
             <span class="min-w-0 flex-1 font-medium text-gray-900">{{ item.title || item.id }}</span>
             <span v-if="item.price != null" class="shrink-0 text-xs text-gray-600">{{ t('shop.price', { n: item.price }) }}</span>
             <button
-              class="shrink-0 rounded bg-veaf-600 px-2 py-1 text-xs font-medium text-white hover:bg-veaf-700 disabled:opacity-50"
+              class="shrink-0 rounded-sm bg-veaf-600 px-2 py-1 text-xs font-medium text-white hover:bg-veaf-700 disabled:opacity-50"
               :disabled="busy || (Array.isArray(item.targets) && item.targets.length === 0)"
               :data-testid="`shop-buy-${item.id}`"
               @click="buy(item)"
@@ -80,7 +80,7 @@ function assault(order: { from: string; to: string }) {
           <select
             v-if="Array.isArray(item.targets) && item.targets.length"
             :value="choice(`item.${item.id}`, item.targets)?.name"
-            class="mt-1 w-full rounded border border-gray-300 px-2 py-1 text-xs"
+            class="mt-1 w-full rounded-sm border border-gray-300 px-2 py-1 text-xs"
             :aria-label="t('shop.target')"
             @change="pick(`item.${item.id}`, $event)"
             data-1p-ignore
@@ -102,7 +102,7 @@ function assault(order: { from: string; to: string }) {
             <span class="min-w-0 flex-1 font-medium text-gray-900">{{ u.title || u.id }}</span>
             <span v-if="u.price != null" class="shrink-0 text-xs text-gray-600">{{ t('shop.price', { n: u.price }) }}</span>
             <button
-              class="shrink-0 rounded bg-veaf-600 px-2 py-1 text-xs font-medium text-white hover:bg-veaf-700 disabled:opacity-50"
+              class="shrink-0 rounded-sm bg-veaf-600 px-2 py-1 text-xs font-medium text-white hover:bg-veaf-700 disabled:opacity-50"
               :disabled="busy"
               :data-testid="`shop-upgrade-${u.id}`"
               @click="upgrade(u)"
@@ -112,7 +112,7 @@ function assault(order: { from: string; to: string }) {
           </div>
           <select
             :value="choice(`upgrade.${u.id}`, upgradeZones)?.name"
-            class="mt-1 w-full rounded border border-gray-300 px-2 py-1 text-xs"
+            class="mt-1 w-full rounded-sm border border-gray-300 px-2 py-1 text-xs"
             :aria-label="t('shop.zone')"
             @change="pick(`upgrade.${u.id}`, $event)"
             data-1p-ignore
@@ -134,7 +134,7 @@ function assault(order: { from: string; to: string }) {
         <li v-for="o in orders" :key="`${o.from}>${o.to}`" class="flex items-center gap-2" data-testid="shop-assault">
           <span class="min-w-0 flex-1">{{ t('shop.assaultOrder', { from: o.from, to: o.to }) }}</span>
           <button
-            class="shrink-0 rounded bg-red-600 px-2 py-1 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50"
+            class="shrink-0 rounded-sm bg-red-600 px-2 py-1 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50"
             :disabled="busy"
             @click="assault(o)"
           >

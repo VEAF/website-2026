@@ -192,23 +192,23 @@ watch(
         </RouterLink>
       </template>
       <template #banners>
-        <div v-if="realtime.error.value" class="rounded bg-amber-50 px-3 py-1 text-amber-800 shadow" data-testid="realtime-error">
+        <div v-if="realtime.error.value" class="rounded-sm bg-amber-50 px-3 py-1 text-amber-800 shadow-sm" data-testid="realtime-error">
           {{ t('realtimeError', { reason: t(realtime.error.value, {}, t('bot_error')) }) }}
         </div>
-        <div v-else-if="realtime.lagging.value" class="rounded bg-amber-50 px-3 py-1 text-amber-800 shadow" data-testid="realtime-lagging">
+        <div v-else-if="realtime.lagging.value" class="rounded-sm bg-amber-50 px-3 py-1 text-amber-800 shadow-sm" data-testid="realtime-lagging">
           <i class="fa-solid fa-hourglass-half mr-1"></i>{{ t('realtimeLagging') }}
         </div>
-        <span v-if="allowed.length && profile !== data.view" class="rounded bg-amber-50 px-3 py-1 text-xs text-amber-800 shadow" data-testid="profile-preview">{{ t('profilePreview', { profile: t(`profile.${profile}`) }) }}</span>
-        <div v-if="error" class="rounded bg-amber-50 px-3 py-1 text-amber-800 shadow" data-testid="refresh-error">
+        <span v-if="allowed.length && profile !== data.view" class="rounded-sm bg-amber-50 px-3 py-1 text-xs text-amber-800 shadow-sm" data-testid="profile-preview">{{ t('profilePreview', { profile: t(`profile.${profile}`) }) }}</span>
+        <div v-if="error" class="rounded-sm bg-amber-50 px-3 py-1 text-amber-800 shadow-sm" data-testid="refresh-error">
           {{ error }}<template v-if="data.updated_at"> · {{ t('updatedAt', { date: formatDate(data.updated_at) }) }}</template>
         </div>
-        <div v-if="state === 'stopped'" class="rounded bg-amber-50 px-3 py-1 text-amber-800 shadow" data-testid="freshness">
+        <div v-if="state === 'stopped'" class="rounded-sm bg-amber-50 px-3 py-1 text-amber-800 shadow-sm" data-testid="freshness">
           <i class="fa-solid fa-power-off mr-1"></i>{{ t('stopped', { date: formatDate(data.updated_at) }) }}
         </div>
-        <div v-else-if="state === 'paused'" class="rounded bg-amber-50 px-3 py-1 text-amber-800 shadow" data-testid="freshness">
+        <div v-else-if="state === 'paused'" class="rounded-sm bg-amber-50 px-3 py-1 text-amber-800 shadow-sm" data-testid="freshness">
           <i class="fa-solid fa-pause mr-1"></i>{{ t('paused', { date: formatDate(data.updated_at) }) }}
         </div>
-        <div v-else-if="state === 'stale'" class="rounded bg-amber-50 px-3 py-1 text-amber-800 shadow" data-testid="freshness">
+        <div v-else-if="state === 'stale'" class="rounded-sm bg-amber-50 px-3 py-1 text-amber-800 shadow-sm" data-testid="freshness">
           <i class="fa-solid fa-clock mr-1"></i>{{ t('stale', { age: formatAge(data.age_seconds) }) }}
         </div>
       </template>

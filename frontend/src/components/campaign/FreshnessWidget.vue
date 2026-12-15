@@ -66,6 +66,7 @@ const ringMs = computed(() => Math.max(0, props.nextRefreshAt - Date.now()))
 </template>
 
 <style scoped>
+@reference '../../assets/css/main.css';
 .refresh-ring {
   animation-name: refresh-ring;
   animation-timing-function: linear;

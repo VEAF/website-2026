@@ -50,7 +50,7 @@ function onKeydown(e: KeyboardEvent) {
           class="relative bg-white rounded-lg shadow-lg border border-gray-200 p-6 max-w-md w-full mx-4"
         >
           <div class="flex items-start space-x-4">
-            <div class="flex-shrink-0 w-10 h-10 rounded-full bg-red-100 flex items-center justify-center">
+            <div class="shrink-0 w-10 h-10 rounded-full bg-red-100 flex items-center justify-center">
               <i class="fa-solid fa-triangle-exclamation text-red-600 text-xl"></i>
             </div>
 

@@ -130,7 +130,7 @@ onMounted(load)
               </div>
             </td>
             <td class="p-2">{{ COALITIONS[m.coalition] ?? m.coalition }}</td>
-            <td class="p-2 max-w-md break-words">
+            <td class="p-2 max-w-md wrap-break-word">
               {{ m.text }}
               <div v-if="m.voice" class="text-xs text-gray-500">Voix : {{ m.voice }}</div>
             </td>

@@ -53,7 +53,7 @@ watch([() => props.moduleId, () => props.group], fetchDetail, { immediate: true 
       v-if="detail.module.image_header_uuid"
       class="mb-4 bg-white shadow-lg rounded-lg p-4"
     >
-      <div class="relative overflow-hidden rounded">
+      <div class="relative overflow-hidden rounded-sm">
         <img
           :src="`/api/files/${detail.module.image_header_uuid}`"
           :alt="detail.module.long_name"

@@ -219,7 +219,7 @@ async function handleSubmit() {
       <!-- Registration -->
       <div>
         <label class="flex items-center space-x-2">
-          <input v-model="form.registration" type="checkbox" class="rounded" />
+          <input v-model="form.registration" type="checkbox" class="rounded-sm" />
           <span class="text-sm">Inscriptions ouvertes</span>
         </label>
       </div>
@@ -235,15 +235,15 @@ async function handleSubmit() {
       <!-- Sim / ATO checkboxes -->
       <div class="flex flex-wrap gap-x-6 gap-y-2">
         <label class="flex items-center space-x-2">
-          <input v-model="form.sim_dcs" type="checkbox" class="rounded" />
+          <input v-model="form.sim_dcs" type="checkbox" class="rounded-sm" />
           <span class="text-sm">Simulateur DCS</span>
         </label>
         <label class="flex items-center space-x-2">
-          <input v-model="form.sim_bms" type="checkbox" class="rounded" />
+          <input v-model="form.sim_bms" type="checkbox" class="rounded-sm" />
           <span class="text-sm">Simulateur BMS</span>
         </label>
         <label class="flex items-center space-x-2">
-          <input v-model="form.ato" type="checkbox" class="rounded" />
+          <input v-model="form.ato" type="checkbox" class="rounded-sm" />
           <span class="text-sm">ATO</span>
         </label>
       </div>
@@ -266,11 +266,11 @@ async function handleSubmit() {
         <p class="text-xs text-gray-500 mb-1">Ne rien cocher si ouvert à tout le monde</p>
         <div class="flex flex-wrap gap-x-6 gap-y-2">
           <label class="flex items-center space-x-2">
-            <input type="checkbox" :value="1" v-model="form.restrictions" class="rounded" />
+            <input type="checkbox" :value="1" v-model="form.restrictions" class="rounded-sm" />
             <span class="text-sm">Cadets</span>
           </label>
           <label class="flex items-center space-x-2">
-            <input type="checkbox" :value="2" v-model="form.restrictions" class="rounded" />
+            <input type="checkbox" :value="2" v-model="form.restrictions" class="rounded-sm" />
             <span class="text-sm">Membres</span>
           </label>
         </div>
@@ -302,7 +302,7 @@ async function handleSubmit() {
         <label class="label">Image</label>
         <div v-if="currentImageUuid" class="mb-2">
           <img :src="`/api/files/${currentImageUuid}`" alt="Image de l'événement"
-               class="max-w-full max-h-40 rounded border border-gray-300" />
+               class="max-w-full max-h-40 rounded-sm border border-gray-300" />
           <button type="button" class="mt-1 text-red-600 hover:text-red-800 text-sm" @click="removeImage">
             <i class="fa-solid fa-trash mr-1"></i>Supprimer l'image
           </button>

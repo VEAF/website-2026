@@ -2,11 +2,30 @@
 import { ref, onMounted } from 'vue'
 import apiClient from '@/api/client'
 
-const matrix = ref<any>(null)
+interface MatrixModule {
+  id: number
+  code: string
+  name: string
+  type: number
+}
+
+interface MatrixRow {
+  user_id: number
+  nickname: string
+  modules: Record<string, { level: number | null; active: boolean }>
+}
+
+/** The answer of `GET /mission-maker/matrix`: the modules in columns, one row per pilot. */
+interface MissionMakerMatrix {
+  modules: MatrixModule[]
+  matrix: MatrixRow[]
+}
+
+const matrix = ref<MissionMakerMatrix | null>(null)
 const group = ref('members')
 
 async function fetchMatrix() {
-  const { data } = await apiClient.get('/mission-maker/matrix', { params: { group: group.value } })
+  const { data } = await apiClient.get<MissionMakerMatrix>('/mission-maker/matrix', { params: { group: group.value } })
   matrix.value = data
 }
 

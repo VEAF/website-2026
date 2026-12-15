@@ -228,7 +228,7 @@ watch(search, () => {
       <span
         v-for="selected in selectedOptions"
         :key="selected.id"
-        class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium"
+        class="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm text-xs font-medium"
         :class="selected.colorClass || 'bg-veaf-100 text-veaf-800'"
       >
         {{ selected.label }}
@@ -248,7 +248,7 @@ watch(search, () => {
         ref="inputRef"
         v-model="search"
         type="text"
-        class="flex-1 min-w-[120px] outline-none text-sm bg-transparent"
+        class="flex-1 min-w-[120px] outline-hidden text-sm bg-transparent"
         :placeholder="selectedOptions.length === 0 ? placeholder : ''"
         @focus="openDropdown"
         @keydown="handleKeydown"
@@ -316,7 +316,7 @@ watch(search, () => {
               @mouseenter="highlightedIndex = flatIndex(sectionIndex, groupIndex, optionIndex)"
             >
               <span
-                class="w-2 h-2 rounded-full mr-2 flex-shrink-0"
+                class="w-2 h-2 rounded-full mr-2 shrink-0"
                 :class="{
                   'bg-gray-300': isSelected(option.id),
                   'bg-blue-500': !isSelected(option.id) && option.colorClass === 'module-aircraft',

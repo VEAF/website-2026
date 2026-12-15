@@ -83,7 +83,7 @@ function getItemLink(item: MenuItem): string | null {
 </script>
 
 <template>
-  <div ref="navRef" :class="mobile ? 'flex flex-col space-y-1' : 'flex items-center space-x-1'">
+  <div ref="navRef" :class="mobile ? 'flex flex-col gap-1' : 'flex items-center gap-1'">
     <template v-for="item in items" :key="item.id">
       <!-- Divider -->
       <div v-if="item.type === 5" :class="mobile ? 'border-t border-white/20 my-2' : 'w-px h-6 bg-white/30'" />

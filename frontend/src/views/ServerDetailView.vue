@@ -142,7 +142,7 @@ function visNm(m: number): string {
       <template v-if="pageData" #after>
         <span
           :class="statusBadgeClass(pageData.server.status)"
-          class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ml-2"
+          class="inline-flex items-center px-2 py-0.5 rounded-sm text-xs font-medium ml-2"
         >
           <i :class="statusIcon(pageData.server.status)" class="mr-1"></i>
           {{ pageData.server.status }}
@@ -419,7 +419,7 @@ function visNm(m: number): string {
                   <span
                     v-if="player.side"
                     :class="sideBadgeClass(player.side)"
-                    class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium"
+                    class="inline-flex items-center px-2 py-0.5 rounded-sm text-xs font-medium"
                   >
                     {{ player.side }}
                   </span>

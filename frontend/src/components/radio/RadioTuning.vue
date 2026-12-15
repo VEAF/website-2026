@@ -228,11 +228,11 @@ function pickChannel(i: number, event: Event) {
       </label>
     </div>
 
-    <div v-if="error" class="text-sm text-red-700 bg-red-50 p-2 rounded" data-test="live-error">{{ error }}</div>
-    <div v-if="isLive && !srsConnected" class="text-sm text-amber-800 bg-amber-50 p-2 rounded" data-test="srs-down">
+    <div v-if="error" class="text-sm text-red-700 bg-red-50 p-2 rounded-sm" data-test="live-error">{{ error }}</div>
+    <div v-if="isLive && !srsConnected" class="text-sm text-amber-800 bg-amber-50 p-2 rounded-sm" data-test="srs-down">
       La passerelle n'est pas connectée au serveur SRS pour le moment.
     </div>
-    <div v-if="isLive && !live.multiTx()" class="text-sm text-amber-800 bg-amber-50 p-2 rounded" data-test="old-gateway">
+    <div v-if="isLive && !live.multiTx()" class="text-sm text-amber-800 bg-amber-50 p-2 rounded-sm" data-test="old-gateway">
       {{ OLD_GATEWAY }} : une radio par émission, sans garde.
     </div>
 
@@ -272,7 +272,7 @@ function pickChannel(i: number, event: Event) {
         <div
           v-for="(r, i) in radios"
           :key="i"
-          class="min-w-0 space-y-1.5 rounded border p-2"
+          class="min-w-0 space-y-1.5 rounded-sm border p-2"
           :class="
             r.speaking
               ? r.speakingGuard
@@ -295,7 +295,7 @@ function pickChannel(i: number, event: Event) {
             <span v-if="mayTransmit" class="inline-flex shrink-0 items-center gap-0.5" :data-test="`radio-ptt-${i}`">
               <button
                 type="button"
-                class="rounded border px-1 font-mono text-[11px] leading-4"
+                class="rounded-sm border px-1 font-mono text-[11px] leading-4"
                 :class="pttCaptureRadio === i ? 'border-veaf-400 bg-veaf-100' : radioKey(i) ? 'border-gray-300 bg-gray-50' : 'border-dashed border-gray-300 text-gray-400'"
                 :title="
                   pttCaptureRadio === i
@@ -367,7 +367,7 @@ function pickChannel(i: number, event: Event) {
             <button
               type="button"
               class="btn-secondary select-none px-2 py-1 text-sm"
-              :class="transmitting(i) && !txOnGuard ? '!bg-red-600 !text-white' : ''"
+              :class="transmitting(i) && !txOnGuard ? 'bg-red-600! text-white!' : ''"
               :disabled="!canTalk(i)"
               :title="talkTitle(i)"
               :data-test="`talk-${i}`"
@@ -381,8 +381,8 @@ function pickChannel(i: number, event: Event) {
             <button
               v-if="r.guard && live.guardFrequency(r) !== null"
               type="button"
-              class="btn-secondary select-none px-2 py-1 text-sm !text-red-700"
-              :class="transmitting(i) && txOnGuard ? '!bg-red-600 !text-white' : ''"
+              class="btn-secondary select-none px-2 py-1 text-sm text-red-700!"
+              :class="transmitting(i) && txOnGuard ? 'bg-red-600! text-white!' : ''"
               :disabled="!canTalk(i, true)"
               :title="guardTitle(i)"
               :data-test="`talk-guard-${i}`"
@@ -397,7 +397,7 @@ function pickChannel(i: number, event: Event) {
               v-if="ttsReady"
               type="button"
               class="btn-secondary px-2 py-1 text-sm"
-              :class="{ '!bg-veaf-100': ttsOpen === i }"
+              :class="{ 'bg-veaf-100!': ttsOpen === i }"
               :title="`Envoyer un message en synthèse vocale sur la fréquence de la radio ${i + 1}`"
               :aria-expanded="ttsOpen === i"
               :data-test="`tts-${i}`"
@@ -520,11 +520,11 @@ function pickChannel(i: number, event: Event) {
         </button>
         <span v-if="mayTransmit" class="flex items-center gap-1 text-sm" data-test="ptt">
           <span class="text-gray-700">Touche pour parler :</span>
-          <kbd class="rounded border border-gray-300 bg-gray-50 px-1.5 font-mono text-xs" data-test="ptt-key">{{ ptt }}</kbd>
+          <kbd class="rounded-sm border border-gray-300 bg-gray-50 px-1.5 font-mono text-xs" data-test="ptt-key">{{ ptt }}</kbd>
           <button
             type="button"
             class="btn-secondary py-0.5 text-xs"
-            :class="pttCapture ? '!bg-veaf-100' : ''"
+            :class="pttCapture ? 'bg-veaf-100!' : ''"
             data-test="ptt-change"
             @click="chooseGlobalKey"
           >

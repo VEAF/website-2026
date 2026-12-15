@@ -73,17 +73,17 @@ async function handleLogout() {
     <div class="page-container">
       <div class="flex items-center justify-between h-16">
         <!-- Logo -->
-        <RouterLink to="/" class="flex items-center space-x-2 text-white hover:text-white/80">
+        <RouterLink to="/" class="flex items-center gap-2 text-white hover:text-white/80">
           <span class="text-xl font-bold" :title="`Frontend: ${frontendVersion}\nBackend: ${backendVersion || '...'}`">VEAF</span>
         </RouterLink>
 
         <!-- Desktop Navigation -->
-        <nav class="hidden md:flex items-center space-x-1">
+        <nav class="hidden md:flex items-center gap-1">
           <NavMenu :items="menu.items" />
         </nav>
 
         <!-- User actions -->
-        <div class="flex items-center space-x-4">
+        <div class="flex items-center gap-4">
           <!-- Authenticated: dropdown menu -->
           <div v-if="auth.isAuthenticated" ref="userDropdownRef" class="relative hidden md:block">
             <button

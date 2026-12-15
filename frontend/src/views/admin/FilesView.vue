@@ -264,7 +264,7 @@ onMounted(loadFiles)
               <div v-if="file.type === 1" class="relative">
                 <img
                   :src="fileUrl(file.uuid)"
-                  class="w-10 h-10 object-cover rounded cursor-pointer"
+                  class="w-10 h-10 object-cover rounded-sm cursor-pointer"
                   loading="lazy"
                   @mouseenter="onImageMouseEnter($event, file)"
                   @mousemove="onImageMouseMove"
@@ -362,7 +362,7 @@ onMounted(loadFiles)
       >
         <img
           :src="fileUrl(hoveredFile.uuid)"
-          class="max-w-xs max-h-64 object-contain rounded"
+          class="max-w-xs max-h-64 object-contain rounded-sm"
         />
       </div>
     </Teleport>

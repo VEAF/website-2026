@@ -8,7 +8,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.jwt import create_access_token
 from app.models.calendar import CalendarEvent
-from app.models.user import User
 from tests.factories import AdminFactory, EventFactory, UserFactory
 
 

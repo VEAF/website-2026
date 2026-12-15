@@ -9,7 +9,7 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 ## Tech Stack
 
 - **Backend**: FastAPI (Python 3.12), SQLAlchemy 2.0 async, PostgreSQL 16 (asyncpg), Alembic migrations
-- **Frontend**: Vue 3 (Composition API) + TypeScript + Vite 6 + Tailwind CSS 3 + Pinia stores
+- **Frontend**: Vue 3 (Composition API) + TypeScript + Vite 6 + Tailwind CSS 4 + Pinia stores
 - **Infra**: Docker Compose, Nginx reverse proxy, single uvicorn worker (for in-memory cache consistency)
 
 ## Project Tree
@@ -92,12 +92,12 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 │   ├── nginx.conf                    # Production Nginx config
 │   ├── package.json / package-lock.json
 │   ├── vite.config.ts                # Vite config (@ alias, proxy)
-│   ├── tailwind.config.js            # Tailwind + veaf-* palette
+│   ├── eslint.config.js              # ESLint flat config (Vue essential + TypeScript)
 │   ├── tsconfig.json
 │   ├── index.html                    # SPA entry HTML
 │   ├── public/                       # Static assets (images, favicon)
 │   └── src/
-│       ├── main.ts                   # Vue app bootstrap (Pinia, Router, FA icons)
+│       ├── main.ts                   # Vue app bootstrap (Pinia, Router, Toast)
 │       ├── App.vue                   # Root component (ConfirmModal mounted here)
 │       ├── config.ts                 # Runtime config
 │       ├── api/                      # Axios API clients
@@ -179,7 +179,7 @@ pytest                               # All tests
 pytest tests/unit/                   # Unit tests only
 pytest tests/integration/            # Integration tests only
 pytest -k test_name                  # Single test by name
-ruff check app/                      # Lint
+ruff check .                         # Lint (the CI runs it)
 ruff format app/                     # Format
 python -m app.console database create    # Create tables
 python -m app.console database fixtures  # Seed data
@@ -192,7 +192,7 @@ npm install
 npm run dev                          # Dev server on :5173 (proxies /api to :8000)
 npm run build                        # TypeScript check + Vite production build
 npm test                             # Vitest
-npm run lint                         # ESLint
+npm run lint                         # ESLint (the CI runs it, with vue-tsc -b and vitest run)
 ```
 
 ## Architecture
@@ -247,20 +247,26 @@ npm run lint                         # ESLint
 
 **Confirmation modals**: Use the `useConfirm()` composable which returns `confirm(msg): Promise<boolean>`. The `ConfirmModal` component is mounted once in `App.vue`. Never use native `window.confirm()`.
 
-**Icons (FontAwesome 6 Free)**: Installed via `@fortawesome/fontawesome-free` (CSS approach). Imported globally in `main.ts` as `import '@fortawesome/fontawesome-free/css/all.min.css'`. Use `<i>` tags with FA6 long-form classes:
+**Icons (FontAwesome 6 Free)**: Installed via `@fortawesome/fontawesome-free` (CSS approach). Imported globally at the top of `src/assets/css/main.css`, in the `vendor` layer below Tailwind's utilities (`@import '@fortawesome/fontawesome-free/css/all.min.css' layer(vendor);`), so `text-xl` and the like win over FontAwesome's own sizes.
+Use `<i>` tags with FA6 long-form classes:
 - Solid: `<i class="fa-solid fa-icon-name mr-1"></i>` before button text
 - Brands: `<i class="fa-brands fa-discord"></i>` (or shorthand `fab`)
 - Spacing: `mr-1` before text, `ml-1` after text. Sizing: use Tailwind classes (`text-xs`, `text-xl`) not FA sizing classes.
 - DB menu icons are stored as CSS class strings (e.g. `"fa fa-newspaper"`, `"fab fa-discord"`). FA6 `all.min.css` includes V4/V5 shims so these work without migration.
 - Do NOT use `@heroicons/vue` or inline SVG icons — use FontAwesome consistently.
 
-**Tailwind**: Custom `veaf-*` color palette (blue gradient, primary: #5c7cfa). Config in `tailwind.config.js`.
+**Tailwind 4**: no `tailwind.config.js`; the config lives in `src/assets/css/main.css` (`@theme`, `@plugin`), with the custom `veaf-*`, `success-*`, `warning-*`, `danger-*` palettes and the `.btn-*`, `.input`, `.card`… components as `@utility`.
+Tailwind 3's palette, font stacks and line heights are pinned there so the site looks as it did before the move: use the usual class names (`bg-gray-100`, `text-red-600`).
+A `<style>` block using `@apply` starts with `@reference '<relative path>/assets/css/main.css';`.
+Prefer `gap-*` to `space-x-*`/`space-y-*` in flex containers: Tailwind 4 puts the margin after each child, so a hidden last child leaves a gap.
 
 Original theme used: https://bootswatch.com/cerulean/
 
 **Vite**: `@` alias maps to `src/`. Dev proxy: `/api` → backend (via nginx at `http://veaf.localhost`).
 
 ### Infrastructure
+
+**CI** (GitHub Actions): `tests.yml` runs `ruff check` and `pytest` (backend), `npm run lint`, `vue-tsc -b` and `vitest run` (frontend) on every pull request to `main`; `docker-publish.yml` builds the images.
 
 **Docker Compose** runs 4 services: backend, frontend, nginx (reverse proxy at `http://veaf.localhost`), postgres. Nginx routes `/api/*` to backend, `/` to frontend.
 

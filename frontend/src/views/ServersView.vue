@@ -169,7 +169,7 @@ function formatAvgPlaytime(seconds: number): string {
               <td class="py-2 px-3">
                 <span
                   :class="statusBadgeClass(server.status)"
-                  class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium"
+                  class="inline-flex items-center px-2 py-0.5 rounded-sm text-xs font-medium"
                 >
                   <i :class="statusIcon(server.status)" class="mr-1"></i>
                   {{ server.status }}

@@ -300,7 +300,7 @@ onMounted(async () => {
                   v-model="editForm.roles"
                   type="checkbox"
                   :value="role.value"
-                  class="rounded"
+                  class="rounded-sm"
                 />
                 <span class="text-sm">{{ role.label }}</span>
               </label>
@@ -321,15 +321,15 @@ onMounted(async () => {
 
         <div class="flex items-center space-x-6">
           <label class="flex items-center space-x-2">
-            <input v-model="editForm.sim_dcs" type="checkbox" class="rounded" />
+            <input v-model="editForm.sim_dcs" type="checkbox" class="rounded-sm" />
             <span class="text-sm">DCS</span>
           </label>
           <label class="flex items-center space-x-2">
-            <input v-model="editForm.sim_bms" type="checkbox" class="rounded" />
+            <input v-model="editForm.sim_bms" type="checkbox" class="rounded-sm" />
             <span class="text-sm">BMS</span>
           </label>
           <label class="flex items-center space-x-2">
-            <input v-model="editForm.need_presentation" type="checkbox" class="rounded" />
+            <input v-model="editForm.need_presentation" type="checkbox" class="rounded-sm" />
             <span class="text-sm">Besoin de présentation</span>
           </label>
         </div>

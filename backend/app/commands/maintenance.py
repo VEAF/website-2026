@@ -34,7 +34,7 @@ def import_yaml(
     asyncio.run(_import_from_yaml(filepath))
     rprint("[bold green]Import complete.[/bold green]")
 
-    rprint(f"\n[bold yellow]Warning: remember to delete the import file to avoid data leaks:[/bold yellow]")
+    rprint("\n[bold yellow]Warning: remember to delete the import file to avoid data leaks:[/bold yellow]")
     rprint(f"[bold cyan]   rm {filepath}[/bold cyan]\n")
 
 

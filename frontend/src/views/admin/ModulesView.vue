@@ -419,7 +419,7 @@ onMounted(loadAll)
 
           <div class="flex items-center space-x-4">
             <label class="flex items-center space-x-2">
-              <input v-model="moduleForm.landing_page" type="checkbox" class="rounded" />
+              <input v-model="moduleForm.landing_page" type="checkbox" class="rounded-sm" />
               <span class="text-sm">Landing page</span>
             </label>
             <div v-if="moduleForm.landing_page">
@@ -445,7 +445,7 @@ onMounted(loadAll)
                   v-model="moduleForm.role_ids"
                   type="checkbox"
                   :value="role.id"
-                  class="rounded"
+                  class="rounded-sm"
                 />
                 <span class="text-sm">{{ role.name }}</span>
               </label>
@@ -465,7 +465,7 @@ onMounted(loadAll)
                   v-model="moduleForm.system_ids"
                   type="checkbox"
                   :value="sys.id"
-                  class="rounded"
+                  class="rounded-sm"
                 />
                 <span class="text-sm">{{ sys.name }}</span>
               </label>
@@ -484,7 +484,7 @@ onMounted(loadAll)
                   <img
                     :src="`/api/files/${currentImageUuid}`"
                     alt="Image du module"
-                    class="max-w-full max-h-40 rounded border border-gray-300"
+                    class="max-w-full max-h-40 rounded-sm border border-gray-300"
                   />
                   <button
                     type="button"
@@ -512,7 +512,7 @@ onMounted(loadAll)
                   <img
                     :src="`/api/files/${currentImageHeaderUuid}`"
                     alt="Image header du module"
-                    class="max-w-full max-h-40 rounded border border-gray-300"
+                    class="max-w-full max-h-40 rounded-sm border border-gray-300"
                   />
                   <button
                     type="button"
@@ -577,7 +577,7 @@ onMounted(loadAll)
                   v-if="m.image_uuid"
                   :src="`/api/files/${m.image_uuid}`"
                   :alt="m.code"
-                  class="w-10 h-10 object-cover rounded"
+                  class="w-10 h-10 object-cover rounded-sm"
                 />
                 <span v-else class="text-gray-400 text-xs">-</span>
               </td>

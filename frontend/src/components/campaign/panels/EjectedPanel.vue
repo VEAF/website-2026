@@ -24,7 +24,7 @@ const { t } = useCampaignMessages()
             <i class="fa-solid fa-parachute-box text-amber-500"></i>
             <span class="font-medium">{{ p.name }}</span>
             <span
-              class="ml-auto rounded px-2 py-0.5 text-xs font-semibold"
+              class="ml-auto rounded-sm px-2 py-0.5 text-xs font-semibold"
               :class="p.lostCredits > 0 ? 'bg-red-100 text-red-700' : 'bg-gray-100 text-gray-600'"
               >{{ p.lostCredits > 0 ? t('ejectedLost', { n: p.lostCredits }) : t('ejectedNothingLost') }}</span
             >

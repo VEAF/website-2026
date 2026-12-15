@@ -257,7 +257,7 @@ function onKeydown(e: KeyboardEvent) {
                     ref="inputRef"
                     v-model="moduleSearch"
                     type="text"
-                    class="flex-1 outline-none text-sm bg-transparent"
+                    class="flex-1 outline-hidden text-sm bg-transparent"
                     placeholder="Rechercher un module..."
                     @focus="openDropdown"
                     @keydown="handleModuleKeydown"
@@ -296,7 +296,7 @@ function onKeydown(e: KeyboardEvent) {
                         @mouseenter="highlightedIndex = flatIndex(groupIndex, moduleIndex)"
                       >
                         <span
-                          class="w-2 h-2 rounded-full mr-2 flex-shrink-0"
+                          class="w-2 h-2 rounded-full mr-2 shrink-0"
                           :class="{
                             'bg-blue-500': m.type === MODULE_TYPE_AIRCRAFT,
                             'bg-emerald-500': m.type === MODULE_TYPE_HELICOPTER,

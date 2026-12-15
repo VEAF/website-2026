@@ -391,7 +391,7 @@ onMounted(async () => {
           >
             <span class="flex-1 min-w-0 truncate mr-3">{{ mod.module_long_name }}</span>
 
-            <div class="flex items-center gap-3 flex-shrink-0">
+            <div class="flex items-center gap-3 shrink-0">
               <!-- Activity icon -->
               <i
                 v-if="mod.active"

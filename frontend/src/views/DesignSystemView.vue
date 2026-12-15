@@ -26,7 +26,7 @@ async function showConfirm() {
 </script>
 
 <template>
-  <div class="bg-white rounded-lg shadow-sm p-8">
+  <div class="bg-white rounded-lg shadow-xs p-8">
     <!-- Header -->
     <div class="mb-8">
       <h1 class="text-3xl font-bold mb-2">Systeme de design VEAF</h1>
@@ -260,11 +260,11 @@ async function showConfirm() {
               <label class="label">Cases a cocher</label>
               <div class="space-y-2">
                 <label class="flex items-center space-x-2">
-                  <input type="checkbox" class="rounded" checked />
+                  <input type="checkbox" class="rounded-sm" checked />
                   <span class="text-sm">Option A (cochee)</span>
                 </label>
                 <label class="flex items-center space-x-2">
-                  <input type="checkbox" class="rounded" />
+                  <input type="checkbox" class="rounded-sm" />
                   <span class="text-sm">Option B</span>
                 </label>
               </div>
@@ -305,11 +305,11 @@ async function showConfirm() {
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div class="card">
           <h3 class="text-lg font-semibold mb-2">Carte standard</h3>
-          <p class="text-sm text-gray-600">Classe <code class="text-xs bg-gray-100 px-1 py-0.5 rounded">.card</code> — fond blanc, bordure, ombre legere, padding p-6.</p>
+          <p class="text-sm text-gray-600">Classe <code class="text-xs bg-gray-100 px-1 py-0.5 rounded-sm">.card</code> — fond blanc, bordure, ombre legere, padding p-6.</p>
         </div>
         <div class="bg-white rounded-lg shadow-lg p-6">
           <h3 class="text-lg font-semibold mb-2">Carte avec ombre forte</h3>
-          <p class="text-sm text-gray-600">Variante avec <code class="text-xs bg-gray-100 px-1 py-0.5 rounded">shadow-lg</code> pour les elements mis en avant, similaire au container-main de l'ancien site.</p>
+          <p class="text-sm text-gray-600">Variante avec <code class="text-xs bg-gray-100 px-1 py-0.5 rounded-sm">shadow-lg</code> pour les elements mis en avant, similaire au container-main de l'ancien site.</p>
         </div>
       </div>
     </section>
@@ -334,9 +334,9 @@ async function showConfirm() {
         <div>
           <p class="text-sm font-medium text-gray-600 mb-3">Badges de type module</p>
           <div class="flex flex-wrap gap-2">
-            <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium module-aircraft">Avion</span>
-            <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium module-helicopter">Helicoptere</span>
-            <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium module-special">Special</span>
+            <span class="inline-flex items-center px-2 py-0.5 rounded-sm text-xs font-medium module-aircraft">Avion</span>
+            <span class="inline-flex items-center px-2 py-0.5 rounded-sm text-xs font-medium module-helicopter">Helicoptere</span>
+            <span class="inline-flex items-center px-2 py-0.5 rounded-sm text-xs font-medium module-special">Special</span>
           </div>
         </div>
 
@@ -505,12 +505,12 @@ async function showConfirm() {
           <p class="text-sm font-medium text-gray-600 mb-3">Exemple a 2 niveaux</p>
           <nav class="flex overflow-x-auto scrollbar-hide">
             <ol class="flex items-center flex-nowrap">
-              <li class="flex-shrink-0">
+              <li class="shrink-0">
                 <span class="breadcrumb-segment breadcrumb-segment-first breadcrumb-segment-primary" style="z-index: 2">
                   <i class="fa-solid fa-house mr-1.5 text-xs"></i><span>Accueil</span>
                 </span>
               </li>
-              <li class="flex-shrink-0">
+              <li class="shrink-0">
                 <span class="breadcrumb-segment breadcrumb-segment-active breadcrumb-segment-info" style="z-index: 1">
                   <i class="fa-solid fa-users mr-1.5 text-xs"></i><span>Roster</span>
                 </span>
@@ -523,17 +523,17 @@ async function showConfirm() {
           <p class="text-sm font-medium text-gray-600 mb-3">Exemple a 3 niveaux</p>
           <nav class="flex overflow-x-auto scrollbar-hide">
             <ol class="flex items-center flex-nowrap">
-              <li class="flex-shrink-0">
+              <li class="shrink-0">
                 <span class="breadcrumb-segment breadcrumb-segment-first breadcrumb-segment-primary" style="z-index: 3">
                   <i class="fa-solid fa-house mr-1.5 text-xs"></i><span>Accueil</span>
                 </span>
               </li>
-              <li class="flex-shrink-0">
+              <li class="shrink-0">
                 <span class="breadcrumb-segment breadcrumb-segment-primary" style="z-index: 2">
                   <i class="fa-solid fa-server mr-1.5 text-xs"></i><span>Serveurs</span>
                 </span>
               </li>
-              <li class="flex-shrink-0">
+              <li class="shrink-0">
                 <span class="breadcrumb-segment breadcrumb-segment-active breadcrumb-segment-info" style="z-index: 1">
                   <span>VEAF-DCS-Caucasus</span>
                 </span>
@@ -546,22 +546,22 @@ async function showConfirm() {
           <p class="text-sm font-medium text-gray-600 mb-3">Exemple admin a 4 niveaux</p>
           <nav class="flex overflow-x-auto scrollbar-hide">
             <ol class="flex items-center flex-nowrap">
-              <li class="flex-shrink-0">
+              <li class="shrink-0">
                 <span class="breadcrumb-segment breadcrumb-segment-first breadcrumb-segment-primary" style="z-index: 4">
                   <i class="fa-solid fa-house mr-1.5 text-xs"></i><span>Accueil</span>
                 </span>
               </li>
-              <li class="flex-shrink-0">
+              <li class="shrink-0">
                 <span class="breadcrumb-segment breadcrumb-segment-primary" style="z-index: 3">
                   <i class="fa-solid fa-screwdriver-wrench mr-1.5 text-xs"></i><span>Administration</span>
                 </span>
               </li>
-              <li class="flex-shrink-0">
+              <li class="shrink-0">
                 <span class="breadcrumb-segment breadcrumb-segment-primary" style="z-index: 2">
                   <span>Pages</span>
                 </span>
               </li>
-              <li class="flex-shrink-0">
+              <li class="shrink-0">
                 <span class="breadcrumb-segment breadcrumb-segment-active breadcrumb-segment-info" style="z-index: 1">
                   <span>Reglement interieur</span>
                 </span>

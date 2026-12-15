@@ -23,7 +23,7 @@ const rosterLink = computed(() => {
 
 <template>
   <RouterLink :to="rosterLink" class="block group">
-    <div class="relative overflow-hidden rounded">
+    <div class="relative overflow-hidden rounded-sm">
       <img
         v-if="imageSrc"
         :src="imageSrc"

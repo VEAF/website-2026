@@ -68,8 +68,8 @@ const visible = computed(
             <tr v-for="a in aircraft" :key="a.aircraft" class="border-b last:border-b-0">
               <td class="py-1.5 pr-3 whitespace-nowrap">{{ aircraftLabel(a.aircraft) }}</td>
               <td class="py-1.5 w-full">
-                <div class="h-2 bg-gray-100 rounded">
-                  <div class="h-2 bg-veaf-500 rounded" :style="{ width: `${maxAircraft ? (a.playtime / maxAircraft) * 100 : 0}%` }"></div>
+                <div class="h-2 bg-gray-100 rounded-sm">
+                  <div class="h-2 bg-veaf-500 rounded-sm" :style="{ width: `${maxAircraft ? (a.playtime / maxAircraft) * 100 : 0}%` }"></div>
                 </div>
               </td>
               <td class="py-1.5 pl-3 text-right text-gray-600 whitespace-nowrap" :title="`${a.sessions} sessions`">
@@ -86,7 +86,7 @@ const visible = computed(
         <div class="flex items-baseline gap-2">
           <span class="text-3xl font-bold text-veaf-600">{{ standing.place }}<sup class="text-base">e</sup></span>
           <span class="text-gray-600">sur {{ standing.size }} pilotes</span>
-          <span v-if="standingBand" class="ml-2 inline-flex px-2 py-0.5 rounded text-xs font-medium bg-green-100 text-green-800">
+          <span v-if="standingBand" class="ml-2 inline-flex px-2 py-0.5 rounded-sm text-xs font-medium bg-green-100 text-green-800">
             {{ standingBand }}
           </span>
         </div>
@@ -157,7 +157,7 @@ const visible = computed(
           v-for="b in carrier.achievements"
           :key="b.id"
           :class="b.earned ? 'bg-veaf-100 text-veaf-800' : 'bg-gray-100 text-gray-400'"
-          class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium"
+          class="inline-flex items-center px-2 py-0.5 rounded-sm text-xs font-medium"
           :title="b.earned ? 'Obtenu' : `${b.have} / ${b.need}`"
         >
           <i :class="b.earned ? 'fa-solid fa-medal' : 'fa-regular fa-circle'" class="mr-1"></i>

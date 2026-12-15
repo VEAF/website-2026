@@ -24,7 +24,7 @@ async def _create_url(db: AsyncSession, **overrides):
 @pytest.mark.asyncio
 async def test_get_url_by_slug_success(client: AsyncClient, db_session: AsyncSession):
     # GIVEN
-    url = await _create_url(db_session, slug="discord", target="https://discord.com/invite/abc")
+    await _create_url(db_session, slug="discord", target="https://discord.com/invite/abc")
 
     # WHEN
     response = await client.get("/api/urls/discord")

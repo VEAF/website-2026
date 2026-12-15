@@ -60,7 +60,7 @@ async function send() {
 </script>
 
 <template>
-  <form class="space-y-1.5 rounded bg-gray-50 p-2" data-test="radio-tts" @submit.prevent="send">
+  <form class="space-y-1.5 rounded-sm bg-gray-50 p-2" data-test="radio-tts" @submit.prevent="send">
     <p class="text-xs text-gray-600">
       Synthèse vocale sur
       <strong>{{ validFreq ? `${(freq as number).toFixed(3)} ${modulation}` : '(fréquence invalide)' }}</strong>

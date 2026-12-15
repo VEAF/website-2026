@@ -31,7 +31,7 @@ async def db_session(engine) -> AsyncGenerator[AsyncSession, None]:
     """
     async with engine.connect() as conn:
         trans = await conn.begin()
-        nested = await conn.begin_nested()
+        await conn.begin_nested()
 
         session = AsyncSession(bind=conn, expire_on_commit=False)
 

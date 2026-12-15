@@ -49,7 +49,7 @@ function timeLeft(ends: number): string | null {
           </span>
           <span
             v-if="m.reward"
-            class="shrink-0 rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800"
+            class="shrink-0 rounded-sm bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800"
             >{{ t('reward', { n: m.reward }) }}</span
           >
         </button>

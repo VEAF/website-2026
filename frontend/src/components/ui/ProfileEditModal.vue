@@ -79,11 +79,11 @@ function onKeydown(e: KeyboardEvent) {
 
             <div class="flex space-x-6">
               <label class="flex items-center space-x-2">
-                <input v-model="form.sim_dcs" type="checkbox" class="rounded" />
+                <input v-model="form.sim_dcs" type="checkbox" class="rounded-sm" />
                 <span class="text-sm">DCS World</span>
               </label>
               <label class="flex items-center space-x-2">
-                <input v-model="form.sim_bms" type="checkbox" class="rounded" />
+                <input v-model="form.sim_bms" type="checkbox" class="rounded-sm" />
                 <span class="text-sm">Falcon BMS</span>
               </label>
             </div>

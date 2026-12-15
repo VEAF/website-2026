@@ -237,7 +237,7 @@ async function onPaste(e: ClipboardEvent) {
           v-for="(btn, idx) in toolbarActions"
           :key="idx"
           type="button"
-          class="p-1.5 rounded hover:bg-gray-200 text-gray-600 hover:text-gray-900 transition-colors"
+          class="p-1.5 rounded-sm hover:bg-gray-200 text-gray-600 hover:text-gray-900 transition-colors"
           :title="btn.title"
           @click="btn.action"
         >
@@ -260,7 +260,7 @@ async function onPaste(e: ClipboardEvent) {
         :value="modelValue"
         :rows="rows"
         :placeholder="placeholder"
-        class="w-full px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-veaf-500 resize-y"
+        class="w-full px-3 py-2 text-sm font-mono focus:outline-hidden focus:ring-2 focus:ring-veaf-500 resize-y"
         @input="emit('update:modelValue', ($event.target as HTMLTextAreaElement).value)"
         @paste="onPaste"
       ></textarea>
@@ -268,7 +268,7 @@ async function onPaste(e: ClipboardEvent) {
       <!-- Drag overlay -->
       <div
         v-if="dragging"
-        class="absolute inset-0 bg-veaf-50/80 border-2 border-dashed border-veaf-400 rounded flex items-center justify-center pointer-events-none"
+        class="absolute inset-0 bg-veaf-50/80 border-2 border-dashed border-veaf-400 rounded-sm flex items-center justify-center pointer-events-none"
       >
         <div class="text-veaf-600 font-medium">
           <i class="fa-solid fa-cloud-arrow-up text-2xl mb-1 block text-center"></i>
