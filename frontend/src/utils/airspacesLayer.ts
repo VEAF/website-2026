@@ -1,5 +1,6 @@
-// Draws a theatre's airspaces (`airspaces.ts`) into a Leaflet layer group. They are drawn once, when the layer is
-// switched on: an airspace does not move, and the realtime feed redraws the other layers every second.
+// Draws a theatre's airspaces (`airspaces.ts`) into a Leaflet layer group. They are drawn when the layer is switched
+// on, and again when the controller's own side cut changes (a capture): an airspace does not move, and the realtime
+// feed redraws the other layers every second.
 import L from 'leaflet'
 import type { LatLon } from '@/types/campaign'
 import { airspaceStyle, polygonArea, type AirspaceFile } from './airspaces'

@@ -194,7 +194,7 @@ let fitted = false
 
 // The airfield diagrams (VMCT FEAT-SITAC-AIRFIELD-DIAGRAMS): the theatre's file, loaded once, drawn into a layer of its
 // own, off unless the user switched it on. Not one of LAYERS: those are rebuilt at each data refresh, and an airfield
-// does not move; this one is drawn when it is switched on, zoomed or moved.
+// does not move; this one is drawn when it is switched on, zoomed or moved, and when the fields its side holds change.
 const airfieldsGroup = L.layerGroup()
 let airfieldFile: AirfieldFile | null = null
 let airfieldsInControl = false
@@ -202,7 +202,8 @@ let airfieldsInControl = false
 let zoneAirfields = new Map<number, string>()
 
 // The real airspaces (VMCT FEAT-SITAC-AIRSPACES): like the airfields, the theatre's file, loaded once, in a layer of
-// its own, off unless switched on, drawn once when switched on. Its attribution shows while it is on.
+// its own, off unless switched on, drawn when switched on and when the fields its side holds change. Its attribution
+// shows while it is on.
 const airspacesGroup = L.layerGroup()
 let airspaceFile: AirspaceFile | null = null
 let airspacesInControl = false
@@ -218,10 +219,15 @@ function shownAirfieldFile(): AirfieldFile | null {
   return ownSideAirfields(airfieldFile, heldAirfields)
 }
 
-/** The airspace file the layer draws: the held fields' airspaces and the hazards below the game master's view. */
+/** The airspace file the layer draws: the held fields' airspaces and the hazards below the game master's view. Cut
+ * once per set of held fields: a click in a zone reads it again. */
+let ownSideAirspaceCut: { key: string; file: AirspaceFile } | null = null
 function shownAirspaceFile(): AirspaceFile | null {
   if (!airspaceFile || !props.ownSideOnly) return airspaceFile
-  return ownSideAirspaces(airspaceFile, airfieldFile?.airfields ?? [], heldAirfields)
+  const key = `${ownSideKey}|${airfieldFile ? airfieldFile.airfields.length : 0}`
+  if (ownSideAirspaceCut?.key !== key)
+    ownSideAirspaceCut = { key, file: ownSideAirspaces(airspaceFile, airfieldFile?.airfields ?? [], heldAirfields) }
+  return ownSideAirspaceCut.file
 }
 
 // The NATO names of the air defence types (VMCT FEAT-SITAC-NATO-NAMES), loaded once: a unit, a loss, a weapon's
