@@ -814,6 +814,15 @@ describe('zoneIntelLines (FEAT-CAMPAIGN-SITAC-ENEMY-VISIBILITY)', () => {
     expect(lines).toEqual(['intelInformed:{"min":11}', 'compositionLine:{"type":"T-72B","n":3}'])
   })
 
+  it('names an air defence type of the composition by its NATO name, its DCS type in brackets', () => {
+    const names = { units: { 'SA-11 Buk LN 9A310M1': { name: 'SA-11 Gadfly', nato: true } } }
+    const lines = zoneIntelLines({ ...zone, composition: [{ type: 'SA-11 Buk LN 9A310M1', count: 2 }, { type: 'T-72B', count: 1 }] }, t, names)
+    expect(lines).toEqual([
+      'compositionLine:{"type":"SA-11 Gadfly (SA-11 Buk LN 9A310M1)","n":2}',
+      'compositionLine:{"type":"T-72B","n":1}',
+    ])
+  })
+
   it('says detected', () => {
     expect(zoneIntelLines({ ...zone, intel: { level: 'detected', seconds: 10 } }, t)).toEqual(['intelDetected:{"min":1}'])
   })

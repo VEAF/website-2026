@@ -790,7 +790,7 @@ function drawLayers() {
     if (typeof zone.elevation === 'number') rows.push(escapeHtml(t('heightLine.elevation', { h: formatHeight(zone.elevation) })))
     if (zone.garrison?.total != null)
       rows.push(escapeHtml(t('garrison', { alive: zone.garrison.alive ?? 0, total: zone.garrison.total })))
-    rows.push(...zoneIntelLines(zone, t).map(escapeHtml))
+    rows.push(...zoneIntelLines(zone, t, unitNames).map(escapeHtml))
     if (zone.structures?.total != null)
       rows.push(
         escapeHtml(t('buildings', { standing: zone.structures.standing ?? 0, total: zone.structures.total })),

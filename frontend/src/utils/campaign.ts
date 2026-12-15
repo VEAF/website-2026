@@ -2,6 +2,7 @@
 // the public view lacks most keys, so every list is read through a tolerant accessor.
 
 import type { RouteLocationRaw } from 'vue-router'
+import { typeText, type UnitNameFile } from './unitNames'
 import type {
   CampaignData,
   CampaignListItem,
@@ -918,9 +919,10 @@ type Translate = (key: string, params?: Record<string, string | number>, fallbac
 /**
  * The lines a zone's popup shows of what the players' side knows (FEAT-CAMPAIGN-SITAC-ENEMY-VISIBILITY): the level on an
  * enemy zone, « Renseigné » (its garrison known) or « Détecté » (its units on the map), with the minutes left; then the
- * composition of a zone it knows, a line per type. Nothing when the view carries neither (the public one).
+ * composition of a zone it knows, a line per type, an air defence type by its NATO name (VMCT FEAT-SITAC-NATO-NAMES).
+ * Nothing when the view carries neither (the public one).
  */
-export function zoneIntelLines(zone: CampaignZone, t: Translate): string[] {
+export function zoneIntelLines(zone: CampaignZone, t: Translate, names: UnitNameFile | null = null): string[] {
   const lines: string[] = []
   const level = zone.intel?.level
   if (level === 'informed' || level === 'detected')
@@ -930,7 +932,7 @@ export function zoneIntelLines(zone: CampaignZone, t: Translate): string[] {
       }),
     )
   for (const line of list<NonNullable<CampaignZone['composition']>[number]>(zone.composition))
-    if (line?.type) lines.push(t('compositionLine', { type: line.type, n: line.count ?? 0 }))
+    if (line?.type) lines.push(t('compositionLine', { type: typeText(line.type, names), n: line.count ?? 0 }))
   return lines
 }
 
