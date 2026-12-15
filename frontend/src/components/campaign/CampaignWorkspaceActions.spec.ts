@@ -309,6 +309,10 @@ describe('CampaignWorkspace actions', () => {
       expect(runCampaignAction).not.toHaveBeenCalled()
       expect(wrapper.find('[data-testid="action-notice"]').text()).toContain('Note ajoutée sur le site.')
       expect(useCampaignControl().notes.value).toEqual([NOTE])
+      // another point's menu starts afresh, not on this note's form
+      await rightClick(wrapper)
+      expect(wrapper.find('[data-testid="action-note-form"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="action-note.attack"]').exists()).toBe(true)
     })
 
     it('edits and deletes a note from its panel, opened by a click on the map', async () => {

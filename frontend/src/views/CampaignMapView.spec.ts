@@ -613,6 +613,18 @@ describe('CampaignMapView real time', () => {
       wrapper.unmount()
     })
 
+    it("follows the players' side when the server runs a campaign", async () => {
+      auth.user = { roles: ['ROLE_CAMPAIGN_CONTROLLER'] }
+      const wrapper = await mountServer('advanced')
+      const live = await getCampaignLive(SERVER_KEY)
+      vi.mocked(getCampaignLive).mockResolvedValue({ ...live, side: 'blue' })
+      await wrapper.find('[data-testid="side-select"]').setValue('red')
+      await flushPromises()
+      expect((wrapper.find('[data-testid="side-select"]').element as HTMLSelectElement).value).toBe('blue')
+      expect(shown(wrapper).sitac!.player_side).toBe('blue')
+      wrapper.unmount()
+    })
+
     it('keeps a pilot on blue, with no choice', async () => {
       auth.user = { roles: ['ROLE_USER'] }
       const wrapper = await mountServer('advanced')

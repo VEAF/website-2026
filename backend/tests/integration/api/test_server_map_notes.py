@@ -173,6 +173,25 @@ async def test_a_note_is_kept_when_the_bot_does_not_take_it(
     assert resp.status_code == 201 and resp.json()["drawn"] is False and len(resp.json()["notes"]) == 1
 
 
+async def test_a_set_the_bot_missed_is_sent_again_by_the_next_read(
+    client: AsyncClient, db_session: AsyncSession, bot, pushed, monkeypatch  # noqa: F811
+):
+    author = await _user(db_session, CONTROLLER)
+    note = (await client.post(NOTES, json=NOTE, headers=_auth(author))).json()["notes"][0]
+    taken = bot.answers[("POST", "/serverapi/campaign/action")]
+    bot.answers[("POST", "/serverapi/campaign/action")] = (503, {})
+    await client.delete(f"{NOTES}/{note['id']}", params={"key": KEY}, headers=_auth(author))
+    bot.answers[("POST", "/serverapi/campaign/action")] = taken
+    pushed.clear()
+
+    await client.get(NOTES, params=_params(), headers=_auth(author))
+    assert pushed == []  # tried a moment ago
+    monkeypatch.setattr("app.api.campaign_control.RETRY_SECONDS", 0)
+    await client.get(NOTES, params=_params(), headers=_auth(author))
+    await client.get(NOTES, params=_params(), headers=_auth(author))
+    assert [p["notes"] for p in pushed] == [[]]
+
+
 async def test_a_pilot_reads_and_never_writes_and_a_visitor_reads_nothing(
     client: AsyncClient, db_session: AsyncSession, pushed
 ):

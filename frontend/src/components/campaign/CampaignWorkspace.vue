@@ -215,7 +215,9 @@ function onNoteClick(id: number) {
   open.value = 'notes'
 }
 const MENU_WIDTH = 288 // the menu's `w-72`
-const menu = ref<{ pos: LatLon; at: { x: number; y: number } } | null>(null)
+const menu = ref<{ pos: LatLon; at: { x: number; y: number }; id: number } | null>(null)
+// each opening is a new menu: the form begun at another point does not follow
+let menus = 0
 const menuEl = ref<{ $el?: HTMLElement } | null>(null)
 const acting = ref(false)
 // the answer to the last command of the menu, shown in it until another is chosen
@@ -227,7 +229,7 @@ function onMapMenu(pos: LatLon, at: { x: number; y: number }) {
   // the menu stays inside the map's column
   const box = mapArea.value?.getBoundingClientRect()
   const x = box ? Math.max(4, Math.min(at.x, box.width - MENU_WIDTH - 4)) : at.x
-  menu.value = { pos, at: { x, y: at.y } }
+  menu.value = { pos, at: { x, y: at.y }, id: ++menus }
   // its height depends on the role: measured once shown, and lifted only as much as it overflows
   if (!box) return
   void nextTick(() => {
@@ -509,6 +511,7 @@ const sides = computed(() =>
         <ActionMenu
           v-if="menu"
           ref="menuEl"
+          :key="menu.id"
           :commands="commands"
           :pos="menu.pos"
           :at="menu.at"

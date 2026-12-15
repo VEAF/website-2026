@@ -1413,6 +1413,8 @@ watch(lossWindowIndex, () => {
 })
 // set while the map closes: Leaflet then removes every layer, which is not the user switching them off
 let closing = false
+// the airfields layer is being switched on by the map itself
+let byDefault = false
 // the workspace changes size (page width / whole page) without a window resize: Leaflet must measure again, or
 // it leaves the new area without tiles
 let resizeObserver: ResizeObserver | null = null
@@ -1506,7 +1508,7 @@ onMounted(() => {
   })
   map.on('overlayadd', (e: L.LayersControlEvent) => {
     if (e.layer === airfieldsGroup) {
-      if (!closing) writePrefs({ airfields: true })
+      if (!closing && !byDefault) writePrefs({ airfields: true })
       redrawAirfields()
       return
     }
@@ -1553,7 +1555,12 @@ onMounted(() => {
     airfieldFile = file
     offerAirfields()
     const wanted = readPrefs().airfields
-    if (wanted ?? props.sitac.live_only === true) map.addLayer(airfieldsGroup)
+    if (wanted ?? props.sitac.live_only === true) {
+      // a server's map shows them by default: not the user's choice, which the campaigns' maps would follow
+      byDefault = true
+      map.addLayer(airfieldsGroup)
+      byDefault = false
+    }
     draw()
     // a block with no zone (a server's live map, VMCT FEAT-SITAC-LIVE-ANY-MISSION) is framed on its theatre's airfields
     if (!fitted && file.airfields.length) {

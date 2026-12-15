@@ -366,6 +366,8 @@ export interface CampaignData {
 // no lease runs, or for a table older than the lease
 export interface CampaignLive {
   key: string
+  // the side the bot cut the tables for: the one asked, or the players' when the server runs a campaign
+  side?: 'blue' | 'red'
   lease_seconds_left: number
   // `fuel` (fraction of internal fuel) and `weapons` (count per weapon, guns left out): the players' side only
   players: (CampaignPlayer & {

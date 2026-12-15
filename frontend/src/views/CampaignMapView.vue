@@ -12,6 +12,7 @@ import { mergeLive } from '@/utils/campaignLive'
 import RadarToggle from '@/components/campaign/RadarToggle.vue'
 import { useCampaignScope } from '@/composables/useCampaignScope'
 import { useCampaignControl } from '@/composables/useCampaignControl'
+import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
 import type { CampaignData } from '@/types/campaign'
 import type { Side } from '@/types/campaignControl'
@@ -23,6 +24,7 @@ const props = defineProps<{ campaignKey: string; wide?: boolean }>()
 const REFRESH_MS = 30_000 // the bot saves every minute and the backend caches for 30 s
 
 const { t, locale } = useCampaignMessages()
+const toast = useToast()
 const auth = useAuthStore()
 // the save history is the game master's and the campaign admin's (the backend checks it again)
 const canSeeHistory = computed(() => {
@@ -114,11 +116,23 @@ const realtime = useCampaignRealtime(
 )
 const sitac = computed(() => {
   if (!data.value) return null
-  const saved = side.value ? { ...data.value.sitac, player_side: side.value } : data.value.sitac
+  const saved = side.value
+    ? { ...data.value.sitac, player_side: realtime.live.value?.side ?? side.value }
+    : data.value.sitac
   const block = data.value.realtime ? mergeLive(saved, realtime.live.value) : saved
   return allowed.value.length ? applyProfile(block, profile.value, disabled.value) : block
 })
 const model = computed(() => buildMapModel(sitac.value))
+// A server's mission may be a campaign's: the bot then reads for its players' side, whatever was asked. The page follows,
+// the zones and the notes with it
+watch(
+  () => realtime.live.value?.side,
+  (read) => {
+    if (!read || !side.value || read === side.value || !isController.value) return
+    chosenSide.value = read
+    toast.info(t('side.campaign'))
+  },
+)
 // the mission sent nothing a few seconds into the lease: VEAF scripts without the live feed. Kept once seen, so a
 // renewed lease (its seconds back at 60) does not hide it; a paused server sends nothing either, its timers stopped
 const noFeedSeen = ref(false)

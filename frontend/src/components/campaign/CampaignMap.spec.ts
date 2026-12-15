@@ -1487,6 +1487,8 @@ describe('CampaignMap own side airfields and airspaces', () => {
         ownSideOnly: true,
       })
       expect(fields(wrapper)).toEqual([['Kutaisi', expect.stringContaining(SIDE_COLORS.blue)]])
+      // a default is not the user's choice: the campaigns' maps do not follow it
+      expect(readPrefs().airfields).toBeUndefined()
       await wrapper.setProps({
         sitac: server([{ id: KUTAISI.id, side: 'blue' }, { id: BATUMI.id, side: 'blue' }]) as unknown as CampaignSitac,
       })

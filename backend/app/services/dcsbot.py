@@ -546,11 +546,12 @@ async def run_campaign_action(key: str, user: str, role: str, action: dict, disc
 
 async def push_server_notes(key: str, user: str, role: str, theatre: str, notes: list[dict]) -> bool:
     """Hand the bot the whole set of a server's tactical notes for a theatre (VMCT FEAT-SITAC-LIVE-FEEDBACK): it draws
-    them on the F10 map, and again each time a mission starts. True when a running mission got them.
+    them on the F10 map, and again each time a mission starts. True when a running mission says it drew them.
 
     Raises CampaignBotError: the bot is out of reach, or too old to know the notes."""
     body = {"kind": "notes", "theatre": theatre, "notes": notes}
-    data = await _campaign_request("POST", "action", {**_target(key), "user": user, "role": role}, body=body)
+    params = {**_target(key), "user": user, "role": role}
+    data = await _campaign_request("POST", "action", params, body=body, timeout=POINT_TIMEOUT)
     return isinstance(data, dict) and data.get("drawn") is True
 
 

@@ -11,6 +11,7 @@ here and on their F10 map (VMCT FEAT-SITAC-LIVE-FEEDBACK). Red is read by the co
 
 import asyncio
 import logging
+import time
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
@@ -182,6 +183,12 @@ MAX_NOTES_PER_SIDE = 50
 # A write and its push go one at a time: the bot gets whole sets, and the last one it gets must be the last one written
 _notes_lock = asyncio.Lock()
 
+# The sets the bot could not be given (server key, theatre), with the user and the role to send them as and when they were
+# last tried: the bot draws its own copy again at each mission start, so a note deleted here would come back for ever.
+# The next read of the notes, which each open page does every 10 s, sends them again (one uvicorn worker: see dcsbot.py)
+RETRY_SECONDS = 30.0
+_unsent: dict[tuple[str, str], tuple[str, str, float]] = {}
+
 
 def _require_server(key: str) -> None:
     """A campaign has its own tasks (`_task`): the notes are a server map's."""
@@ -196,9 +203,9 @@ async def _map_notes(db: AsyncSession, key: str, theatre: str, side: str | None 
     return list((await db.execute(select(CampaignMapNote).where(*wanted).order_by(CampaignMapNote.id))).scalars())
 
 
-async def _push_map_notes(db: AsyncSession, key: str, theatre: str, user: User) -> bool:
-    """Hand the bot the notes of both sides for the F10 map. False when no mission got them: the notes are kept here
-    all the same, and the next write hands the whole set again."""
+async def _push_map_notes(db: AsyncSession, key: str, theatre: str, nickname: str, role: str) -> bool:
+    """Hand the bot the notes of both sides for the F10 map. False when no mission drew them: the notes are kept here
+    all the same, and a set the bot did not take is sent again (`_unsent`)."""
     notes = [
         {
             "id": str(n.id),
@@ -211,16 +218,27 @@ async def _push_map_notes(db: AsyncSession, key: str, theatre: str, user: User) 
         }
         for n in await _map_notes(db, key, theatre)
     ]
-    role = action_role(user, private=await dcsbot_service.campaign_is_private(key)) or ""
     try:
-        return await dcsbot_service.push_server_notes(key, user.nickname, role, theatre, notes)
+        drawn = await dcsbot_service.push_server_notes(key, nickname, role, theatre, notes)
     except CampaignBotError as exc:
         logger.warning("The tactical notes of %s did not reach the bot: %s", key, exc.reason)
+        _unsent[(key, theatre)] = (nickname, role, time.monotonic())
         return False
+    _unsent.pop((key, theatre), None)
+    return drawn
+
+
+async def _push_unsent(db: AsyncSession, key: str, theatre: str) -> None:
+    waiting = _unsent.get((key, theatre))
+    if waiting is None or time.monotonic() - waiting[2] < RETRY_SECONDS or _notes_lock.locked():
+        return
+    async with _notes_lock:
+        await _push_map_notes(db, key, theatre, waiting[0], waiting[1])
 
 
 async def _notes_answer(db: AsyncSession, key: str, theatre: str, side: str, user: User) -> MapNoteListOut:
-    drawn = await _push_map_notes(db, key, theatre, user)
+    role = action_role(user, private=await dcsbot_service.campaign_is_private(key)) or ""
+    drawn = await _push_map_notes(db, key, theatre, user.nickname, role)
     notes = await _map_notes(db, key, theatre, side)
     return MapNoteListOut(notes=[MapNoteOut.model_validate(n) for n in notes], drawn=drawn)
 
@@ -237,6 +255,7 @@ async def list_map_notes(
     _require_server(key)
     await _require_reader(key, user)
     server_side(key, side, user)
+    await _push_unsent(db, key, theatre)
     return MapNoteListOut(notes=[MapNoteOut.model_validate(n) for n in await _map_notes(db, key, theatre, side)])
 
 
