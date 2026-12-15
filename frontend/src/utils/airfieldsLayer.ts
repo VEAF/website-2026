@@ -34,8 +34,8 @@ export interface AirfieldsDrawOptions {
   ilsTooltip: (airfield: Airfield, index: number) => string
   // the colour of the side that holds it, its runways' edge and its label's icon; none: the layer's own colours
   color?: (airfield: Airfield) => string | undefined
-  // below AIRFIELDS_MIN_ZOOM, each field by its label alone: a server's map has no zone to tell where they are
-  far?: boolean
+  // below AIRFIELDS_MIN_ZOOM, the fields it says by their label alone: a server's map has no zone to tell where they are
+  far?: (airfield: Airfield) => boolean
 }
 
 /** Redraws `group` for `view`; returns how many airfields were drawn. */
@@ -48,6 +48,7 @@ export function drawAirfields(group: L.LayerGroup, file: AirfieldFile | null, vi
   let drawn = 0
   for (const airfield of file.airfields) {
     if (!area.contains([airfield.lat, airfield.lon])) continue
+    if (far && !options.far?.(airfield)) continue
     if (far) drawLabel(group, airfield, options)
     else drawAirfield(group, airfield, view.zoom, options)
     drawn += 1

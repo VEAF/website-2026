@@ -1470,13 +1470,13 @@ describe('CampaignMap own side airfields and airspaces', () => {
   })
   const zones = (w: ReturnType<typeof mount>) =>
     [...w.element.querySelectorAll('.campaign-airspace')].map((e) => e.getAttribute('class')?.match(/campaign-airspace-(\w+)/)?.[1])
-  const mountWith = async (props: { sitac: object; ownSideOnly?: boolean }) => {
+  const mountWith = async (props: { sitac: object; ownSideOnly?: boolean }, airfields: object = AIRFIELDS) => {
     vi.stubGlobal(
       'fetch',
       vi.fn((url: string) =>
         Promise.resolve({
           ok: true,
-          json: () => Promise.resolve(url.startsWith('/airspaces/') ? AIRSPACES : AIRFIELDS),
+          json: () => Promise.resolve(url.startsWith('/airspaces/') ? AIRSPACES : airfields),
         }),
       ),
     )
@@ -1542,6 +1542,33 @@ describe('CampaignMap own side airfields and airspaces', () => {
         expect(style).not.toContain(SIDE_COLORS.blue)
         expect(style).not.toContain(SIDE_COLORS.red)
       }
+      wrapper.unmount()
+    })
+
+    it('keeps a neutral helipad for a closer zoom, and explains the colours', async () => {
+      const { runways: _runways, ...bare } = KUTAISI
+      const pads = [{ ...bare, id: 90, name: 'HC01' }, { ...bare, id: 91, name: 'HC02', lat: 43.5, lon: 45.5 }]
+      const wrapper = await mountWith(
+        { sitac: server([{ id: BATUMI.id, side: 'neutral' }, { id: 90, side: 'neutral' }, { id: 91, side: 'red' }]) },
+        { theatre: 'Caucasus', airfields: [BATUMI, ...pads] },
+      )
+      expect(fields(wrapper).map(([name]) => name).sort()).toEqual([BATUMI.name, 'HC02'])
+      const legend = () => wrapper.findAll('[data-airfield-side]').map((l) => l.text())
+      expect(legend()).toEqual(['Bleu', 'Rouge', 'Neutre, ou camp pas encore connu'])
+      // below the game master's profile, the user's side is all there is
+      await wrapper.setProps({ ownSideOnly: true })
+      expect(legend()).toEqual(['Bleu'])
+      // the layer off takes its legend away
+      const line = wrapper.findAll('.leaflet-control-layers-overlays label').find((l) => l.text().includes('Aérodromes'))
+      await line!.find('input').trigger('click')
+      expect(legend()).toEqual([])
+      wrapper.unmount()
+    })
+
+    it("shows no such legend on a campaign's map", async () => {
+      writePrefs({ airfields: true })
+      const wrapper = await mountWith({ sitac: sitac('blue') })
+      expect(wrapper.find('[data-testid="airfield-legend"]').exists()).toBe(false)
       wrapper.unmount()
     })
 

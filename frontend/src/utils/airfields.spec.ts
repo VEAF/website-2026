@@ -11,6 +11,7 @@ import {
   loadAirfields,
   runwayNumberPlace,
   runwayOutline,
+  shownFromAfar,
   type Airfield,
   type AirfieldFile,
 } from './airfields'
@@ -117,5 +118,21 @@ describe('airfieldCardLines', () => {
     expect(airfieldCardLines(bare, t, false)).toEqual([])
     const ils: Airfield = { ...bare, ils: [{ freq: 108.9, callsign: 'IXX', course: 0.2 }] }
     expect(airfieldCardLines(ils, t, false)).toEqual(['ILS: 108.90 MHz, IXX, course 360° true'])
+  })
+})
+
+describe('shownFromAfar', () => {
+  const field: Airfield = { id: 1, name: 'Nicosia', lat: 35, lon: 33, parking: [] }
+  const runways: Airfield['runways'] = [{ ends: [{ number: '09', lat: 35, lon: 33 }, { number: '27', lat: 35, lon: 33.02 }], length: 1800, width: 45 }]
+
+  it('keeps a field with no runway for a closer zoom, unless a side holds it', () => {
+    const shown = shownFromAfar({ theatre: 'Syria', airfields: [field, { ...field, runways }] })
+    expect(shown({ ...field, runways }, 'neutral')).toBe(true)
+    expect([shown(field, 'neutral'), shown(field, undefined)]).toEqual([false, false])
+    expect([shown(field, 'blue'), shown(field, 'red')]).toEqual([true, true])
+  })
+
+  it('shows every field of a theatre whose runways are not captured', () => {
+    expect(shownFromAfar({ theatre: 'Kola', airfields: [field] })(field, 'neutral')).toBe(true)
   })
 })
