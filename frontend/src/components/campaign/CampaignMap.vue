@@ -1449,7 +1449,10 @@ onMounted(() => {
   if (olympus) {
     baseLayers.olympus = L.tileLayer(olympus.url, {
       maxZoom: 18,
+      minNativeZoom: olympus.minNativeZoom,
       maxNativeZoom: olympus.maxNativeZoom,
+      // no request for the tiles around the set: they do not exist (404)
+      bounds: olympus.bounds,
       attribution: olympus.attribution,
     })
   }

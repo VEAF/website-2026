@@ -4,6 +4,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import L from 'leaflet'
 import CampaignMap from '@/components/campaign/CampaignMap.vue'
 import type { CampaignSitac } from '@/types/campaign'
+import { olympusBasemap } from '@/utils/campaign'
 import { PREFS_KEY, readPrefs, writePrefs } from '@/utils/campaignPrefs'
 import { clearAirfieldCache } from '@/utils/airfields'
 import { clearAirspaceCache } from '@/utils/airspaces'
@@ -87,6 +88,44 @@ describe('CampaignMap base maps', () => {
       expect(input.attributes('autocomplete')).toBe('off')
     }
     wrapper.unmount()
+  })
+
+  it('keeps the Olympus layer to the tiles its set has', () => {
+    // GIVEN / WHEN a map of Syria
+    const tileLayer = vi.spyOn(L, 'tileLayer')
+    const wrapper = mount(CampaignMap, { props: { sitac: { ...SITAC, theatre: 'Syria' } }, attachTo: document.body })
+    // THEN only that layer is bounded: the others cover the world
+    const bounded = tileLayer.mock.calls.filter(([, options]) => options?.bounds)
+    expect(bounded).toHaveLength(1)
+    expect(bounded[0][0]).toContain('/tiles/olympus/alt-syria/')
+    expect(bounded[0][1]).toMatchObject({ bounds: olympusBasemap('Syria')!.bounds, minNativeZoom: 1, maxNativeZoom: 16 })
+    tileLayer.mockRestore()
+    wrapper.unmount()
+  })
+
+  // the first and last column and row each set has at zoom 9, from the index of maps.dcsolympus.com (2026-12-15);
+  // one more column for two sets, whose zoom 13 goes a little further (west of WWII Marianas, east of Normandy)
+  it.each([
+    ['Caucasus', [302, 321], [181, 193]],
+    ['Syria', [298, 315], [197, 208]],
+    ['PersianGulf', [323, 347], [206, 223]],
+    ['MarianaIslands', [451, 472], [223, 240]],
+    ['MarianaIslandsWWII', [450, 472], [223, 240]],
+    ['Nevada', [86, 97], [194, 204]],
+    ['Normandy', [250, 261], [168, 177]],
+    ['GermanyCW', [263, 280], [159, 178]],
+  ])('asks for every tile of the %s set and for nothing further', (theatre, columns, rows) => {
+    // GIVEN the bounds of the set, and Leaflet's test of a tile against them
+    const bounds = L.latLngBounds(olympusBasemap(theatre)!.bounds)
+    const asked = (x: number, y: number) => {
+      const corner = (cx: number, cy: number) => L.CRS.EPSG3857.pointToLatLng(L.point(cx * 256, cy * 256), 9)
+      return bounds.overlaps(L.latLngBounds(corner(x, y), corner(x + 1, y + 1)))
+    }
+    // WHEN every tile of zoom 9 goes through it
+    const tiles = Array.from({ length: 512 * 512 }, (_, i) => [i % 512, Math.floor(i / 512)]).filter(([x, y]) => asked(x, y))
+    // THEN what is left is exactly the extent of the set
+    expect([Math.min(...tiles.map(([x]) => x)), Math.max(...tiles.map(([x]) => x))]).toEqual(columns)
+    expect([Math.min(...tiles.map(([, y]) => y)), Math.max(...tiles.map(([, y]) => y))]).toEqual(rows)
   })
 
   it('offers no Olympus tiles for a theatre without known ones, or without a theatre', () => {

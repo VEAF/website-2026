@@ -732,24 +732,41 @@ export function formatDuration(value: unknown): string {
   return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')}`
 }
 
+/** South-west and north-east corners, in degrees (latitude, longitude) */
+export type TileBounds = [[number, number], [number, number]]
+
 export interface Basemap {
   url: string
+  minNativeZoom: number
   maxNativeZoom: number
+  bounds: TileBounds
   attribution: string
 }
 
 // DCS Olympus' tile sets, by theatre (name lowercased, without spaces, dashes or underscores).
-// Checked against maps.dcsolympus.com; the Caucasus set stops at zoom 13, the others go to 16 or beyond.
-const OLYMPUS_MAPS: Record<string, { folder: string; maxNativeZoom: number }> = {
-  caucasus: { folder: 'alt-caucasus', maxNativeZoom: 13 },
-  syria: { folder: 'alt-syria', maxNativeZoom: 16 },
-  persiangulf: { folder: 'alt-persiangulf', maxNativeZoom: 16 },
-  marianaislands: { folder: 'alt-marianasislands', maxNativeZoom: 16 },
-  marianas: { folder: 'alt-marianasislands', maxNativeZoom: 16 },
-  marianaislandswwii: { folder: 'alt-MarianaIslandsWWII', maxNativeZoom: 16 },
-  nevada: { folder: 'alt-nevada', maxNativeZoom: 16 },
-  normandy: { folder: 'alt-Normandy', maxNativeZoom: 16 },
-  germanycw: { folder: 'alt-GermanyCW', maxNativeZoom: 16 },
+// Checked against maps.dcsolympus.com; whole-theatre coverage of the Caucasus stops at zoom 13.
+// `bounds`: the extent of the tiles the set has, read from the index of maps.dcsolympus.com on 2026-12-15 (zooms 11 to
+// 13) and rounded inwards by less than a tile, so that Leaflet asks for every existing tile and not for its neighbours.
+interface OlympusSet {
+  folder: string
+  maxNativeZoom: number
+  bounds: TileBounds
+}
+const MARIANAS: OlympusSet = { folder: 'alt-marianasislands', maxNativeZoom: 16, bounds: [[10.488, 137.11], [22.431, 152.226]] }
+const OLYMPUS_MAPS: Record<string, OlympusSet> = {
+  caucasus: { folder: 'alt-caucasus', maxNativeZoom: 13, bounds: [[40.045, 32.52], [46.437, 46.054]] },
+  syria: { folder: 'alt-syria', maxNativeZoom: 16, bounds: [[31.354, 29.883], [37.857, 41.66]] },
+  persiangulf: { folder: 'alt-persiangulf', maxNativeZoom: 16, bounds: [[22.269, 47.11], [32.99, 64.511]] },
+  marianaislands: MARIANAS,
+  marianas: MARIANAS,
+  marianaislandswwii: {
+    folder: 'alt-MarianaIslandsWWII',
+    maxNativeZoom: 16,
+    bounds: [[10.661, 137.022], [22.431, 152.314]],
+  },
+  nevada: { folder: 'alt-nevada', maxNativeZoom: 16, bounds: [[34.017, -119.355], [39.774, -111.446]] },
+  normandy: { folder: 'alt-Normandy', maxNativeZoom: 16, bounds: [[48.167, -3.955], [52.16, 3.691]] },
+  germanycw: { folder: 'alt-GermanyCW', maxNativeZoom: 16, bounds: [[47.873, 4.922], [56.072, 17.05]] },
 }
 
 // The Olympus base map of a theatre, or null when none is known (nothing is guessed)
@@ -759,7 +776,9 @@ export function olympusBasemap(theatre: string | null | undefined): Basemap | nu
   return {
     // through the site's tile cache (deploy/nginx-tiles.conf), which fetches maps.dcsolympus.com/maps/<folder>/...
     url: `/tiles/olympus/${entry.folder}/{z}/{x}/{y}.png`,
+    minNativeZoom: 1, // the sets have no zoom 0
     maxNativeZoom: entry.maxNativeZoom,
+    bounds: entry.bounds,
     attribution: '&copy; DCS Olympus',
   }
 }
