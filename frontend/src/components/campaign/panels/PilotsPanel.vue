@@ -68,7 +68,7 @@ function pick(name: string) {
         <button
           v-for="a in board"
           :key="a.key"
-          class="rounded-lg border border-gray-200 bg-linear-to-b from-amber-50 to-white p-2 text-center hover:border-amber-300"
+          class="rounded-lg border border-gray-200 bg-linear-to-b/srgb from-amber-50 to-white p-2 text-center hover:border-amber-300"
           :title="t(`award.${a.key}.description`)"
           @click="picked = a.player"
         >
