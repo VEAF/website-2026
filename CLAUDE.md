@@ -97,7 +97,7 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 │   ├── index.html                    # SPA entry HTML
 │   ├── public/                       # Static assets (images, favicon)
 │   └── src/
-│       ├── main.ts                   # Vue app bootstrap (Pinia, Router, FA icons)
+│       ├── main.ts                   # Vue app bootstrap (Pinia, Router, Toast)
 │       ├── App.vue                   # Root component (ConfirmModal mounted here)
 │       ├── config.ts                 # Runtime config
 │       ├── api/                      # Axios API clients
