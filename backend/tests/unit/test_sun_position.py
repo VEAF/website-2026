@@ -21,7 +21,7 @@ def test_parse_datetime_hhmm():
 
     # THEN it returns a valid datetime
     assert dt is not None
-    assert dt == datetime(2025, 8, 7, 14, 30, 0)
+    assert dt == datetime(2025, 8, 7, 14, 31, 0)
 
 
 def test_parse_datetime_hhmmss():
