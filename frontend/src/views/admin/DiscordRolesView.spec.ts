@@ -73,3 +73,20 @@ describe('DiscordRolesView « Invité »', () => {
     expect(createDiscordRoleMapping).toHaveBeenCalledWith({ discord_role_id: 'guest', label: 'Invité', role: 'ROLE_RADIO_LISTEN' })
   })
 })
+
+// VMCT CHORE-CAMPAIGN-FOLLOWUPS-2026-12-14 02: since FEAT-CAMPAIGN-SITAC-ACCESS the campaign view reads no ROLE_CAMPAIGN_MAP
+describe('DiscordRolesView form default', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('preselects a role that still does something, and shows ROLE_CAMPAIGN_MAP as obsolete', async () => {
+    // GIVEN
+    vi.mocked(getDiscordRoleMappings).mockResolvedValue([])
+    const wrapper = await mountView()
+
+    // THEN
+    const select = wrapper.find('select').element as HTMLSelectElement
+    expect(select.value).toBe('ROLE_CAMPAIGN_CONTROLLER')
+    const obsolete = wrapper.find('option[value="ROLE_CAMPAIGN_MAP"]')
+    expect(obsolete.text()).toContain('obsolète, sans effet')
+  })
+})
