@@ -1395,3 +1395,60 @@ describe('CampaignMap NATO names of the air defences (VMCT FEAT-SITAC-NATO-NAMES
     wrapper.unmount()
   })
 })
+
+// VMCT FEAT-SITAC-ATC-OWN-SIDE: below the game master's view, the players' side's airfields and their airspaces only
+describe('CampaignMap own side airfields and airspaces', () => {
+  const KUTAISI = { ...BATUMI, id: 25, name: 'Kutaisi', lat: 42.18, lon: 42.48 }
+  const AIRFIELDS = { theatre: 'Caucasus', airfields: [BATUMI, KUTAISI] }
+  const sitac = (kutaisiOwner: string) => ({
+    theatre: 'Caucasus',
+    player_side: 'blue',
+    zones: [
+      { name: 'Kutaisi', kind: 'airfield', owner: kutaisiOwner, lat: 42.18, lon: 42.48 },
+      { name: 'Batumi', kind: 'airfield', owner: 'red', lat: 41.61, lon: 41.6 },
+    ],
+  })
+  const zones = (w: ReturnType<typeof mount>) =>
+    [...w.element.querySelectorAll('.campaign-airspace')].map((e) => e.getAttribute('class')?.match(/campaign-airspace-(\w+)/)?.[1])
+  const mountWith = async (props: object) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) =>
+        Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve(url.startsWith('/airspaces/') ? AIRSPACES : AIRFIELDS),
+        }),
+      ),
+    )
+    writePrefs({ airspaces: true })
+    const wrapper = mount(CampaignMap, { props, attachTo: document.body })
+    await flushPromises()
+    return wrapper
+  }
+
+  beforeEach(() => {
+    store.clear()
+    clearAirfieldCache()
+    clearAirspaceCache()
+  })
+
+  it("keeps the side's field's CTR and TMA and the R area, then drops the two at the field's capture", async () => {
+    // GIVEN a controller's view, Kutaisi held by blue, the players' side
+    const wrapper = await mountWith({ sitac: sitac('blue'), ownSideOnly: true })
+    expect(zones(wrapper).sort()).toEqual(['ctr', 'r', 'tma'])
+    // WHEN red captures Kutaisi (the next refresh)
+    await wrapper.setProps({ sitac: sitac('red') })
+    // THEN only the restricted area stays
+    expect(zones(wrapper)).toEqual(['r'])
+    // AND the field taken back brings its zones back
+    await wrapper.setProps({ sitac: sitac('blue') })
+    expect(zones(wrapper).sort()).toEqual(['ctr', 'r', 'tma'])
+    wrapper.unmount()
+  })
+
+  it("leaves the game master's full view whole", async () => {
+    const wrapper = await mountWith({ sitac: sitac('red') })
+    expect(zones(wrapper).sort()).toEqual(['ctr', 'r', 'tma'])
+    wrapper.unmount()
+  })
+})

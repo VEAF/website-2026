@@ -54,6 +54,8 @@ const props = defineProps<{
   nextRefreshAt: number // when the next automatic refresh runs (ms)
   refreshing?: boolean
   wide?: boolean // the whole page under the site header, instead of the width of a page
+  // the airfields and airspaces of the players' side only: the profile shown is below the game master's (FEAT-SITAC-ATC-OWN-SIDE)
+  ownSideOnly?: boolean
 }>()
 const emit = defineEmits<{ refresh: [] }>()
 const { t } = useCampaignMessages()
@@ -428,6 +430,7 @@ const sides = computed(() =>
           :radio-ready="radioReady"
           @radio-target="onRadioTarget"
           :speakers="speakers"
+          :own-side-only="ownSideOnly"
         >
           <template #status>
             <!-- status bar: the point under the cursor, in the format of the settings; the map stacks it at its bottom
