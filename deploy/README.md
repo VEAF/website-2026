@@ -181,7 +181,7 @@ Two files hold the configuration, shared with the development compose file:
 | OpenStreetMap | as its `Cache-Control` says (about a day, then stale for 7 days at most while it is fetched again), as its tile policy requires | same `Cache-Control` |
 | A missing tile (Olympus, OpenTopoMap) | 1 day | 1 hour |
 
-The cache holds 5 GB at most and leaves at least 5 GB free on the disk (`max_size`, `min_free`). A tile nobody asked for in a year is dropped.
+The cache holds 3 GB at most (`max_size`), and nginx deletes tiles when less than 1 GB is free on the disk (`min_free`). On docker2, on 2026-12-15, the disk had 4.9 GB free and the cache held 254 MB. Keep `min_free` well under the space really free: above it, nginx empties the cache. A tile nobody asked for in a year is dropped.
 
 **Rate limit.** A tile already cached is never limited. A visitor can make nginx fetch 20 tiles a second from the providers: 300 at once, 300 more that wait for their turn, then `429`. This keeps anyone from downloading the tiles in bulk through the site, which would get it blocked. To count only these tiles, nginx calls itself on `127.0.0.1:8081`, where the limit is.
 
