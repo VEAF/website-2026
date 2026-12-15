@@ -167,10 +167,55 @@ The steps on docker2 and on the bot's machine are in the VEAF-Servers repository
 
 ### Map tile cache
 
-`nginx-tiles.conf` (mounted as `/etc/nginx/snippets/tiles.conf`, included by `nginx.conf`) serves the campaign map's tiles under `/tiles/osm/…`, `/tiles/otm/…` and `/tiles/olympus/<set>/…`, fetched from OpenStreetMap, OpenTopoMap and DCS Olympus and kept in `./tiles-cache` (2 GB at most, a tile unused for 30 days is dropped).
-OpenStreetMap tiles stay as long as OSM's caching headers say, as its tile policy requires; OpenTopoMap and Olympus tiles stay 30 days. Esri's satellite tiles are not cached: the page loads them from Esri.
-Each response carries `X-Tile-Cache` (`MISS`, `HIT`, `REVALIDATED`, `STALE`...) to check the cache works. Deleting `./tiles-cache` empties it. A client is held to 20 tiles a second (bursts of 300, `tiles_rate` in `nginx.conf`): enough to drag the map, not to download the tiles in bulk through the site, which would get it blocked by the providers.
-nginx resolves the providers through Docker's DNS (`127.0.0.11`), so it starts even when a provider is unreachable.
+The campaign map asks its tiles under `/tiles/osm/…`, `/tiles/otm/…` and `/tiles/olympus/<set>/…`. nginx fetches them from OpenStreetMap, OpenTopoMap and DCS Olympus, and keeps them in `./tiles-cache`. Esri's satellite tiles are not cached: the page loads them from Esri, whose terms grant no proxying.
+
+Two files hold the configuration, shared with the development compose file:
+
+- `nginx-tiles.conf` (mounted as `/etc/nginx/snippets/tiles.conf`, included by `nginx.conf`): the cache, per provider.
+- `nginx-tiles-http.conf` (mounted as `/etc/nginx/conf.d/00-tiles.conf`): the size of the cache, the rate limit and the connections to the providers.
+
+| Provider | Kept by nginx | Kept by the browser |
+|---|---|---|
+| DCS Olympus | 1 year | 30 days |
+| OpenTopoMap | 30 days | 30 days |
+| OpenStreetMap | as its `Cache-Control` says (about a day, then stale for 7 days at most while it is fetched again), as its tile policy requires | same `Cache-Control` |
+| A missing tile (Olympus, OpenTopoMap) | 1 day | 1 hour |
+
+The cache holds 3 GB at most (`max_size`), and nginx deletes tiles when less than 1 GB is free on the disk (`min_free`). On docker2, on 2026-12-15, the disk had 4.9 GB free and the cache held 254 MB. Keep `min_free` well under the space really free: above it, nginx empties the cache. A tile nobody asked for in a year is dropped.
+
+**Rate limit.** A tile already cached is never limited. A visitor can make nginx fetch 20 tiles a second from the providers: 300 at once, 300 more that wait for their turn, then `429`. This keeps anyone from downloading the tiles in bulk through the site, which would get it blocked. To count only these tiles, nginx calls itself on `127.0.0.1:8081`, where the limit is.
+
+**Checks.** Each response carries `X-Tile-Cache` (`MISS`, `HIT`, `REVALIDATED`, `STALE`...). To empty the cache, delete the content of `./tiles-cache`, then restart nginx.
+
+nginx looks up the providers' names while it runs, through Docker's DNS (`127.0.0.11`), so it starts even when a provider does not resolve. This needs **nginx 1.27.3 or later** (`resolve` in an `upstream`); with an older image nginx does not start.
+
+#### Pre-filling the Olympus tiles
+
+`prefill-olympus-tiles.py` (Python 3.10 or later, no dependency) asks the site for every Olympus tile up to zoom 11, so that no visitor waits for them. It runs from any machine: it goes through `https://www.veaf.org/tiles/olympus/…`, under the same cache key as the map. It never touches OpenStreetMap, whose policy forbids it.
+
+```bash
+python3 prefill-olympus-tiles.py --dry-run     # count only: reads the tile index of maps.dcsolympus.com (about 8 min)
+python3 prefill-olympus-tiles.py --limit 20    # try it on 20 tiles
+python3 prefill-olympus-tiles.py               # everything; --set alt-syria for one theatre
+```
+
+The dry run of 2026-12-15:
+
+| Set | Tiles | Size | Duration, at least |
+|---|---|---|---|
+| `alt-caucasus` | 4732 | 18 MB | 39 min |
+| `alt-syria` | 3897 | 49 MB | 32 min |
+| `alt-persiangulf` | 9203 | 32 MB | 1 h 17 |
+| `alt-marianasislands` | 8121 | 10 MB | 1 h 08 |
+| `alt-MarianaIslandsWWII` | 8003 | 10 MB | 1 h 07 |
+| `alt-nevada` | 2495 | 24 MB | 21 min |
+| `alt-Normandy` | 1646 | 9 MB | 14 min |
+| `alt-GermanyCW` | 4663 | 55 MB | 39 min |
+| **Total** | **42760** | **206 MB** | **5 h 56** |
+
+It asks one tile at a time, 2 a second at most (`--rate`): a tenth of what one visitor may do, and about the pace of a single request in flight to a source that answers in 300 to 800 ms. It is slower when the source takes more than half a second a tile. A tile already cached costs the source nothing and is not slowed down.
+
+The index and the progress are kept in `./tiles-prefill` (`--state-dir`): run the script again after a stop and it goes on from there. A tile that fails is asked again by the next run; after 5 errors in a row, the script stops. After emptying the cache, delete `./tiles-prefill/*.done` too.
 
 ### Rate limiting
 
@@ -188,7 +233,7 @@ The script runs three steps:
 
 1. `git pull --ff-only` of the cloned repository, so that `nginx.conf`, `docker-compose.yml` and the scripts follow the images. If the pull fails (local changes, a branch that has diverged from `origin`, no network, or a clone not on a branch, e.g. checked out on a tag), the script stops before touching any container and says what to check. When the pull changes `update.sh` itself, the new version runs.
 2. `docker compose pull` and `docker compose up -d --remove-orphans`, as before. Migrations run automatically on startup.
-3. Recreates (`--force-recreate`) the services that mount a single file of this folder (today: `nginx` with `./nginx.conf` and `./nginx-tiles.conf`), only when that file differs from the one last applied. The mounted files are read from `docker-compose.yml` (and `docker-compose.override.yml` if present); folder mounts such as `./uploads` see changes without that.
+3. Recreates (`--force-recreate`) the services that mount a single file of this folder (today: `nginx` with `./nginx.conf`, `./nginx-tiles.conf` and `./nginx-tiles-http.conf`), only when that file differs from the one last applied. The mounted files are read from `docker-compose.yml` (and `docker-compose.override.yml` if present); folder mounts such as `./uploads` see changes without that.
 
 Step 3 is needed because a file mounted on its own is bound to its inode: `git pull` replaces the file, and the container keeps the old content, even after `nginx -s reload`.
 

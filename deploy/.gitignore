@@ -2,6 +2,8 @@
 !.env.dist
 !nginx.conf
 !nginx-tiles.conf
+!nginx-tiles-http.conf
+!prefill-olympus-tiles.py
 !docker-compose.yml
 !backend.env.dist
 !README.md

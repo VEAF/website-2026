@@ -53,6 +53,7 @@ services:
     volumes:
       - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
       - ./nginx-tiles.conf:/etc/nginx/snippets/tiles.conf:ro
+      - ./nginx-tiles-http.conf:/etc/nginx/conf.d/00-tiles.conf:ro
       - ./tiles-cache:/var/cache/nginx/tiles
     environment:
       VIRTUAL_HOST: ${VIRTUAL_HOST:-veaf.org}
