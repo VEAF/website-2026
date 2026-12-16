@@ -185,6 +185,25 @@ describe('data block', () => {
     expect(formatFlightLevel(-400, 'nm')).toBe('FL000')
   })
 
+  it('reads the flight level from the pressure altitude when the mission sends it, the metres never', () => {
+    expect(formatFlightLevel(3048, 'nm', 3139.4)).toBe('FL103') // 10,300 ft on 1013.25: a day about 10 hPa low
+    expect(formatFlightLevel(3048, 'nm', 2956.6)).toBe('FL097')
+    expect(formatFlightLevel(30, 'nm', -60)).toBe('FL000')
+    expect(formatFlightLevel(6096, 'km', 6200)).toBe('6100 m')
+    expect(formatFlightLevel(3048, 'nm', undefined)).toBe('FL100') // an older mission
+  })
+
+  it("carries an aircraft's pressure altitude, a pilot's and an AI's, to its block", () => {
+    const [pilot, ai] = scopeContacts({
+      players: [{ playerName: 'Zip', coalition: 'blue', latitude: 36, longitude: 37, altitude: 3048, pressure_altitude: 3139.4 }],
+      units: [{ side: 'red', kind: 'aircraft', type: 'Su-27', lat: 36, lon: 37, altitude: 3048, pressure_altitude: 2956.6 }],
+    } as unknown as CampaignSitac)
+    expect(blockLines(pilot, ['altitude'], 'nm')).toEqual(['FL103'])
+    expect(blockLines(ai, ['altitude'], 'nm')).toEqual(['FL097'])
+    expect(blockLines(pilot, ['altitude'], 'km')).toEqual(['3050 m'])
+    expect(pilot.altitude).toBe(3048) // what the BRAA, the filters and the metres read
+  })
+
   it('leaves out a field the contact does not carry', () => {
     const c = contact({ altitude: 6096, speed: 257.222, heading: 90 })
     expect(blockLines(c, DEFAULT_BLOCK.full, 'nm')).toEqual(['Zip', 'FL200 500 kt 090'])

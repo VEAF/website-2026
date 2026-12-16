@@ -110,6 +110,7 @@ export interface CampaignPlayer {
   latitude: number
   longitude: number
   altitude?: number
+  pressure_altitude?: number // metres on 1013.25 hPa (VMCT FEAT-CAMPAIGN-SITAC-WEAPONS 06)
   // VMCT FEAT-CAMPAIGN-SITAC-CONTROLLER 16: the slot's callsign (« Enfield11 ») and the mission time the pilot spawned
   // at, which keys his contact card
   callsign?: string
@@ -216,6 +217,7 @@ export interface CampaignUnit {
   // an enemy AI aircraft (`kind = 'aircraft'`): metres above sea level; heading in degrees true and ground speed in
   // m/s, an aircraft's and a ground unit's (VMCT FEAT-CAMPAIGN-SITAC-CONTROLLER)
   altitude?: number
+  pressure_altitude?: number // an aircraft's, metres on 1013.25 hPa (VMCT FEAT-CAMPAIGN-SITAC-WEAPONS 06)
   heading?: number
   speed?: number
   threat?: number // an air defence unit's engagement range, metres
