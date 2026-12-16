@@ -230,7 +230,7 @@ export interface CampaignLoss extends CampaignUnit {
   by?: string
 }
 
-// VMCT FEAT-CAMPAIGN-SITAC-WEAPONS: a missile, a bomb or a rocket salvo (`count` its rockets), the game master's only.
+// VMCT FEAT-CAMPAIGN-SITAC-WEAPONS: a missile, a bomb or a rocket salvo (`count` its rockets).
 // `shooter` the player's name, else the unit's; `side` the shooter's
 export interface CampaignWeaponShot {
   type?: string // DCS's type, `AGM_88`
@@ -382,7 +382,8 @@ export interface CampaignLive {
   players_age_seconds: number | null
   // the enemy AI aircraft in flight (same shape as a `units` entry of `kind = 'aircraft'`), served with the players
   aircraft?: (CampaignUnit & { name?: string })[]
-  // the missiles, bombs and rocket salvos in flight, served with the players: the game master's only
+  // the missiles, bombs and rocket salvos in flight, served with the players: all for the game master, else
+  // those the reader's side fired; a mission outside a campaign sends none
   weapons?: CampaignWeapon[]
   units: (CampaignUnit & { name?: string })[]
   units_age_seconds: number | null

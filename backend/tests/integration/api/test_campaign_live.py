@@ -301,14 +301,34 @@ async def test_the_game_master_reads_the_weapons_in_flight(client: AsyncClient, 
     assert resp.json()["weapons"] == [WEAPON]
 
 
-async def test_the_controller_never_reads_a_weapon_in_flight(client: AsyncClient, db_session: AsyncSession, bot):
-    # GIVEN a bot that, wrongly, put weapons in the advanced cut
+@pytest.mark.parametrize(
+    "answered, kept",
+    [
+        # the side the bot cut the tables for: a campaign's is its players' side
+        ({"side": "blue"}, [1]),
+        ({"side": "red"}, [2]),
+        # a bot that does not say it: no weapon, rather than an enemy's
+        ({}, []),
+        # a bot too old, or a mission outside a campaign, sends none
+        ({"side": "blue", "weapons": []}, []),
+        ({"side": "blue", "weapons": None}, []),
+    ],
+)
+async def test_the_controller_reads_his_sides_weapons_alone(
+    client: AsyncClient, db_session: AsyncSession, bot, answered, kept
+):
+    # GIVEN a bot that, wrongly, put every weapon in the advanced cut, one of them of no side
     user = await _user(db_session, "ROLE_USER,ROLE_CAMPAIGN_CONTROLLER")
-    bot.answers[("GET", "/serverapi/campaign/live")] = (200, {**LIVE, "view": "advanced", "weapons": [WEAPON]})
+    nobody = {k: v for k, v in WEAPON.items() if k != "side"}
+    weapons = [WEAPON, {**WEAPON, "id": 2, "side": "red"}, {**nobody, "id": 3}, "junk"]
+    bot.answers[("GET", "/serverapi/campaign/live")] = (
+        200,
+        {**LIVE, "view": "advanced", "weapons": weapons, **answered},
+    )
 
     # WHEN
     resp = await client.get(f"/api/dcsbot/campaigns/{KEY}/live", headers=_auth(user))
 
-    # THEN: the game master's only, whatever the bot answered
+    # THEN: an enemy shot would give away what he cannot see
     assert resp.status_code == 200
-    assert resp.json()["weapons"] == []
+    assert [w["id"] for w in resp.json()["weapons"]] == kept

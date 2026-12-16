@@ -15,6 +15,7 @@ import {
   filterVerdict,
   followAfter,
   formatAltitude,
+  formatFlightLevel,
   formatHeading,
   formatSpeed,
   formatWeapons,
@@ -168,9 +169,21 @@ describe('data block', () => {
     )
   })
 
+  it("gives an aircraft's altitude as a flight level with nautical miles, in metres with kilometres", () => {
+    expect(formatFlightLevel(3048, 'nm')).toBe('FL100')
+    expect(formatFlightLevel(1371.6, 'nm')).toBe('FL045')
+    expect(formatFlightLevel(1380, 'nm')).toBe('FL045') // 4528 ft, to the nearest hundred
+    expect(formatFlightLevel(6096, 'km')).toBe('6100 m')
+    // on the ground: its height above the sea, as in flight; below the sea, never a sign
+    expect(formatFlightLevel(73, 'nm')).toBe('FL002')
+    expect(formatFlightLevel(0, 'nm')).toBe('FL000')
+    expect(formatFlightLevel(-10, 'nm')).toBe('FL000')
+    expect(formatFlightLevel(-400, 'nm')).toBe('FL000')
+  })
+
   it('leaves out a field the contact does not carry', () => {
     const c = contact({ altitude: 6096, speed: 257.222, heading: 90 })
-    expect(blockLines(c, DEFAULT_BLOCK.full, 'nm')).toEqual(['Zip', '20000 ft 500 kt 090'])
+    expect(blockLines(c, DEFAULT_BLOCK.full, 'nm')).toEqual(['Zip', 'FL200 500 kt 090'])
     expect(blockLines(contact({ fuel: 0.5, weapons: [] }), DEFAULT_BLOCK.full, 'nm')).toEqual(['Zip', '50 %', '—'])
   })
 

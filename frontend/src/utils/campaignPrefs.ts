@@ -11,8 +11,8 @@ export const MARKPOINTS_KEY = 'campaign-map-markpoints'
 
 export type PrefsLocale = 'fr' | 'en'
 
-// The steps of the losses timeline's slider, in minutes back from now: from « aucune » to « toujours » (every loss the
-// save still carries, the default)
+// The steps of the losses timeline's slider, in minutes back from now: from « aucune » to « toujours » (every loss and
+// impact the save still carries, the default)
 export const LOSS_WINDOWS = [0, 15, 30, 60, 120, 360, 1440, 'always'] as const
 export type LossWindow = (typeof LOSS_WINDOWS)[number]
 const LOCALES: PrefsLocale[] = ['fr', 'en']
@@ -24,7 +24,7 @@ export interface MapPrefs {
   speed?: number // cruise speed of the ruler, knots
   unit?: DistanceUnit // the distance unit shown first
   locale?: PrefsLocale
-  lossesSince?: LossWindow // the losses timeline's slider
+  lossesSince?: LossWindow // the slider of the losses and the impacts
   airfields?: boolean // the airfield diagrams' layer, off unless switched on (VMCT FEAT-SITAC-AIRFIELD-DIAGRAMS)
   airspaces?: boolean // the real airspaces' layer, off unless switched on (VMCT FEAT-SITAC-AIRSPACES)
   opacity?: Record<string, number> // each data layer's opacity factor, by its key (not its label), from 0.1 to 2

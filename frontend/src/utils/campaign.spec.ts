@@ -958,10 +958,22 @@ describe('weapons in flight and impacts (VMCT FEAT-CAMPAIGN-SITAC-WEAPONS)', () 
     expect(model.weapons).toEqual([])
   })
 
-  it.each(['public', 'advanced'] as const)('keeps them out of the %s profile, as the backend does', (profile) => {
-    const out = applyProfile(block, profile, new Set())
+  it('keeps them out of the public profile, as the backend does', () => {
+    const out = applyProfile(block, 'public', new Set())
     expect(out.impacts).toBeUndefined()
     expect(out.weapons).toBeUndefined()
+  })
+
+  it.each([
+    ['blue', [9]],
+    ['red', [7]],
+  ])("keeps the %s side's weapons alone in its Pilote and Contrôleur profile, never an impact", (side, kept) => {
+    const ours = { ...weapon, id: 9, side: 'blue' }
+    const { side: _side, ...nobody } = weapon
+    const all = { ...block, player_side: side, weapons: [weapon, ours, { ...nobody, id: 10 }, null] } as unknown as CampaignSitac
+    const out = applyProfile(all, 'advanced', new Set())
+    expect(out.weapons?.map((w) => w.id)).toEqual(kept)
+    expect(out.impacts).toBeUndefined()
   })
 
   it('keeps them in the game master profile', () => {

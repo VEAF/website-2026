@@ -130,10 +130,10 @@ describe('the radar layer', () => {
     await wrapper.vm.$nextTick()
     expect(wrapper.findAll('.scope-contact')).toHaveLength(2)
     const blocks = wrapper.findAll('.scope-block')
-    expect(blocks.map((b) => b.find('.scope-block-short').text())).toEqual(['Zip20000 ft', 'Su-2726200 ft'])
+    expect(blocks.map((b) => b.find('.scope-block-short').text())).toEqual(['ZipFL200', 'Su-27FL262'])
     // the full block: altitude, speed and heading on one line; the fuel under the threshold in the alert colour
     const full = blocks[0].find('.scope-block-full')
-    expect(full.text()).toContain('20000 ft 486 kt 090')
+    expect(full.text()).toContain('FL200 486 kt 090')
     expect(full.find('.scope-alert').text()).toBe('15 %')
     // the plane turned along its heading: 90° is east, Font Awesome's own direction
     expect((wrapper.find('.scope-contact i').element as HTMLElement).style.transform).toBe('rotate(0deg)')
@@ -169,6 +169,7 @@ describe('the radar layer', () => {
     const sheet = wrapper.find('[data-testid="scope-sheet-Viper-1-1"]')
     expect(sheet.text()).toContain('Zip')
     expect(sheet.text()).toContain('Carburant 15 %')
+    expect(sheet.text()).toContain('FL200 · 486 kt · 090°')
     expect(sheet.text()).toMatch(/B \d{3}\/\d+ NM/)
     await sheet.find('[data-testid="scope-follow"]').trigger('click')
     expect(scope.following.value).toBe('Viper-1-1')
@@ -281,6 +282,23 @@ describe('the BRAA gesture and the map menu', () => {
   })
 })
 
+describe("the contacts' list", () => {
+  it('gives the altitudes as the sheets do: flight levels, or metres with kilometres', async () => {
+    radarOn()
+    const wrapper = mount(CampaignMap, { props: { sitac: LIVE }, attachTo: document.body })
+    const panel = mount(ScopePanel, { props: { sitac: LIVE, unit: 'nm' } })
+    await wrapper.vm.$nextTick()
+    const list = () => panel.find('[data-testid="scope-contacts"]').text()
+    expect(list()).toContain('FL200')
+    expect(list()).toContain('FL262')
+    expect(list()).not.toContain(' ft')
+    await panel.setProps({ unit: 'km' })
+    expect(list()).toContain('6100 m')
+    panel.unmount()
+    wrapper.unmount()
+  })
+})
+
 // VMCT FEAT-SITAC-BRAA-ON-SHEET: a contact's sheet lists its BRAA lines, each deleted from there as from the BRAA tab
 describe('the BRAA lines on a contact sheet', () => {
   it('shows a line on both contacts\' sheets, and a delete on one removes it from the map, the other sheet and the tab', async () => {
@@ -297,7 +315,8 @@ describe('the BRAA lines on a contact sheet', () => {
     const sheetBraa = (id: string) => wrapper.find(`[data-testid="scope-sheet-${id}"] [data-testid="scope-sheet-braa"]`)
     // THEN each sheet names the other end, with the line's bearing and range
     expect(sheetBraa('Viper-1-1').text()).toContain('→ Su-27')
-    expect(sheetBraa('Viper-1-1').text()).toMatch(/\d{3}° \w+ \/ \d+ NM/)
+    // a BRAA keeps its altitude in feet, as it is read on the radio, beside the sheet's flight level
+    expect(sheetBraa('Viper-1-1').text()).toMatch(/\d{3}° \w+ \/ \d+ NM \/ 26200 ft/)
     expect(sheetBraa('MiG-1').text()).toContain('← Zip')
     expect(wrapper.findAll('.scope-braa-label')).toHaveLength(1)
     expect(panel.findAll('[data-testid="scope-braa"] li')).toHaveLength(1)
