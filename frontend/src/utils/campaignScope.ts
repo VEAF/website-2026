@@ -210,7 +210,7 @@ export function formatAltitude(meters: number, unit: DistanceUnit): string {
  * An aircraft's altitude on its sheet, its block and the contacts' list: a flight level with nautical miles (`FL045`),
  * metres above sea level with kilometres. The level is `pressureMeters`, the altitude on 1013.25 hPa the mission sends
  * (VMCT FEAT-CAMPAIGN-SITAC-WEAPONS 06); without it, an older mission, the altitude above sea level, uncorrected. The
- * feed does not say who is on the ground, so a parked aircraft reads its field's height (`FL002`); below zero, `FL000`.
+ * feed does not say who is on the ground, so a parked aircraft reads a level too; below zero, `FL000`.
  */
 export function formatFlightLevel(meters: number, unit: DistanceUnit, pressureMeters?: number): string {
   if (unit !== 'nm') return formatAltitude(meters, unit)
