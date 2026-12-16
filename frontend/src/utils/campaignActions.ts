@@ -61,6 +61,26 @@ export function freeTaskText(order: string): string | null {
   return text ? `_task free, text ${text}` : null
 }
 
+/** How the game master ends a task of his: `cancel` removes it unpaid, `paid` pays its reward to the players' side. */
+export type TaskEnd = 'cancel' | 'paid'
+
+/** The marker's text that ends the task number *id* (VMCT `veafCampaignEconomy.taskCommand`). */
+export function closeTaskText(id: number, end: TaskEnd): string {
+  return `_task close, id ${id}, ${end}`
+}
+
+/** The age of a save read from the site is off by the backend's cache, 30 s: how much later than a task's end a save
+ * must be written, in ms, for its still holding the task to mean something. */
+export const TASK_END_MARGIN_MS = 60_000
+
+/**
+ * Whether a task ended at *endedAt* and still in the save is only waiting for the next one. A save surely written
+ * after it (*savedAt*, null when unknown) that still has the task says the mission does: it restarted from an older save.
+ */
+export function awaitsNextSave(endedAt: number, savedAt: number | null): boolean {
+  return savedAt === null || savedAt < endedAt + TASK_END_MARGIN_MS
+}
+
 /** A typed marker command, trimmed; null when empty or longer than the backend takes (200 characters). */
 export function typedCommand(text: string): string | null {
   const trimmed = text.trim()

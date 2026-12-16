@@ -1,14 +1,28 @@
 <script setup lang="ts">
-// Missions offered to the players: kind, zone and reward; a click centres the map on the mission's zone.
+// Missions offered to the players: kind, zone and reward; a click centres the map on the mission's zone. The game master
+// ends there the tasks he posted (`closable`): deleted, or paid. One he ended (`closing`) says so until a save without it
+// is read.
 import { computed } from 'vue'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
-import { MISSION_ICONS, missionAuthor, missionsOnMap, type MapModel } from '@/utils/campaign'
+import { MISSION_ICONS, missionAuthor, missionsOnMap, type MapMission, type MapModel } from '@/utils/campaign'
+import type { TaskEnd } from '@/utils/campaignActions'
 import { missionNow, timeLeftText, type MissionClock } from '@/utils/campaignTimers'
 import type { CampaignSitac } from '@/types/campaign'
 
 // `clock`: the mission's clock, for the time left of a game master's defence task (FEAT-CAMPAIGN-SITAC-GAME-MASTER)
-const props = defineProps<{ sitac: CampaignSitac; model: MapModel; clock?: MissionClock }>()
-const emit = defineEmits<{ focus: [pos: [number, number]] }>()
+const props = withDefaults(
+  defineProps<{
+    sitac: CampaignSitac
+    model: MapModel
+    clock?: MissionClock
+    closable?: number[]
+    closing?: Record<number, TaskEnd>
+    highlight?: number | null
+    busy?: boolean
+  }>(),
+  { clock: undefined, closable: () => [], closing: () => ({}), highlight: null },
+)
+const emit = defineEmits<{ focus: [pos: [number, number]]; end: [mission: MapMission, how: TaskEnd] }>()
 const { t } = useCampaignMessages()
 
 const missions = computed(() => missionsOnMap(props.sitac, props.model))
@@ -25,9 +39,16 @@ function timeLeft(ends: number): string | null {
   <section data-testid="panel-missions">
     <p v-if="missions.length === 0" class="text-sm text-gray-500">{{ t('noMission') }}</p>
     <ul class="space-y-2">
-      <li v-for="(m, i) in missions" :key="i">
+      <li
+        v-for="(m, i) in missions"
+        :key="i"
+        class="overflow-hidden rounded-lg border border-gray-200"
+        :class="{ 'bg-veaf-50': m.id != null && m.id === highlight, 'hover:border-veaf-300': m.pos }"
+        :data-testid="`mission-row-${m.id ?? i}`"
+      >
         <button
-          class="flex w-full items-start gap-3 rounded-lg border border-gray-200 p-3 text-left hover:border-veaf-300 hover:bg-veaf-50 disabled:cursor-default disabled:hover:border-gray-200 disabled:hover:bg-white"
+          class="flex w-full items-start gap-3 p-3 text-left hover:bg-veaf-50 disabled:cursor-default disabled:hover:bg-transparent"
+          :class="{ 'opacity-50': m.id != null && closing[m.id] }"
           :disabled="!m.pos"
           data-testid="mission-item"
           @click="m.pos && emit('focus', m.pos)"
@@ -55,6 +76,34 @@ function timeLeft(ends: number): string | null {
             >{{ t('reward', { n: m.reward }) }}</span
           >
         </button>
+        <p
+          v-if="m.id != null && closing[m.id]"
+          class="px-3 pb-2 text-xs text-gray-600"
+          role="status"
+          :data-testid="`task-closing-${m.id}`"
+        >
+          <i class="fa-solid fa-spinner fa-spin mr-1"></i>{{ t(`task.closing.${closing[m.id]}`) }}
+        </p>
+        <div v-else-if="m.id != null && closable.includes(m.id)" class="flex flex-wrap justify-end gap-2 px-3 pb-2">
+          <button
+            type="button"
+            class="rounded-sm px-2 py-1 text-xs text-red-600 hover:bg-red-50 disabled:opacity-50"
+            :disabled="busy"
+            :data-testid="`task-delete-${m.id}`"
+            @click="emit('end', m, 'cancel')"
+          >
+            <i class="fa-solid fa-trash mr-1"></i>{{ t('task.cancel') }}
+          </button>
+          <button
+            type="button"
+            class="rounded-sm px-2 py-1 text-xs text-veaf-700 hover:bg-veaf-50 disabled:opacity-50"
+            :disabled="busy"
+            :data-testid="`task-pay-${m.id}`"
+            @click="emit('end', m, 'paid')"
+          >
+            <i class="fa-solid fa-coins mr-1"></i>{{ t('task.paid') }}<template v-if="m.reward"> ({{ t('reward', { n: m.reward }) }})</template>
+          </button>
+        </div>
       </li>
     </ul>
   </section>
