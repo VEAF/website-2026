@@ -10,7 +10,7 @@ import {
   CONTACT_COLUMNS,
   DEFAULT_FILTERS,
   bullseyeReadout,
-  formatAltitude,
+  formatFlightLevel,
   formatHeading,
   formatSpeed,
   magneticVariation,
@@ -59,7 +59,7 @@ function cell(c: (typeof rows.value)[number], col: ContactColumn): string {
     case 'type':
       return c.type
     case 'altitude':
-      return c.altitude != null ? formatAltitude(c.altitude, props.unit) : ''
+      return c.altitude != null ? formatFlightLevel(c.altitude, props.unit) : ''
     case 'speed':
       return c.speed != null ? formatSpeed(c.speed, props.unit) : ''
     case 'heading':

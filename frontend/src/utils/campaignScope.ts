@@ -197,9 +197,20 @@ export function blockFields(global: BlockChoice, own: ContactBlock | undefined, 
   return BLOCK_FIELDS.filter((f) => choice[level].includes(f))
 }
 
-/** Altitude in the settings' unit: feet with nautical miles, metres with kilometres; to 100 ft or 10 m. */
+/** A BRAA's altitude in the settings' unit, as it is read on the radio: feet with nautical miles, metres with
+ * kilometres; to 100 ft or 10 m. */
 export function formatAltitude(meters: number, unit: DistanceUnit): string {
   return unit === 'nm' ? `${Math.round((meters * FEET) / 100) * 100} ft` : `${Math.round(meters / 10) * 10} m`
+}
+
+/**
+ * An aircraft's altitude on its sheet, its block and the contacts' list: a flight level with nautical miles (`FL045`),
+ * metres with kilometres. The mission sends metres above sea level, not a pressure altitude: nothing corrects it. The
+ * feed does not say who is on the ground, so a parked aircraft reads its field's height (`FL002`); below the sea, `FL000`.
+ */
+export function formatFlightLevel(meters: number, unit: DistanceUnit): string {
+  if (unit !== 'nm') return formatAltitude(meters, unit)
+  return `FL${String(Math.max(0, Math.round((meters * FEET) / 100))).padStart(3, '0')}`
 }
 
 /** Ground speed in the settings' unit: knots with nautical miles, km/h with kilometres. */
@@ -264,7 +275,7 @@ export function blockRows(
       case 'type':
         return contact.type
       case 'altitude':
-        return isNumber(contact.altitude) ? formatAltitude(contact.altitude, unit) : ''
+        return isNumber(contact.altitude) ? formatFlightLevel(contact.altitude, unit) : ''
       case 'speed':
         return isNumber(contact.speed) ? formatSpeed(contact.speed, unit) : ''
       case 'heading':
