@@ -1617,6 +1617,12 @@ onMounted(() => {
 })
 
 watch(() => [props.sitac, props.ownSideOnly], draw)
+// a server's map that changes side (VMCT FEAT-SITAC-PILOT-SIDE-BY-SLOT): the open panel tells what the side left saw
+watch(
+  () => playerSide(props.sitac),
+  () => (selected.value = null),
+  { flush: 'sync' },
+)
 watch([campaignControl.cards, campaignControl.zones, campaignControl.notes], draw)
 // the radar switched on or off, or its filters changed: the aircraft, players and ground units drawn again
 watch(() => [scope.on.value, scope.settings.value.filters], draw, { deep: true })

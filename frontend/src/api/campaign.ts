@@ -27,7 +27,8 @@ export async function openCampaignLease(key: string): Promise<void> {
   await apiClient.post(`/dcsbot/campaigns/${encodeURIComponent(key)}/live/lease`)
 }
 
-/** The live tables; `side`, on a server's map only, is the side they are cut for. */
+/** The live tables; `side`, on a server's map only, is the side a controller or the game master reads. A pilot asks for
+ * none: the backend gives him his slot's, and the answer's `side` says which. */
 export async function getCampaignLive(key: string, side?: Side | null): Promise<CampaignLive> {
   const { data } = await apiClient.get<CampaignLive>(`/dcsbot/campaigns/${encodeURIComponent(key)}/live`, {
     params: side ? { side } : {},

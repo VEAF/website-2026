@@ -532,6 +532,17 @@ onBeforeUnmount(() => {
   if (drag.from) props.map.dragging.enable()
 })
 
+// a server's map that changes side (VMCT FEAT-SITAC-PILOT-SIDE-BY-SLOT): the trail of an aircraft both sides see was
+// drawn from what the side left saw. `sync`: before the new picture is fed
+watch(
+  () => playerSide(props.sitac),
+  () => {
+    trails.clear()
+    hadMissiles.clear()
+    identSeen.clear()
+  },
+  { flush: 'sync' },
+)
 watch(() => props.sitac, feed)
 // a BRAA line added or deleted (on the map, a sheet or the Radar panel's BRAA tab): the map follows at once, without
 // waiting for the next feed (a saved SITAC gets none)
