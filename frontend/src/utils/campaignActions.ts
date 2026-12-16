@@ -79,7 +79,6 @@ export function actionNotice(result: CampaignActionResult, t: Translate): { ok: 
   return { ok: false, text: result.message || reason }
 }
 
-/** The notice of a request the site or the bot refused before the mission answered (the HTTP error's `reason`). */
 /** A write the page could not even ask for; `reason` reads like a backend refusal's. */
 export class ActionRefused extends Error {
   constructor(readonly reason: string) {
@@ -95,6 +94,7 @@ export function refusalReason(e: unknown): string | undefined {
   return typeof reason === 'string' ? reason : undefined
 }
 
+/** The notice of a request the site or the bot refused before the mission answered (the HTTP error's `reason`). */
 export function actionErrorNotice(reason: string | undefined, t: Translate): string {
   return t(`action.error.${reason ?? 'bot_error'}`, {}, t('action.error.bot_error'))
 }
