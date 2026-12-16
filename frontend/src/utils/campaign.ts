@@ -7,6 +7,7 @@ import type {
   CampaignData,
   CampaignListItem,
   CampaignLive,
+  CampaignMission,
   CampaignPlayer,
   CampaignSideSupply,
   CampaignSupplyDelivery,
@@ -835,6 +836,13 @@ function withoutOwnSideData(player: CampaignPlayer): CampaignPlayer {
   return rest
 }
 
+/** A task for a visitor: a `free` one, or any with a text, without its order, its place, nor its title, made of the order. */
+function withoutOrder(mission: CampaignMission): CampaignMission {
+  if (!mission || typeof mission !== 'object' || (mission.kind !== 'free' && !('text' in mission))) return mission
+  const { title: _title, text: _text, target: _target, ...rest } = mission
+  return rest
+}
+
 /**
  * The block as the profile shows it, its unticked capabilities (`disabled`) taken out. Own = the players' side.
  * Public: no `units`, no `losses`, no `supply`, only the players' entry of `sides`. Below Maître de jeu, a side loses
@@ -847,6 +855,7 @@ function withoutOwnSideData(player: CampaignPlayer): CampaignPlayer {
  * What the players' side knows (FEAT-CAMPAIGN-SITAC-ENEMY-VISIBILITY): Public drops a zone's `intel` and `composition`
  * and a convoy's `informed` and `route`, as the bot's public view does; above it, an enemy zone keeps them with
  * `enemyDetectedUnits`, a zone of the players' side keeps its composition with `ownUnits`.
+ * Public drops the order of a game master's task (`withoutOrder`).
  */
 export function applyProfile(
   sitac: CampaignSitac,
@@ -882,6 +891,8 @@ export function applyProfile(
       const { informed: _informed, route: _route, ...rest } = c
       return rest
     })
+
+  if (profile === 'public' && Array.isArray(sitac.missions)) out.missions = sitac.missions.map(withoutOrder)
 
   const shown = (u: { side?: string; detected?: boolean } | null | undefined) => {
     if (u?.side === own) return has.has('ownUnits')

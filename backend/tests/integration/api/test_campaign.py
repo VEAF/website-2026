@@ -598,6 +598,23 @@ def test_the_impacts_leave_in_the_full_view_only(view, kept):
 
 
 @pytest.mark.parametrize(("view", "kept"), [("public", False), ("advanced", True), ("full", True)])
+def test_the_order_of_a_game_masters_task_leaves_from_the_advanced_view_up(view, kept):
+    # GIVEN: the players' board, with a free task whose title is made of its order
+    from app.services.campaign_view import restrict_sitac
+
+    attack = {"id": 1, "kind": "attack", "title": "Attack Aleppo", "zone": "Aleppo", "reward": 250}
+    free = {"id": 2, "kind": "free", "title": "Escort (80 cr.)", "text": "Escort", "target": [36.4, 37.0], "reward": 80}
+    block = {**RICH, "missions": [attack, free]}
+
+    # WHEN
+    out = restrict_sitac(block, view)
+
+    # THEN: a visitor sees the task listed, not what it says nor where, whatever the bot answered
+    assert out["missions"] == [attack, free if kept else {"id": 2, "kind": "free", "reward": 80}]
+    assert block["missions"][1]["text"] == "Escort"
+
+
+@pytest.mark.parametrize(("view", "kept"), [("public", False), ("advanced", True), ("full", True)])
 def test_the_losses_leave_from_the_advanced_view_up(view, kept):
     # GIVEN: VMCT writes the destroyed units (FEAT-CAMPAIGN-SITAC-LOSSES), the bot filters them per view
     from app.services.campaign_view import restrict_sitac

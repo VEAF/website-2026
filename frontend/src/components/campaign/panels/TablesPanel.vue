@@ -39,13 +39,11 @@ const players = computed(() =>
   })),
 )
 const missions = computed(() =>
-  missionsOnMap(props.sitac, props.model).map((m) => ({
-    title: m.title,
-    kind: m.kind ? t(`mission.${m.kind}`, {}, m.kind) : '',
-    zone: m.zone ?? '',
-    reward: m.reward ?? 0,
-    pos: m.pos,
-  })),
+  missionsOnMap(props.sitac, props.model).map((m) => {
+    const kind = m.kind ? t(`mission.${m.kind}`, {}, m.kind) : ''
+    // a visitor gets a game master's free task without its title: its kind names it
+    return { title: m.title || kind, kind, zone: m.zone ?? '', reward: m.reward ?? 0, pos: m.pos }
+  }),
 )
 
 const tables = computed<Record<Tab, { rows: Row[]; columns: Column[]; sort: string }>>(() => ({

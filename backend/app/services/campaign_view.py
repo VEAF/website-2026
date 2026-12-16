@@ -102,7 +102,8 @@ def restrict_sitac(sitac: dict, view: str) -> dict:
     """A copy of the block holding only what *view* allows (the input, which may be cached, is not changed).
 
     `full` keeps everything; `advanced` keeps `units`, `losses`, the players' `supply` and the campaign menu `shop`;
-    anything else (the public view, or an unknown name) drops `units`, `losses`, `supply` and `shop` altogether;
+    anything else (the public view, or an unknown name) drops `units`, `losses`, `supply` and `shop` altogether, and
+    the order of a game master's task (`_without_order`);
     below `full`, the `impacts` go too (`GAMEMASTER_KEYS`);
     below `full`, `sides` keeps only the players' side, without its `priority_base`, and a zone loses `wake_reason` (why the dormancy keeps it awake: the game master's information), its `bans`,
     and the `assaults` of the other side.
@@ -119,6 +120,9 @@ def restrict_sitac(sitac: dict, view: str) -> dict:
         value = out.get(key)
         if isinstance(value, dict):
             out[key] = {side: v for side, v in value.items() if side == own}
+    missions = out.get("missions")
+    if view != "advanced" and isinstance(missions, list):
+        out["missions"] = [_without_order(m) if isinstance(m, dict) else m for m in missions]
     sides = out.get("sides")
     if isinstance(sides, dict):
         out["sides"] = {
@@ -131,6 +135,14 @@ def restrict_sitac(sitac: dict, view: str) -> dict:
     if isinstance(zones, list):
         out["zones"] = [_restrict_zone(z, own) if isinstance(z, dict) else z for z in zones]
     return out
+
+
+def _without_order(mission: dict) -> dict:
+    """A task for a visitor: a `free` one, or any with a `text`, without its order, its target, nor its title, which is
+    made of the order. The players' side reads them in game."""
+    if mission.get("kind") != "free" and "text" not in mission:
+        return mission
+    return {k: v for k, v in mission.items() if k not in ("title", "text", "target")}
 
 
 def _restrict_zone(zone: dict, own: str) -> dict:

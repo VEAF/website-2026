@@ -434,6 +434,10 @@ describe('profiles: what a profile shows of the block the server sent', () => {
       blue: { stock: 10, per_hour: 2, factories: [{ zone: 'A', standing: 1, total: 1 }], routes: [{ zone: 'Minakh', source: 'A' }], deliveries: [{ zone: 'Minakh', route: [[1, 1], [2, 2]] }] },
       red: { stock: 20, per_hour: 3, air_stock: 90, air_per_hour: 120, factories: [{ zone: 'B', standing: 1, total: 2 }], routes: [{ zone: 'Tabqa', source: 'B' }], deliveries: [{ zone: 'Tabqa', route: [[3, 3], [4, 4]] }] },
     },
+    missions: [
+      { id: 1, kind: 'attack', title: 'Attack Tabqa', zone: 'Tabqa', reward: 250 },
+      { id: 2, kind: 'free', title: 'Escort Colt 1 (80 cr.)', text: 'Escort Colt 1', target: [36.4, 37], reward: 80, by: 'gm' },
+    ],
   } as unknown as CampaignSitac
   const none = new Set<never>()
 
@@ -452,6 +456,12 @@ describe('profiles: what a profile shows of the block the server sent', () => {
       delete out.units
       delete out.losses
       delete out.supply
+      // a game master's order, its place, and its title, made of the order
+      out.missions = s.missions!.map((m) => {
+        if (m.kind !== 'free') return m
+        const { title: _title, text: _text, target: _target, ...rest } = m
+        return rest
+      })
     } else {
       out.units = s.units!.filter((u) => u.side === own || u.detected === true).map(masked)
       out.losses = s.losses!.filter((u) => u.side === own || u.detected === true).map(masked)
