@@ -3,6 +3,7 @@
 // campaign map at a time), shared by the map, the radar's sheets and the zones layer; `resetCampaignControl` gives
 // the tests a fresh one. The cards are read again every 10 s, so what another controller writes shows up.
 import { ref } from 'vue'
+import axios from 'axios'
 import {
   answerRespawn,
   createCampaignZone,
@@ -56,6 +57,10 @@ function createState() {
   const zoneTool = ref<{ kind: 'circle' | 'polygon' } | { kind: 'move'; id: number } | null>(null)
   // the zone a controller clicked, which the zones tool renames, moves or deletes
   const selectedZone = ref<number | null>(null)
+  // counts the reads refused for their side: a pilot who changed slot (VMCT FEAT-SITAC-PILOT-SIDE-BY-SLOT). The page
+  // then asks which side is his
+  const sideRefused = ref(0)
+  let zonesDropped = false
   let timer: ReturnType<typeof setInterval> | null = null
   let flightsRead = false
 
@@ -76,8 +81,27 @@ function createState() {
       zones.value = []
       return
     }
-    const read = await getCampaignZones(b.key, b.side)
-    if (binding.value === b) zones.value = read
+    const read = await orRefused(b, getCampaignZones(b.key, b.side))
+    if (binding.value === b) {
+      zones.value = read
+      zonesDropped = false
+    }
+  }
+
+  /** A read whose side the backend refuses takes the notes and the zones of that side off the map; any other failure
+   * keeps them. */
+  async function orRefused<T>(b: ControlBinding | null, read: Promise<T>): Promise<T> {
+    try {
+      return await read
+    } catch (e) {
+      if (binding.value === b && axios.isAxiosError(e) && e.response?.data?.detail?.reason === 'side_forbidden') {
+        notes.value = []
+        zones.value = []
+        zonesDropped = true
+        sideRefused.value++
+      }
+      throw e
+    }
   }
 
   // each read and write of the notes answers the whole list: the last one asked is the one shown
@@ -96,7 +120,7 @@ function createState() {
   }
   async function loadNotes() {
     const target = notesBinding()
-    if (target) await takeNotes(target, (b) => getMapNotes(b.key, b.theatre, b.side))
+    if (target) await orRefused(binding.value, takeNotes(target, (b) => getMapNotes(b.key, b.theatre, b.side)))
     else notes.value = []
   }
   /** A write with nowhere to go is refused, never taken for done: the theatre is unknown until a mission runs. */
@@ -127,6 +151,7 @@ function createState() {
       return
     stop()
     binding.value = next
+    zonesDropped = false
     cards.value = []
     if (!next) {
       zones.value = []
@@ -144,6 +169,7 @@ function createState() {
     timer = setInterval(() => {
       loadCards().catch(() => {})
       loadNotes().catch(() => {})
+      if (zonesDropped) loadZones().catch(() => {})
     }, CARDS_POLL_MS)
     if (next.controller && !flightsRead) {
       flightsRead = true
@@ -227,6 +253,7 @@ function createState() {
     zonesShown,
     zoneTool,
     selectedZone,
+    sideRefused,
     bind,
     stop,
     loadCards,

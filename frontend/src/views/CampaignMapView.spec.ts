@@ -4,6 +4,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { campaignRoutes } from '@/router/campaignRoutes'
 import { useCampaignControl } from '@/composables/useCampaignControl'
+import { useCampaignScope } from '@/composables/useCampaignScope'
 import CampaignMapView from '@/views/CampaignMapView.vue'
 import type { CampaignData } from '@/types/campaign'
 
@@ -554,13 +555,13 @@ describe('CampaignMapView real time', () => {
 
   describe("the side of a server's map", () => {
     const SERVER_KEY = 'server:VEAF - Open Training'
-    const mountServer = async (view: string) => {
+    const mountServer = async (view: string, playerSide = 'blue') => {
       vi.mocked(getCampaign).mockResolvedValue({
         ...gm,
         key: SERVER_KEY,
         view,
         kind: 'server',
-        sitac: { theatre: 'Caucasus', player_side: 'blue', live_only: true, zones: [] },
+        sitac: { theatre: 'Caucasus', player_side: playerSide, live_only: true, zones: [] },
       } as unknown as CampaignData)
       const wrapper = mount(CampaignMapView, {
         props: { campaignKey: SERVER_KEY },
@@ -626,11 +627,64 @@ describe('CampaignMapView real time', () => {
       wrapper.unmount()
     })
 
-    it('keeps a pilot on blue, with no choice', async () => {
+    it('tells a pilot the side of his slot, with no choice, and asks for none', async () => {
+      // GIVEN a pilot in a red slot, as the backend says from the start
+      auth.user = { roles: ['ROLE_USER'] }
+      vi.mocked(getCampaignLive).mockResolvedValue({ ...(await getCampaignLive(SERVER_KEY)), side: 'red' })
+
+      // WHEN
+      const wrapper = await mountServer('advanced', 'red')
+
+      // THEN
+      expect(wrapper.find('[data-testid="side-select"]').exists()).toBe(false)
+      expect(getCampaignLive).toHaveBeenLastCalledWith(SERVER_KEY, null)
+      expect(wrapper.find('[data-testid="side-shown"]').text()).toContain('Rouge')
+      expect(shown(wrapper).sitac!.player_side).toBe('red')
+      expect(useCampaignControl().binding.value?.side).toBe('red')
+      wrapper.unmount()
+    })
+
+    it("follows a pilot's slot change at the next live read, and keeps nothing of the side left", async () => {
+      // GIVEN a pilot in a blue slot, with a contact selected, pinned and measured on the radar
+      auth.user = { roles: ['ROLE_USER'] }
+      const live = await getCampaignLive(SERVER_KEY)
+      vi.mocked(getCampaignLive).mockResolvedValue({ ...live, side: 'blue' })
+      const wrapper = await mountServer('advanced')
+      const scope = useCampaignScope()
+      scope.select('a')
+      scope.togglePin('a')
+      scope.addBraa({ kind: 'point', pos: [1, 1] } as never, { kind: 'point', pos: [2, 2] } as never)
+      expect(useCampaignControl().binding.value?.side).toBe('blue')
+
+      // WHEN he takes a red slot
+      vi.mocked(getCampaignLive).mockResolvedValue({ ...live, side: 'red', units: [{ ...live.units[0], group: 'red picture' }] })
+      await vi.advanceTimersByTimeAsync(1000)
+      await flushPromises()
+
+      // THEN the units, the notes and the zones are red's, and the radar is empty-handed
+      expect(groups(wrapper)).toEqual(['red picture'])
+      expect(shown(wrapper).sitac!.player_side).toBe('red')
+      expect(useCampaignControl().binding.value?.side).toBe('red')
+      expect([scope.selected.value, scope.pinned.value, scope.braaLines.value]).toEqual([null, [], []])
+      expect(wrapper.find('[data-testid="side-shown"]').text()).toContain('Rouge')
+      wrapper.unmount()
+    })
+
+    it("follows a pilot's slot with the real time off, when the notes are refused", async () => {
+      // GIVEN a pilot in a blue slot who switched the real time off
       auth.user = { roles: ['ROLE_USER'] }
       const wrapper = await mountServer('advanced')
-      expect(wrapper.find('[data-testid="side-select"]').exists()).toBe(false)
-      expect(getCampaignLive).toHaveBeenLastCalledWith(SERVER_KEY, 'blue')
+      await wrapper.find('[data-testid="realtime-toggle"]').trigger('click')
+      vi.mocked(getCampaign).mockClear()
+      const answer = { ...(await getCampaign(SERVER_KEY)) }
+      vi.mocked(getCampaign).mockResolvedValue({ ...answer, sitac: { ...answer.sitac, player_side: 'red' } } as CampaignData)
+
+      // WHEN the backend refuses him blue's notes
+      useCampaignControl().sideRefused.value++
+      await flushPromises()
+
+      // THEN
+      expect(useCampaignControl().binding.value?.side).toBe('red')
       wrapper.unmount()
     })
 

@@ -3,6 +3,7 @@
 // circles, the radar's layer, sheet and switch.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
+import L from 'leaflet'
 import CampaignMap from '@/components/campaign/CampaignMap.vue'
 import RadarToggle from '@/components/campaign/RadarToggle.vue'
 import ScopePanel from '@/components/campaign/ScopePanel.vue'
@@ -310,6 +311,53 @@ describe('the BRAA lines on a contact sheet', () => {
     expect(sheetBraa('MiG-1').exists()).toBe(false)
     expect(panel.findAll('[data-testid="scope-braa"] li')).toHaveLength(0)
     panel.unmount()
+    wrapper.unmount()
+  })
+})
+
+describe("a change of side on a server's map", () => {
+  const plane = { side: 'red', kind: 'aircraft', type: 'MiG-29S', name: 'Bandit', lon: 42.6, heading: 90, speed: 200, detected: true }
+  const picture = (side: string, lat: number) =>
+    ({ live_only: true, player_side: side, zones: [], units: [tank({ detected: true }), { ...plane, lat }] }) as unknown as CampaignSitac
+
+  it('closes the panel of what the side left saw', async () => {
+    // GIVEN a pilot's blue picture, with a unit's panel open
+    const wrapper = mount(CampaignMap, { props: { sitac: picture('blue', 42) }, attachTo: document.body })
+    clickUnit(wrapper)
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('[data-testid="coordinate-panel"]').exists()).toBe(true)
+    await wrapper.setProps({ sitac: picture('blue', 42.1) })
+    expect(wrapper.find('[data-testid="coordinate-panel"]').exists()).toBe(true)
+
+    // WHEN he takes a red slot
+    await wrapper.setProps({ sitac: picture('red', 42.1) })
+
+    // THEN
+    expect(wrapper.find('[data-testid="coordinate-panel"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('forgets the trail of an aircraft both sides see', async () => {
+    // GIVEN the radar on, and an aircraft followed on blue's picture
+    const drawn = vi.spyOn(L.Polyline.prototype, 'setLatLngs')
+    const trail = () => {
+      const i = drawn.mock.instances.map((l) => (l as unknown as L.Polyline).options.dashArray).lastIndexOf('2, 4')
+      return (drawn.mock.calls[i][0] as [number, number][]).map(([lat]) => lat)
+    }
+    const scope = useCampaignScope()
+    scope.available.value = true
+    scope.change({ radar: true, trailSeconds: 300, trailInterval: 0 })
+    const wrapper = mount(CampaignMap, { props: { sitac: picture('blue', 42) }, attachTo: document.body })
+    await wrapper.vm.$nextTick()
+    await wrapper.setProps({ sitac: picture('blue', 42.1) })
+    expect(trail()).toEqual([42, 42.1, 42.1])
+
+    // WHEN
+    await wrapper.setProps({ sitac: picture('red', 42.2) })
+
+    // THEN
+    expect(trail()).toEqual([42.2, 42.2])
+    drawn.mockRestore()
     wrapper.unmount()
   })
 })
