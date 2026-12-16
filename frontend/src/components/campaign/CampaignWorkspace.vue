@@ -29,7 +29,7 @@ import { useConfirm, type ConfirmButton } from '@/composables/useConfirm'
 import { useSharedLiveRadio } from '@/composables/useSharedLiveRadio'
 import { useToast } from '@/composables/useToast'
 import { applyRadioTarget, type MapRadioTarget } from '@/utils/radioShortcut'
-import { missionsOnMap, sideColor, type MapMission, type MapModel } from '@/utils/campaign'
+import { missionsOnMap, sideColor, type MapMission, type MapModel, type Profile } from '@/utils/campaign'
 import { PANEL_ICONS, panelsFor, type PanelId } from '@/utils/campaignPanels'
 import {
   readMarkpoints,
@@ -48,6 +48,7 @@ import {
   awaitsNextSave,
   closeTaskText,
   markerCommands,
+  profileRole,
   refusalReason,
   type MarkerCommand,
   type TaskEnd,
@@ -69,6 +70,8 @@ const props = defineProps<{
   wide?: boolean // the whole page under the site header, instead of the width of a page
   // the airfields and airspaces of the players' side only: the profile shown is below the game master's (FEAT-SITAC-ATC-OWN-SIDE)
   ownSideOnly?: boolean
+  // the profile shown: the commands of the map's menu and the set of layers follow it; none: the user's role alone
+  profile?: Profile
   // the side the user works for on a server's live map: his commands run for it; null on a campaign
   side?: Side | null
 }>()
@@ -218,7 +221,9 @@ function onMarkpointClick(index: number) {
 // click on the map and the campaign menu's orders, for the user's campaign role; the mission checks each as in game
 const { confirm } = useConfirm()
 const liveOnly = computed(() => props.sitac.live_only === true)
-const commands = computed(() => markerCommands(actionRole(props.data.action_role), !liveOnly.value))
+const commands = computed(() =>
+  markerCommands(profileRole(actionRole(props.data.action_role), props.profile ?? 'full'), !liveOnly.value),
+)
 // the tactical notes of a server's map (VMCT FEAT-SITAC-LIVE-FEEDBACK)
 const control = useCampaignControl()
 const writesNotes = computed(() => liveOnly.value && control.binding.value?.controller === true)
@@ -554,6 +559,7 @@ const sides = computed(() =>
           @radio-target="onRadioTarget"
           :speakers="speakers"
           :own-side-only="ownSideOnly"
+          :controller-layers="profile === 'controller'"
         >
           <template #status>
             <!-- status bar: the point under the cursor, in the format of the settings; the map stacks it at its bottom

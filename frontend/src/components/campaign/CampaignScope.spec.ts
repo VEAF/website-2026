@@ -12,6 +12,7 @@ import RadarToggle from '@/components/campaign/RadarToggle.vue'
 import ScopePanel from '@/components/campaign/ScopePanel.vue'
 import { resetCampaignScope, useCampaignScope } from '@/composables/useCampaignScope'
 import type { CampaignSitac } from '@/types/campaign'
+import { PREFS_KEY } from '@/utils/campaignPrefs'
 import { SCOPE_BLOCKS_KEY, SCOPE_PREFS_KEY } from '@/utils/campaignScopePrefs'
 
 const store = new Map<string, string>()
@@ -203,6 +204,23 @@ describe('the radar layer', () => {
 })
 
 describe('the radar switch', () => {
+  it("keeps the controller's radar apart, on until he switches it off", async () => {
+    const scope = useCampaignScope()
+    const wrapper = mount(RadarToggle, { props: { available: true } })
+    expect(scope.on.value).toBe(false)
+    scope.controller.value = true
+    expect(scope.on.value).toBe(true)
+    await wrapper.find('[data-testid="radar-toggle"]').trigger('click')
+    expect(scope.on.value).toBe(false)
+    expect(JSON.parse(store.get(PREFS_KEY)!).controller.radar).toBe(false)
+    await wrapper.find('[data-testid="radar-toggle"]').trigger('click')
+    expect(scope.on.value).toBe(true)
+    scope.controller.value = false
+    expect(scope.on.value).toBe(false)
+    expect(store.get(SCOPE_PREFS_KEY)).toBeUndefined()
+    wrapper.unmount()
+  })
+
   it('shows only with real time, and keeps its state in the browser', async () => {
     const wrapper = mount(RadarToggle, { props: { available: false } })
     expect(wrapper.find('[data-testid="radar-toggle"]').exists()).toBe(false)

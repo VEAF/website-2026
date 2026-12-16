@@ -5,9 +5,12 @@ import {
   MIN_LAYER_OPACITY,
   MARKPOINTS_KEY,
   PREFS_KEY,
+  readLayerPrefs,
   readMarkpoints,
   readPrefs,
   toolSettings,
+  writeControllerPrefs,
+  writeLayerPrefs,
   writeMarkpoints,
   writePrefs,
 } from '@/utils/campaignPrefs'
@@ -31,6 +34,26 @@ describe('campaign map preferences (one localStorage key)', () => {
     expect(readPrefs()).toEqual({ base: 'topo', hidden: ['units', 'front'] })
     expect([...store.keys()]).toEqual([PREFS_KEY])
     expect(PREFS_KEY).toBe('campaign-map-prefs')
+  })
+
+  it("keeps the controller's layers apart from those of the other profiles", () => {
+    expect(readLayerPrefs(true)).toEqual({ hidden: ['territory', 'connections', 'supply'], airfields: true })
+    expect(readLayerPrefs(false)).toEqual({ hidden: [] })
+
+    writeLayerPrefs(false, { hidden: ['threats'], airfields: false })
+    expect(readLayerPrefs(true)).toEqual({ hidden: ['territory', 'connections', 'supply'], airfields: true })
+    writeLayerPrefs(true, { hidden: ['units'], airspaces: true })
+    expect(readLayerPrefs(true)).toEqual({ hidden: ['units'], airfields: true, airspaces: true })
+    expect(readLayerPrefs(false)).toEqual({ hidden: ['threats'], airfields: false })
+  })
+
+  it("keeps the controller's profile and radar, and drops what it cannot read of them", () => {
+    writeControllerPrefs({ profile: 'advanced' })
+    writeControllerPrefs({ radar: false })
+    writePrefs({ base: 'topo' })
+    expect(readPrefs()).toEqual({ base: 'topo', controller: { profile: 'advanced', radar: false } })
+    store.set(PREFS_KEY, JSON.stringify({ controller: { profile: 'boss', radar: 'yes', hidden: 'all', airfields: 1 } }))
+    expect(readPrefs()).toEqual({ controller: {} })
   })
 
   it('gives nothing when nothing was written', () => {

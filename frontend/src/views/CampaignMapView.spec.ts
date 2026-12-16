@@ -297,8 +297,7 @@ describe('CampaignMapView profile preview', () => {
     expect(groups(wrapper)).toEqual([])
     expect(wrapper.findAll('[data-testid="side-stock"]')).toHaveLength(1)
     expect(wrapper.find('[data-testid="view-level"]').text()).toContain('Vue maître de jeu')
-    expect(wrapper.find('[data-testid="profile-preview"]').text()).toBe('Aperçu : profil Public')
-    expect(options(wrapper)).toEqual(['public', 'advanced', 'full'])
+    expect(options(wrapper)).toEqual(['public', 'advanced', 'controller', 'full'])
     expect(await boxes(wrapper)).toEqual([])
   })
 
@@ -309,7 +308,6 @@ describe('CampaignMapView profile preview', () => {
     expect(groups(wrapper)).toEqual(['mine', 'seen'])
     expect(wrapper.findAll('[data-testid="side-stock"]')).toHaveLength(1)
     expect(await supplySides(wrapper)).toHaveLength(1)
-    expect(wrapper.find('[data-testid="profile-preview"]').text()).toBe('Aperçu : profil Pilote')
     expect(await boxes(wrapper)).toEqual(['ownUnits', 'enemyDetectedUnits', 'ownSupply'])
   })
 
@@ -326,7 +324,6 @@ describe('CampaignMapView profile preview', () => {
       .filter((b) => (b.element as HTMLInputElement).checked)
     expect(checked).toHaveLength(6)
     // the profile is the real level: nothing to say it is a preview
-    expect(wrapper.find('[data-testid="profile-preview"]').exists()).toBe(false)
   })
 
   it('shows what a visitor would see with the Public profile', async () => {
@@ -410,10 +407,8 @@ describe('CampaignMapView profile preview', () => {
 
     expect(options(wrapper)).toEqual(['public', 'advanced'])
     expect(groups(wrapper)).toEqual([])
-    expect(wrapper.find('[data-testid="profile-preview"]').text()).toBe('Aperçu : profil Public')
     await wrapper.find('[data-testid="profile-select"]').setValue('advanced')
     expect(groups(wrapper)).toEqual(['mine', 'seen'])
-    expect(wrapper.find('[data-testid="profile-preview"]').exists()).toBe(false)
   })
 
   it('gives a visitor no selector and no menu', async () => {
@@ -422,13 +417,12 @@ describe('CampaignMapView profile preview', () => {
 
     expect(wrapper.find('[data-testid="profile-select"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="customize"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="profile-preview"]').exists()).toBe(false)
   })
 
   it('has the same selector and menu on the full-screen tab', async () => {
     const wrapper = await mountAt(`${PATH}/fullscreen`)
 
-    expect(options(wrapper)).toEqual(['public', 'advanced', 'full'])
+    expect(options(wrapper)).toEqual(['public', 'advanced', 'controller', 'full'])
     await wrapper.find('[data-testid="profile-select"]').setValue('full')
     expect(groups(wrapper)).toEqual(['mine', 'seen', 'hidden'])
   })
@@ -776,7 +770,10 @@ describe('CampaignMapView real time', () => {
       // WHEN / THEN
       await wrapper.find('[data-testid="profile-select"]').setValue('advanced')
       expect(told()).toEqual({ blue: ['fuel', 'weapons', 'iff'], red: [] })
+      // the side is chosen under Contrôleur or Maître de jeu, and Pilote shows the one chosen
+      await wrapper.find('[data-testid="profile-select"]').setValue('controller')
       await wrapper.find('[data-testid="side-select"]').setValue('red')
+      await wrapper.find('[data-testid="profile-select"]').setValue('advanced')
       await flushPromises()
       expect(told()).toEqual({ blue: [], red: ['fuel', 'weapons', 'iff'] })
       await wrapper.find('[data-testid="profile-select"]').setValue('public')
@@ -791,6 +788,149 @@ describe('CampaignMapView real time', () => {
       expect(shown(wrapper).ownSideOnly).toBe(false)
       await wrapper.find('[data-testid="profile-select"]').setValue('advanced')
       expect(shown(wrapper).ownSideOnly).toBe(true)
+      wrapper.unmount()
+    })
+  })
+
+  describe("the controller's profile", () => {
+    const options = (w: Page) => w.findAll('[data-testid="profile-select"] option').map((o) => o.attributes('value'))
+    const CONTROLLER = ['ROLE_CAMPAIGN_CONTROLLER']
+    const GAMEMASTER = ['ROLE_CAMPAIGN_GAMEMASTER']
+    const SERVER_KEY = 'server:VEAF - Open Training'
+    const open = async (roles: string[], view: string, server = false) => {
+      auth.user = { roles }
+      vi.mocked(getCampaign).mockResolvedValue({
+        ...gm,
+        view,
+        ...(server
+          ? { key: SERVER_KEY, kind: 'server', sitac: { theatre: 'Syria', player_side: 'blue', live_only: true, zones: [] } }
+          : {}),
+      } as unknown as CampaignData)
+      const wrapper = mount(CampaignMapView, {
+        props: { campaignKey: server ? SERVER_KEY : KEY },
+        global: {
+          plugins: [createRouter({ history: createMemoryHistory(), routes: campaignRoutes })],
+          stubs: {
+            CampaignMap: {
+              name: 'CampaignMap',
+              props: { sitac: Object, ownSideOnly: Boolean, controllerLayers: Boolean },
+              template: '<div />',
+            },
+          },
+        },
+      })
+      await flushPromises()
+      return wrapper
+    }
+    type Page = Awaited<ReturnType<typeof open>>
+    const profileOf = (w: Page) => (w.find('[data-testid="profile-select"]').element as HTMLSelectElement).value
+    const pick = async (w: Page, profile: string) => {
+      await w.find('[data-testid="profile-select"]').setValue(profile)
+      await flushPromises()
+    }
+    const pressed = (w: Page, button: string) => w.find(`[data-testid="${button}"]`).attributes('aria-pressed')
+    const layersOf = (w: Page) => w.findComponent({ name: 'CampaignMap' }).props('controllerLayers')
+    const tools = () => useCampaignControl().binding.value?.controller
+
+    beforeEach(() => store.clear())
+    afterEach(() => {
+      auth.user = null
+    })
+
+    it("opens a controller's campaign on it: real time and radar on, his layers, his tools", async () => {
+      const wrapper = await open(CONTROLLER, 'advanced')
+      expect(profileOf(wrapper)).toBe('controller')
+      expect(openCampaignLease).toHaveBeenCalledWith(KEY)
+      expect(pressed(wrapper, 'realtime-toggle')).toBe('true')
+      expect(pressed(wrapper, 'radar-toggle')).toBe('true')
+      expect(layersOf(wrapper)).toBe(true)
+      expect(tools()).toBe(true)
+      // the airfields of his side only, as a pilot
+      expect(wrapper.findComponent({ name: 'CampaignMap' }).props('ownSideOnly')).toBe(true)
+      wrapper.unmount()
+    })
+
+    it('takes the tools, the radar and the layers away under Pilote, for a controller and a game master', async () => {
+      for (const [roles, view] of [[CONTROLLER, 'advanced'], [GAMEMASTER, 'full']] as const) {
+        store.clear()
+        const wrapper = await open(roles as string[], view, true)
+        await pick(wrapper, 'controller')
+        expect([tools(), layersOf(wrapper), wrapper.find('[data-testid="side-select"]').exists()]).toEqual([true, true, true])
+        await wrapper.find('[data-testid="side-select"]').setValue('red')
+        await pick(wrapper, 'advanced')
+        expect([tools(), layersOf(wrapper), wrapper.find('[data-testid="side-select"]').exists()]).toEqual([false, false, false])
+        expect(pressed(wrapper, 'radar-toggle')).toBe('false')
+        // the side he worked for stays, told and no longer offered
+        expect(wrapper.find('[data-testid="side-shown"]').text()).toContain('Rouge')
+        expect(useCampaignControl().binding.value?.side).toBe('red')
+        wrapper.unmount()
+      }
+    })
+
+    it('gives the game master his tools under Contrôleur and Maître de jeu only', async () => {
+      const wrapper = await open(GAMEMASTER, 'full')
+      const read: Record<string, unknown> = {}
+      for (const profile of options(wrapper)) {
+        await pick(wrapper, profile!)
+        read[profile!] = tools()
+      }
+      expect(read).toEqual({ public: false, advanced: false, controller: true, full: true })
+      wrapper.unmount()
+    })
+
+    it('shows the game master a true preview: no save history under Pilote nor Contrôleur', async () => {
+      const wrapper = await open(GAMEMASTER, 'full')
+      const history = () => wrapper.find('[data-testid="save-history-link"]').exists()
+      for (const [profile, shown] of [['advanced', false], ['controller', false], ['full', true], ['public', true]] as const) {
+        await pick(wrapper, profile)
+        expect([profile, history()]).toEqual([profile, shown])
+      }
+      wrapper.unmount()
+    })
+
+    it('switches real time on once: the reader who switches it off keeps it off', async () => {
+      const wrapper = await open(GAMEMASTER, 'full')
+      expect(pressed(wrapper, 'realtime-toggle')).toBe('false')
+      await pick(wrapper, 'controller')
+      expect(pressed(wrapper, 'realtime-toggle')).toBe('true')
+      await wrapper.find('[data-testid="realtime-toggle"]').trigger('click')
+      await pick(wrapper, 'advanced')
+      await pick(wrapper, 'controller')
+      expect(pressed(wrapper, 'realtime-toggle')).toBe('false')
+      wrapper.unmount()
+    })
+
+    it('leaves real time off while the server of the campaign is stopped', async () => {
+      const answer = { ...gm, view: 'advanced', server_status: 'Stopped' } as CampaignData
+      auth.user = { roles: CONTROLLER }
+      vi.mocked(getCampaign).mockResolvedValue(answer)
+      const wrapper = await mountAt(PATH)
+      expect(wrapper.find('[data-testid="realtime-toggle"]').attributes('aria-pressed')).toBe('false')
+      vi.mocked(getCampaign).mockResolvedValue({ ...answer, server_status: 'Running' })
+      await vi.advanceTimersByTimeAsync(30_000)
+      await flushPromises()
+      expect(wrapper.find('[data-testid="realtime-toggle"]').attributes('aria-pressed')).toBe('true')
+      wrapper.unmount()
+    })
+
+    it('opens on the profile the controller picked last time', async () => {
+      const first = await open(CONTROLLER, 'advanced')
+      await pick(first, 'advanced')
+      first.unmount()
+      vi.mocked(openCampaignLease).mockClear()
+      const second = await open(CONTROLLER, 'advanced')
+      expect(profileOf(second)).toBe('advanced')
+      expect(openCampaignLease).not.toHaveBeenCalled()
+      expect(tools()).toBe(false)
+      second.unmount()
+    })
+
+    it('changes nothing for a pilot', async () => {
+      const wrapper = await open(['ROLE_USER'], 'advanced')
+      expect(options(wrapper)).toEqual(['public', 'advanced'])
+      expect(profileOf(wrapper)).toBe('public')
+      expect(tools()).toBe(false)
+      expect(pressed(wrapper, 'realtime-toggle')).toBe('false')
       wrapper.unmount()
     })
   })

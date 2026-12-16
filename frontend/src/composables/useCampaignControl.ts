@@ -38,7 +38,7 @@ export const CARDS_POLL_MS = 10_000
 export interface ControlBinding {
   key: string
   started: number | null // the sitac's `started`; null: a mission too old to say it, no card
-  controller: boolean // controller or game master: writes the cards and the zones
+  controller: boolean // controller or game master, under a profile that has his tools: writes the cards and the zones
   advanced: boolean // advanced pilot and up: reads the zones
   // a server's map only (VMCT FEAT-SITAC-LIVE-FEEDBACK): the side its zones and tactical notes are read and written
   // for, and the theatre the notes belong to; a campaign has neither
@@ -165,6 +165,11 @@ function createState() {
     if (b?.key !== next.key || b.side !== next.side || b.theatre !== next.theatre) {
       zones.value = []
       notes.value = []
+      selectedZone.value = null
+      zoneTool.value = null
+    }
+    // the tools go with the controller's profiles: none stays in hand under another
+    if (!next.controller) {
       selectedZone.value = null
       zoneTool.value = null
     }

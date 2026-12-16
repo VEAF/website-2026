@@ -2,8 +2,10 @@
 // tab alike. One `localStorage` key, one JSON value, for every campaign: the base map, the data layers switched
 // off, the opacity of each layer, the tool settings (coordinate format, cruise speed, distance unit) and the
 // language. The markpoints have a key of their own, by campaign.
-// The profile and the unticked capabilities are NOT kept: every page load starts on Public.
+// The profile and the unticked capabilities are NOT kept, but for a controller (`controller`): the profile he picked, and
+// the layers and the radar of Contrôleur, apart from those of the other profiles (VMCT FEAT-SITAC-CONTROLLER-PROFILE).
 // Anything unreadable gives the default.
+import { PROFILES, type Profile } from '@/utils/campaign'
 import { COORD_FORMATS, DISTANCE_UNITS, type CoordFormat, type DistanceUnit } from '@/utils/mapTools'
 
 export const PREFS_KEY = 'campaign-map-prefs'
@@ -17,6 +19,19 @@ export const LOSS_WINDOWS = [0, 15, 30, 60, 120, 360, 1440, 'always'] as const
 export type LossWindow = (typeof LOSS_WINDOWS)[number]
 const LOCALES: PrefsLocale[] = ['fr', 'en']
 
+/** The data layers switched off, and the two layers of the theatre's files switched on or off. */
+export interface LayerPrefs {
+  hidden?: string[]
+  airfields?: boolean
+  airspaces?: boolean
+}
+export interface ControllerPrefs extends LayerPrefs {
+  profile?: Profile // the one a controller picked himself; his map opens on it
+  radar?: boolean // the « Radar » switch under Contrôleur, on unless switched off
+}
+// What Contrôleur leaves off at first: the logistics and the ground won, which hide what he controls
+export const CONTROLLER_HIDDEN = ['territory', 'connections', 'supply']
+
 export interface MapPrefs {
   base?: string // the base map (key, not label)
   hidden?: string[] // data layers switched off
@@ -27,6 +42,7 @@ export interface MapPrefs {
   lossesSince?: LossWindow // the slider of the losses and the impacts
   airfields?: boolean // the airfield diagrams' layer, off unless switched on (VMCT FEAT-SITAC-AIRFIELD-DIAGRAMS)
   airspaces?: boolean // the real airspaces' layer, off unless switched on (VMCT FEAT-SITAC-AIRSPACES)
+  controller?: ControllerPrefs
   opacity?: Record<string, number> // each data layer's opacity factor, by its key (not its label), from 0.1 to 2
 }
 
@@ -59,6 +75,17 @@ function readJson(key: string): unknown {
 const isObject = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value)
 
+function readController(raw: Record<string, unknown>): ControllerPrefs {
+  const out: ControllerPrefs = {}
+  const profile = oneOf(raw.profile, PROFILES)
+  if (profile) out.profile = profile
+  if (strings(raw.hidden)) out.hidden = strings(raw.hidden)
+  if (typeof raw.airfields === 'boolean') out.airfields = raw.airfields
+  if (typeof raw.airspaces === 'boolean') out.airspaces = raw.airspaces
+  if (typeof raw.radar === 'boolean') out.radar = raw.radar
+  return out
+}
+
 export function readPrefs(): MapPrefs {
   const raw = readJson(PREFS_KEY)
   if (!isObject(raw)) return {}
@@ -75,6 +102,7 @@ export function readPrefs(): MapPrefs {
   if ((LOSS_WINDOWS as readonly unknown[]).includes(raw.lossesSince)) out.lossesSince = raw.lossesSince as LossWindow
   if (typeof raw.airfields === 'boolean') out.airfields = raw.airfields
   if (typeof raw.airspaces === 'boolean') out.airspaces = raw.airspaces
+  if (isObject(raw.controller)) out.controller = readController(raw.controller)
   if (isObject(raw.opacity)) {
     const opacity: Record<string, number> = {}
     for (const [key, value] of Object.entries(raw.opacity)) {
@@ -93,6 +121,26 @@ export function writePrefs(patch: MapPrefs): void {
   } catch {
     // the choice lasts for this page only
   }
+}
+
+export function writeControllerPrefs(patch: ControllerPrefs): void {
+  writePrefs({ controller: { ...readPrefs().controller, ...patch } })
+}
+
+/** The layers of Contrôleur (*controller*), with its first ones where the user chose nothing, or those every other
+ * profile shares. */
+export function readLayerPrefs(controller: boolean): LayerPrefs & { hidden: string[] } {
+  const { hidden, airfields, airspaces } = (controller ? readPrefs().controller : readPrefs()) ?? {}
+  return {
+    hidden: hidden ?? (controller ? [...CONTROLLER_HIDDEN] : []),
+    ...(airfields !== undefined || controller ? { airfields: airfields ?? true } : {}),
+    ...(airspaces !== undefined ? { airspaces } : {}),
+  }
+}
+
+export function writeLayerPrefs(controller: boolean, patch: LayerPrefs): void {
+  if (controller) writeControllerPrefs(patch)
+  else writePrefs(patch)
 }
 
 export interface ToolSettings {
