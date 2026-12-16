@@ -15,7 +15,7 @@ SIDE_KEYED = ("sides", "supply")
 # aircraft (VMCT FEAT-CAMPAIGN-AIR-ECONOMY); its air stock, `air`, goes with its side like `resources`
 GAMEMASTER_SIDE_KEYS = ("priority_base",)
 # What the block keeps for the game master alone: where the weapons of the running mission ended
-# (VMCT FEAT-CAMPAIGN-SITAC-WEAPONS); a shot shown to a pilot would give away what he cannot see
+# (VMCT FEAT-CAMPAIGN-SITAC-WEAPONS); an impact says what it hit, maybe an enemy nobody detected
 GAMEMASTER_KEYS = ("impacts",)
 PLAYER_SIDES = ("blue", "red")
 DEFAULT_PLAYER_SIDE = "blue"

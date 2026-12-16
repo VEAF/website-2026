@@ -114,7 +114,7 @@ export function lossGlyph(role: string | undefined, kind: string): { fa?: string
   return unitGlyph(role, kind)
 }
 
-/** How long ago a unit was lost, in seconds: from the simulation time of the save it comes with, plus the seconds since
+/** How long ago a unit was lost or a weapon ended, in seconds: from the simulation time of the save it comes with, plus the seconds since
  * that save was written (`sinceSave`, 0 when unknown); null when either time is unknown (a loss of an earlier mission
  * has no `at`). Never negative. */
 export function lossAge(at: unknown, updated: unknown, sinceSave = 0): number | null {
@@ -122,7 +122,7 @@ export function lossAge(at: unknown, updated: unknown, sinceSave = 0): number | 
   return Math.max(0, updated - at) + Math.max(0, sinceSave)
 }
 
-/** How long ago a loss happened, in seconds, at `now` (seconds since 1970): from its real time (`time`) when it has one,
+/** How long ago a loss or an impact happened, in seconds, at `now` (seconds since 1970): from its real time (`time`) when it has one,
  * which a restart does not reset; else from its mission time (`lossAge`). Null when neither is known. */
 export function lossAgeOf(
   loss: { at?: unknown; time?: unknown },
@@ -134,8 +134,8 @@ export function lossAgeOf(
   return lossAge(loss.at, updated, sinceSave)
 }
 
-/** Whether the losses timeline keeps a loss of age `age` (seconds) for the window chosen on its slider: `always` keeps
- * every loss the save still carries, 0 (« aucune ») none; a loss of unknown age only at `always`. */
+/** Whether the losses timeline keeps a loss or an impact of age `age` (seconds) for the window chosen on its slider: `always` keeps
+ * all the save still carries, 0 (« aucune ») none; one of unknown age only at `always`. */
 export function withinLossWindow(age: number | null, window: LossWindow): boolean {
   if (window === 'always') return true
   return window > 0 && age != null && age <= window * 60
@@ -165,6 +165,7 @@ export const MISSION_ICONS: Record<string, string> = {
 }
 
 export interface MapMission {
+  id?: number // its number on the mission's board
   title: string
   kind: string
   zone?: string
@@ -190,6 +191,7 @@ export function missionsOnMap(sitac: CampaignSitac | null | undefined, model: Pi
     .map((m) => {
       const zone = m.zone ? byName.get(m.zone) : undefined
       return {
+        id: typeof m.id === 'number' ? m.id : undefined,
         title: m.title ?? '',
         kind: m.kind ?? '',
         zone: m.zone,
@@ -574,7 +576,7 @@ export function buildMapModel(sitac: CampaignSitac | null | undefined): MapModel
       elevation: isNumber(u.elevation) ? u.elevation : undefined,
     }))
 
-  // The weapons of the running mission (the game master's): where each ended, and those in flight (live only)
+  // The weapons of the running mission: where each ended (the game master's), and those in flight (live only)
   const text = (value: unknown) => (typeof value === 'string' && value ? value : undefined)
   const impacts: MapImpact[] = list<NonNullable<CampaignSitac['impacts']>[number]>(block.impacts)
     .filter((i) => isNumber(i?.lat) && isNumber(i?.lon))
@@ -848,7 +850,7 @@ function withoutOrder(mission: CampaignMission): CampaignMission {
  * Public: no `units`, no `losses`, no `supply`, only the players' entry of `sides`. Below Maître de jeu, a side loses
  * its `priority_base` (VMCT FEAT-CAMPAIGN-AIR-ECONOMY), as the backend does; its `air` stock goes with its side. `losses` follow the capabilities
  * of `units` (FEAT-CAMPAIGN-SITAC-LOSSES). A capability the profile lacks is ignored.
- * Below Maître de jeu, the `impacts` and the weapons in flight go (VMCT FEAT-CAMPAIGN-SITAC-WEAPONS), and a zone loses `wake_reason` and `bans`, and keeps the `assaults` of the players' side only, as the
+ * Below Maître de jeu, the `impacts` go and the weapons in flight are the players' side's only, none in Public (VMCT FEAT-CAMPAIGN-SITAC-WEAPONS), and a zone loses `wake_reason` and `bans`, and keeps the `assaults` of the players' side only, as the
  * bot's lower views do.
  * Below Maître de jeu too, the live fuel, weapons and transponder of a pilot are his own side's to read; Public, which
  * has no real time, has them of nobody.
@@ -913,10 +915,12 @@ export function applyProfile(
         !p || (profile !== 'public' && p.coalition === own) ? p : withoutOwnSideData(p),
       )
   }
-  // the weapons in flight and their impacts are the game master's (VMCT FEAT-CAMPAIGN-SITAC-WEAPONS), as the backend
+  // the impacts are the game master's, the weapons in flight those of the side that fired them, above Public (VMCT
+  // FEAT-CAMPAIGN-SITAC-WEAPONS), as the backend
   if (profile !== 'full') {
     delete out.impacts
-    delete out.weapons
+    if (profile === 'public') delete out.weapons
+    else if (Array.isArray(sitac.weapons)) out.weapons = sitac.weapons.filter((w) => w?.side === own)
   }
 
   if (sitac.sides && typeof sitac.sides === 'object' && !Array.isArray(sitac.sides))

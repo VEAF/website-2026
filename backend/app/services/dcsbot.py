@@ -704,9 +704,16 @@ async def _read_campaign_live(key: str, view: str, side: str | None = None) -> d
     # game master, never for the controller
     if data.get("view", "full") != view:
         raise CampaignBotError(503, "bot_outdated")
-    # the weapons in flight are the game master's only (VMCT FEAT-CAMPAIGN-SITAC-WEAPONS), whatever the bot answered
+    # below the game master, only the weapons in flight his side fired (VMCT FEAT-CAMPAIGN-SITAC-WEAPONS 04), whatever
+    # the bot answered; `side` is the one it cut the tables for, and without it no weapon goes
     if view != "full":
-        data = {**data, "weapons": []}
+        own, weapons = data.get("side"), data.get("weapons")
+        kept = (
+            [w for w in weapons if isinstance(w, dict) and own and w.get("side") == own]
+            if isinstance(weapons, list)
+            else []
+        )
+        data = {**data, "weapons": kept}
     refresh = data.get("refresh")
     seq = refresh.get("seq") if isinstance(refresh, dict) else None
     if isinstance(seq, int):

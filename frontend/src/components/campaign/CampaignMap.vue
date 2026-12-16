@@ -73,10 +73,10 @@ const props = withDefaults(
     radioReady?: boolean
     // who is talking on the live radio's radios now (#270): their pilot's marker is highlighted
     speakers?: Speaker[]
-    // when the save was written (ms since the epoch), to age a loss from now; null: from the save itself
+    // when the save was written (ms since the epoch), to age a loss or an impact from now; null: from the save itself
     savedAt?: number | null
-    // the map frozen on a save copy (the save history): when it was written (ms since the epoch); the losses are aged
-    // from it, all of them shown, with no timeline slider (the live map's choice is not this copy's)
+    // the map frozen on a save copy (the save history): when it was written (ms since the epoch); the losses and the
+    // impacts are aged from it, all of them shown, with no timeline slider (the live map's choice is not this copy's)
     frozenAt?: number | null
     // the mission's clock since the save (its age, when it was read, whether it runs): a zone popup counts its
     // timers down from it; without it, the time left is the one of the save
@@ -84,6 +84,10 @@ const props = withDefaults(
     // the airfields and airspaces of the players' side only (VMCT FEAT-SITAC-ATC-OWN-SIDE): every view below the game
     // master's full one; R, P and D areas stay for everyone
     ownSideOnly?: boolean
+    // the tasks the game master may end, by number: a click on one is told (`missionClick`); and those he ended, which
+    // the save still has
+    closableMissions?: number[]
+    closingMissions?: number[]
   }>(),
   {
     tool: null,
@@ -97,6 +101,8 @@ const props = withDefaults(
     frozenAt: null,
     clock: () => ({}),
     ownSideOnly: false,
+    closableMissions: () => [],
+    closingMissions: () => [],
   },
 )
 
@@ -109,6 +115,8 @@ const emit = defineEmits<{
   mapMenu: [pos: LatLon, at: { x: number; y: number }]
   // a click on a tactical note (VMCT FEAT-SITAC-LIVE-FEEDBACK): the workspace opens its panel
   noteClick: [id: number]
+  // a click on a task the game master may end: the workspace opens its panel
+  missionClick: [id: number]
 }>()
 
 const { t, locale } = useCampaignMessages()
@@ -546,7 +554,7 @@ function lossIcon(glyph: { fa?: string; svg?: string }, label: string): L.DivIco
   })
 }
 
-// The weapons of the running mission (VMCT FEAT-CAMPAIGN-SITAC-WEAPONS), the game master's: a glyph per category, in
+// The weapons of the running mission (VMCT FEAT-CAMPAIGN-SITAC-WEAPONS): a glyph per category, in
 // its side's colour. A missile and a rocket salvo point where they fly: the glyph's own direction is turned off first
 // (the rocket points north-east, the meteor's head south-west)
 const WEAPON_GLYPHS: Record<string, { fa: string; points: number }> = {
@@ -1010,13 +1018,24 @@ function drawLayers() {
   const onMap = (side: string, name: string) => (side === own ? name : '')
   const inCard = (side: string, name: string | undefined) => (side === own || !props.ownSideOnly ? (name ?? '') : '')
 
-  hasLosses.value = model.losses.length > 0
+  hasAged.value = model.losses.length > 0 || model.impacts.length > 0
   const frozen = props.frozenAt != null
   const nowSeconds = (props.frozenAt ?? Date.now()) / 1000
   const sinceSave = frozen || props.savedAt == null ? 0 : (Date.now() - props.savedAt) / 1000
+  nextTooOld = Infinity
+  // whether the timeline's slider keeps a loss or an impact of this age, noting when the next one grows too old for it
+  const inWindow = (item: { time?: number }, age: number | null) => {
+    if (frozen) return true
+    const window = lossWindow.value
+    if (!withinLossWindow(age, window)) return false
+    // an age in mission time stands still until the next save when nobody says how old this one is
+    if (window !== 'always' && age != null && (item.time != null || props.savedAt != null))
+      nextTooOld = Math.min(nextTooOld, Date.now() + (window * 60 - age) * 1000)
+    return true
+  }
   model.losses.forEach((u) => {
     const age = lossAgeOf(u, model.updated, sinceSave, nowSeconds)
-    if (!frozen && !withinLossWindow(age, lossWindow.value)) return
+    if (!inWindow(u, age)) return
     const family = u.role ? t(`role.${u.role}`, {}, u.role) : ''
     const named = typeLabel(u.type, unitNames, t)
     const label = [named.name, inCard(u.side, u.group)].filter(Boolean).join(' · ')
@@ -1051,6 +1070,7 @@ function drawLayers() {
   model.impacts.forEach((i) => {
     const what = i.name || i.type || t(`weapon.${i.category}`, {}, i.category)
     const age = lossAgeOf(i, model.updated, sinceSave, nowSeconds)
+    if (!inWindow(i, age)) return
     const shooter = i.shooter ? t('weaponShooter', { by: shooterOf(i.shooter, i.shooterType) }) : ''
     const target = typeText(i.target?.type, unitNames)
     const hit = target ? t('impactHit', { target: i.target?.player ? `${target} (${i.target.player})` : target }) : ''
@@ -1334,11 +1354,13 @@ function drawLayers() {
   const missionClock = missionNow(props.sitac.updated, props.clock, Date.now())
   missionsOnMap(props.sitac, model).forEach((m) => {
     if (!m.pos) return
+    const id = m.id
+    const closing = id != null && props.closingMissions.includes(id)
     const reward = m.reward ? `<span>${escapeHtml(t('reward', { n: m.reward }))}</span>` : ''
-    L.marker(m.pos, {
+    const marker = L.marker(m.pos, {
       icon: L.divIcon({
-        className: 'campaign-mission',
-        html: `<i class="fa-solid ${MISSION_ICONS[m.kind] ?? 'fa-crosshairs'}"></i>${reward}`,
+        className: closing ? 'campaign-mission campaign-mission-closing' : 'campaign-mission',
+        html: `<i class="fa-solid ${MISSION_ICONS[m.kind] ?? 'fa-crosshairs'}" data-mission="${id ?? ''}"></i>${reward}`,
         iconSize: [0, 0],
         iconAnchor: [-14, 30],
       }),
@@ -1350,12 +1372,14 @@ function drawLayers() {
           m.text && m.text !== m.title ? m.text : '',
           m.ends != null && missionClock != null ? t('missionEnds', { time: timeLeftText(m.ends - missionClock) }) : '',
           missionAuthor(m.by, t),
+          closing ? t('task.closing') : '',
         ]
           .filter(Boolean)
           .map(escapeHtml)
           .join('<br>'),
       )
       .addTo(groups.missions)
+    if (id != null && props.closableMissions.includes(id)) marker.on('click', () => emit('missionClick', id))
   })
 
   model.bullseyes.forEach((b) =>
@@ -1458,10 +1482,13 @@ const level = ref<'icon' | 'name' | 'detail'>('name')
 const hidden = new Set<string>((readPrefs().hidden ?? []).filter((name) => LAYERS.includes(name)))
 
 // the losses timeline (FEAT-CAMPAIGN-SITAC-LOSSES, PRD decision 4): a slider from « aucune » to « toujours » (every
-// loss the save still carries, the default), its position kept with the other map preferences
+// loss the save still carries, the default), its position kept with the other map preferences; the impacts follow it too
 const lossWindowIndex = ref(Math.max(0, (LOSS_WINDOWS as readonly LossWindow[]).indexOf(readPrefs().lossesSince ?? 'always')))
 const lossWindow = computed<LossWindow>(() => LOSS_WINDOWS[lossWindowIndex.value] ?? 'always')
-const hasLosses = ref(false)
+// the view carries a loss or an impact: the slider shows, even when its window keeps none of them
+const hasAged = ref(false)
+// when the next loss or impact drawn grows too old for the window (ms since the epoch): the map is then drawn again
+let nextTooOld = Infinity
 function lossWindowText(window: LossWindow): string {
   if (window === 'always') return t('lossesAlways')
   if (window === 0) return t('lossesNone')
@@ -1668,10 +1695,13 @@ onMounted(() => {
     offerAirspaces()
     if (readPrefs().airspaces === true) map.addLayer(airspacesGroup)
   })
-  timerTick = setInterval(tickOpenPopup, TIMER_TICK_MS)
+  timerTick = setInterval(() => {
+    if (Date.now() > nextTooOld) draw()
+    tickOpenPopup()
+  }, TIMER_TICK_MS)
 })
 
-watch(() => [props.sitac, props.ownSideOnly], draw)
+watch(() => [props.sitac, props.ownSideOnly, props.closableMissions.join(), props.closingMissions.join()], draw)
 // a server's map that changes side (VMCT FEAT-SITAC-PILOT-SIDE-BY-SLOT): the open panel tells what the side left saw
 watch(
   () => playerSide(props.sitac),
@@ -1798,7 +1828,7 @@ onBeforeUnmount(() => {
       </button>
     </div>
     <div
-      v-if="hasLosses && frozenAt == null"
+      v-if="hasAged && frozenAt == null"
       class="absolute right-3 bottom-8 z-1000 rounded-lg bg-white/90 px-3 py-2 text-xs shadow-sm"
       :title="t('lossesAlwaysHint')"
       data-testid="losses-timeline"
@@ -1942,6 +1972,11 @@ onBeforeUnmount(() => {
   border-radius: 4px;
   background: rgb(180 83 9 / 0.9);
   font-weight: 600;
+}
+/* a task the game master ended, until a save without it is read */
+.campaign-mission-closing i,
+.campaign-mission-closing span {
+  opacity: 0.45;
 }
 /* a tactical note: neither a side's colour nor a campaign task's */
 .campaign-note i {

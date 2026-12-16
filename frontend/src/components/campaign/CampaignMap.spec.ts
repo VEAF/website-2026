@@ -5,7 +5,7 @@ import L from 'leaflet'
 import CampaignMap from '@/components/campaign/CampaignMap.vue'
 import type { CampaignSitac } from '@/types/campaign'
 import { olympusBasemap } from '@/utils/campaign'
-import { PREFS_KEY, readPrefs, writePrefs } from '@/utils/campaignPrefs'
+import { LOSS_WINDOWS, PREFS_KEY, readPrefs, writePrefs } from '@/utils/campaignPrefs'
 import { TilePreloader } from '@/utils/tilePreload'
 import { clearAirfieldCache } from '@/utils/airfields'
 import { clearAirspaceCache } from '@/utils/airspaces'
@@ -740,7 +740,7 @@ describe('CampaignMap losses', () => {
       await wrapper.vm.$nextTick()
       expect(drawn(wrapper)).toBe(4)
       const box = wrapper.find('[data-testid="losses-timeline"]')
-      expect(box.text()).toContain('Pertes depuis')
+      expect(box.text()).toContain('Pertes et impacts depuis')
       expect(box.text()).toContain('toujours')
       expect(box.attributes('title')).toContain('que la sauvegarde garde encore')
       wrapper.unmount()
@@ -793,6 +793,68 @@ describe('CampaignMap losses', () => {
         expect(wrapper.text()).toContain('il y a 10 min') // both from the copy, not from now
       }
       wrapper.unmount()
+    })
+
+    // an impact follows the slider as a loss does: « aucune », a window, « toujours », an unknown age, a frozen copy
+    const hit = (extra: object = {}) => ({ lat: 36.43, lon: 37.05, type: 'AGM_88', category: 'missile', side: 'blue', count: 1, ...extra })
+    const strikes = (extra: object = {}) =>
+      ({ zones: SITAC.zones, updated: 5400, impacts: [hit({ time: now() - 600 }), hit({ time: now() - 3 * 3600 }), hit()], ...extra }) as unknown as CampaignSitac
+    const impacts = (wrapper: ReturnType<typeof mount>) => wrapper.findAll('[data-impact]').length
+
+    it('keeps the impacts of the chosen time too, with a slider though no loss is there', async () => {
+      const wrapper = mount(CampaignMap, { props: { sitac: strikes() }, attachTo: document.body })
+      await wrapper.vm.$nextTick()
+      const box = wrapper.find('[data-testid="losses-timeline"]')
+      expect(box.text()).toContain('Pertes et impacts depuis')
+      expect(box.attributes('title')).toContain('tous les impacts')
+      expect(impacts(wrapper)).toBe(3)
+      const slider = box.find('input[type="range"]')
+      await slider.setValue('1') // 15 min
+      expect(impacts(wrapper)).toBe(1)
+      await slider.setValue('5') // 6 h
+      expect(impacts(wrapper)).toBe(2)
+      await slider.setValue('0')
+      expect(impacts(wrapper)).toBe(0)
+      // the slider stays, to bring them back
+      await wrapper.find('[data-testid="losses-timeline"] input').setValue(String(LOSS_WINDOWS.length - 1))
+      expect(impacts(wrapper)).toBe(3)
+      wrapper.unmount()
+    })
+
+    it('keeps the slider with the « Pertes » layer switched off and the impacts on', async () => {
+      store.set(PREFS_KEY, JSON.stringify({ hidden: ['losses'] }))
+      const wrapper = mount(CampaignMap, { props: { sitac: strikes({ losses: [wreck('a', { time: now() - 600 })] }) }, attachTo: document.body })
+      await wrapper.vm.$nextTick()
+      expect(drawn(wrapper)).toBe(0)
+      await wrapper.find('[data-testid="losses-timeline"] input').setValue('1')
+      expect(impacts(wrapper)).toBe(1)
+      wrapper.unmount()
+    })
+
+    it('shows every impact of a save copy, with no slider', async () => {
+      store.set(PREFS_KEY, JSON.stringify({ lossesSince: 15 }))
+      const wrapper = mount(CampaignMap, { props: { sitac: strikes(), frozenAt: Date.now() }, attachTo: document.body })
+      await wrapper.vm.$nextTick()
+      expect(impacts(wrapper)).toBe(3)
+      expect(wrapper.find('[data-testid="losses-timeline"]').exists()).toBe(false)
+      wrapper.unmount()
+    })
+
+    it('takes a loss and an impact off as they grow too old, without a new save', async () => {
+      vi.useFakeTimers()
+      store.set(PREFS_KEY, JSON.stringify({ lossesSince: 15 }))
+      // fourteen minutes old: by the real time, and by the mission's time at a save just written
+      const sitac = strikes({
+        losses: [wreck('a', { time: now() - 840 }), wreck('b', { at: 5400 - 840 })],
+        impacts: [hit({ time: now() - 840 }), hit({ time: now() - 60 })],
+      })
+      const wrapper = mount(CampaignMap, { props: { sitac, savedAt: Date.now() }, attachTo: document.body })
+      await vi.advanceTimersByTimeAsync(55_000)
+      expect([drawn(wrapper), impacts(wrapper)]).toEqual([2, 2])
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect([drawn(wrapper), impacts(wrapper)]).toEqual([0, 1])
+      wrapper.unmount()
+      vi.useRealTimers()
     })
 
     it('has no slider when the view carries no loss', async () => {
@@ -1631,6 +1693,33 @@ describe('CampaignMap own side airfields and airspaces', () => {
   it("leaves the game master's full view whole", async () => {
     const wrapper = await mountWith({ sitac: sitac('red') })
     expect(zones(wrapper).sort()).toEqual(['ctr', 'r', 'tma'])
+    wrapper.unmount()
+  })
+})
+
+describe('CampaignMap tasks', () => {
+  const BOARD = {
+    ...SITAC,
+    missions: [
+      { id: 1, kind: 'attack', title: 'Attaquer Minakh', zone: 'Minakh', reward: 300 },
+      { id: 2, kind: 'free', title: 'Escorter', target: [36.4, 37], reward: 80, by: 'gm' },
+    ],
+  } as unknown as CampaignSitac
+
+  it('tells a click on a task the game master may end, and fades one being removed', async () => {
+    // GIVEN
+    const wrapper = mount(CampaignMap, { props: { sitac: BOARD, closableMissions: [2] }, attachTo: document.body })
+
+    // WHEN both tasks are clicked THEN only his is told
+    await wrapper.find('[data-mission="1"]').trigger('click')
+    await wrapper.find('[data-mission="2"]').trigger('click')
+    expect(wrapper.emitted('missionClick')).toEqual([[2]])
+    expect(wrapper.find('.campaign-mission-closing').exists()).toBe(false)
+
+    // AND WHEN it is being removed
+    await wrapper.setProps({ closingMissions: [2] })
+    expect(wrapper.find('.campaign-mission-closing [data-mission="2"]').exists()).toBe(true)
+    expect(wrapper.findAll('.campaign-mission-closing')).toHaveLength(1)
     wrapper.unmount()
   })
 })
