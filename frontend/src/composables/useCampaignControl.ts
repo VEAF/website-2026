@@ -30,6 +30,7 @@ import type {
   Side,
   VeafFlight,
 } from '@/types/campaignControl'
+import { ActionRefused } from '@/utils/campaignActions'
 
 export const CARDS_POLL_MS = 10_000
 
@@ -81,18 +82,29 @@ function createState() {
 
   // each read and write of the notes answers the whole list: the last one asked is the one shown
   let notesAsked = 0
-  async function takeNotes(asked: (b: ControlBinding & { side: Side; theatre: string }) => Promise<MapNoteList>) {
+  type NotesBinding = ControlBinding & { side: Side; theatre: string }
+  function notesBinding(): NotesBinding | null {
     const b = binding.value
-    if (!b?.advanced || !b.side || !b.theatre) {
-      notes.value = []
-      return null
-    }
+    return b?.advanced && b.side && b.theatre ? { ...b, side: b.side, theatre: b.theatre } : null
+  }
+  async function takeNotes(target: NotesBinding, asked: (b: NotesBinding) => Promise<MapNoteList>) {
+    const b = binding.value
     const turn = ++notesAsked
-    const read = await asked({ ...b, side: b.side, theatre: b.theatre })
+    const read = await asked(target)
     if (binding.value === b && turn === notesAsked) notes.value = read.notes
     return read.drawn
   }
-  const loadNotes = () => takeNotes((b) => getMapNotes(b.key, b.theatre, b.side))
+  async function loadNotes() {
+    const target = notesBinding()
+    if (target) await takeNotes(target, (b) => getMapNotes(b.key, b.theatre, b.side))
+    else notes.value = []
+  }
+  /** A write with nowhere to go is refused, never taken for done: the theatre is unknown until a mission runs. */
+  async function writeNotes(asked: (b: NotesBinding) => Promise<MapNoteList>) {
+    const target = notesBinding()
+    if (!target) throw new ActionRefused('no_theatre')
+    return takeNotes(target, asked)
+  }
 
   function stop() {
     if (timer) clearInterval(timer)
@@ -192,9 +204,10 @@ function createState() {
     await loadZones()
   }
 
-  /** Write a tactical note, or change one (`id`); true when the running mission got it for its F10 map. */
+  /** Write a tactical note, or change one (`id`); true when the running mission got it for its F10 map. Throws when it
+   * is not stored. */
   async function saveMapNote(note: Pick<MapNoteIn, 'kind' | 'text' | 'lat' | 'lon'>, id?: number): Promise<boolean> {
-    const drawn = await takeNotes((b) => {
+    const drawn = await writeNotes((b) => {
       const body = { ...note, key: b.key, theatre: b.theatre, side: b.side }
       return id == null ? createMapNote(body) : updateMapNote(id, body)
     })
@@ -202,7 +215,7 @@ function createState() {
   }
 
   async function removeMapNote(id: number): Promise<void> {
-    await takeNotes((b) => deleteMapNote(id, b.key))
+    await writeNotes((b) => deleteMapNote(id, b.key))
   }
 
   return {

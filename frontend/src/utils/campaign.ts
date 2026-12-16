@@ -6,6 +6,7 @@ import { typeText, type UnitNameFile } from './unitNames'
 import type {
   CampaignData,
   CampaignListItem,
+  CampaignLive,
   CampaignPlayer,
   CampaignSideSupply,
   CampaignSupplyDelivery,
@@ -828,6 +829,12 @@ function withoutEnemyName<T extends CampaignUnit>(unit: T, own: string): T {
   return { ...rest, group_id: group } as T
 }
 
+/** A pilot without what his own side alone is told of him: his fuel, his weapons and his transponder. */
+function withoutOwnSideData(player: CampaignPlayer): CampaignPlayer {
+  const { fuel: _fuel, weapons: _weapons, iff: _iff, ...rest } = player as CampaignLive['players'][number]
+  return rest
+}
+
 /**
  * The block as the profile shows it, its unticked capabilities (`disabled`) taken out. Own = the players' side.
  * Public: no `units`, no `losses`, no `supply`, only the players' entry of `sides`. Below Maître de jeu, a side loses
@@ -835,6 +842,8 @@ function withoutEnemyName<T extends CampaignUnit>(unit: T, own: string): T {
  * of `units` (FEAT-CAMPAIGN-SITAC-LOSSES). A capability the profile lacks is ignored.
  * Below Maître de jeu, the `impacts` and the weapons in flight go (VMCT FEAT-CAMPAIGN-SITAC-WEAPONS), and a zone loses `wake_reason` and `bans`, and keeps the `assaults` of the players' side only, as the
  * bot's lower views do.
+ * Below Maître de jeu too, the live fuel, weapons and transponder of a pilot are his own side's to read; Public, which
+ * has no real time, has them of nobody.
  * What the players' side knows (FEAT-CAMPAIGN-SITAC-ENEMY-VISIBILITY): Public drops a zone's `intel` and `composition`
  * and a convoy's `informed` and `route`, as the bot's public view does; above it, an enemy zone keeps them with
  * `enemyDetectedUnits`, a zone of the players' side keeps its composition with `ownUnits`.
@@ -888,6 +897,10 @@ export function applyProfile(
     if (Array.isArray(out.losses)) out.losses = out.losses.map((u) => withoutEnemyName(u, own))
     // the airfields of the players' side only (VMCT FEAT-SITAC-ATC-OWN-SIDE)
     if (Array.isArray(sitac.airfields)) out.airfields = sitac.airfields.filter((a) => a?.side === own)
+    if (Array.isArray(sitac.players))
+      out.players = sitac.players.map((p) =>
+        !p || (profile !== 'public' && p.coalition === own) ? p : withoutOwnSideData(p),
+      )
   }
   // the weapons in flight and their impacts are the game master's (VMCT FEAT-CAMPAIGN-SITAC-WEAPONS), as the backend
   if (profile !== 'full') {

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { campaignRoutes } from '@/router/campaignRoutes'
+import { useCampaignControl } from '@/composables/useCampaignControl'
 import CampaignMapView from '@/views/CampaignMapView.vue'
 import type { CampaignData } from '@/types/campaign'
 
@@ -655,6 +656,55 @@ describe('CampaignMapView real time', () => {
       await wrapper.find('[data-testid="customize-toggle"]').trigger('click')
       await wrapper.find('[data-capability="enemyHiddenUnits"]').setValue(true)
       expect(sides()).toEqual(['blue', 'red'])
+      wrapper.unmount()
+    })
+
+    it('keeps the theatre of the notes while the server has no mission, until it loads another one', async () => {
+      // GIVEN a server's map on Syria
+      auth.user = { roles: ['ROLE_CAMPAIGN_CONTROLLER'] }
+      const wrapper = await mountServer('advanced')
+      const control = useCampaignControl()
+      expect(control.binding.value?.theatre).toBe('Syria')
+      const answer = await getCampaign(SERVER_KEY)
+      const reload = async (theatre: string | null) => {
+        vi.mocked(getCampaign).mockResolvedValue({ ...answer, theatre, sitac: { ...answer.sitac, theatre: theatre ?? undefined } })
+        await vi.advanceTimersByTimeAsync(30_000)
+        await flushPromises()
+      }
+
+      // WHEN the bot gives no mission: the server stops, or restarts
+      await reload(null)
+
+      // THEN
+      expect(control.binding.value?.theatre).toBe('Syria')
+      await reload('Caucasus')
+      expect(control.binding.value?.theatre).toBe('Caucasus')
+      wrapper.unmount()
+    })
+
+    it("shows the game master's Pilote and Public profiles no more of a pilot than they receive", async () => {
+      // GIVEN a blue and a red pilot, with all the game master's view carries
+      auth.user = { roles: ['ROLE_CAMPAIGN_GAMEMASTER'] }
+      const live = await getCampaignLive(SERVER_KEY)
+      const pilot = (coalition: string) => ({
+        playerName: coalition, coalition, latitude: 36, longitude: 37, fuel: 0.4, weapons: [{ name: 'R-27R', count: 2, kind: 'missile' }], iff: { mode3: '4201' },
+      })
+      vi.mocked(getCampaignLive).mockResolvedValue({ ...live, players: [pilot('blue'), pilot('red')] })
+      const wrapper = await mountServer('full')
+      const told = () =>
+        Object.fromEntries(
+          shown(wrapper).sitac!.players!.map((p) => [p.coalition, ['fuel', 'weapons', 'iff'].filter((k) => k in p)]),
+        )
+      expect(told()).toEqual({ blue: ['fuel', 'weapons', 'iff'], red: ['fuel', 'weapons', 'iff'] })
+
+      // WHEN / THEN
+      await wrapper.find('[data-testid="profile-select"]').setValue('advanced')
+      expect(told()).toEqual({ blue: ['fuel', 'weapons', 'iff'], red: [] })
+      await wrapper.find('[data-testid="side-select"]').setValue('red')
+      await flushPromises()
+      expect(told()).toEqual({ blue: [], red: ['fuel', 'weapons', 'iff'] })
+      await wrapper.find('[data-testid="profile-select"]').setValue('public')
+      expect(told()).toEqual({ blue: [], red: [] })
       wrapper.unmount()
     })
 

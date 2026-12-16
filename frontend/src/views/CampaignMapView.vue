@@ -162,10 +162,19 @@ const started = computed(() => (typeof sitac.value?.started === 'number' ? sitac
 // The contact cards, the VEAF flights and the zones (VMCT FEAT-CAMPAIGN-SITAC-CONTROLLER part C) follow the campaign
 // and its mission run (`started`); the controller and the game master write them (the backend checks it again)
 const control = useCampaignControl()
+// The last theatre the server's mission gave: between two missions the bot gives none, and the map stays on the last
+// one, its notes with it. Without this the notes left the page, with the text being typed
+const theatre = ref<string | null>(null)
 watch(
-  () =>
-    [props.campaignKey, started.value, data.value?.view, isController.value, side.value, data.value?.theatre] as const,
-  ([key, runStarted, view, controller, workedSide, theatre]) => {
+  () => data.value?.theatre,
+  (read) => {
+    if (read) theatre.value = read
+  },
+  { flush: 'sync' },
+)
+watch(
+  () => [props.campaignKey, started.value, data.value?.view, isController.value, side.value, theatre.value] as const,
+  ([key, runStarted, view, controller, workedSide, notesTheatre]) => {
     if (!view) return
     control.bind({
       key,
@@ -174,7 +183,7 @@ watch(
       advanced: view !== 'public',
       side: workedSide,
       // the notes belong to a theatre: a server that loads another map shows that map's
-      theatre: workedSide ? (theatre ?? null) : null,
+      theatre: workedSide ? notesTheatre : null,
     })
   },
 )
@@ -194,6 +203,7 @@ watch(
     // the radar's selection and BRAA lines belong to the campaign left
     useCampaignScope().clear()
     data.value = null
+    theatre.value = null
     loading.value = true
     autoStarted = false
     chosenSide.value = 'blue'

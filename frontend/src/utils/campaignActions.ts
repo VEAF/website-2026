@@ -1,6 +1,7 @@
 // A website user's actions in a running campaign (VMCT FEAT-CAMPAIGN-SITAC-GAME-MASTER): the marker commands the
 // map's menu offers at a point, by campaign role, and the notice an answer becomes. The mission checks each command's
 // level as in game: the menu only spares the user a command his role would be refused.
+import axios from 'axios'
 import type { CampaignActionResult } from '@/types/campaign'
 
 /**
@@ -79,6 +80,21 @@ export function actionNotice(result: CampaignActionResult, t: Translate): { ok: 
 }
 
 /** The notice of a request the site or the bot refused before the mission answered (the HTTP error's `reason`). */
+/** A write the page could not even ask for; `reason` reads like a backend refusal's. */
+export class ActionRefused extends Error {
+  constructor(readonly reason: string) {
+    super(reason)
+    this.name = 'ActionRefused'
+  }
+}
+
+/** Why a write failed: the page's own refusal, or the backend's `detail.reason`; undefined when neither says. */
+export function refusalReason(e: unknown): string | undefined {
+  if (e instanceof ActionRefused) return e.reason
+  const reason = axios.isAxiosError(e) ? e.response?.data?.detail?.reason : undefined
+  return typeof reason === 'string' ? reason : undefined
+}
+
 export function actionErrorNotice(reason: string | undefined, t: Translate): string {
   return t(`action.error.${reason ?? 'bot_error'}`, {}, t('action.error.bot_error'))
 }
