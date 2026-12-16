@@ -73,10 +73,10 @@ const props = withDefaults(
     radioReady?: boolean
     // who is talking on the live radio's radios now (#270): their pilot's marker is highlighted
     speakers?: Speaker[]
-    // when the save was written (ms since the epoch), to age a loss from now; null: from the save itself
+    // when the save was written (ms since the epoch), to age a loss or an impact from now; null: from the save itself
     savedAt?: number | null
-    // the map frozen on a save copy (the save history): when it was written (ms since the epoch); the losses are aged
-    // from it, all of them shown, with no timeline slider (the live map's choice is not this copy's)
+    // the map frozen on a save copy (the save history): when it was written (ms since the epoch); the losses and the
+    // impacts are aged from it, all of them shown, with no timeline slider (the live map's choice is not this copy's)
     frozenAt?: number | null
     // the mission's clock since the save (its age, when it was read, whether it runs): a zone popup counts its
     // timers down from it; without it, the time left is the one of the save

@@ -114,7 +114,7 @@ export function lossGlyph(role: string | undefined, kind: string): { fa?: string
   return unitGlyph(role, kind)
 }
 
-/** How long ago a unit was lost, in seconds: from the simulation time of the save it comes with, plus the seconds since
+/** How long ago a unit was lost or a weapon ended, in seconds: from the simulation time of the save it comes with, plus the seconds since
  * that save was written (`sinceSave`, 0 when unknown); null when either time is unknown (a loss of an earlier mission
  * has no `at`). Never negative. */
 export function lossAge(at: unknown, updated: unknown, sinceSave = 0): number | null {
@@ -122,7 +122,7 @@ export function lossAge(at: unknown, updated: unknown, sinceSave = 0): number | 
   return Math.max(0, updated - at) + Math.max(0, sinceSave)
 }
 
-/** How long ago a loss happened, in seconds, at `now` (seconds since 1970): from its real time (`time`) when it has one,
+/** How long ago a loss or an impact happened, in seconds, at `now` (seconds since 1970): from its real time (`time`) when it has one,
  * which a restart does not reset; else from its mission time (`lossAge`). Null when neither is known. */
 export function lossAgeOf(
   loss: { at?: unknown; time?: unknown },
@@ -134,8 +134,8 @@ export function lossAgeOf(
   return lossAge(loss.at, updated, sinceSave)
 }
 
-/** Whether the losses timeline keeps a loss of age `age` (seconds) for the window chosen on its slider: `always` keeps
- * every loss the save still carries, 0 (« aucune ») none; a loss of unknown age only at `always`. */
+/** Whether the losses timeline keeps a loss or an impact of age `age` (seconds) for the window chosen on its slider: `always` keeps
+ * all the save still carries, 0 (« aucune ») none; one of unknown age only at `always`. */
 export function withinLossWindow(age: number | null, window: LossWindow): boolean {
   if (window === 'always') return true
   return window > 0 && age != null && age <= window * 60
