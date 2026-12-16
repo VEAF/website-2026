@@ -769,7 +769,7 @@ function updatePlaces() {
     const label = n.text ? t('scope.notePlace', { kind, text: n.text }) : kind
     places.push({ ref: { kind: 'note', id: String(n.id) }, pos: [n.lat, n.lon], ground: true, label, shown: on('notes') })
   }
-  // a markpoint has no id, and DCS's answer moves it by a hair (`askMarkpoint`): known by its place, to about ten metres
+  // a markpoint has no id, and DCS's answer moves it by a hair (`askMarkpoint`): known by its place, rounded to 4 decimals (about ten metres)
   for (const m of props.markpoints)
     places.push({ ref: { kind: 'markpoint', id: `${m.lat.toFixed(4)},${m.lon.toFixed(4)}` }, pos: [m.lat, m.lon], ground: true, label: m.label, shown: true })
   const bullseye = ownBullseye(props.sitac)

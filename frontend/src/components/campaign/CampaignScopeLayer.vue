@@ -500,9 +500,23 @@ function releasePress() {
   cancelPress()
   pressStart = heldMenu = null
 }
+// A finger's events go to the element it first touched, even once the live tick drew the ground's symbols again and
+// that element left the page: listened to there, not on the map
+let touched: EventTarget | null = null
+function listenTouched(target: EventTarget | null) {
+  touched?.removeEventListener('touchmove', onTouchMove as EventListener)
+  touched?.removeEventListener('touchend', onTouchEnd as EventListener)
+  touched?.removeEventListener('touchcancel', onTouchCancel)
+  touched = target
+  touched?.addEventListener('touchmove', onTouchMove as EventListener, { passive: false })
+  touched?.addEventListener('touchend', onTouchEnd as EventListener)
+  touched?.addEventListener('touchcancel', onTouchCancel)
+}
 function onTouchStart(e: TouchEvent) {
-  releasePress()
+  // a second finger (a pinch) drops the line being drawn
+  onTouchCancel()
   if (e.touches.length !== 1) return
+  listenTouched(e.target)
   pressStart = pointOf(e.touches[0])
   pressTimer = setTimeout(() => {
     pressTimer = null
@@ -518,11 +532,13 @@ function onTouchMove(e: TouchEvent) {
 }
 // the system took the gesture (a notification, a system swipe): no line, and the map moves again
 function onTouchCancel() {
+  listenTouched(null)
   releasePress()
   if (drag.from) stopDrag()
 }
 function onTouchEnd(e: TouchEvent) {
   const menu = heldMenu
+  listenTouched(null)
   releasePress()
   if (!menu) {
     if (drag.from) endBraa(pointOf(e.changedTouches[0]))
@@ -530,7 +546,8 @@ function onTouchEnd(e: TouchEvent) {
   }
   if (drag.from) stopDrag()
   replaying = true
-  menu.target?.dispatchEvent(
+  const target = menu.target instanceof Node && menu.target.isConnected ? menu.target : container()
+  target.dispatchEvent(
     new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: menu.clientX, clientY: menu.clientY, button: 2 }),
   )
   replaying = false
@@ -566,13 +583,11 @@ onMounted(() => {
   document.addEventListener('keyup', onKeyUp)
   el.addEventListener('contextmenu', onContextMenu, true)
   el.addEventListener('touchstart', onTouchStart, { passive: true })
-  el.addEventListener('touchmove', onTouchMove, { passive: false })
-  el.addEventListener('touchend', onTouchEnd)
-  el.addEventListener('touchcancel', onTouchCancel)
   feed()
 })
 
 onBeforeUnmount(() => {
+  listenTouched(null)
   releasePress()
   props.map.off('zoomend', draw)
   props.map.off('dragstart', onDragStart)
@@ -583,9 +598,6 @@ onBeforeUnmount(() => {
   document.removeEventListener('keyup', onKeyUp)
   el.removeEventListener('contextmenu', onContextMenu, true)
   el.removeEventListener('touchstart', onTouchStart)
-  el.removeEventListener('touchmove', onTouchMove)
-  el.removeEventListener('touchend', onTouchEnd)
-  el.removeEventListener('touchcancel', onTouchCancel)
   document.removeEventListener('mousemove', onMouseMove)
   document.removeEventListener('mouseup', onMouseUp)
   group.remove()

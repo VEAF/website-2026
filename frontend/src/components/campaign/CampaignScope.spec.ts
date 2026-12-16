@@ -409,6 +409,47 @@ describe('a BRAA line on the symbols of the ground', () => {
     w.unmount()
   })
 
+  it('keeps a line drawn by touch from a unit the live tick draws again, and a second finger drops it', async () => {
+    vi.useFakeTimers()
+    const w = await show(server([enemy()]))
+    const at = (pos: [number, number]) => leaflet(w).latLngToContainerPoint(pos)
+    const marker = () => w.findAll('.leaflet-marker-icon').find((m) => m.html().includes('campaign-glyph') || m.html().includes('fa-crosshairs'))?.element ?? w.find('.campaign-icon:not(.scope-contact)').element
+    const touch = (target: EventTarget, type: string, pos: [number, number], fingers = 1) => {
+      const one = { clientX: at(pos).x, clientY: at(pos).y }
+      const e = Object.assign(new Event(type, { bubbles: true, cancelable: true }), { touches: type === 'touchend' ? [] : Array(fingers).fill(one), changedTouches: [one] })
+      target.dispatchEvent(e)
+    }
+    // GIVEN a finger held on an enemy unit
+    const pressed = marker()
+    touch(pressed, 'touchstart', [42, 42])
+    vi.advanceTimersByTime(700)
+    // WHEN the live read draws the units again before the drag (the browser keeps sending to the element pressed)
+    await w.setProps({ sitac: server([enemy()]) })
+    expect(pressed.isConnected).toBe(false)
+    touch(pressed, 'touchmove', JET)
+    touch(pressed, 'touchend', JET)
+    // THEN the line is drawn, and the map moves again
+    expect(lines()).toHaveLength(1)
+    expect(target(w)).toEqual([])
+    expect(leaflet(w).dragging.enabled()).toBe(true)
+    // a press whose menu was held opens it, though its unit was drawn again
+    const held = marker()
+    touch(held, 'touchstart', [42, 42])
+    held.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: at([42, 42]).x, clientY: at([42, 42]).y }))
+    await w.setProps({ sitac: server([enemy()]) })
+    touch(held, 'touchend', [42, 42])
+    expect(w.emitted('mapMenu')).toHaveLength(1)
+    // a pinch is no line
+    touch(marker(), 'touchstart', [42, 42])
+    vi.advanceTimersByTime(700)
+    touch(leaflet(w).getContainer(), 'touchstart', JET, 2)
+    expect(target(w)).toEqual([])
+    expect(leaflet(w).dragging.enabled()).toBe(true)
+    expect(lines()).toHaveLength(1)
+    w.unmount()
+    vi.useRealTimers()
+  })
+
   it('opens the map menu on a long press let go without a drag, beside a symbol too', async () => {
     vi.useFakeTimers()
     const w = await show(server([enemy()]))
