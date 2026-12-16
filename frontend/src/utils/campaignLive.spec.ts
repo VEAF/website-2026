@@ -92,7 +92,7 @@ describe('isLiveFresh', () => {
 })
 
 
-// VMCT FEAT-CAMPAIGN-SITAC-WEAPONS: the missiles, bombs and rocket salvos in flight, the game master's
+// VMCT FEAT-CAMPAIGN-SITAC-WEAPONS: the missiles, bombs and rocket salvos in flight, as the reader's view gives them
 describe('the weapons in flight', () => {
   const weapon = (id: number, latitude = 36.5) => ({
     id, type: 'AGM_88', name: 'AGM-88C HARM', category: 'missile', side: 'blue', latitude, longitude: 37,
