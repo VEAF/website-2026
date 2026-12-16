@@ -31,6 +31,7 @@ import {
   fuelLow,
   magneticVariation,
   minuteMarks,
+  nearestRef,
   NAUTICAL_MILE,
   ownBullseye,
   RANGE_RINGS_NM,
@@ -66,6 +67,7 @@ const editsCards = computed(() => !!control.binding.value?.controller)
 
 const group = L.layerGroup()
 const braaGroup = L.layerGroup()
+const dragGroup = L.layerGroup()
 const SNAP_PX = 30
 const DEFAULT_OFFSET = L.point(18, -34)
 
@@ -315,7 +317,11 @@ function draw() {
 // --- BRAA
 
 function refPos(ref: ScopeRef) {
-  return resolveRef(ref, scope.contacts.value, props.sitac)
+  return resolveRef(ref, scope.contacts.value, scope.places.value)
+}
+
+function refName(ref: ScopeRef, had?: string): string {
+  return refLabel(ref, scope.contacts.value, scope.places.value, t('scope.bullseye'), had)
 }
 
 function minutes(seconds: number): string {
@@ -331,9 +337,9 @@ function braaText(from: ScopeRef, to: ScopeRef): string | null {
   const suffix = scope.settings.value.magnetic && variation.value != null ? t('scope.magSuffix') : t('scope.trueSuffix')
   return [
     `${String(Math.round(r.bearing) % 360).padStart(3, '0')}° ${suffix}`,
-    formatRange(r.range, props.unit),
+    formatRange(r.range, props.unit, a.ground || b.ground),
     r.altitude != null ? formatAltitude(r.altitude, props.unit) : '',
-    r.intercept != null ? t('scope.intercept', { t: minutes(r.intercept) }) : '',
+    r.intercept != null ? t(b.ground ? 'scope.arrival' : 'scope.intercept', { t: minutes(r.intercept) }) : '',
   ]
     .filter(Boolean)
     .join(' / ')
@@ -343,7 +349,7 @@ function braaText(from: ScopeRef, to: ScopeRef): string | null {
 const lastEnds = new Map<number, { a: LatLon; b: LatLon; text: string }>()
 
 function drawBraa(age = true) {
-  if (age) scope.braaLines.value = ageBraaLines(scope.braaLines.value, scope.contacts.value, props.sitac, Date.now())
+  if (age) scope.braaLines.value = ageBraaLines(scope.braaLines.value, scope.contacts.value, scope.places.value, Date.now())
   braaGroup.clearLayers()
   const kept = new Set<number>()
   for (const line of scope.braaLines.value) {
@@ -364,61 +370,91 @@ function drawBraa(age = true) {
     }).addTo(braaGroup)
   }
   for (const id of [...lastEnds.keys()]) if (!kept.has(id)) lastEnds.delete(id)
-  if (drag.from && drag.to) {
-    L.polyline([drag.fromPos!, drag.to], { color: '#facc15', weight: 2, dashArray: '6, 6', interactive: false }).addTo(braaGroup)
-  }
+  drawDrag()
 }
 
-/** The reference nearest `pos` within SNAP_PX: a contact, an airfield, the players' side bullseye. */
-function snap(pos: L.LatLng): { ref: ScopeRef; pos: LatLon } | null {
-  const at = props.map.latLngToContainerPoint(pos)
-  const candidates: { ref: ScopeRef; pos: LatLon }[] = [
-    ...scope.contacts.value.map((c) => ({ ref: { kind: 'contact', id: c.id } as ScopeRef, pos: c.pos })),
-    ...(props.sitac.zones ?? [])
-      .filter((z) => z?.kind === 'airfield' && Number.isFinite(z.lat) && Number.isFinite(z.lon))
-      .map((z) => ({ ref: { kind: 'airfield', name: z.name } as ScopeRef, pos: [z.lat, z.lon] as LatLon })),
+/** The line being drawn, and a named ring on the symbols it takes: its start, and the one under the pointer. */
+function drawDrag() {
+  dragGroup.clearLayers()
+  if (!pointer) return
+  const start = drag.from && refPos(drag.from)
+  if (start) {
+    const to = props.map.containerPointToLatLng(pointer)
+    L.polyline([start.pos, to], { color: '#facc15', weight: 2, dashArray: '6, 6', interactive: false }).addTo(dragGroup)
+    ring(drag.from!, start.pos)
+  }
+  const under = snap(pointer)
+  if (under && !(drag.from && sameRef(under.ref, drag.from))) ring(under.ref, under.pos)
+}
+
+function ring(ref: ScopeRef, pos: LatLon) {
+  L.marker(pos, {
+    icon: L.divIcon({ className: 'scope-braa-target', html: `<span>${escapeHtml(refName(ref))}</span>`, iconSize: [36, 36], iconAnchor: [18, 18] }),
+    interactive: false,
+    pane: 'scopeBlockPane',
+  }).addTo(dragGroup)
+}
+
+/** The symbol a BRAA line takes at `at`, among those drawn now: the rule is `nearestRef`'s. */
+function snap(at: L.Point): { ref: ScopeRef; pos: LatLon } | null {
+  const drawn: { ref: ScopeRef; pos: LatLon }[] = [
+    ...scope.contacts.value.filter((c) => opacityOf(c) != null).map((c) => ({ ref: { kind: 'contact', id: c.id } as ScopeRef, pos: c.pos })),
+    ...scope.places.value.filter((p) => p.shown),
   ]
-  const bull = ownBullseye(props.sitac)
-  if (bull) candidates.push({ ref: { kind: 'bullseye' }, pos: bull })
-  let best: { ref: ScopeRef; pos: LatLon } | null = null
-  let bestDistance = SNAP_PX
-  for (const c of candidates) {
-    const d = props.map.latLngToContainerPoint(c.pos).distanceTo(at)
-    if (d <= bestDistance) {
-      best = c
-      bestDistance = d
-    }
-  }
-  return best
+  return nearestRef(
+    drawn.map(({ ref, pos }) => ({ ref, pos, distance: props.map.latLngToContainerPoint(pos).distanceTo(at) })),
+    SNAP_PX,
+  )
 }
 
-const drag: { from: ScopeRef | null; fromPos: LatLon | null; to: LatLon | null } = { from: null, fromPos: null, to: null }
+const drag: { from: ScopeRef | null } = { from: null }
+// where the pointer is while a line is drawn, or Ctrl held over the map: the symbol it would take is ringed
+let pointer: L.Point | null = null
 
 function startBraa(point: L.Point): boolean {
-  const start = snap(props.map.containerPointToLatLng(point))
+  const start = snap(point)
   if (!start) return false
   drag.from = start.ref
-  drag.fromPos = start.pos
-  drag.to = start.pos
+  pointer = point
   props.map.dragging.disable()
+  drawDrag()
   return true
 }
 
 function moveBraa(point: L.Point) {
   if (!drag.from) return
-  const ll = props.map.containerPointToLatLng(point)
-  drag.to = [ll.lat, ll.lng]
-  drawBraa(false)
+  pointer = point
+  drawDrag()
 }
 
 function endBraa(point: L.Point) {
   if (!drag.from) return
-  const end = snap(props.map.containerPointToLatLng(point))
-  if (end && !sameRef(end.ref, drag.from)) scope.addBraa(drag.from, end.ref)
-  drag.from = drag.fromPos = drag.to = null
-  props.map.dragging.enable()
+  const from = drag.from
+  const end = snap(point)
+  stopDrag()
+  // its start may have left the view during the drag
+  if (end && !sameRef(end.ref, from) && refPos(from)) scope.addBraa(from, end.ref)
   drawBraa()
 }
+
+function stopDrag() {
+  if (drag.from) props.map.dragging.enable()
+  drag.from = pointer = null
+  drawDrag()
+}
+
+// Ctrl held, before the drag: the symbol under the mouse is ringed
+function onHover(e: MouseEvent) {
+  if (drag.from || (!e.ctrlKey && !pointer)) return
+  pointer = e.ctrlKey ? pointOf(e) : null
+  drawDrag()
+}
+function endHover() {
+  if (drag.from || !pointer) return
+  pointer = null
+  drawDrag()
+}
+const onKeyUp = (e: KeyboardEvent) => e.key === 'Control' && endHover()
 
 const container = () => props.map.getContainer()
 const pointOf = (e: MouseEvent | Touch) => props.map.mouseEventToContainerPoint(e as MouseEvent)
@@ -441,23 +477,48 @@ function onMouseUp(e: MouseEvent) {
 // a Ctrl + right click, or the long press of a BRAA line on touch, is the radar's: neither the browser's menu nor the
 // map's action menu opens (listened in the capture phase, before Leaflet's own `contextmenu`)
 function onContextMenu(e: MouseEvent) {
-  if (!e.ctrlKey && !drag.from) return
+  if (replaying) return
+  // a finger pressed on a symbol: the menu waits for the finger to leave, a drag makes a line of it
+  if (pressStart && !e.ctrlKey && (drag.from || snap(pressStart))) heldMenu = e
+  else if (!e.ctrlKey && !drag.from) return
   e.preventDefault()
   e.stopPropagation()
 }
 
-// touch: a long press (600 ms, still) on a reference starts the line, the drag draws it
+// touch: a long press (600 ms, still) on a reference starts the line, the drag draws it; let go without a drag, it is
+// the map menu's
 const LONG_PRESS_MS = 600
+const STILL_PX = 10
 let pressTimer: ReturnType<typeof setTimeout> | null = null
 let pressStart: L.Point | null = null
+let heldMenu: MouseEvent | null = null
+let replaying = false
 function cancelPress() {
   if (pressTimer) clearTimeout(pressTimer)
   pressTimer = null
 }
-function onTouchStart(e: TouchEvent) {
-  if (e.touches.length !== 1) return cancelPress()
-  pressStart = pointOf(e.touches[0])
+function releasePress() {
   cancelPress()
+  pressStart = heldMenu = null
+}
+// A finger's events go to the element it first touched, even once the live tick drew the ground's symbols again and
+// that element left the page: listened to there, not on the map
+let touched: EventTarget | null = null
+function listenTouched(target: EventTarget | null) {
+  touched?.removeEventListener('touchmove', onTouchMove as EventListener)
+  touched?.removeEventListener('touchend', onTouchEnd as EventListener)
+  touched?.removeEventListener('touchcancel', onTouchCancel)
+  touched = target
+  touched?.addEventListener('touchmove', onTouchMove as EventListener, { passive: false })
+  touched?.addEventListener('touchend', onTouchEnd as EventListener)
+  touched?.addEventListener('touchcancel', onTouchCancel)
+}
+function onTouchStart(e: TouchEvent) {
+  // a second finger (a pinch) drops the line being drawn
+  onTouchCancel()
+  if (e.touches.length !== 1) return
+  listenTouched(e.target)
+  pressStart = pointOf(e.touches[0])
   pressTimer = setTimeout(() => {
     pressTimer = null
     if (pressStart) startBraa(pressStart)
@@ -465,22 +526,32 @@ function onTouchStart(e: TouchEvent) {
 }
 function onTouchMove(e: TouchEvent) {
   const p = pointOf(e.touches[0])
-  if (drag.from) {
-    e.preventDefault()
-    moveBraa(p)
-  } else if (pressStart && p.distanceTo(pressStart) > 10) cancelPress()
+  if (pressStart && p.distanceTo(pressStart) > STILL_PX) releasePress()
+  if (!drag.from) return
+  e.preventDefault()
+  moveBraa(p)
 }
 // the system took the gesture (a notification, a system swipe): no line, and the map moves again
 function onTouchCancel() {
-  cancelPress()
-  if (!drag.from) return
-  drag.from = drag.fromPos = drag.to = null
-  props.map.dragging.enable()
-  drawBraa(false)
+  listenTouched(null)
+  releasePress()
+  if (drag.from) stopDrag()
 }
 function onTouchEnd(e: TouchEvent) {
-  cancelPress()
-  if (drag.from) endBraa(pointOf(e.changedTouches[0]))
+  const menu = heldMenu
+  listenTouched(null)
+  releasePress()
+  if (!menu) {
+    if (drag.from) endBraa(pointOf(e.changedTouches[0]))
+    return
+  }
+  if (drag.from) stopDrag()
+  replaying = true
+  const target = menu.target instanceof Node && menu.target.isConnected ? menu.target : container()
+  target.dispatchEvent(
+    new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: menu.clientX, clientY: menu.clientY, button: 2 }),
+  )
+  replaying = false
 }
 
 // --- life
@@ -503,33 +574,36 @@ onMounted(() => {
   if (!props.map.getPane('scopeBlockPane')) props.map.createPane('scopeBlockPane').style.zIndex = '640'
   group.addTo(props.map)
   braaGroup.addTo(props.map)
+  dragGroup.addTo(props.map)
   props.map.on('zoomend', draw)
   props.map.on('dragstart', onDragStart)
   const el = container()
   el.addEventListener('mousedown', onMouseDown, true)
+  el.addEventListener('mousemove', onHover)
+  el.addEventListener('mouseleave', endHover)
+  document.addEventListener('keyup', onKeyUp)
   el.addEventListener('contextmenu', onContextMenu, true)
   el.addEventListener('touchstart', onTouchStart, { passive: true })
-  el.addEventListener('touchmove', onTouchMove, { passive: false })
-  el.addEventListener('touchend', onTouchEnd)
-  el.addEventListener('touchcancel', onTouchCancel)
   feed()
 })
 
 onBeforeUnmount(() => {
-  cancelPress()
+  listenTouched(null)
+  releasePress()
   props.map.off('zoomend', draw)
   props.map.off('dragstart', onDragStart)
   const el = container()
   el.removeEventListener('mousedown', onMouseDown, true)
+  el.removeEventListener('mousemove', onHover)
+  el.removeEventListener('mouseleave', endHover)
+  document.removeEventListener('keyup', onKeyUp)
   el.removeEventListener('contextmenu', onContextMenu, true)
   el.removeEventListener('touchstart', onTouchStart)
-  el.removeEventListener('touchmove', onTouchMove)
-  el.removeEventListener('touchend', onTouchEnd)
-  el.removeEventListener('touchcancel', onTouchCancel)
   document.removeEventListener('mousemove', onMouseMove)
   document.removeEventListener('mouseup', onMouseUp)
   group.remove()
   braaGroup.remove()
+  dragGroup.remove()
   if (drag.from) props.map.dragging.enable()
 })
 
@@ -551,6 +625,8 @@ watch(
   () => scope.braaLines.value.map((l) => l.id).join(),
   () => drawBraa(false),
 )
+// a symbol of the ground added, moved or gone between two feeds (a markpoint, a note)
+watch(scope.places, () => drawBraa())
 watch(control.cards, feed)
 watch(() => props.speakers, applySpeaking, { deep: true })
 watch(() => [scope.settings.value, scope.blocks.value, scope.selected.value, scope.ringsOn.value, props.unit], draw, { deep: true })
@@ -611,7 +687,7 @@ function sheetLines(c: ScopeContact): string[] {
 function sheetBraa(c: ScopeContact) {
   return braaLinesOf(scope.braaLines.value, c.id).map(({ line, other, outbound }) => ({
     id: line.id,
-    other: refLabel(other, scope.contacts.value, t('scope.bullseye')),
+    other: refName(other, line.names?.[outbound ? 'to' : 'from']),
     outbound,
     lost: line.lostAt != null,
     text: line.lostAt != null ? null : braaText(line.from, line.to),
@@ -798,6 +874,23 @@ function toggleOwn(id: string, level: BlockLevel, field: BlockField) {
 .scope-block .scope-alert {
   color: #f87171;
   font-weight: 700;
+}
+.scope-braa-target {
+  border: 3px solid #facc15;
+  border-radius: 9999px;
+  box-shadow: 0 0 0 2px rgba(17, 24, 39, 0.8), inset 0 0 0 2px rgba(17, 24, 39, 0.8);
+}
+.scope-braa-target > span {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(17, 24, 39, 0.8);
+  color: #f9fafb;
+  font: 11px/13px ui-monospace, SFMono-Regular, Menlo, monospace;
+  padding: 1px 4px;
+  border-radius: 3px;
+  white-space: nowrap;
 }
 .scope-braa-label {
   width: auto !important;

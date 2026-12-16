@@ -324,6 +324,7 @@ export interface Moving {
   altitude?: number
   heading?: number
   speed?: number
+  ground?: boolean // a symbol of the ground: no altitude, and it intercepts nothing
 }
 
 /**
@@ -362,7 +363,8 @@ export interface Braa {
 
 /** Bearing, range, altitude of `to` seen from `from`, and the time to intercept when under one hour. */
 export function braa(from: Moving, to: Moving, variation: number | null, magnetic: boolean): Braa {
-  const t = interceptSeconds(from, to)
+  // a truck or a ship intercepts nothing
+  const t = from.ground ? null : interceptSeconds(from, to)
   return {
     bearing: shownBearing(bearingDegrees(from.pos, to.pos), variation, magnetic),
     range: distanceMeters(from.pos, to.pos),
@@ -371,9 +373,11 @@ export function braa(from: Moving, to: Moving, variation: number | null, magneti
   }
 }
 
-/** A range in the settings' unit, whole: `42 NM`, `78 km`. */
-export function formatRange(meters: number, unit: DistanceUnit): string {
-  return unit === 'nm' ? `${Math.round(meters / NAUTICAL_MILE)} NM` : `${Math.round(meters / 1000)} km`
+/** A range in the settings' unit, whole: `42 NM`, `78 km`; `fine`, to a tenth under ten (`0.4 NM`): two symbols on the
+ * ground are often less than a mile apart. */
+export function formatRange(meters: number, unit: DistanceUnit, fine = false): string {
+  const value = meters / (unit === 'nm' ? NAUTICAL_MILE : 1000)
+  return `${fine && value < 9.95 ? value.toFixed(1) : Math.round(value)} ${unit === 'nm' ? 'NM' : 'km'}`
 }
 
 /** « B 037/42 NM »: the cursor from the side's bullseye; null without a bullseye or a cursor. */
@@ -397,28 +401,48 @@ export function ownBullseye(sitac: CampaignSitac | null | undefined): LatLon | n
   return b && isNumber(b.latitude) && isNumber(b.longitude) ? [b.latitude, b.longitude] : null
 }
 
-// A BRAA line's ends: a contact (by id), an airfield (by name) or the players' side bullseye
-export type ScopeRef = { kind: 'contact'; id: string } | { kind: 'airfield'; name: string } | { kind: 'bullseye' }
+// A BRAA line's ends: an aircraft (`contact`), a symbol of the ground, or the players' side bullseye. A unit's `id` is
+// its name in the view: an enemy's may be the one the mission maker gave it, so it is never shown.
+export type PlaceKind = 'unit' | 'note' | 'markpoint' | 'zone' | 'airfield'
+export type ScopeRef = { kind: 'contact' | PlaceKind; id: string } | { kind: 'bullseye' }
 
-/** Where a reference is now, and how it moves; null when it is gone (a contact that left the feed). */
-export function resolveRef(ref: ScopeRef, contacts: ScopeContact[], sitac: CampaignSitac | null | undefined): Moving | null {
+/** A symbol of the ground the map knows (`scope.places`, written by `CampaignMap`), for a BRAA line. */
+export interface ScopePlace extends Moving {
+  ref: ScopeRef
+  label: string // what the reader may know of it: an enemy unit by its type, never by its group
+  shown?: boolean // false: not drawn now (its layer off, a radar filter, the zoom); its lines stay, none can start there
+}
+
+/** Where a reference is now, and how it moves; null when it is gone (an aircraft or a unit no longer in the view). */
+export function resolveRef(ref: ScopeRef, contacts: ScopeContact[], places: ScopePlace[]): Moving | null {
   if (ref.kind === 'contact') return contacts.find((c) => c.id === ref.id) ?? null
-  if (ref.kind === 'bullseye') {
-    const pos = ownBullseye(sitac)
-    return pos ? { pos } : null
-  }
-  const zone = (Array.isArray(sitac?.zones) ? sitac.zones : []).find((z) => z?.name === ref.name)
-  return zone ? { pos: [zone.lat, zone.lon] } : null
+  return places.find((p) => sameRef(p.ref, ref)) ?? null
 }
 
 export function sameRef(a: ScopeRef, b: ScopeRef): boolean {
-  if (a.kind !== b.kind) return false
-  if (a.kind === 'contact') return a.id === (b as { id: string }).id
-  if (a.kind === 'airfield') return a.name === (b as { name: string }).name
-  return true
+  if (a.kind === 'bullseye' || b.kind === 'bullseye') return a.kind === b.kind
+  return a.kind === b.kind && a.id === b.id
 }
 
-// A BRAA line goes a minute after one of its contacts left the feed
+// Which symbol a BRAA line takes when several stand at nearly the same place (`SAME_PLACE_PX`), the first kind first:
+// what moves, then what the users placed, then the map's own places
+const SNAP_ORDER: ScopeRef['kind'][] = ['contact', 'unit', 'note', 'markpoint', 'bullseye', 'zone', 'airfield']
+const SAME_PLACE_PX = 8
+
+/** The symbol a BRAA line takes among `candidates` (`distance` in pixels): the nearest within `reach`, or the first in
+ * SNAP_ORDER of those as near as it, give or take SAME_PLACE_PX. */
+export function nearestRef<T extends { ref: ScopeRef; distance: number }>(candidates: T[], reach: number): T | null {
+  const near = candidates.filter((c) => c.distance <= reach)
+  const nearest = Math.min(...near.map((c) => c.distance))
+  const rank = (c: T) => SNAP_ORDER.indexOf(c.ref.kind)
+  return (
+    near
+      .filter((c) => c.distance <= nearest + SAME_PLACE_PX)
+      .sort((a, b) => rank(a) - rank(b) || a.distance - b.distance)[0] ?? null
+  )
+}
+
+// A BRAA line goes a minute after an aircraft or a unit at one of its ends left the view
 export const BRAA_LOST_MS = 60_000
 
 export interface BraaLine {
@@ -426,18 +450,23 @@ export interface BraaLine {
   from: ScopeRef
   to: ScopeRef
   lostAt: number | null // when an end left the feed (ms), the line then dashed
+  names?: { from: string; to: string } // its ends' names when it was drawn, for an end since gone
 }
 
-/** The lines still kept at `now`, each with `lostAt` set (or cleared) by whether its ends are still there. */
+/** The lines still kept at `now`, each with `lostAt` set (or cleared) by whether its ends are still there. A fixed
+ * place gone (a note or a markpoint deleted, a field no longer held) takes its line with it at once. */
 export function ageBraaLines(
   lines: BraaLine[],
   contacts: ScopeContact[],
-  sitac: CampaignSitac | null | undefined,
+  places: ScopePlace[],
   now: number,
 ): BraaLine[] {
+  const moves = (ref: ScopeRef) => ref.kind === 'contact' || ref.kind === 'unit'
+  const there = (ref: ScopeRef) => resolveRef(ref, contacts, places) !== null
   return lines
+    .filter((line) => [line.from, line.to].every((ref) => moves(ref) || there(ref)))
     .map((line) => {
-      const present = resolveRef(line.from, contacts, sitac) && resolveRef(line.to, contacts, sitac)
+      const present = there(line.from) && there(line.to)
       return { ...line, lostAt: present ? null : (line.lostAt ?? now) }
     })
     .filter((line) => line.lostAt == null || now - line.lostAt < BRAA_LOST_MS)
@@ -460,12 +489,19 @@ export function braaLinesOf(lines: BraaLine[], contactId: string): ContactBraa[]
   })
 }
 
-/** How a BRAA end is named: the bullseye, an airfield's name, a contact's callsign or name (its id once gone). */
-export function refLabel(ref: ScopeRef, contacts: Pick<ScopeContact, 'id' | 'name' | 'callsign'>[], bullseye: string): string {
+/** How a BRAA end is named: the bullseye, a place's label, a contact's callsign or name; once gone, the name it `had`,
+ * never its id. */
+export function refLabel(
+  ref: ScopeRef,
+  contacts: Pick<ScopeContact, 'id' | 'name' | 'callsign'>[],
+  places: ScopePlace[],
+  bullseye: string,
+  had?: string,
+): string {
   if (ref.kind === 'bullseye') return bullseye
-  if (ref.kind === 'airfield') return ref.name
-  const contact = contacts.find((c) => c.id === ref.id)
-  return contact ? contact.callsign || contact.name : ref.id
+  const contact = ref.kind === 'contact' ? contacts.find((c) => c.id === ref.id) : undefined
+  const label = contact ? contact.callsign || contact.name : places.find((p) => sameRef(p.ref, ref))?.label
+  return label || had || '?'
 }
 
 // --- filters

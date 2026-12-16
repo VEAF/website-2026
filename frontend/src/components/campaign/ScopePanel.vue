@@ -20,7 +20,7 @@ import {
   sortContacts,
   type ContactColumn,
   type ScopeFilters,
-  type ScopeRef,
+  type BraaLine,
 } from '@/utils/campaignScope'
 import type { DistanceUnit } from '@/utils/mapTools'
 
@@ -88,8 +88,8 @@ function band(key: 'altitudeMin' | 'altitudeMax' | 'speedMin' | 'speedMax', fact
 }
 
 // --- BRAA
-function refName(ref: ScopeRef): string {
-  return refLabel(ref, scope.contacts.value, t('scope.bullseye'))
+function refName(line: BraaLine, end: 'from' | 'to'): string {
+  return refLabel(line[end], scope.contacts.value, scope.places.value, t('scope.bullseye'), line.names?.[end])
 }
 </script>
 
@@ -183,7 +183,7 @@ function refName(ref: ScopeRef): string {
         <p v-if="!scope.braaLines.value.length" class="text-gray-500">{{ t('scope.noBraa') }}</p>
         <ul v-else>
           <li v-for="line in scope.braaLines.value" :key="line.id" class="flex items-center gap-2 border-t border-gray-100 py-1" :class="{ 'text-gray-400 line-through': line.lostAt != null }">
-            <span>{{ refName(line.from) }} → {{ refName(line.to) }}</span>
+            <span>{{ refName(line, 'from') }} → {{ refName(line, 'to') }}</span>
             <span v-if="line.lostAt != null" class="no-underline">({{ t('scope.lost') }})</span>
             <button class="ml-auto text-gray-400 hover:text-red-600" :title="t('scope.delete')" :data-braa="line.id" @click="scope.removeBraa(line.id)">
               <i class="fa-solid fa-trash"></i>

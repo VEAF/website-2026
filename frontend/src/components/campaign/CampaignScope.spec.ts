@@ -2,9 +2,12 @@
 // The controller's scope on the map (FEAT-CAMPAIGN-SITAC-CONTROLLER part B): the ground unit popup, the threat
 // circles, the radar's layer, sheet and switch.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import L from 'leaflet'
 import CampaignMap from '@/components/campaign/CampaignMap.vue'
+import CampaignScopeLayer from '@/components/campaign/CampaignScopeLayer.vue'
+import { useCampaignControl } from '@/composables/useCampaignControl'
+import { sameRef } from '@/utils/campaignScope'
 import RadarToggle from '@/components/campaign/RadarToggle.vue'
 import ScopePanel from '@/components/campaign/ScopePanel.vue'
 import { resetCampaignScope, useCampaignScope } from '@/composables/useCampaignScope'
@@ -12,12 +15,13 @@ import type { CampaignSitac } from '@/types/campaign'
 import { SCOPE_BLOCKS_KEY, SCOPE_PREFS_KEY } from '@/utils/campaignScopePrefs'
 
 const store = new Map<string, string>()
-vi.stubGlobal('localStorage', {
+const storage = {
   getItem: (k: string) => store.get(k) ?? null,
   setItem: (k: string, v: string) => void store.set(k, v),
   removeItem: (k: string) => void store.delete(k),
   clear: () => store.clear(),
-})
+}
+vi.stubGlobal('localStorage', storage)
 
 beforeEach(() => {
   store.clear()
@@ -296,6 +300,205 @@ describe("the contacts' list", () => {
     expect(list()).toContain('6100 m')
     panel.unmount()
     wrapper.unmount()
+  })
+})
+
+describe('a BRAA line on the symbols of the ground', () => {
+  type W = ReturnType<typeof mount>
+  const hornet = { name: 'Viper-1-1', playerName: 'Zip', unitType: 'F-16C_50', coalition: 'blue', latitude: 42, longitude: 41, altitude: 6000, heading: 90, speed: 250 }
+  const enemy = (extra: object = {}) => ({ side: 'red', kind: 'ground', type: 'T-72B', name: 'enemy-aa', group_id: 'enemy-bb', detected: true, lat: 42, lon: 42, speed: 10, heading: 0, ...extra })
+  const server = (units: object[], extra: object = {}) =>
+    ({ live_only: true, player_side: 'blue', zones: [], players: [hornet], units, ...extra }) as unknown as CampaignSitac
+  const leaflet = (w: W) => w.findComponent(CampaignScopeLayer).props('map') as L.Map
+  const mouse = (w: W, type: string, pos: [number, number], target: EventTarget = leaflet(w).getContainer()) => {
+    const p = leaflet(w).latLngToContainerPoint(pos)
+    target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 2, ctrlKey: true, clientX: p.x, clientY: p.y }))
+  }
+  const drag = (w: W, from: [number, number], to: [number, number]) => {
+    mouse(w, 'mousedown', from)
+    mouse(w, 'mousemove', to, document)
+    mouse(w, 'mouseup', to, document)
+  }
+  async function show(sitac: CampaignSitac, props: object = {}) {
+    radarOn()
+    const w = mount(CampaignMap, { props: { sitac, ownSideOnly: true, ...props }, attachTo: document.body })
+    await w.vm.$nextTick()
+    leaflet(w).setView([42, 42], 8, { animate: false })
+    return w
+  }
+  const label = (w: W) => w.findAll('.scope-braa-label').map((l) => l.text())
+  const lines = () => useCampaignScope().braaLines.value
+  const target = (w: W) => w.findAll('.scope-braa-target').map((l) => l.text())
+  const JET: [number, number] = [42, 41]
+
+  it('follows an enemy unit, with no altitude, and loses it when it is no longer seen', async () => {
+    // GIVEN a line from a pilot to an enemy tank
+    const w = await show(server([enemy()]))
+    drag(w, JET, [42, 42])
+    expect(lines()).toHaveLength(1)
+    const before = label(w)[0]
+    expect(before).toMatch(/^090° V \/ 45 NM \/ arrivée dans \d:\d\d$/)
+
+    // WHEN it moves, then leaves the picture
+    await w.setProps({ sitac: server([enemy({ lat: 42.5 })]) })
+    expect(label(w)[0]).not.toBe(before)
+    const panel = mount(ScopePanel, { props: { sitac: server([]), unit: 'nm' } })
+    await panel.find('[data-testid="scope-tab-braa"]').trigger('click')
+    expect(panel.find('[data-testid="scope-braa"]').text()).toContain('Zip → T-72B')
+    await w.setProps({ sitac: server([]) })
+
+    // THEN the line says so, and neither it nor the panel gives the unit's name
+    expect(label(w)).toEqual(['contact perdu'])
+    expect(panel.find('[data-testid="scope-braa"]').text()).toContain('Zip → T-72B')
+    expect(panel.text() + w.text()).not.toContain('enemy-')
+    panel.unmount()
+    w.unmount()
+  })
+
+  it("never takes a symbol the map does not draw: a unit filtered out, a layer switched off", async () => {
+    const w = await show(server([enemy()]))
+    const scope = useCampaignScope()
+    scope.change({ filters: { ...scope.settings.value.filters, kinds: { aircraft: true, helicopter: true, ground: false }, mode: 'hidden' } })
+    await w.vm.$nextTick()
+    drag(w, JET, [42, 42])
+    expect(lines()).toEqual([])
+    w.unmount()
+  })
+
+  it("names our own unit with its group, an enemy's never, even for the game master", async () => {
+    const w = await show(server([enemy({ name: 'SA-6 nord-1', group: 'SA-6 nord' }), enemy({ side: 'blue', name: 'Abrams-1', group: 'Abrams', type: 'M-1', lon: 43 })]), {
+      ownSideOnly: false,
+    })
+    drag(w, [42, 42], [42, 43])
+    const scope = useCampaignScope()
+    expect(scope.places.value.filter((p) => p.ref.kind === 'unit').map((p) => p.label)).toEqual(['T-72B', 'M-1 · Abrams'])
+    // from a unit on the ground, no time to intercept
+    expect(label(w)[0]).toMatch(/^090° V \/ 45 NM$/)
+    w.unmount()
+  })
+
+  it('takes a campaign zone, its bullseye and a markpoint, and drops the line of a markpoint deleted', async () => {
+    const sitac = server([], { live_only: undefined, zones: [{ name: 'Depot', kind: 'depot', lat: 42, lon: 42 }], bullseye: { blue: { latitude: 42, longitude: 43 } } })
+    const w = await show(sitac, { markpoints: [{ lat: 43, lon: 42, label: 'Repère 1' }] })
+    drag(w, JET, [42, 42])
+    drag(w, JET, [42, 43])
+    drag(w, JET, [43, 42])
+    expect(lines().map((l) => l.to)).toMatchObject([{ kind: 'zone', id: 'Depot' }, { kind: 'bullseye' }, { kind: 'markpoint' }])
+    expect(label(w)).toHaveLength(3)
+    await w.setProps({ markpoints: [] })
+    await w.vm.$nextTick()
+    expect(lines().map((l) => l.to.kind)).toEqual(['zone', 'bullseye'])
+    expect(label(w)).toHaveLength(2)
+    w.unmount()
+  })
+
+  it("takes a tactical note and an airfield of a server's map", async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => ({
+      ok: String(url).includes('/airfields/'),
+      json: async () => ({ theatre: 'Syria', airfields: [{ id: 5, name: 'Hama', lat: 42, lon: 42, parking: [], runways: [] }] }),
+    })))
+    useCampaignControl().notes.value = [{ id: 7, kind: 'attack', text: 'le pont', lat: 42, lon: 43 }] as never
+    const w = await show(server([], { theatre: 'Syria' }))
+    await flushPromises()
+    leaflet(w).setView([42, 42], 8, { animate: false })
+    drag(w, JET, [42, 42])
+    drag(w, JET, [42, 43])
+    expect(lines().map((l) => l.to)).toEqual([{ kind: 'airfield', id: '5' }, { kind: 'note', id: '7' }])
+    const scope = useCampaignScope()
+    expect(lines().map((l) => scope.places.value.find((p) => sameRef(p.ref, l.to))?.label)).toEqual(['Hama', 'Attaquer : le pont'])
+    w.unmount()
+    vi.unstubAllGlobals()
+    vi.stubGlobal('localStorage', storage)
+    useCampaignControl().notes.value = []
+  })
+
+  it('rings the symbol it will take, before and during the drag', async () => {
+    const w = await show(server([enemy()]))
+    expect(target(w)).toEqual([])
+    mouse(w, 'mousemove', [42, 42])
+    expect(target(w)).toEqual(['T-72B'])
+    mouse(w, 'mousedown', JET)
+    mouse(w, 'mousemove', [41, 41.5], document)
+    expect(target(w)).toEqual(['Zip'])
+    mouse(w, 'mousemove', [42, 42], document)
+    expect(target(w)).toEqual(['Zip', 'T-72B'])
+    mouse(w, 'mouseup', [42, 42], document)
+    expect(target(w)).toEqual([])
+    w.unmount()
+  })
+
+  it('keeps a line drawn by touch from a unit the live tick draws again, and a second finger drops it', async () => {
+    vi.useFakeTimers()
+    const w = await show(server([enemy()]))
+    const at = (pos: [number, number]) => leaflet(w).latLngToContainerPoint(pos)
+    const marker = () => w.findAll('.leaflet-marker-icon').find((m) => m.html().includes('campaign-glyph') || m.html().includes('fa-crosshairs'))?.element ?? w.find('.campaign-icon:not(.scope-contact)').element
+    const touch = (target: EventTarget, type: string, pos: [number, number], fingers = 1) => {
+      const one = { clientX: at(pos).x, clientY: at(pos).y }
+      const e = Object.assign(new Event(type, { bubbles: true, cancelable: true }), { touches: type === 'touchend' ? [] : Array(fingers).fill(one), changedTouches: [one] })
+      target.dispatchEvent(e)
+    }
+    // GIVEN a finger held on an enemy unit
+    const pressed = marker()
+    touch(pressed, 'touchstart', [42, 42])
+    vi.advanceTimersByTime(700)
+    // WHEN the live read draws the units again before the drag (the browser keeps sending to the element pressed)
+    await w.setProps({ sitac: server([enemy()]) })
+    expect(pressed.isConnected).toBe(false)
+    touch(pressed, 'touchmove', JET)
+    touch(pressed, 'touchend', JET)
+    // THEN the line is drawn, and the map moves again
+    expect(lines()).toHaveLength(1)
+    expect(target(w)).toEqual([])
+    expect(leaflet(w).dragging.enabled()).toBe(true)
+    // a press whose menu was held opens it, though its unit was drawn again
+    const held = marker()
+    touch(held, 'touchstart', [42, 42])
+    held.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: at([42, 42]).x, clientY: at([42, 42]).y }))
+    await w.setProps({ sitac: server([enemy()]) })
+    touch(held, 'touchend', [42, 42])
+    expect(w.emitted('mapMenu')).toHaveLength(1)
+    // a pinch is no line
+    touch(marker(), 'touchstart', [42, 42])
+    vi.advanceTimersByTime(700)
+    touch(leaflet(w).getContainer(), 'touchstart', JET, 2)
+    expect(target(w)).toEqual([])
+    expect(leaflet(w).dragging.enabled()).toBe(true)
+    expect(lines()).toHaveLength(1)
+    w.unmount()
+    vi.useRealTimers()
+  })
+
+  it('opens the map menu on a long press let go without a drag, beside a symbol too', async () => {
+    vi.useFakeTimers()
+    const w = await show(server([enemy()]))
+    const el = leaflet(w).getContainer()
+    const p = leaflet(w).latLngToContainerPoint([42, 42])
+    const touch = (type: string, dx = 0) => {
+      const e = new Event(type, { bubbles: true, cancelable: true })
+      const one = [{ clientX: p.x + dx, clientY: p.y }]
+      Object.assign(e, { touches: type === 'touchend' ? [] : one, changedTouches: one })
+      el.dispatchEvent(e)
+    }
+    const menu = () => el.querySelector('.leaflet-map-pane')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: p.x, clientY: p.y }))
+    // the browser asks for the menu before our own long press is over
+    touch('touchstart')
+    menu()
+    expect(w.emitted('mapMenu')).toBeUndefined()
+    touch('touchend')
+    expect(w.emitted('mapMenu')).toHaveLength(1)
+    expect(lines()).toEqual([])
+    // with a drag, the line and no menu
+    touch('touchstart')
+    vi.advanceTimersByTime(700)
+    menu()
+    touch('touchmove', -100)
+    const jet = leaflet(w).latLngToContainerPoint(JET)
+    touch('touchmove', jet.x - p.x)
+    touch('touchend', jet.x - p.x)
+    expect(w.emitted('mapMenu')).toHaveLength(1)
+    expect(lines()).toHaveLength(1)
+    w.unmount()
+    vi.useRealTimers()
   })
 })
 

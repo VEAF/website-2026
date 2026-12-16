@@ -2,8 +2,8 @@
 // in the toolbar, the layer drawn on the map, its settings and its panel. The page shows one campaign map at a time,
 // so the state is a module singleton; `resetCampaignScope` gives the tests a fresh one.
 import { computed, ref } from 'vue'
-import type { BraaLine, ContactBlock, ScopeContact, ScopeRef } from '@/utils/campaignScope'
-import { followAfter } from '@/utils/campaignScope'
+import type { BraaLine, ContactBlock, ScopeContact, ScopePlace, ScopeRef } from '@/utils/campaignScope'
+import { followAfter, refLabel } from '@/utils/campaignScope'
 import {
   readContactBlocks,
   readScopeSettings,
@@ -18,6 +18,8 @@ function createState() {
   const settings = ref<ScopeSettings>(readScopeSettings())
   const blocks = ref<Record<string, ContactBlock>>(readContactBlocks())
   const contacts = ref<ScopeContact[]>([])
+  // the symbols of the ground a BRAA line can be attached to, written by the map as it draws them
+  const places = ref<ScopePlace[]>([])
   const selected = ref<string | null>(null)
   const pinned = ref<string[]>([])
   const following = ref<string | null>(null)
@@ -31,6 +33,7 @@ function createState() {
     settings,
     blocks,
     contacts,
+    places,
     selected,
     pinned,
     following,
@@ -77,11 +80,13 @@ function createState() {
       ringsOn.value = keep(ringsOn.value)
     },
     addBraa(from: ScopeRef, to: ScopeRef) {
-      braaLines.value = [...braaLines.value, { id: nextLine++, from, to, lostAt: null }]
+      const name = (ref: ScopeRef) => refLabel(ref, contacts.value, places.value, '')
+      braaLines.value = [...braaLines.value, { id: nextLine++, from, to, lostAt: null, names: { from: name(from), to: name(to) } }]
     },
     /** Leaving the map (another campaign, another page): nothing points at its contacts or places any more. */
     clear() {
       contacts.value = []
+      places.value = []
       selected.value = null
       pinned.value = []
       following.value = null
