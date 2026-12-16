@@ -574,7 +574,7 @@ export function buildMapModel(sitac: CampaignSitac | null | undefined): MapModel
       elevation: isNumber(u.elevation) ? u.elevation : undefined,
     }))
 
-  // The weapons of the running mission (the game master's): where each ended, and those in flight (live only)
+  // The weapons of the running mission: where each ended (the game master's), and those in flight (live only)
   const text = (value: unknown) => (typeof value === 'string' && value ? value : undefined)
   const impacts: MapImpact[] = list<NonNullable<CampaignSitac['impacts']>[number]>(block.impacts)
     .filter((i) => isNumber(i?.lat) && isNumber(i?.lon))
@@ -848,7 +848,7 @@ function withoutOrder(mission: CampaignMission): CampaignMission {
  * Public: no `units`, no `losses`, no `supply`, only the players' entry of `sides`. Below Maître de jeu, a side loses
  * its `priority_base` (VMCT FEAT-CAMPAIGN-AIR-ECONOMY), as the backend does; its `air` stock goes with its side. `losses` follow the capabilities
  * of `units` (FEAT-CAMPAIGN-SITAC-LOSSES). A capability the profile lacks is ignored.
- * Below Maître de jeu, the `impacts` and the weapons in flight go (VMCT FEAT-CAMPAIGN-SITAC-WEAPONS), and a zone loses `wake_reason` and `bans`, and keeps the `assaults` of the players' side only, as the
+ * Below Maître de jeu, the `impacts` go and the weapons in flight are the players' side's only, none in Public (VMCT FEAT-CAMPAIGN-SITAC-WEAPONS), and a zone loses `wake_reason` and `bans`, and keeps the `assaults` of the players' side only, as the
  * bot's lower views do.
  * Below Maître de jeu too, the live fuel, weapons and transponder of a pilot are his own side's to read; Public, which
  * has no real time, has them of nobody.
@@ -913,10 +913,12 @@ export function applyProfile(
         !p || (profile !== 'public' && p.coalition === own) ? p : withoutOwnSideData(p),
       )
   }
-  // the weapons in flight and their impacts are the game master's (VMCT FEAT-CAMPAIGN-SITAC-WEAPONS), as the backend
+  // the impacts are the game master's, the weapons in flight those of the side that fired them, above Public (VMCT
+  // FEAT-CAMPAIGN-SITAC-WEAPONS), as the backend
   if (profile !== 'full') {
     delete out.impacts
-    delete out.weapons
+    if (profile === 'public') delete out.weapons
+    else if (Array.isArray(sitac.weapons)) out.weapons = sitac.weapons.filter((w) => w?.side === own)
   }
 
   if (sitac.sides && typeof sitac.sides === 'object' && !Array.isArray(sitac.sides))

@@ -546,7 +546,7 @@ function lossIcon(glyph: { fa?: string; svg?: string }, label: string): L.DivIco
   })
 }
 
-// The weapons of the running mission (VMCT FEAT-CAMPAIGN-SITAC-WEAPONS), the game master's: a glyph per category, in
+// The weapons of the running mission (VMCT FEAT-CAMPAIGN-SITAC-WEAPONS): a glyph per category, in
 // its side's colour. A missile and a rocket salvo point where they fly: the glyph's own direction is turned off first
 // (the rocket points north-east, the meteor's head south-west)
 const WEAPON_GLYPHS: Record<string, { fa: string; points: number }> = {
