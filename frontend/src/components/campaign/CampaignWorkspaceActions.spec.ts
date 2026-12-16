@@ -88,8 +88,8 @@ const POINT: LatLon = [42.1, 41.7]
 const SERVER = { theatre: 'Syria', player_side: 'red', live_only: true, zones: [] } as unknown as CampaignSitac
 const NOTE = { id: 7, side: 'red', kind: 'attack', lat: 42.1, lon: 41.7, text: 'Hit the SA-6', author_nickname: 'Zip', updated_at: '' }
 /** A server's live map, whose controller (or pilot) works for red. */
-async function mountServer(roles: string[], controller: boolean) {
-  useCampaignControl().bind({ key: 'server:X', started: 1, controller, advanced: true, side: 'red', theatre: 'Syria' })
+async function mountServer(roles: string[], controller: boolean, theatre: string | null = 'Syria') {
+  useCampaignControl().bind({ key: 'server:X', started: 1, controller, advanced: true, side: 'red', theatre })
   const w = await mountWorkspace(roles, 'advanced', SERVER)
   await w.setProps({ side: 'red' })
   return w
@@ -336,6 +336,51 @@ describe('CampaignWorkspace actions', () => {
       expect(confirm).toHaveBeenCalledOnce()
       expect(deleteMapNote).toHaveBeenCalledWith(7, 'server:X')
       expect(wrapper.find('[data-testid="note-7"]').exists()).toBe(false)
+    })
+
+    it('says a note is not saved when the theatre is unknown, and keeps the text typed', async () => {
+      // GIVEN a page opened while the bot gives the server no mission, hence no theatre
+      wrapper = await mountServer(['ROLE_USER', 'ROLE_CAMPAIGN_CONTROLLER'], true, null)
+      await rightClick(wrapper)
+      await wrapper.find('[data-testid="action-note.attack"]').trigger('click')
+      await wrapper.find('#action-note-text').setValue('Hit the SA-6')
+
+      // WHEN
+      await wrapper.find('[data-testid="action-note-form"]').trigger('submit')
+      await flushPromises()
+
+      // THEN nothing was sent, and the menu says so rather than « Note ajoutée »
+      expect(createMapNote).not.toHaveBeenCalled()
+      expect(wrapper.find('[data-testid="action-notice"]').text()).not.toContain('Note ajoutée')
+      expect(wrapper.find('[data-testid="action-notice"]').text()).toContain('pas enregistrée')
+      await wrapper.find('[data-testid="action-again"]').trigger('click')
+      expect((wrapper.find('#action-note-text').element as HTMLTextAreaElement).value).toBe('Hit the SA-6')
+    })
+
+    it('says a change or a deletion is not saved when the theatre is unknown, and keeps the form', async () => {
+      // GIVEN
+      wrapper = await mountServer(['ROLE_USER', 'ROLE_CAMPAIGN_CONTROLLER'], true, null)
+      useCampaignControl().notes.value = [NOTE] as never
+      wrapper.findComponent({ name: 'CampaignMap' }).vm.$emit('noteClick', 7)
+      await flushPromises()
+
+      // WHEN
+      await wrapper.find('[data-testid="note-edit"]').trigger('click')
+      await wrapper.find('[data-testid="note-text"]').setValue('Wait')
+      await wrapper.find('[data-testid="note-7"] form').trigger('submit')
+      await flushPromises()
+
+      // THEN
+      expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining('pas enregistrée'))
+      expect((wrapper.find('[data-testid="note-text"]').element as HTMLTextAreaElement).value).toBe('Wait')
+      await expect(useCampaignControl().removeMapNote(7)).rejects.toThrow()
+    })
+
+    it('does not call the map empty of notes while its theatre is unknown', async () => {
+      wrapper = await mountServer(['ROLE_USER', 'ROLE_CAMPAIGN_CONTROLLER'], true, null)
+      await wrapper.find('[data-testid="rail-notes"]').trigger('click')
+      expect(wrapper.find('[data-testid="notes-panel"]').text()).not.toContain('Aucune note sur cette carte')
+      expect(wrapper.find('[data-testid="notes-panel"]').text()).toContain('mission')
     })
 
     it('lets a pilot read the notes, not write them', async () => {

@@ -5,7 +5,6 @@
 // button of the bar switches between them in the same tab.
 // The tools (ruler, markpoints, settings) and their settings live here; the map only draws them.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import axios from 'axios'
 import ActionMenu from './ActionMenu.vue'
 import CampaignMap from './CampaignMap.vue'
 import FreshnessWidget from './FreshnessWidget.vue'
@@ -42,7 +41,7 @@ import {
   type ToolSettings,
 } from '@/utils/campaignPrefs'
 import { formatCoordinates } from '@/utils/mapTools'
-import { actionErrorNotice, actionNotice, actionRole, markerCommands, type MarkerCommand } from '@/utils/campaignActions'
+import { actionErrorNotice, actionNotice, actionRole, markerCommands, refusalReason, type MarkerCommand } from '@/utils/campaignActions'
 import { useCampaignScope } from '@/composables/useCampaignScope'
 import { bullseyeReadout, magneticVariation, ownBullseye } from '@/utils/campaignScope'
 import type { CampaignData, CampaignSitac, LatLon } from '@/types/campaign'
@@ -238,8 +237,7 @@ function onMapMenu(pos: LatLon, at: { x: number; y: number }) {
   })
 }
 function errorNotice(e: unknown): Notice {
-  const reason = axios.isAxiosError(e) ? e.response?.data?.detail?.reason : undefined
-  return { ok: false, text: actionErrorNotice(typeof reason === 'string' ? reason : undefined, t) }
+  return { ok: false, text: actionErrorNotice(refusalReason(e), t) }
 }
 /** Ask for what costs or destroys, send, and answer what became of it; null when the user declined. */
 async function act(send: () => Promise<Notice>, question: string | null): Promise<Notice | null> {

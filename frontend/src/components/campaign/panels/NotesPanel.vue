@@ -2,13 +2,12 @@
 // The tactical notes of a server's map (VMCT FEAT-SITAC-LIVE-FEEDBACK), for the human players of a side: read by its
 // pilots, changed and deleted by any of its controllers and by the game master. They are added from the map's menu.
 import { ref } from 'vue'
-import axios from 'axios'
 import { useCampaignControl } from '@/composables/useCampaignControl'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import { useConfirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
 import { MISSION_ICONS } from '@/utils/campaign'
-import { actionErrorNotice } from '@/utils/campaignActions'
+import { actionErrorNotice, refusalReason } from '@/utils/campaignActions'
 import { NOTE_KINDS, type MapNote, type NoteKind } from '@/types/campaignControl'
 import type { LatLon } from '@/types/campaign'
 
@@ -33,8 +32,7 @@ async function attempt(write: () => Promise<unknown>) {
     await write()
     editing.value = null
   } catch (e) {
-    const reason = axios.isAxiosError(e) ? e.response?.data?.detail?.reason : undefined
-    toast.warning(actionErrorNotice(typeof reason === 'string' ? reason : undefined, t))
+    toast.warning(actionErrorNotice(refusalReason(e), t))
   }
 }
 async function save(note: MapNote) {
@@ -51,7 +49,9 @@ async function remove(note: MapNote) {
 
 <template>
   <div class="text-sm" data-testid="notes-panel">
-    <p v-if="control.notes.value.length === 0" class="text-gray-500">{{ t('note.none') }}</p>
+    <p v-if="control.notes.value.length === 0" class="text-gray-500">
+      {{ t(control.binding.value?.theatre ? 'note.none' : 'note.noTheatre') }}
+    </p>
     <ul class="divide-y divide-gray-100">
       <li
         v-for="n in control.notes.value"
@@ -90,6 +90,6 @@ async function remove(note: MapNote) {
         </div>
       </li>
     </ul>
-    <p v-if="control.binding.value?.controller" class="mt-3 text-xs text-gray-500">{{ t('note.hint') }}</p>
+    <p v-if="control.binding.value?.controller && control.binding.value.theatre" class="mt-3 text-xs text-gray-500">{{ t('note.hint') }}</p>
   </div>
 </template>
