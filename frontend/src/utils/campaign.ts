@@ -829,7 +829,8 @@ export function hasControllerTools(profile: Profile): boolean {
   return profile === 'controller' || profile === 'full'
 }
 
-/** The profile everybody starts on, whatever their real level: Public, until they pick another one. */
+/** The profile a campaign's map starts on, whatever the real level: Public. A controller's, and a server's live map,
+ * start elsewhere (`useCampaignProfile`). */
 export function defaultProfile(_view?: string | null): Profile {
   return 'public'
 }

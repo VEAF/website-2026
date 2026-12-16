@@ -94,12 +94,12 @@ function formatAge(seconds: number | null): string {
 // a server's live map (VMCT FEAT-SITAC-LIVE-ANY-MISSION): the real time is all there is to show
 const liveOnly = computed(() => !!data.value?.sitac?.live_only)
 const state = computed(() => (data.value ? freshnessState(data.value) : null))
-// The profile previewed (state of the page, kept in the browser, never on the account) only FILTERS the block the
-// server sent for the user's real level: it can show less than that level, never more
 const isController = computed(() => {
   const roles = auth.user?.roles ?? []
   return ['ROLE_CAMPAIGN_CONTROLLER', 'ROLE_CAMPAIGN_GAMEMASTER'].some((role) => roles.includes(role))
 })
+// The profile previewed (state of the page; a controller's is kept in the browser, never on the account) only FILTERS the
+// block the server sent for the user's real level: it can show less than that level, never more
 const profiles = useCampaignProfile(computed(() => data.value?.view), liveOnly, isController)
 const { profile, allowed, capabilities, disabled } = profiles
 // the controller's tools go with the profile (VMCT FEAT-SITAC-CONTROLLER-PROFILE): the role alone gives none under Pilote
