@@ -144,6 +144,19 @@ describe('CampaignWorkspace actions', () => {
     expect(wrapper.find('[data-testid="action-smoke.red"]').exists()).toBe(true)
   })
 
+  it('offers the game master, under each profile, what that profile may do', async () => {
+    wrapper = await mountWorkspace(['ROLE_CAMPAIGN_GAMEMASTER'], 'full')
+    await rightClick(wrapper)
+    const offered = () => ['smoke', 'fire', 'task'].filter((g) => wrapper!.find(`[data-testid="action-group-${g}"]`).exists())
+    expect(offered()).toEqual(['smoke', 'fire', 'task'])
+    for (const profile of ['advanced', 'controller'] as const) {
+      await wrapper.setProps({ profile })
+      expect(offered()).toEqual(['smoke'])
+    }
+    await wrapper.setProps({ profile: 'full' })
+    expect(offered()).toEqual(['smoke', 'fire', 'task'])
+  })
+
   it('says it is sending while the mission has not answered, and tells the answer in a toast once the menu is closed', async () => {
     // GIVEN a mission that takes its time
     wrapper = await mountWorkspace(['ROLE_USER', 'PILOT'])

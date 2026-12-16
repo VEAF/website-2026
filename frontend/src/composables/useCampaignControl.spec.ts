@@ -12,12 +12,31 @@ vi.mock('@/api/campaignControl', () => ({
   getVeafFlights: vi.fn(),
   getMapNotes: vi.fn(),
 }))
-import { getCampaignZones, getContactCards, getMapNotes } from '@/api/campaignControl'
+import { getCampaignZones, getContactCards, getMapNotes, getVeafFlights } from '@/api/campaignControl'
 
 const NOTE = { id: 1, text: 'bleue' } as MapNote
 const ZONE = { id: 1, name: 'CAP' } as CampaignZone
 const refusal = (status: number, reason: string) =>
   Object.assign(new Error(String(status)), { isAxiosError: true, response: { status, data: { detail: { reason } } } })
+
+it('lets go of the zone and of the drawing tool when the controller goes on with the tools of a pilot', async () => {
+  resetCampaignControl()
+  vi.mocked(getContactCards).mockResolvedValue([])
+  vi.mocked(getCampaignZones).mockResolvedValue([ZONE])
+  vi.mocked(getMapNotes).mockResolvedValue({ notes: [], drawn: null })
+  vi.mocked(getVeafFlights).mockResolvedValue([])
+  const control = useCampaignControl()
+  const binding = { key: 'server:OT', started: 1, controller: true, advanced: true, side: 'blue' as const, theatre: 'Syria' }
+  await control.bind(binding)
+  control.selectedZone.value = 1
+  control.zoneTool.value = { kind: 'circle' }
+
+  await control.bind({ ...binding, controller: false })
+
+  expect([control.selectedZone.value, control.zoneTool.value]).toEqual([null, null])
+  expect(control.zones.value).toEqual([ZONE])
+  resetCampaignControl()
+})
 
 describe('a side the backend refuses', () => {
   beforeEach(async () => {

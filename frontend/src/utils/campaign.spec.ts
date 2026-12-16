@@ -487,10 +487,12 @@ describe('profiles: what a profile shows of the block the server sent', () => {
   }
 
   it('has three profiles; a user chooses up to their real level, and everybody starts on Public', () => {
-    expect([...PROFILES]).toEqual(['public', 'advanced', 'full'])
+    expect([...PROFILES]).toEqual(['public', 'advanced', 'controller', 'full'])
     expect(allowedProfiles('public')).toEqual([])
     expect(allowedProfiles('advanced')).toEqual(['public', 'advanced'])
-    expect(allowedProfiles('full')).toEqual(['public', 'advanced', 'full'])
+    expect(allowedProfiles('advanced', true)).toEqual(['public', 'advanced', 'controller'])
+    expect(allowedProfiles('public', true)).toEqual([])
+    expect(allowedProfiles('full')).toEqual(['public', 'advanced', 'controller', 'full'])
     expect(allowedProfiles(undefined)).toEqual([])
     expect(allowedProfiles('whatever')).toEqual([])
     expect(defaultProfile('public')).toBe('public')
@@ -501,6 +503,7 @@ describe('profiles: what a profile shows of the block the server sent', () => {
   it('lists the capabilities of a profile, the game master adding to the advanced pilot', () => {
     expect(profileCapabilities('public')).toEqual([])
     expect(profileCapabilities('advanced')).toEqual(['ownUnits', 'enemyDetectedUnits', 'ownSupply'])
+    expect(profileCapabilities('controller')).toEqual(profileCapabilities('advanced'))
     expect(profileCapabilities('full')).toEqual([
       'ownUnits', 'enemyDetectedUnits', 'ownSupply', 'enemyHiddenUnits', 'enemySupply', 'enemyResources',
     ])
@@ -512,6 +515,8 @@ describe('profiles: what a profile shows of the block the server sent', () => {
 
   it('Advanced pilot shows exactly what the backend sends an advanced pilot', () => {
     expect(applyProfile(FULL, 'advanced', none)).toEqual(backend(FULL, 'advanced'))
+    // Contrôleur shows what Pilote shows: only its tools differ
+    expect(applyProfile(FULL, 'controller', none)).toEqual(backend(FULL, 'advanced'))
   })
 
   it('Game master shows the whole block', () => {

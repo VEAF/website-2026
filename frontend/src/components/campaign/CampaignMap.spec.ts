@@ -239,6 +239,32 @@ describe('CampaignMap remembers the base map and the layers', () => {
     wrapper.unmount()
   })
 
+  it("sets a controller's own layers, apart from those of the other profiles", async () => {
+    // GIVEN a reader who switched the units off under another profile
+    store.set(PREFS_KEY, JSON.stringify({ hidden: ['units'] }))
+    const wrapper = mountMap({
+      ...WITH_UNITS,
+      territory: [{ side: 'blue', polygon: [[36, 36], [36, 37], [37, 37]] }],
+    })
+    const on = (label: string) => (row(wrapper, 'overlays', label).element as HTMLInputElement).checked
+    expect([on('Unités'), on('Territoire')]).toEqual([false, true])
+
+    // WHEN he takes the controller's profile THEN its first layers show, and nothing is taken for his choice
+    await wrapper.setProps({ controllerLayers: true } as never)
+    expect([on('Unités'), on('Territoire'), on('Zones')]).toEqual([true, false, true])
+    expect(readPrefs().hidden).toEqual(['units'])
+
+    // WHEN he changes a layer there THEN it stays there
+    await row(wrapper, 'overlays', 'Territoire').trigger('click')
+    await row(wrapper, 'overlays', 'Zones').trigger('click')
+    expect(readPrefs().hidden).toEqual(['units'])
+    await wrapper.setProps({ controllerLayers: false } as never)
+    expect([on('Unités'), on('Territoire'), on('Zones')]).toEqual([false, true, true])
+    await wrapper.setProps({ controllerLayers: true } as never)
+    expect([on('Unités'), on('Territoire'), on('Zones')]).toEqual([true, true, false])
+    wrapper.unmount()
+  })
+
   it('does not take the closing of the map for the user switching every layer off', () => {
     const wrapper = mountMap()
     wrapper.unmount()

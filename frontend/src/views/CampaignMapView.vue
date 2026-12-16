@@ -7,7 +7,7 @@ import CampaignWorkspace from '@/components/campaign/CampaignWorkspace.vue'
 import { useCampaignProfile } from '@/composables/useCampaignProfile'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import { useCampaignRealtime } from '@/composables/useCampaignRealtime'
-import { buildMapModel, freshnessState, applyProfile, isServerLiveKey, sideColor } from '@/utils/campaign'
+import { applyProfile, buildMapModel, freshnessState, hasControllerTools, isServerLiveKey, sideColor } from '@/utils/campaign'
 import { mergeLive } from '@/utils/campaignLive'
 import RadarToggle from '@/components/campaign/RadarToggle.vue'
 import { useCampaignScope } from '@/composables/useCampaignScope'
@@ -28,6 +28,8 @@ const toast = useToast()
 const auth = useAuthStore()
 // the save history is the game master's and the campaign admin's (the backend checks it again)
 const canSeeHistory = computed(() => {
+  // a game master previews Pilote and Contrôleur as they are: neither has it
+  if (data.value?.view === 'full' && ['advanced', 'controller'].includes(profile.value)) return false
   // a server's live map has no save, hence no history
   if (isServerLiveKey(props.campaignKey)) return false
   const roles = auth.user?.roles ?? []
@@ -94,16 +96,24 @@ const liveOnly = computed(() => !!data.value?.sitac?.live_only)
 const state = computed(() => (data.value ? freshnessState(data.value) : null))
 // The profile previewed (state of the page, kept in the browser, never on the account) only FILTERS the block the
 // server sent for the user's real level: it can show less than that level, never more
-const profiles = useCampaignProfile(computed(() => data.value?.view), liveOnly)
-const { profile, allowed, capabilities, disabled } = profiles
-// On a server's map, the side the picture is cut for (VMCT FEAT-SITAC-LIVE-FEEDBACK): the controller and the game
-// master choose it; every other account has the side of the slot his DCS player holds there, blue without one (VMCT
-// FEAT-SITAC-PILOT-SIDE-BY-SLOT). The backend decides: the page asks for no side, and follows the one it is answered.
-// A campaign's is its players' side
 const isController = computed(() => {
   const roles = auth.user?.roles ?? []
   return ['ROLE_CAMPAIGN_CONTROLLER', 'ROLE_CAMPAIGN_GAMEMASTER'].some((role) => roles.includes(role))
 })
+const profiles = useCampaignProfile(computed(() => data.value?.view), liveOnly, isController)
+const { profile, allowed, capabilities, disabled } = profiles
+// the controller's tools go with the profile (VMCT FEAT-SITAC-CONTROLLER-PROFILE): the role alone gives none under Pilote
+const hasTools = computed(() => isController.value && hasControllerTools(profile.value))
+// the radar's switch under Contrôleur is one of its own
+watch(
+  () => profile.value === 'controller',
+  (on) => (useCampaignScope().controller.value = on),
+  { immediate: true },
+)
+// On a server's map, the side the picture is cut for (VMCT FEAT-SITAC-LIVE-FEEDBACK): the controller and the game
+// master choose it, under a profile with their tools; every other account has the side of the slot his DCS player holds there, blue without one (VMCT
+// FEAT-SITAC-PILOT-SIDE-BY-SLOT). The backend decides: the page asks for no side, and follows the one it is answered.
+// A campaign's is its players' side
 const chosenSide = ref<Side>('blue')
 const pilotSide = ref<Side>('blue')
 const side = computed<Side | null>(() => (liveOnly.value ? (isController.value ? chosenSide.value : pilotSide.value) : null))
@@ -167,17 +177,17 @@ watch(
   },
 )
 const noFeed = computed(() => noFeedSeen.value && data.value?.server_status !== 'Paused')
-// switched on by itself on a server's live map, once: the user may switch it off
+// switched on by itself, once, on a server's live map and under Contrôleur: the user may switch it off. A campaign whose
+// server is stopped has nothing to read: it waits
 let autoStarted = false
-watch(
-  () => [liveOnly.value, data.value?.realtime] as const,
-  ([only, allowed]) => {
-    if (only && allowed && !autoStarted && !realtime.on.value) {
-      autoStarted = true
-      realtime.toggle()
-    }
-  },
+const startsLive = computed(
+  () => !!data.value?.realtime && (liveOnly.value || (profile.value === 'controller' && state.value !== 'stopped')),
 )
+watch(startsLive, (starts) => {
+  if (!starts || autoStarted) return
+  autoStarted = true
+  if (!realtime.on.value) realtime.toggle()
+})
 // the run's start: the save's for a campaign, the live table's for a server's map (`mergeLive`); a computed, so the
 // cards are bound again only when it changes, not at each live read
 const started = computed(() => (typeof sitac.value?.started === 'number' ? sitac.value.started : null))
@@ -198,7 +208,7 @@ watch(
   { flush: 'sync' },
 )
 watch(
-  () => [props.campaignKey, started.value, data.value?.view, isController.value, side.value, theatre.value] as const,
+  () => [props.campaignKey, started.value, data.value?.view, hasTools.value, side.value, theatre.value] as const,
   ([key, runStarted, view, controller, workedSide, notesTheatre]) => {
     if (!view) return
     control.bind({
@@ -220,6 +230,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   if (timer) clearInterval(timer)
   control.bind(null)
+  useCampaignScope().controller.value = false
 })
 watch(
   () => props.campaignKey,
@@ -250,12 +261,13 @@ watch(
       :refreshing="refreshing"
       :wide="wide"
       :own-side-only="profile !== 'full'"
+      :profile="profile"
       :side="side"
       @refresh="refreshNow"
     >
       <template #profile>
         <select
-          v-if="liveOnly && isController"
+          v-if="liveOnly && hasTools"
           class="bar-select ml-1"
           :aria-label="t('side.label')"
           :title="t('side.label')"
@@ -270,11 +282,11 @@ watch(
         <span
           v-else-if="liveOnly && data.realtime"
           class="ml-1 flex h-8 items-center gap-1.5 whitespace-nowrap px-2 text-sm text-white"
-          :title="t('side.bySlot')"
+          :title="t(isController ? 'side.byProfile' : 'side.bySlot')"
           data-testid="side-shown"
         >
-          <span class="inline-block h-2.5 w-2.5 rounded-full ring-1 ring-white/60" :style="{ background: sideColor(pilotSide) }"></span>
-          {{ t('side.shown', { side: t(`side.${pilotSide}`) }) }}
+          <span class="inline-block h-2.5 w-2.5 rounded-full ring-1 ring-white/60" :style="{ background: sideColor(side ?? 'blue') }"></span>
+          {{ t('side.shown', { side: t(`side.${side}`) }) }}
         </span>
         <CampaignProfileMenu
           :profile="profile"
@@ -325,7 +337,7 @@ watch(
         <div v-else-if="realtime.lagging.value" class="rounded-sm bg-amber-50 px-3 py-1 text-amber-800 shadow-sm" data-testid="realtime-lagging">
           <i class="fa-solid fa-hourglass-half mr-1"></i>{{ t('realtimeLagging') }}
         </div>
-        <span v-if="allowed.length && profile !== data.view" class="rounded-sm bg-amber-50 px-3 py-1 text-xs text-amber-800 shadow-sm" data-testid="profile-preview">{{ t('profilePreview', { profile: t(`profile.${profile}`) }) }}</span>
+        <span v-if="allowed.length && profile !== allowed.at(-1)" class="rounded-sm bg-amber-50 px-3 py-1 text-xs text-amber-800 shadow-sm" data-testid="profile-preview">{{ t('profilePreview', { profile: t(`profile.${profile}`) }) }}</span>
         <div v-if="error" class="rounded-sm bg-amber-50 px-3 py-1 text-amber-800 shadow-sm" data-testid="refresh-error">
           {{ error }}<template v-if="data.updated_at"> · {{ t('updatedAt', { date: formatDate(data.updated_at) }) }}</template>
         </div>

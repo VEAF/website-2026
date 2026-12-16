@@ -3,6 +3,7 @@
 // level as in game: the menu only spares the user a command his role would be refused.
 import axios from 'axios'
 import type { CampaignActionResult } from '@/types/campaign'
+import type { Profile } from '@/utils/campaign'
 
 /**
  * The role the backend acts for, as it says in the map's `action_role` (VMCT FEAT-CAMPAIGN-SITAC-ACCESS): the game
@@ -15,6 +16,13 @@ const ACTION_ROLES: readonly string[] = ['game_master', 'controller', 'pilot']
 
 export function actionRole(value: string | null | undefined): ActionRole | null {
   return value && ACTION_ROLES.includes(value) ? (value as ActionRole) : null
+}
+
+/** The role whose commands the map offers under *profile*: a game master who previews a lower profile is offered what that
+ * profile's user may do. The backend still acts for the real role. */
+export function profileRole(role: ActionRole | null, profile: Profile): ActionRole | null {
+  if (!role || profile === 'full') return role
+  return profile === 'controller' && role !== 'pilot' ? 'controller' : 'pilot'
 }
 
 // DCS's smoke and signal flare colours (`trigger.smokeColor`, `trigger.flareColor`), as the VEAF aliases read them

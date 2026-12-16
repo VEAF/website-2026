@@ -5,8 +5,10 @@ import {
   actionRole,
   freeTaskText,
   markerCommands,
+  profileRole,
   typedCommand,
 } from '@/utils/campaignActions'
+import { PROFILES } from '@/utils/campaign'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 
 const { t } = useCampaignMessages('fr')
@@ -49,6 +51,20 @@ describe('markerCommands', () => {
     expect(byId['task.defend']).toMatchObject({ text: '_task defend' })
     expect(byId['task.free']).toMatchObject({ asks: 'taskText' })
     expect(byId['task.free'].text).toBeUndefined()
+  })
+
+  it('offers under a profile what that profile may do, never more than the role', () => {
+    expect(profileRole('game_master', 'full')).toBe('game_master')
+    expect(profileRole('game_master', 'controller')).toBe('controller')
+    expect(profileRole('game_master', 'advanced')).toBe('pilot')
+    expect(profileRole('game_master', 'public')).toBe('pilot')
+    expect(profileRole('controller', 'controller')).toBe('controller')
+    expect(profileRole('controller', 'advanced')).toBe('pilot')
+    // a pilot keeps his commands whatever the profile, a visitor has none
+    for (const profile of PROFILES) {
+      expect(profileRole('pilot', profile)).toBe('pilot')
+      expect(profileRole(null, profile)).toBeNull()
+    }
   })
 
   it('gives every entry a label', () => {

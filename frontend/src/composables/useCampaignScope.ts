@@ -4,6 +4,7 @@
 import { computed, ref } from 'vue'
 import type { BraaLine, ContactBlock, ScopeContact, ScopePlace, ScopeRef } from '@/utils/campaignScope'
 import { followAfter, refLabel } from '@/utils/campaignScope'
+import { readPrefs, writeControllerPrefs } from '@/utils/campaignPrefs'
 import {
   readContactBlocks,
   readScopeSettings,
@@ -16,6 +17,10 @@ function createState() {
   // real time is on: the switch shows, and the scope draws when switched on
   const available = ref(false)
   const settings = ref<ScopeSettings>(readScopeSettings())
+  // under the profile Contrôleur, the switch is another one, on until switched off; the other settings are shared
+  const controller = ref(false)
+  const controllerRadar = ref(readPrefs().controller?.radar ?? true)
+  const radar = computed(() => (controller.value ? controllerRadar.value : settings.value.radar))
   const blocks = ref<Record<string, ContactBlock>>(readContactBlocks())
   const contacts = ref<ScopeContact[]>([])
   // the symbols of the ground a BRAA line can be attached to, written by the map as it draws them
@@ -40,9 +45,20 @@ function createState() {
     ringsOn,
     braaLines,
     focusRequest,
-    on: computed(() => available.value && settings.value.radar),
+    controller,
+    radar,
+    on: computed(() => available.value && radar.value),
     change(patch: Partial<ScopeSettings>) {
       settings.value = { ...settings.value, ...patch }
+      writeScopeSettings(settings.value)
+    },
+    setRadar(on: boolean) {
+      if (controller.value) {
+        controllerRadar.value = on
+        writeControllerPrefs({ radar: on })
+        return
+      }
+      settings.value = { ...settings.value, radar: on }
       writeScopeSettings(settings.value)
     },
     /** A contact's own block choice; `null` sends it back to the global one. */

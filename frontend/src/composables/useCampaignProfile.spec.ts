@@ -22,10 +22,50 @@ describe('useCampaignProfile', () => {
     expect(useCampaignProfile(ref('public')).profile.value).toBe('public')
   })
 
-  it('offers the profiles up to the real level: none to a visitor, two to an advanced pilot, three to a game master', () => {
+  it('offers the profiles up to the real level: none to a visitor, two to an advanced pilot, four to a game master', () => {
     expect(useCampaignProfile(ref('public')).allowed.value).toEqual([])
     expect(useCampaignProfile(ref('advanced')).allowed.value).toEqual(['public', 'advanced'])
-    expect(useCampaignProfile(ref('full')).allowed.value).toEqual(['public', 'advanced', 'full'])
+    expect(useCampaignProfile(ref('full')).allowed.value).toEqual(['public', 'advanced', 'controller', 'full'])
+  })
+
+  it('offers Contrôleur to a controller and to a game master only', () => {
+    const controller = (view: string) => useCampaignProfile(ref(view), ref(false), ref(true)).allowed.value
+    expect(controller('advanced')).toEqual(['public', 'advanced', 'controller'])
+    expect(controller('full')).toEqual(['public', 'advanced', 'controller', 'full'])
+    expect(controller('public')).toEqual([])
+    const pilot = useCampaignProfile(ref('advanced'))
+    pilot.setProfile('controller')
+    expect(pilot.profile.value).toBe('public')
+  })
+
+  it("opens a controller's map on Contrôleur, a campaign's and a server's", () => {
+    expect(useCampaignProfile(ref('advanced'), ref(false), ref(true)).profile.value).toBe('controller')
+    expect(useCampaignProfile(ref('advanced'), ref(true), ref(true)).profile.value).toBe('controller')
+    // a pilot and a game master keep their own start
+    expect(useCampaignProfile(ref('advanced'), ref(true)).profile.value).toBe('advanced')
+    expect(useCampaignProfile(ref('full'), ref(false), ref(true)).profile.value).toBe('public')
+    expect(useCampaignProfile(ref('full'), ref(true), ref(true)).profile.value).toBe('full')
+  })
+
+  it('remembers the profile a controller picks, at his next opening', () => {
+    const open = () => useCampaignProfile(ref('advanced'), ref(false), ref(true))
+    open().setProfile('advanced')
+    expect(open().profile.value).toBe('advanced')
+    // his own memory: nobody else reads it on the same browser
+    expect(useCampaignProfile(ref('full'), ref(false), ref(true)).profile.value).toBe('public')
+    expect(useCampaignProfile(ref('advanced')).profile.value).toBe('public')
+    open().setProfile('controller')
+    expect(open().profile.value).toBe('controller')
+  })
+
+  it('opens on Contrôleur where an old version of the page left Pilote in the browser', () => {
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ base: 'topo', profile: 'advanced' }))
+    expect(useCampaignProfile(ref('advanced'), ref(false), ref(true)).profile.value).toBe('controller')
+  })
+
+  it('gives Contrôleur the capabilities of Pilote', () => {
+    const p = useCampaignProfile(ref('advanced'), ref(false), ref(true))
+    expect(p.capabilities.value).toEqual(['ownUnits', 'enemyDetectedUnits', 'ownSupply'])
   })
 
   it('refuses a profile above the real level', () => {
@@ -124,6 +164,6 @@ describe('useCampaignProfile', () => {
     expect(p.allowed.value).toEqual([])
     view.value = 'full'
     expect(p.profile.value).toBe('public')
-    expect(p.allowed.value).toHaveLength(3)
+    expect(p.allowed.value).toHaveLength(4)
   })
 })

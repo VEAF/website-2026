@@ -798,7 +798,9 @@ export function campaignKeyForServer(serverName: string, campaigns: CampaignList
 // Profiles: a preset of capabilities. The server sends the view of the user's real role (`public`, `advanced`
 // or `full`); a profile only FILTERS what was received, with the backend's own rules (`restrict_sitac` and the
 // bot's advanced view), to see what that lower level shows. It can never show more than was received.
-export const PROFILES = ['public', 'advanced', 'full'] as const
+// Contrôleur is cut from the same view as Pilote (`advanced`): it shows the same data, and differs by its tools, its
+// layers, real time and the radar (VMCT FEAT-SITAC-CONTROLLER-PROFILE).
+export const PROFILES = ['public', 'advanced', 'controller', 'full'] as const
 export type Profile = (typeof PROFILES)[number]
 
 export const CAPABILITIES = {
@@ -809,14 +811,22 @@ export type Capability = (typeof CAPABILITIES)[keyof typeof CAPABILITIES][number
 
 /** The capabilities of a profile (each profile has those of the one below it); Public has none. */
 export function profileCapabilities(profile: Profile): Capability[] {
-  const rank = PROFILES.indexOf(profile)
-  return [...(rank >= 1 ? CAPABILITIES.advanced : []), ...(rank >= 2 ? CAPABILITIES.full : [])]
+  if (profile === 'public') return []
+  return [...CAPABILITIES.advanced, ...(profile === 'full' ? CAPABILITIES.full : [])]
 }
 
-/** The profiles a user may pick: up to the level the server gave them; a visitor (or an unknown level) none. */
-export function allowedProfiles(view: string | null | undefined): Profile[] {
-  const rank = PROFILES.indexOf(view as Profile)
-  return rank >= 1 ? PROFILES.slice(0, rank + 1) : []
+/** The profiles a user may pick, always the first ones of `PROFILES`: up to the level the server gave them, and
+ * Contrôleur for a *controller* on the advanced view; a visitor (or an unknown level) none. */
+export function allowedProfiles(view: string | null | undefined, controller = false): Profile[] {
+  if (view === 'full') return [...PROFILES]
+  if (view !== 'advanced') return []
+  return controller ? ['public', 'advanced', 'controller'] : ['public', 'advanced']
+}
+
+/** Whether a profile carries the controller's tools: the contact cards, the control zones, the tactical notes and the
+ * choice of the side. The user's role is checked apart, and again by the backend. */
+export function hasControllerTools(profile: Profile): boolean {
+  return profile === 'controller' || profile === 'full'
 }
 
 /** The profile everybody starts on, whatever their real level: Public, until they pick another one. */

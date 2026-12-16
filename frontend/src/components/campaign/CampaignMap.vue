@@ -34,7 +34,7 @@ import {
   type CoordFormat,
   type DistanceUnit,
 } from '@/utils/mapTools'
-import { LOSS_WINDOWS, readPrefs, writePrefs, type LossWindow, type Markpoint } from '@/utils/campaignPrefs'
+import { LOSS_WINDOWS, readLayerPrefs, readPrefs, writeLayerPrefs, writePrefs, type LayerPrefs, type LossWindow, type Markpoint } from '@/utils/campaignPrefs'
 import { setLayerOpacity } from '@/utils/layerOpacity'
 import { followTrails } from '@/utils/campaignLive'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
@@ -84,6 +84,8 @@ const props = withDefaults(
     // the airfields and airspaces of the players' side only (VMCT FEAT-SITAC-ATC-OWN-SIDE): every view below the game
     // master's full one; R, P and D areas stay for everyone
     ownSideOnly?: boolean
+    // the profile Contrôleur: its layers are a set of their own, kept apart (VMCT FEAT-SITAC-CONTROLLER-PROFILE)
+    controllerLayers?: boolean
     // the tasks the game master may end, by number: a click on one is told (`missionClick`); and those he ended, which
     // the save still has
     closableMissions?: number[]
@@ -101,6 +103,7 @@ const props = withDefaults(
     frozenAt: null,
     clock: () => ({}),
     ownSideOnly: false,
+    controllerLayers: false,
     closableMissions: () => [],
     closingMissions: () => [],
   },
@@ -1479,7 +1482,37 @@ watch(() => props.markpoints, updatePlaces, { deep: true })
 const level = ref<'icon' | 'name' | 'detail'>('name')
 
 // layers the user switched off stay off across refreshes and reloads (browser `localStorage`, every campaign)
-const hidden = new Set<string>((readPrefs().hidden ?? []).filter((name) => LAYERS.includes(name)))
+const hidden = new Set<string>()
+function readHidden() {
+  hidden.clear()
+  for (const name of readLayerPrefs(props.controllerLayers).hidden) if (LAYERS.includes(name)) hidden.add(name)
+}
+readHidden()
+/** Keeps what the user switched on or off; a layer the map switches by itself (`byDefault`, `closing`) is no choice. */
+function keepLayers(patch: LayerPrefs) {
+  if (!closing && !byDefault) writeLayerPrefs(props.controllerLayers, patch)
+}
+/** Runs *change*, which switches layers by the map's own doing. */
+function switchByDefault(change: () => void) {
+  byDefault = true
+  change()
+  byDefault = false
+}
+const setShown = (layer: L.Layer, shown: boolean) => {
+  if (!map || map.hasLayer(layer) === shown) return
+  if (shown) map.addLayer(layer)
+  else map.removeLayer(layer)
+}
+/** The airfields, as the user left them, else on on a server's map and under Contrôleur. */
+function showAirfields() {
+  const { airfields } = readLayerPrefs(props.controllerLayers)
+  if (airfieldFile) switchByDefault(() => setShown(airfieldsGroup, airfields ?? props.sitac.live_only === true))
+}
+/** The airspaces, as the user left them, else off. */
+function showAirspaces() {
+  const { airspaces } = readLayerPrefs(props.controllerLayers)
+  if (airspaceFile) switchByDefault(() => setShown(airspacesGroup, airspaces === true))
+}
 
 // the losses timeline (FEAT-CAMPAIGN-SITAC-LOSSES, PRD decision 4): a slider from « aucune » to « toujours » (every
 // loss the save still carries, the default), its position kept with the other map preferences; the impacts follow it too
@@ -1500,7 +1533,7 @@ watch(lossWindowIndex, () => {
 })
 // set while the map closes: Leaflet then removes every layer, which is not the user switching them off
 let closing = false
-// the airfields layer is being switched on by the map itself
+// the map itself is switching layers: the airfields at their default, another profile's set of layers
 let byDefault = false
 // the workspace changes size (page width / whole page) without a window resize: Leaflet must measure again, or
 // it leaves the new area without tiles
@@ -1602,38 +1635,38 @@ onMounted(() => {
   map.on('overlayremove', (e: L.LayersControlEvent) => {
     if (e.layer === airfieldsGroup) {
       redrawAirfields()
-      if (!closing) writePrefs({ airfields: false })
+      keepLayers({ airfields: false })
       return
     }
     if (e.layer === airspacesGroup) {
-      if (!closing) writePrefs({ airspaces: false })
+      keepLayers({ airspaces: false })
       redrawAirspaces()
       return
     }
     // The airfields' labels and clicks depend on whether the zones are shown.
     if (e.layer === groups.zones) redrawAirfields()
     const name = LAYERS.find((n) => groups[n] === e.layer)
-    if (!name || closing) return
+    if (!name || closing || byDefault) return
     hidden.add(name)
-    writePrefs({ hidden: [...hidden] })
+    keepLayers({ hidden: [...hidden] })
   })
   map.on('overlayadd', (e: L.LayersControlEvent) => {
     if (e.layer === airfieldsGroup) {
-      if (!closing && !byDefault) writePrefs({ airfields: true })
+      keepLayers({ airfields: true })
       redrawAirfields()
       return
     }
     if (e.layer === airspacesGroup) {
-      if (!closing) writePrefs({ airspaces: true })
+      keepLayers({ airspaces: true })
       redrawAirspaces()
       return
     }
     // The airfields' labels and clicks depend on whether the zones are shown.
     if (e.layer === groups.zones) redrawAirfields()
     const name = LAYERS.find((n) => groups[n] === e.layer)
-    if (!name || closing) return
+    if (!name || closing || byDefault) return
     hidden.delete(name)
-    writePrefs({ hidden: [...hidden] })
+    keepLayers({ hidden: [...hidden] })
   })
   map.on('layeradd', (e: L.LayerEvent) => {
     const key = ownerKey(e.layer)
@@ -1670,13 +1703,7 @@ onMounted(() => {
     if (!map || !file) return
     airfieldFile = file
     offerAirfields()
-    const wanted = readPrefs().airfields
-    if (wanted ?? props.sitac.live_only === true) {
-      // a server's map shows them by default: not the user's choice, which the campaigns' maps would follow
-      byDefault = true
-      map.addLayer(airfieldsGroup)
-      byDefault = false
-    }
+    showAirfields()
     draw()
     // a block with no zone (a server's live map, VMCT FEAT-SITAC-LIVE-ANY-MISSION) is framed on its theatre's airfields
     if (!fitted && file.airfields.length) {
@@ -1693,7 +1720,7 @@ onMounted(() => {
     if (!map || !file) return
     airspaceFile = file
     offerAirspaces()
-    if (readPrefs().airspaces === true) map.addLayer(airspacesGroup)
+    showAirspaces()
   })
   timerTick = setInterval(() => {
     if (Date.now() > nextTooOld) draw()
@@ -1701,6 +1728,18 @@ onMounted(() => {
   }, TIMER_TICK_MS)
 })
 
+// another profile, another set of layers; before the watch below, so the map is drawn with it
+watch(
+  () => props.controllerLayers,
+  () => {
+    readHidden()
+    switchByDefault(() => {
+      for (const name of LAYERS) if (inControl.has(name)) setShown(groups[name], !hidden.has(name))
+    })
+    showAirfields()
+    showAirspaces()
+  },
+)
 watch(() => [props.sitac, props.ownSideOnly, props.closableMissions.join(), props.closingMissions.join()], draw)
 // a server's map that changes side (VMCT FEAT-SITAC-PILOT-SIDE-BY-SLOT): the open panel tells what the side left saw
 watch(
