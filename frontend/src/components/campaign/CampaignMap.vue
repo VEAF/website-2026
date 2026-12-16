@@ -42,13 +42,13 @@ import type { MapRadioTarget } from '@/utils/radioShortcut'
 import { speakingPlayers, type Speaker } from '@/utils/campaignSpeaking'
 import { airfieldWeatherLines } from '@/utils/campaignWeather'
 import { useCampaignScope } from '@/composables/useCampaignScope'
-import { filterVerdict, formatHeading, formatSpeed, threatCircles } from '@/utils/campaignScope'
+import { filterVerdict, formatHeading, formatSpeed, ownBullseye, threatCircles, type ScopePlace } from '@/utils/campaignScope'
 import CampaignScopeLayer from './CampaignScopeLayer.vue'
 import CampaignZonesTool from './CampaignZonesTool.vue'
 import { useCampaignControl } from '@/composables/useCampaignControl'
 import { callsignOf } from '@/utils/campaignControl'
 import { hasTimers, missionNow, timeLeftText, zoneTimerLines, type MissionClock } from '@/utils/campaignTimers'
-import { airfieldAt, airfieldCardLines, ilsLine, loadAirfields, shownFromAfar, type Airfield, type AirfieldFile } from '@/utils/airfields'
+import { AIRFIELDS_MIN_ZOOM, airfieldAt, airfieldCardLines, ilsLine, loadAirfields, shownFromAfar, type Airfield, type AirfieldFile } from '@/utils/airfields'
 import { drawAirfields } from '@/utils/airfieldsLayer'
 import { airspaceAttribution, airspaceCardLines, airspacesAt, loadAirspaces, type AirspaceFile } from '@/utils/airspaces'
 import { loadUnitNames, typeLabel, typeText, unitName, type UnitNameFile } from '@/utils/unitNames'
@@ -739,6 +739,56 @@ function redrawAirfields() {
   })
 }
 
+// the model of the last draw, for `updatePlaces` between two draws (a layer switched, the map zoomed)
+let drawnModel: ReturnType<typeof buildMapModel> | null = null
+
+/** The symbols of the ground the radar's BRAA lines can be attached to: those this map knows, so nothing the view does
+ * not carry, each `shown` when it is drawn now. An enemy unit goes by its type alone, for the game master too. */
+function updatePlaces() {
+  if (!map || !drawnModel || !scope.on.value) return
+  const view = map
+  const on = (name: string) => view.hasLayer(groups[name])
+  const own = playerSide(props.sitac)
+  const places: ScopePlace[] = []
+  for (const u of drawnModel.units) {
+    // without its name in the view, a unit cannot be told from another at the next read
+    if (!u.name) continue
+    const type = typeLabel(u.type, unitNames, t).name || (u.role ? t(`role.${u.role}`, {}, u.role) : u.kind)
+    places.push({
+      ref: { kind: 'unit', id: u.name },
+      pos: u.pos,
+      heading: u.heading,
+      speed: u.speed,
+      ground: true,
+      label: u.side === own && u.group ? `${type} · ${u.group}` : type,
+      shown: on('units') && filterVerdict({ kind: 'ground', side: u.side, speed: u.speed }, scope.settings.value.filters) !== 'hide',
+    })
+  }
+  for (const n of campaignControl.notes.value) {
+    const kind = t(`note.${n.kind}`)
+    const label = n.text ? t('scope.notePlace', { kind, text: n.text }) : kind
+    places.push({ ref: { kind: 'note', id: String(n.id) }, pos: [n.lat, n.lon], ground: true, label, shown: on('notes') })
+  }
+  // a markpoint has no id, and DCS's answer moves it by a hair (`askMarkpoint`): known by its place, to about ten metres
+  for (const m of props.markpoints)
+    places.push({ ref: { kind: 'markpoint', id: `${m.lat.toFixed(4)},${m.lon.toFixed(4)}` }, pos: [m.lat, m.lon], ground: true, label: m.label, shown: true })
+  const bullseye = ownBullseye(props.sitac)
+  if (bullseye) places.push({ ref: { kind: 'bullseye' }, pos: bullseye, ground: true, label: '', shown: on('bullseye') })
+  for (const z of drawnModel.zones)
+    places.push({ ref: { kind: 'zone', id: z.name }, pos: [z.lat, z.lon], ground: true, label: z.name, shown: on('zones') })
+  const far = view.getZoom() < AIRFIELDS_MIN_ZOOM
+  const fromAfar = props.sitac.live_only && airfieldFile ? shownFromAfar(airfieldFile) : () => false
+  for (const a of shownAirfieldFile()?.airfields ?? [])
+    places.push({
+      ref: { kind: 'airfield', id: String(a.id) },
+      pos: [a.lat, a.lon],
+      ground: true,
+      label: a.name,
+      shown: view.hasLayer(airfieldsGroup) && (!far || fromAfar(a, fieldSides?.get(a.id))),
+    })
+  scope.places.value = places
+}
+
 function draw() {
   if (!map || !control) return
   // `unbindPopup` removes the marker's handlers without closing the popup: clearing the layers would close it
@@ -756,6 +806,7 @@ function draw() {
 function drawLayers() {
   if (!map || !control) return
   const model = buildMapModel(props.sitac)
+  drawnModel = model
   // the zones a side concentrates its defence on, by name: only the game master's block carries them
   const prioritySides = new Map<string, string>()
   for (const [side, values] of Object.entries(props.sitac.sides ?? {}))
@@ -1342,6 +1393,7 @@ function drawLayers() {
   if (ownSideChanged) redrawAirspaces()
   // which zone names which airfield changed (a zone appeared, or the file arrived): the labels follow
   if (ownSideChanged || [...zoneAirfields].join() !== previousZoneAirfields) redrawAirfields()
+  updatePlaces()
 
   if (!fitted && model.zones.length) {
     map.fitBounds(L.latLngBounds(model.zones.map((z) => [z.lat, z.lon] as [number, number])).pad(0.15))
@@ -1397,6 +1449,7 @@ function drawTools() {
 }
 
 watch(() => [props.rulerPoints, props.markpoints, props.coordFormat, props.unit], drawTools, { deep: true })
+watch(() => props.markpoints, updatePlaces, { deep: true })
 
 // The zoom decides how much a marker says (`labelLevel`): a class on the map, read by the label styles
 const level = ref<'icon' | 'name' | 'detail'>('name')
@@ -1583,6 +1636,8 @@ onMounted(() => {
     if (map) level.value = labelLevel(map.getZoom())
   })
   map.on('moveend', redrawAirfields)
+  // what a BRAA line can take follows the layers switched on and the zoom
+  map.on('moveend overlayadd overlayremove', updatePlaces)
   draw()
   loadAirfields(props.sitac.theatre).then((file) => {
     if (!map || !file) return

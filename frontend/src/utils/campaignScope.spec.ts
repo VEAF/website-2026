@@ -22,6 +22,8 @@ import {
   interceptSeconds,
   magneticVariation,
   minuteMarks,
+  nearestRef,
+  formatRange,
   resolveRef,
   scopeContacts,
   searchContacts,
@@ -31,6 +33,8 @@ import {
   vectorEnd,
   winchester,
   type ScopeContact,
+  type ScopePlace,
+  type ScopeRef,
   type TrailPoint,
 } from '@/utils/campaignScope'
 
@@ -268,15 +272,60 @@ describe('BRAA and the bullseye', () => {
 
   it('resolves the ends of a line, and dashes then drops a line whose contact left', () => {
     const contacts = [contact()]
-    expect(resolveRef({ kind: 'bullseye' }, contacts, sitac)!.pos).toEqual([42, 42])
-    expect(resolveRef({ kind: 'airfield', name: 'Senaki' }, contacts, sitac)!.pos).toEqual([42.24, 42.05])
+    const places: ScopePlace[] = [{ ref: { kind: 'bullseye' }, pos: [42, 42], label: '' }]
+    expect(resolveRef({ kind: 'bullseye' }, contacts, places)!.pos).toEqual([42, 42])
     const line = { id: 1, from: { kind: 'contact' as const, id: 'Viper-1-1' }, to: { kind: 'bullseye' as const }, lostAt: null }
-    expect(ageBraaLines([line], contacts, sitac, 0)[0].lostAt).toBeNull()
-    const lost = ageBraaLines([line], [], sitac, 1000)
+    expect(ageBraaLines([line], contacts, places, 0)[0].lostAt).toBeNull()
+    const lost = ageBraaLines([line], [], places, 1000)
     expect(lost[0].lostAt).toBe(1000)
-    expect(ageBraaLines(lost, [], sitac, 30000)).toHaveLength(1)
-    expect(ageBraaLines(lost, [], sitac, 61000)).toHaveLength(0)
-    expect(ageBraaLines(lost, contacts, sitac, 30000)[0].lostAt).toBeNull()
+    expect(ageBraaLines(lost, [], places, 30000)).toHaveLength(1)
+    expect(ageBraaLines(lost, [], places, 61000)).toHaveLength(0)
+    expect(ageBraaLines(lost, contacts, places, 30000)[0].lostAt).toBeNull()
+  })
+})
+
+describe('BRAA on the ground', () => {
+  const tank: ScopeRef = { kind: 'unit', id: 'enemy-1' }
+  const note: ScopeRef = { kind: 'note', id: '7' }
+  const viper: ScopeRef = { kind: 'contact', id: 'Viper-1-1' }
+  const at = (ref: ScopeRef, pos: LatLon, over: Partial<ScopePlace> = {}): ScopePlace => ({ ref, pos, label: 'T-72B', ...over })
+  const line = (to: ScopeRef) => ({ id: 1, from: viper, to, lostAt: null })
+
+  it('follows a unit, keeps its line a minute once it is out of sight, and drops at once the line of a place deleted', () => {
+    expect(resolveRef(tank, [], [at(tank, [1, 1])])!.pos).toEqual([1, 1])
+    expect(resolveRef(tank, [], [at(tank, [2, 2])])!.pos).toEqual([2, 2])
+    expect(ageBraaLines([line(tank)], [contact()], [], 5)[0].lostAt).toBe(5)
+    expect(ageBraaLines([line(note)], [contact()], [], 5)).toEqual([])
+  })
+
+  it('gives no altitude for a place on the ground, and no intercept from one', () => {
+    const jet = contact({ speed: 250, heading: 0, altitude: 6000 })
+    const truck = at(tank, destination(KUTAISI, 0, 50_000), { speed: 10, heading: 180, ground: true })
+    const out = braa(jet, truck, null, true)
+    expect(out.altitude).toBeUndefined()
+    expect(out.intercept).toBeCloseTo(192, 0)
+    expect(braa(truck, jet, null, true)).toMatchObject({ altitude: 6000, intercept: null })
+  })
+
+  it('reads a short range to a tenth when an end is on the ground', () => {
+    expect(formatRange(700, 'nm', true)).toBe('0.4 NM')
+    expect(formatRange(700, 'nm')).toBe('0 NM')
+    expect(formatRange(18_500, 'km', true)).toBe('19 km')
+  })
+
+  it('takes the nearest symbol, and between two of nearly the same place the one drawn above', () => {
+    const c = (ref: ScopeRef, distance: number) => ({ ref, distance })
+    const zone: ScopeRef = { kind: 'zone', id: 'Kutaisi' }
+    expect(nearestRef([c(zone, 4), c(tank, 20)], 30)!.ref).toEqual(zone)
+    expect(nearestRef([c(zone, 4), c(tank, 7)], 30)!.ref).toEqual(tank)
+    expect(nearestRef([c(zone, 4), c(tank, 7), c(viper, 8)], 30)!.ref).toEqual(viper)
+    expect(nearestRef([c(tank, 31)], 30)).toBeNull()
+  })
+
+  it('names an end gone by the name it had, never by its DCS name', () => {
+    expect(refLabel(tank, [], [at(tank, [1, 1])], 'Bullseye')).toBe('T-72B')
+    expect(refLabel(tank, [], [], 'Bullseye', 'T-72B')).toBe('T-72B')
+    expect(refLabel(tank, [], [], 'Bullseye')).toBe('?')
   })
 })
 
@@ -351,7 +400,7 @@ describe('braaLinesOf and refLabel (FEAT-SITAC-BRAA-ON-SHEET)', () => {
   const lines = [
     { id: 1, from: viper, to: mig, lostAt: null },
     { id: 2, from: { kind: 'bullseye' } as const, to: viper, lostAt: null },
-    { id: 3, from: mig, to: { kind: 'airfield', name: 'Kutaisi' } as const, lostAt: null },
+    { id: 3, from: mig, to: { kind: 'zone', id: 'Kutaisi' } as const, lostAt: null },
   ]
 
   it("gives a contact the lines on either of its ends, with the other end and the line's direction", () => {
@@ -362,15 +411,14 @@ describe('braaLinesOf and refLabel (FEAT-SITAC-BRAA-ON-SHEET)', () => {
     expect(braaLinesOf(lines, 'x')).toEqual([])
   })
 
-  it('names an end by its callsign, else its name, else its id once gone', () => {
+  it('names an end by its callsign, else its name, else the name it had once gone', () => {
     const contacts = [
       { id: 'v', name: 'Zip', callsign: 'Viper 1-1' },
       { id: 'm', name: 'Flanker CAP', callsign: null },
     ]
-    expect(refLabel(viper, contacts, 'Bullseye')).toBe('Viper 1-1')
-    expect(refLabel(mig, contacts, 'Bullseye')).toBe('Flanker CAP')
-    expect(refLabel({ kind: 'contact', id: 'gone' }, contacts, 'Bullseye')).toBe('gone')
-    expect(refLabel({ kind: 'bullseye' }, contacts, 'Bullseye')).toBe('Bullseye')
-    expect(refLabel({ kind: 'airfield', name: 'Kutaisi' }, contacts, 'Bullseye')).toBe('Kutaisi')
+    expect(refLabel(viper, contacts, [], 'Bullseye')).toBe('Viper 1-1')
+    expect(refLabel(mig, contacts, [], 'Bullseye')).toBe('Flanker CAP')
+    expect(refLabel({ kind: 'contact', id: 'gone' }, contacts, [], 'Bullseye', 'Su-27')).toBe('Su-27')
+    expect(refLabel({ kind: 'bullseye' }, contacts, [], 'Bullseye')).toBe('Bullseye')
   })
 })
