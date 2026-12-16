@@ -338,7 +338,7 @@ function braaText(from: ScopeRef, to: ScopeRef): string | null {
     `${String(Math.round(r.bearing) % 360).padStart(3, '0')}° ${suffix}`,
     formatRange(r.range, props.unit, a.ground || b.ground),
     r.altitude != null ? formatAltitude(r.altitude, props.unit) : '',
-    r.intercept != null ? t('scope.intercept', { t: minutes(r.intercept) }) : '',
+    r.intercept != null ? t(b.ground ? 'scope.arrival' : 'scope.intercept', { t: minutes(r.intercept) }) : '',
   ]
     .filter(Boolean)
     .join(' / ')

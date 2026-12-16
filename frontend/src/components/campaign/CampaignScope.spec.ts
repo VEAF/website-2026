@@ -319,7 +319,7 @@ describe('a BRAA line on the symbols of the ground', () => {
     drag(w, JET, [42, 42])
     expect(lines()).toHaveLength(1)
     const before = label(w)[0]
-    expect(before).toMatch(/^090° V \/ 45 NM \/ [^/]*\d:\d\d$/)
+    expect(before).toMatch(/^090° V \/ 45 NM \/ arrivée dans \d:\d\d$/)
 
     // WHEN it moves, then leaves the picture
     await w.setProps({ sitac: server([enemy({ lat: 42.5 })]) })
