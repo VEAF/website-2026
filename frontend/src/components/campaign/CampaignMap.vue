@@ -1080,7 +1080,7 @@ function drawLayers() {
       .on('click', () =>
         select(
           what,
-          [t(`side.${i.side}`, {}, i.side), kind, shooter, hit, agoText(age)].filter(Boolean).join(' · '),
+          [t(`side.${i.side}`, {}, i.side), kind === what ? '' : kind, shooter, hit, agoText(age)].filter(Boolean).join(' · '),
           i.pos[0],
           i.pos[1],
           i.mgrs,

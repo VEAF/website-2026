@@ -13,6 +13,7 @@ import { SIDE_COLORS } from '@/utils/campaign'
 import { clearUnitNameCache } from '@/utils/unitNames'
 import { AIRSPACES } from '@/utils/fixtures/airspaces'
 import { BATUMI } from '@/utils/fixtures/airfields'
+import { setCampaignLocale } from '@/composables/useCampaignMessages'
 
 // Node's own (empty) `localStorage` global shadows the DOM one here: a plain in-memory one instead
 const store = new Map<string, string>()
@@ -1427,6 +1428,24 @@ describe('CampaignMap weapons and impacts', () => {
     expect(panel).toContain('Salve de 19 roquettes')
     expect(panel).not.toContain('a touché')
     wrapper.unmount()
+  })
+
+  it.each<['fr' | 'en', string, string, string]>([
+    ['fr', 'Arme inconnue', 'Bleu · tiré par Zip (F-16C_50)', 'a touché RPC_5N62V'],
+    ['en', 'Unknown weapon', 'Blue · fired by Zip (F-16C_50)', 'hit RPC_5N62V'],
+  ])('names a weapon DCS could not (%s), with who fired and what it hit', async (locale, name, by, hit) => {
+    const unknown = impact({ category: 'unknown', type: undefined, name: undefined, target: { type: 'RPC_5N62V', side: 'red' } })
+    setCampaignLocale(locale)
+    const wrapper = mount(CampaignMap, { props: { sitac: sitac({ impacts: [unknown] }) }, attachTo: document.body })
+    const marker = wrapper.find('[data-impact="unknown"]').element.closest('.leaflet-marker-icon') as HTMLElement
+    marker.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await wrapper.vm.$nextTick()
+    const panel = wrapper.text()
+    wrapper.unmount()
+    setCampaignLocale('fr')
+    expect(panel).toContain(name)
+    expect(panel).toContain(by) // the name is the title's, not said again here
+    expect(panel).toContain(hit)
   })
 
   it('draws a weapon in flight by its category and side, with a trail that follows it', async () => {
