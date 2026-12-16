@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_user_if_token, require_admin
 from app.database import get_db
-from app.models.dcs import Server
+from app.models.dcs import Player, Server
 from app.models.discord_role_mapping import DiscordRoleMapping
 from app.models.user import User
 from app.schemas.campaign import (
@@ -25,7 +25,7 @@ from app.schemas.campaign import (
 from app.services import dcsbot as dcsbot_service
 from app.services.dcsbot import CampaignBotError
 from app.auth.permissions import can_listen_radio
-from app.services.campaign_view import action_role, join_hint, live_view_for, may_play_red, restrict_sitac, view_for
+from app.services.campaign_view import action_role, join_hint, live_view_for, may_choose_side, restrict_sitac, view_for
 from app.services.discord_role_sync import MAPPABLE_ROLES
 
 logger = logging.getLogger(__name__)
@@ -68,15 +68,36 @@ async def list_campaigns(db: AsyncSession = Depends(get_db)):
     return CampaignListOut(campaigns=campaigns)
 
 
-def server_side(key: str, side: Literal["blue", "red"], user: User | None) -> str | None:
+async def server_side(
+    key: str, side: Literal["blue", "red"] | None, user: User | None, db: AsyncSession, *, or_blue: bool = True
+) -> str | None:
     """The side a server map is read and acted on for, None for a campaign (its players' side is its own to say).
 
-    403 for the red side but for the controller and the game master."""
+    The controller and the game master choose it, blue unless they say. Everyone else has the side of the slot his DCS
+    player holds (VMCT FEAT-SITAC-PILOT-SIDE-BY-SLOT), found by the UCID linked to his account, never by his name: 403
+    `side_forbidden` when he asks for another. A bot that does not answer gives blue, or its error when the user asked
+    for red, or with *or_blue* false."""
     if dcsbot_service.server_of_key(key) is None:
         return None
-    if side == "red" and not may_play_red(user):
+    if may_choose_side(user):
+        return side or "blue"
+    try:
+        own = await _slot_side(key, user, db)
+    except CampaignBotError as exc:
+        # red may well be his: « the bot does not answer », not « forbidden »
+        if side == "red" or not or_blue:
+            raise _bot_error(exc) from exc
+        own = "blue"
+    if side is not None and side != own:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail={"reason": "side_forbidden"})
-    return side
+    return own
+
+
+async def _slot_side(key: str, user: User | None, db: AsyncSession) -> str:
+    if user is None:
+        return "blue"
+    player = await db.get(Player, user.player_id) if user.player_id is not None else None
+    return await dcsbot_service.get_slot_side(key, player.ucid if player else None)
 
 
 async def _require_live_view(key: str, user: User | None) -> str:
@@ -100,10 +121,15 @@ async def open_campaign_lease(key: str, user: User | None = Depends(get_user_if_
 
 @router.get("/dcsbot/campaigns/{key:path}/live")
 async def get_campaign_live(
-    key: str, side: Literal["blue", "red"] = "blue", user: User | None = Depends(get_user_if_token)
+    key: str,
+    side: Literal["blue", "red"] | None = None,
+    user: User | None = Depends(get_user_if_token),
+    db: AsyncSession = Depends(get_db),
 ) -> dict:
+    """The live tables; on a server map, for the side the controller or the game master asks, else the one of the
+    pilot's slot: the answer's `side` says which."""
     view = await _require_live_view(key, user)
-    asked = server_side(key, side, user)
+    asked = await server_side(key, side, user, db, or_blue=False)
     try:
         return await dcsbot_service.get_campaign_live(key, view, asked)
     except CampaignBotError as exc:
@@ -112,7 +138,10 @@ async def get_campaign_live(
 
 @router.post("/dcsbot/campaigns/{key:path}/action")
 async def run_campaign_action(
-    key: str, action: CampaignActionIn, user: User | None = Depends(get_user_if_token)
+    key: str,
+    action: CampaignActionIn,
+    user: User | None = Depends(get_user_if_token),
+    db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Run a marker command or a campaign menu action in the campaign's mission, for the user's level on it.
 
@@ -123,7 +152,7 @@ async def run_campaign_action(
     if user is None or role is None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail={"reason": "campaign_role_needed"})
     body = action.model_dump(by_alias=True, exclude_none=True, exclude={"side"})
-    side = server_side(key, action.side, user)
+    side = await server_side(key, action.side, user, db)
     if side is not None:
         body["side"] = side
     try:
@@ -151,7 +180,7 @@ async def get_campaign_point(
 
 
 @router.get("/dcsbot/campaigns/{key:path}", response_model=CampaignSitacOut)
-async def get_campaign(key: str, user: User | None = Depends(get_user_if_token)):
+async def get_campaign(key: str, user: User | None = Depends(get_user_if_token), db: AsyncSession = Depends(get_db)):
     # No `view` parameter on purpose: a visitor cannot ask for more than their role gives
     private = await dcsbot_service.campaign_is_private(key)
     view = view_for(user, private=private)
@@ -159,6 +188,9 @@ async def get_campaign(key: str, user: User | None = Depends(get_user_if_token))
     try:
         if server is not None:
             data = await dcsbot_service.get_server_sitac(server)
+            if view != "public":
+                # the side the page starts on, and follows while its real time is off
+                data["sitac"]["player_side"] = await server_side(key, None, user, db)
         else:
             data = await dcsbot_service.get_campaign_sitac(key, view)
     except CampaignBotError as exc:

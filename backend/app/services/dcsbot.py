@@ -658,15 +658,46 @@ async def open_campaign_lease(key: str, view: str) -> dict:
     return await campaign_lease_shared.get(key, fetch)
 
 
+#: the read of a server map that also brings the sides of the slots: the pilots' own (`get_slot_side`)
+SLOTS_VIEW, SLOTS_SIDE = "advanced", "blue"
+
+
 async def get_campaign_live(key: str, view: str, side: str | None = None) -> dict:
     """The live tables of a campaign in `view` (`full` or `advanced`), empty lists while no lease runs; one bot read per
     campaign, view and side every LIVE_SECONDS, whatever the number of viewers. *side* (`blue` or `red`) is the side a
-    server map is cut for, None for a campaign. Raises CampaignBotError."""
+    server map is cut for, None for a campaign. Raises CampaignBotError.
+
+    Never holds the bot's `slots`: they name the players by UCID, and this answer goes to the browser."""
+    data = await _shared_live(key, view, side)
+    return {k: v for k, v in data.items() if k != "slots"}
+
+
+async def get_slot_side(key: str, ucid: str | None) -> str:
+    """The side a pilot reads a server map for (VMCT FEAT-SITAC-PILOT-SIDE-BY-SLOT): `red` or `blue`, the slot his DCS
+    player *ucid* holds on that server now; `blue` without a player, when he is not there or holds no slot, or when the
+    bot is too old to say. A server whose mission is a campaign's: its players' side, whatever his slot.
+
+    The bot gives the slots with the blue table the pilots share, so this costs no read of its own while a blue pilot
+    watches, and one a second at most otherwise. Raises CampaignBotError."""
+    data = await _shared_live(key, SLOTS_VIEW, SLOTS_SIDE)
+    if data.get("side") == "red":  # blue was asked: the mission imposes its players' side
+        return "red"
+    slots = data.get("slots")
+    held = slots.get(ucid) if ucid and isinstance(slots, dict) else None
+    return "red" if held == "red" else "blue"
+
+
+async def _shared_live(key: str, view: str, side: str | None) -> dict:
     return await campaign_live_shared.get((key, view, side), lambda: _read_campaign_live(key, view, side))
 
 
 async def _read_campaign_live(key: str, view: str, side: str | None = None) -> dict:
-    data = await _campaign_get("live", {**_target(key), "view": view, **({"side": side} if side else {})})
+    params = {**_target(key), "view": view}
+    if side:
+        params["side"] = side
+        if (view, side) == (SLOTS_VIEW, SLOTS_SIDE):
+            params["slots"] = "true"
+    data = await _campaign_get("live", params)
     if not isinstance(data, dict):
         raise CampaignBotError(503, "bot_error")
     # A bot without VEAF/DCSServerBot#20 ignores `view` and serves `full` with no `view` in its answer: fine for the

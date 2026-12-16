@@ -101,7 +101,7 @@ async def test_a_server_map_is_a_live_only_block_on_the_server_s_map(
     # WHEN
     resp = await client.get(f"/api/dcsbot/campaigns/{KEY}", headers=_auth(user))
 
-    # THEN no zone, no front, no economy: the real time alone, on the server's map
+    # THEN no zone, no front, no economy: the real time alone, on the server's map; the bot is asked for the slots only
     assert resp.status_code == 200
     body = resp.json()
     assert body["key"] == KEY and body["kind"] == "server"
@@ -109,7 +109,9 @@ async def test_a_server_map_is_a_live_only_block_on_the_server_s_map(
     assert body["view"] == "advanced" and body["realtime"] is True and body["action_role"] == "pilot"
     assert body["server_status"] == "Running" and body["stale"] is False
     assert body["sitac"] == {"theatre": "Caucasus", "player_side": "blue", "live_only": True, "zones": []}
-    assert bot.campaign_requests() == []
+    assert [(path, params["slots"]) for _, path, params in bot.campaign_requests()] == [
+        ("/serverapi/campaign/live", "true")
+    ]
 
 
 async def test_an_unknown_server_is_404(client: AsyncClient, db_session: AsyncSession, bot):
