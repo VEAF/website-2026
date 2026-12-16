@@ -51,6 +51,7 @@ import {
   refusalReason,
   type MarkerCommand,
   type TaskEnd,
+  type TaskFate,
 } from '@/utils/campaignActions'
 import { useCampaignScope } from '@/composables/useCampaignScope'
 import { bullseyeReadout, magneticVariation, ownBullseye } from '@/utils/campaignScope'
@@ -109,7 +110,10 @@ const panels = computed(() => panelsFor(props.data.view, props.sitac, scope.on.v
 // the panels holding a wide table get more room
 const WIDE_PANELS: PanelId[] = ['pilots', 'tables']
 const open = ref<PanelId | null>(null)
+// the task clicked on the map, shown in the missions panel it opened
+const highlightedMission = ref<number | null>(null)
 function toggle(panel: PanelId) {
+  highlightedMission.value = null
   open.value = open.value === panel ? null : panel
 }
 // a panel the view no longer offers (the profile went down to Public) closes
@@ -314,17 +318,16 @@ const closableMissions = computed(() =>
     : [],
 )
 // what he ended, and when: the map has it until a save written since is read
-const ended = ref<Record<number, { how: TaskEnd; at: number }>>({})
-const closing = computed<Record<number, TaskEnd>>(() =>
+const ended = ref<Record<number, { fate: TaskFate; at: number }>>({})
+const closing = computed<Record<number, TaskFate>>(() =>
   Object.fromEntries(
     closableMissions.value.flatMap((id) => {
       const end = ended.value[id]
-      return end && awaitsNextSave(end.at, savedAt.value) ? [[id, end.how]] : []
+      return end && awaitsNextSave(end.at, savedAt.value) ? [[id, end.fate]] : []
     }),
   ),
 )
 const closingIds = computed(() => Object.keys(closing.value).map(Number))
-const highlightedMission = ref<number | null>(null)
 function onMissionClick(id: number) {
   highlightedMission.value = id
   open.value = 'missions'
@@ -341,11 +344,21 @@ async function onEndTask(mission: MapMission, how: TaskEnd) {
       : { label: t('task.cancel'), icon: 'fa-solid fa-trash', tone: 'danger' }
   const notice = await act(
     async () => {
-      const answer = await runAction({ kind: 'marker', lat, lon, text: closeTaskText(id, how) })
-      if (answer.ok) ended.value = { ...ended.value, [id]: { how, at: Date.now() } }
-      // refused by the mission: most likely gone already, which a fresh map shows
-      else emit('refresh')
-      return answer
+      const settle = (fate: TaskFate) => {
+        ended.value = { ...ended.value, [id]: { fate, at: Date.now() } }
+        emit('refresh')
+      }
+      try {
+        const answer = await runCampaignAction(props.data.key, { kind: 'marker', lat, lon, text: closeTaskText(id, how) })
+        if (answer.ok) settle(how)
+        // most likely closed already: by another game master, or before this page was loaded
+        else if (answer.reason === 'refused') settle('unsure')
+        return actionNotice(answer, t)
+      } catch (e) {
+        // the mission may have run it and answered too late
+        if (refusalReason(e) === 'no_answer') settle('unsure')
+        throw e
+      }
     },
     question,
     button,

@@ -2,10 +2,10 @@
 // Missions offered to the players: kind, zone and reward; a click centres the map on the mission's zone. The game master
 // ends there the tasks he posted (`closable`): deleted, or paid. One he ended (`closing`) says so until a save without it
 // is read.
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import { MISSION_ICONS, missionAuthor, missionsOnMap, type MapMission, type MapModel } from '@/utils/campaign'
-import type { TaskEnd } from '@/utils/campaignActions'
+import type { TaskEnd, TaskFate } from '@/utils/campaignActions'
 import { missionNow, timeLeftText, type MissionClock } from '@/utils/campaignTimers'
 import type { CampaignSitac } from '@/types/campaign'
 
@@ -16,7 +16,7 @@ const props = withDefaults(
     model: MapModel
     clock?: MissionClock
     closable?: number[]
-    closing?: Record<number, TaskEnd>
+    closing?: Record<number, TaskFate>
     highlight?: number | null
     busy?: boolean
   }>(),
@@ -28,6 +28,15 @@ const { t } = useCampaignMessages()
 const missions = computed(() => missionsOnMap(props.sitac, props.model))
 // a visitor gets a game master's free task without its title, which says its order: its kind names it
 const kindLabel = (kind: string) => (kind ? t(`mission.${kind}`, {}, kind) : '')
+// a task clicked on the map is brought into view
+const rows = ref<HTMLElement | null>(null)
+watch(
+  () => props.highlight,
+  (id) => {
+    if (id != null) rows.value?.querySelector(`[data-testid="mission-row-${id}"]`)?.scrollIntoView?.({ block: 'nearest' })
+  },
+  { immediate: true, flush: 'post' },
+)
 // read when the panel draws (a refresh of the block draws it again)
 function timeLeft(ends: number): string | null {
   const now = missionNow(props.sitac.updated, props.clock ?? {}, Date.now())
@@ -38,7 +47,7 @@ function timeLeft(ends: number): string | null {
 <template>
   <section data-testid="panel-missions">
     <p v-if="missions.length === 0" class="text-sm text-gray-500">{{ t('noMission') }}</p>
-    <ul class="space-y-2">
+    <ul ref="rows" class="space-y-2">
       <li
         v-for="(m, i) in missions"
         :key="i"
@@ -83,6 +92,7 @@ function timeLeft(ends: number): string | null {
           :data-testid="`task-closing-${m.id}`"
         >
           <i class="fa-solid fa-spinner fa-spin mr-1"></i>{{ t(`task.closing.${closing[m.id]}`) }}
+          {{ t(clock?.running ? 'task.closing.soon' : 'task.closing.stopped') }}
         </p>
         <div v-else-if="m.id != null && closable.includes(m.id)" class="flex flex-wrap justify-end gap-2 px-3 pb-2">
           <button

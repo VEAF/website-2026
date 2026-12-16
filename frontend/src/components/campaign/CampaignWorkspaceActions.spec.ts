@@ -505,14 +505,40 @@ describe("CampaignWorkspace: the game master ends his tasks", () => {
     expect(w.find('[data-testid="task-delete-2"]').exists()).toBe(true)
   })
 
-  it('tells that the task is already gone, marks nothing, and reads the map again', async () => {
+  it('tells that the task is already gone, and leaves no button on it until the next save', async () => {
     const w = await openBoard()
     runCampaignAction.mockResolvedValue({ key: DATA.key, id: '1', ok: false, reason: 'refused', message: 'Aucune tâche ouverte n°2' })
     await w.find('[data-testid="task-delete-2"]').trigger('click')
     await flushPromises()
     expect(toast.warning).toHaveBeenCalledWith('Aucune tâche ouverte n°2')
-    expect(w.find('[data-testid="task-closing-2"]').exists()).toBe(false)
+    expect(w.find('[data-testid="task-closing-2"]').text()).toContain('Peut-être déjà close')
+    expect(w.find('[data-testid="task-delete-2"]').exists()).toBe(false)
     expect(w.emitted('refresh')).toHaveLength(1)
+  })
+
+  it('says the task may be closed when the mission did not answer', async () => {
+    const w = await openBoard()
+    runCampaignAction.mockRejectedValue(
+      Object.assign(new Error('504'), { isAxiosError: true, response: { status: 504, data: { detail: { reason: 'no_answer' } } } }),
+    )
+    await w.find('[data-testid="task-pay-2"]').trigger('click')
+    await flushPromises()
+    expect(toast.warning).toHaveBeenCalledWith("La mission n'a pas répondu")
+    expect(w.find('[data-testid="task-closing-2"]').text()).toContain('Peut-être déjà close')
+    expect(w.emitted('refresh')).toHaveLength(1)
+  })
+
+  it('promises no delay while the server does not run: it saves nothing', async () => {
+    const w = await openBoard()
+    const data = (w.props() as { data: CampaignData }).data
+    await w.setProps({ data: { ...data, server_status: 'Running' } })
+    runCampaignAction.mockResolvedValue({ key: DATA.key, id: '1', ok: true, message: 'ok' })
+    await w.find('[data-testid="task-delete-2"]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-testid="task-closing-2"]').text()).toContain('deux minutes')
+    await w.setProps({ data: { ...data, server_status: 'Paused' } })
+    expect(w.find('[data-testid="task-closing-2"]').text()).not.toContain('deux minutes')
+    expect(w.find('[data-testid="task-closing-2"]').text()).toContain('serveur')
   })
 
   it('tells that the server is stopped, and keeps the buttons', async () => {

@@ -63,6 +63,8 @@ export function freeTaskText(order: string): string | null {
 
 /** How the game master ends a task of his: `cancel` removes it unpaid, `paid` pays its reward to the players' side. */
 export type TaskEnd = 'cancel' | 'paid'
+/** What became of a task he ended; `unsure` when the mission refused (it is most likely closed already) or did not answer. */
+export type TaskFate = TaskEnd | 'unsure'
 
 /** The marker's text that ends the task number *id* (VMCT `veafCampaignEconomy.taskCommand`). */
 export function closeTaskText(id: number, end: TaskEnd): string {
