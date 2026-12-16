@@ -235,7 +235,7 @@ export interface CampaignLoss extends CampaignUnit {
 export interface CampaignWeaponShot {
   type?: string // DCS's type, `AGM_88`
   name?: string // its display name, `AGM-88C HARM`
-  category?: string // `missile`, `bomb` or `rocket`
+  category?: string // `missile`, `bomb` or `rocket`; `unknown` for the impact of a weapon DCS could not name (no type, no name)
   shooter?: string
   shooterType?: string
   side?: string
