@@ -56,8 +56,8 @@ const SHOP = {
 }
 const MapStub = {
   name: 'CampaignMap',
-  props: ['sitac', 'fullscreen', 'tool', 'rulerPoints', 'markpoints', 'coordFormat', 'unit', 'radioReady', 'speakers'],
-  emits: ['cursor', 'mapClick', 'markpointClick', 'radioTarget', 'mapMenu'],
+  props: ['sitac', 'fullscreen', 'tool', 'rulerPoints', 'markpoints', 'coordFormat', 'unit', 'radioReady', 'speakers', 'closableMissions', 'closingMissions'],
+  emits: ['cursor', 'mapClick', 'markpointClick', 'radioTarget', 'mapMenu', 'missionClick'],
   methods: { focus: vi.fn() },
   template: '<div class="map-stub" />',
 }
@@ -393,5 +393,192 @@ describe('CampaignWorkspace actions', () => {
       expect(wrapper.find('[data-testid="note-edit"]').exists()).toBe(false)
       expect(wrapper.find('[data-testid="note-delete"]').exists()).toBe(false)
     })
+  })
+})
+
+describe("CampaignWorkspace: the game master ends his tasks", () => {
+  const GM = ['ROLE_USER', 'ROLE_CAMPAIGN_GAMEMASTER']
+  const BOARD = [
+    { id: 1, kind: 'attack', title: 'Attaquer Kuweires (300 cr.)', zone: 'Kuweires', reward: 300 },
+    { id: 2, kind: 'free', title: 'Escorter Colt 1 (80 cr.)', text: 'Escorter Colt 1', target: [36.4, 37], reward: 80, by: 'gm' },
+    { id: 3, kind: 'air', title: 'Supériorité aérienne (200 cr.)', reward: 200, by: 'gm' },
+  ]
+  const withBoard = (missions: unknown[] = BOARD) => ({ ...(DATA.sitac as CampaignSitac), missions }) as CampaignSitac
+  let wrapper: Wrapper | null = null
+  afterEach(() => {
+    vi.useRealTimers()
+    wrapper?.unmount()
+    wrapper = null
+    vi.clearAllMocks()
+    confirm.mockImplementation(async () => true)
+  })
+  async function openBoard(roles: string[] | null = GM, view = 'full', sitac = withBoard()) {
+    wrapper = await mountWorkspace(roles, view, sitac)
+    await wrapper.find('[data-testid="rail-missions"]').trigger('click')
+    return wrapper
+  }
+  /** The map read again: the save is *age* seconds old now. */
+  async function reread(w: Wrapper, missions: unknown[], age: number) {
+    const sitac = withBoard(missions)
+    const data = { ...(w.props() as { data: CampaignData }).data, sitac, age_seconds: age }
+    await w.setProps({ data, sitac, model: buildMapModel(sitac), fetchedAt: Date.now() })
+  }
+
+  it('offers it on the tasks he posted only, with no button inside a button', async () => {
+    const w = await openBoard()
+    expect(w.find('[data-testid="task-delete-1"]').exists()).toBe(false)
+    expect(w.find('[data-testid="task-pay-1"]').exists()).toBe(false)
+    expect(w.find('[data-testid="task-delete-2"]').text()).toBe('Supprimer')
+    expect(w.find('[data-testid="task-pay-2"]').text()).toBe('Terminer et payer (80 cr.)')
+    expect(w.find('[data-testid="task-delete-3"]').exists()).toBe(true)
+    expect(w.findAll('button button')).toHaveLength(0)
+  })
+
+  it.each([
+    ['a visitor', null, 'public'],
+    ['a pilot', ['ROLE_USER', 'PILOT'], 'advanced'],
+    ['a controller', ['ROLE_USER', 'ROLE_CAMPAIGN_CONTROLLER'], 'advanced'],
+  ])('offers it not to %s', async (_who, roles, view) => {
+    const w = await openBoard(roles, view)
+    expect(w.findAll('[data-testid="mission-item"]')).toHaveLength(3)
+    expect(w.find('[data-testid^="task-"]').exists()).toBe(false)
+  })
+
+  it('offers it not to the game master who previews a lower profile, whose click on the map opens nothing', async () => {
+    const w = await openBoard()
+    await w.setProps({ ownSideOnly: true })
+    expect(w.find('[data-testid^="task-"]').exists()).toBe(false)
+    expect(w.findComponent({ name: 'CampaignMap' }).props('closableMissions')).toEqual([])
+  })
+
+  it('deletes a task once confirmed by its name, then marks it until the map loses it', async () => {
+    // GIVEN
+    const w = await openBoard()
+    runCampaignAction.mockResolvedValue({ key: DATA.key, id: '1', ok: true, message: 'Tâche n°2 annulée' })
+
+    // WHEN
+    await w.find('[data-testid="task-delete-2"]').trigger('click')
+    await flushPromises()
+
+    // THEN
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Escorter Colt 1'), {
+      button: { label: 'Supprimer', icon: 'fa-solid fa-trash', tone: 'danger' },
+    })
+    expect(runCampaignAction).toHaveBeenCalledWith(DATA.key, {
+      kind: 'marker', lat: 36.4, lon: 37, text: '_task close, id 2, cancel',
+    })
+    expect(toast.success).toHaveBeenCalledWith('Tâche n°2 annulée')
+    expect(w.emitted('refresh')).toHaveLength(1)
+    expect(w.find('[data-testid="task-closing-2"]').text()).toContain('Suppression')
+    expect(w.find('[data-testid="task-delete-2"]').exists()).toBe(false)
+    expect(w.findComponent({ name: 'CampaignMap' }).props('closingMissions')).toEqual([2])
+    expect(w.find('[data-testid="task-delete-3"]').exists()).toBe(true)
+
+    // AND WHEN the next save no longer has it
+    await reread(w, [BOARD[0], BOARD[2]], 2)
+    expect(w.find('[data-testid="task-closing-2"]').exists()).toBe(false)
+    expect(w.findAll('[data-testid="mission-item"]')).toHaveLength(2)
+  })
+
+  it('pays a task with its own verb and its reward, a task with no place included', async () => {
+    const w = await openBoard()
+    runCampaignAction.mockResolvedValue({ key: DATA.key, id: '1', ok: true, message: 'Tâche n°3 close, récompense versée' })
+
+    await w.find('[data-testid="task-pay-3"]').trigger('click')
+    await flushPromises()
+
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/Supériorité aérienne.*200/), {
+      button: { label: 'Terminer et payer', icon: 'fa-solid fa-coins', tone: 'primary' },
+    })
+    expect(runCampaignAction).toHaveBeenCalledWith(DATA.key, {
+      kind: 'marker', lat: expect.any(Number), lon: expect.any(Number), text: '_task close, id 3, paid',
+    })
+    expect(w.find('[data-testid="task-closing-3"]').text()).not.toContain('Suppression')
+  })
+
+  it('sends nothing when he declines', async () => {
+    const w = await openBoard()
+    confirm.mockImplementation(async () => false)
+    await w.find('[data-testid="task-delete-2"]').trigger('click')
+    await flushPromises()
+    expect(runCampaignAction).not.toHaveBeenCalled()
+    expect(w.find('[data-testid="task-delete-2"]').exists()).toBe(true)
+  })
+
+  it('tells that the task is already gone, and leaves no button on it until the next save', async () => {
+    const w = await openBoard()
+    runCampaignAction.mockResolvedValue({ key: DATA.key, id: '1', ok: false, reason: 'refused', message: 'Aucune tâche ouverte n°2' })
+    await w.find('[data-testid="task-delete-2"]').trigger('click')
+    await flushPromises()
+    expect(toast.warning).toHaveBeenCalledWith('Aucune tâche ouverte n°2')
+    expect(w.find('[data-testid="task-closing-2"]').text()).toContain('Peut-être déjà close')
+    expect(w.find('[data-testid="task-delete-2"]').exists()).toBe(false)
+    expect(w.emitted('refresh')).toHaveLength(1)
+  })
+
+  it('says the task may be closed when the mission did not answer', async () => {
+    const w = await openBoard()
+    runCampaignAction.mockRejectedValue(
+      Object.assign(new Error('504'), { isAxiosError: true, response: { status: 504, data: { detail: { reason: 'no_answer' } } } }),
+    )
+    await w.find('[data-testid="task-pay-2"]').trigger('click')
+    await flushPromises()
+    expect(toast.warning).toHaveBeenCalledWith("La mission n'a pas répondu")
+    expect(w.find('[data-testid="task-closing-2"]').text()).toContain('Peut-être déjà close')
+    expect(w.emitted('refresh')).toHaveLength(1)
+  })
+
+  it('promises no delay while the server does not run: it saves nothing', async () => {
+    const w = await openBoard()
+    const data = (w.props() as { data: CampaignData }).data
+    await w.setProps({ data: { ...data, server_status: 'Running' } })
+    runCampaignAction.mockResolvedValue({ key: DATA.key, id: '1', ok: true, message: 'ok' })
+    await w.find('[data-testid="task-delete-2"]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-testid="task-closing-2"]').text()).toContain('deux minutes')
+    await w.setProps({ data: { ...data, server_status: 'Paused' } })
+    expect(w.find('[data-testid="task-closing-2"]').text()).not.toContain('deux minutes')
+    expect(w.find('[data-testid="task-closing-2"]').text()).toContain('serveur')
+  })
+
+  it('tells that the server is stopped, and keeps the buttons', async () => {
+    const w = await openBoard()
+    runCampaignAction.mockRejectedValue(
+      Object.assign(new Error('409'), { isAxiosError: true, response: { status: 409, data: { detail: { reason: 'server_not_running' } } } }),
+    )
+    await w.find('[data-testid="task-delete-2"]').trigger('click')
+    await flushPromises()
+    expect(toast.warning).toHaveBeenCalledWith("Le serveur n'est pas lancé")
+    expect(w.find('[data-testid="task-delete-2"]').exists()).toBe(true)
+  })
+
+  it('gives the buttons back when a save written well after still has the task', async () => {
+    // GIVEN a task deleted
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const w = await openBoard()
+    runCampaignAction.mockResolvedValue({ key: DATA.key, id: '1', ok: true, message: 'ok' })
+    await w.find('[data-testid="task-delete-2"]').trigger('click')
+    await flushPromises()
+
+    // WHEN a save written before it, or whose age is not sure, comes THEN it stays marked
+    vi.setSystemTime(Date.now() + 50_000)
+    await reread(w, BOARD, 10)
+    expect(w.find('[data-testid="task-closing-2"]').exists()).toBe(true)
+
+    // WHEN a save written two minutes after still has it (the mission restarted from an older one)
+    vi.setSystemTime(Date.now() + 80_000)
+    await reread(w, BOARD, 5)
+    expect(w.find('[data-testid="task-closing-2"]').exists()).toBe(false)
+    expect(w.find('[data-testid="task-delete-2"]').exists()).toBe(true)
+  })
+
+  it('opens the panel on the task clicked on the map', async () => {
+    wrapper = await mountWorkspace(GM, 'full', withBoard())
+    const map = wrapper.findComponent({ name: 'CampaignMap' })
+    expect(map.props('closableMissions')).toEqual([2, 3])
+    map.vm.$emit('missionClick', 2)
+    await flushPromises()
+    expect(wrapper.find('[data-testid="mission-row-2"]').classes()).toContain('bg-veaf-50')
+    expect(wrapper.find('[data-testid="task-delete-2"]').exists()).toBe(true)
   })
 })

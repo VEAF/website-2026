@@ -9,7 +9,7 @@ import type { CampaignSitac } from '@/types/campaign'
 import type { MapModel } from '@/utils/campaign'
 
 const MODEL = { zones: [], players: [] } as unknown as MapModel
-const UNTITLED = { missions: [{ id: 3, kind: 'free', reward: 80, by: 'gm' }] } as unknown as CampaignSitac
+const UNTITLED = { missions: [{ id: 3, description: '', kind: 'free', reward: 80, by: 'gm' }] } as unknown as CampaignSitac
 const TITLED = {
   missions: [{ id: 3, kind: 'free', title: 'Escort Colt 1 (80 cr.)', text: 'Escort Colt 1', target: [36.4, 37], reward: 80 }],
 } as unknown as CampaignSitac

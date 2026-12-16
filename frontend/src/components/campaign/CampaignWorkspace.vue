@@ -25,11 +25,11 @@ import TablesPanel from './panels/TablesPanel.vue'
 import WeatherPanel from './panels/WeatherPanel.vue'
 import { getCampaignPoint, runCampaignAction, type CampaignAction } from '@/api/campaign'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
-import { useConfirm } from '@/composables/useConfirm'
+import { useConfirm, type ConfirmButton } from '@/composables/useConfirm'
 import { useSharedLiveRadio } from '@/composables/useSharedLiveRadio'
 import { useToast } from '@/composables/useToast'
 import { applyRadioTarget, type MapRadioTarget } from '@/utils/radioShortcut'
-import { sideColor, type MapModel } from '@/utils/campaign'
+import { missionsOnMap, sideColor, type MapMission, type MapModel } from '@/utils/campaign'
 import { PANEL_ICONS, panelsFor, type PanelId } from '@/utils/campaignPanels'
 import {
   readMarkpoints,
@@ -41,7 +41,18 @@ import {
   type ToolSettings,
 } from '@/utils/campaignPrefs'
 import { formatCoordinates } from '@/utils/mapTools'
-import { actionErrorNotice, actionNotice, actionRole, markerCommands, refusalReason, type MarkerCommand } from '@/utils/campaignActions'
+import {
+  actionErrorNotice,
+  actionNotice,
+  actionRole,
+  awaitsNextSave,
+  closeTaskText,
+  markerCommands,
+  refusalReason,
+  type MarkerCommand,
+  type TaskEnd,
+  type TaskFate,
+} from '@/utils/campaignActions'
 import { useCampaignScope } from '@/composables/useCampaignScope'
 import { bullseyeReadout, magneticVariation, ownBullseye } from '@/utils/campaignScope'
 import type { CampaignData, CampaignSitac, LatLon } from '@/types/campaign'
@@ -99,7 +110,10 @@ const panels = computed(() => panelsFor(props.data.view, props.sitac, scope.on.v
 // the panels holding a wide table get more room
 const WIDE_PANELS: PanelId[] = ['pilots', 'tables']
 const open = ref<PanelId | null>(null)
+// the task clicked on the map, shown in the missions panel it opened
+const highlightedMission = ref<number | null>(null)
 function toggle(panel: PanelId) {
+  highlightedMission.value = null
   open.value = open.value === panel ? null : panel
 }
 // a panel the view no longer offers (the profile went down to Public) closes
@@ -240,9 +254,12 @@ function errorNotice(e: unknown): Notice {
   return { ok: false, text: actionErrorNotice(refusalReason(e), t) }
 }
 /** Ask for what costs or destroys, send, and answer what became of it; null when the user declined. */
-async function act(send: () => Promise<Notice>, question: string | null): Promise<Notice | null> {
+async function act(
+  send: () => Promise<Notice>,
+  question: string | null,
+  button: ConfirmButton = { label: t('action.validate'), icon: 'fa-solid fa-check', tone: 'primary' },
+): Promise<Notice | null> {
   if (acting.value) return null
-  const button = { label: t('action.validate'), icon: 'fa-solid fa-check', tone: 'primary' as const }
   if (question && !(await confirm(question, { button }))) return null
   acting.value = true
   try {
@@ -290,6 +307,62 @@ async function onMenuNote(kind: NoteKind, text: string) {
 async function onShopOrder(action: CampaignAction, label: string, price: number | undefined) {
   const question = price == null ? t('action.confirm', { label }) : t('action.confirmBuy', { label, price })
   const notice = await act(() => runAction(action), question)
+  if (notice) toastNotice(notice)
+}
+
+// --- the game master ends the tasks he posted, from the missions panel (a click on one of the map opens it there)
+const savedAt = computed(() => (props.data.age_seconds == null ? null : props.fetchedAt - props.data.age_seconds * 1000))
+const closableMissions = computed(() =>
+  actionRole(props.data.action_role) === 'game_master' && !props.ownSideOnly && !liveOnly.value
+    ? missionsOnMap(props.sitac, props.model).flatMap((m) => (m.by === 'gm' && m.id != null ? [m.id] : []))
+    : [],
+)
+// what he ended, and when: the map has it until a save written since is read
+const ended = ref<Record<number, { fate: TaskFate; at: number }>>({})
+const closing = computed<Record<number, TaskFate>>(() =>
+  Object.fromEntries(
+    closableMissions.value.flatMap((id) => {
+      const end = ended.value[id]
+      return end && awaitsNextSave(end.at, savedAt.value) ? [[id, end.fate]] : []
+    }),
+  ),
+)
+const closingIds = computed(() => Object.keys(closing.value).map(Number))
+function onMissionClick(id: number) {
+  highlightedMission.value = id
+  open.value = 'missions'
+}
+async function onEndTask(mission: MapMission, how: TaskEnd) {
+  const id = mission.id
+  if (id == null) return
+  // a marker command needs a point, which this one does not read
+  const [lat, lon] = mission.pos ?? [0, 0]
+  const question = t(`task.confirm.${how}`, { title: mission.title, reward: mission.reward ?? 0 })
+  const button: ConfirmButton =
+    how === 'paid'
+      ? { label: t('task.paid'), icon: 'fa-solid fa-coins', tone: 'primary' }
+      : { label: t('task.cancel'), icon: 'fa-solid fa-trash', tone: 'danger' }
+  const notice = await act(
+    async () => {
+      const settle = (fate: TaskFate) => {
+        ended.value = { ...ended.value, [id]: { fate, at: Date.now() } }
+        emit('refresh')
+      }
+      try {
+        const answer = await runCampaignAction(props.data.key, { kind: 'marker', lat, lon, text: closeTaskText(id, how) })
+        if (answer.ok) settle(how)
+        // most likely closed already: by another game master, or before this page was loaded
+        else if (answer.reason === 'refused') settle('unsure')
+        return actionNotice(answer, t)
+      } catch (e) {
+        // the mission may have run it and answered too late
+        if (refusalReason(e) === 'no_answer') settle('unsure')
+        throw e
+      }
+    },
+    question,
+    button,
+  )
   if (notice) toastNotice(notice)
 }
 
@@ -468,12 +541,15 @@ const sides = computed(() =>
           :markpoints="markpoints"
           :coord-format="settings.coordFormat"
           :unit="settings.unit"
-          :saved-at="data.age_seconds == null ? null : fetchedAt - data.age_seconds * 1000"
+          :saved-at="savedAt"
+          :closable-missions="closableMissions"
+          :closing-missions="closingIds"
           @cursor="cursor = $event"
           @map-click="onMapClick"
           @map-menu="onMapMenu"
           @markpoint-click="onMarkpointClick"
           @note-click="onNoteClick"
+          @mission-click="onMissionClick"
           :radio-ready="radioReady"
           @radio-target="onRadioTarget"
           :speakers="speakers"
@@ -557,7 +633,18 @@ const sides = computed(() =>
             </div>
             <div class="min-h-0 flex-1 overflow-y-auto px-4 py-3">
               <ObjectivesPanel v-if="shown === 'objectives'" :model="model" @focus="focus" />
-              <MissionsPanel v-else-if="shown === 'missions'" :sitac="sitac" :model="model" :clock="clock" @focus="focus" />
+              <MissionsPanel
+                v-else-if="shown === 'missions'"
+                :sitac="sitac"
+                :model="model"
+                :clock="clock"
+                :closable="closableMissions"
+                :closing="closing"
+                :highlight="highlightedMission"
+                :busy="acting"
+                @focus="focus"
+                @end="onEndTask"
+              />
               <CampaignShopPanel v-else-if="shown === 'campaign'" :sitac="sitac" :busy="acting" @order="onShopOrder" />
               <PilotsPanel v-else-if="shown === 'pilots'" :sitac="sitac" :model="model" @focus="focus" />
               <EjectedPanel v-else-if="shown === 'ejected'" :model="model" :coord-format="settings.coordFormat" @focus="focus" />

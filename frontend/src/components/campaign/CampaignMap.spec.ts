@@ -1634,3 +1634,30 @@ describe('CampaignMap own side airfields and airspaces', () => {
     wrapper.unmount()
   })
 })
+
+describe('CampaignMap tasks', () => {
+  const BOARD = {
+    ...SITAC,
+    missions: [
+      { id: 1, kind: 'attack', title: 'Attaquer Minakh', zone: 'Minakh', reward: 300 },
+      { id: 2, kind: 'free', title: 'Escorter', target: [36.4, 37], reward: 80, by: 'gm' },
+    ],
+  } as unknown as CampaignSitac
+
+  it('tells a click on a task the game master may end, and fades one being removed', async () => {
+    // GIVEN
+    const wrapper = mount(CampaignMap, { props: { sitac: BOARD, closableMissions: [2] }, attachTo: document.body })
+
+    // WHEN both tasks are clicked THEN only his is told
+    await wrapper.find('[data-mission="1"]').trigger('click')
+    await wrapper.find('[data-mission="2"]').trigger('click')
+    expect(wrapper.emitted('missionClick')).toEqual([[2]])
+    expect(wrapper.find('.campaign-mission-closing').exists()).toBe(false)
+
+    // AND WHEN it is being removed
+    await wrapper.setProps({ closingMissions: [2] })
+    expect(wrapper.find('.campaign-mission-closing [data-mission="2"]').exists()).toBe(true)
+    expect(wrapper.findAll('.campaign-mission-closing')).toHaveLength(1)
+    wrapper.unmount()
+  })
+})

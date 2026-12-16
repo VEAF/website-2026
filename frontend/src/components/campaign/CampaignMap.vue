@@ -84,6 +84,10 @@ const props = withDefaults(
     // the airfields and airspaces of the players' side only (VMCT FEAT-SITAC-ATC-OWN-SIDE): every view below the game
     // master's full one; R, P and D areas stay for everyone
     ownSideOnly?: boolean
+    // the tasks the game master may end, by number: a click on one is told (`missionClick`); and those he ended, which
+    // the save still has
+    closableMissions?: number[]
+    closingMissions?: number[]
   }>(),
   {
     tool: null,
@@ -97,6 +101,8 @@ const props = withDefaults(
     frozenAt: null,
     clock: () => ({}),
     ownSideOnly: false,
+    closableMissions: () => [],
+    closingMissions: () => [],
   },
 )
 
@@ -109,6 +115,8 @@ const emit = defineEmits<{
   mapMenu: [pos: LatLon, at: { x: number; y: number }]
   // a click on a tactical note (VMCT FEAT-SITAC-LIVE-FEEDBACK): the workspace opens its panel
   noteClick: [id: number]
+  // a click on a task the game master may end: the workspace opens its panel
+  missionClick: [id: number]
 }>()
 
 const { t, locale } = useCampaignMessages()
@@ -1283,11 +1291,13 @@ function drawLayers() {
   const missionClock = missionNow(props.sitac.updated, props.clock, Date.now())
   missionsOnMap(props.sitac, model).forEach((m) => {
     if (!m.pos) return
+    const id = m.id
+    const closing = id != null && props.closingMissions.includes(id)
     const reward = m.reward ? `<span>${escapeHtml(t('reward', { n: m.reward }))}</span>` : ''
-    L.marker(m.pos, {
+    const marker = L.marker(m.pos, {
       icon: L.divIcon({
-        className: 'campaign-mission',
-        html: `<i class="fa-solid ${MISSION_ICONS[m.kind] ?? 'fa-crosshairs'}"></i>${reward}`,
+        className: closing ? 'campaign-mission campaign-mission-closing' : 'campaign-mission',
+        html: `<i class="fa-solid ${MISSION_ICONS[m.kind] ?? 'fa-crosshairs'}" data-mission="${id ?? ''}"></i>${reward}`,
         iconSize: [0, 0],
         iconAnchor: [-14, 30],
       }),
@@ -1299,12 +1309,14 @@ function drawLayers() {
           m.text && m.text !== m.title ? m.text : '',
           m.ends != null && missionClock != null ? t('missionEnds', { time: timeLeftText(m.ends - missionClock) }) : '',
           missionAuthor(m.by, t),
+          closing ? t('task.closing') : '',
         ]
           .filter(Boolean)
           .map(escapeHtml)
           .join('<br>'),
       )
       .addTo(groups.missions)
+    if (id != null && props.closableMissions.includes(id)) marker.on('click', () => emit('missionClick', id))
   })
 
   model.bullseyes.forEach((b) =>
@@ -1616,7 +1628,7 @@ onMounted(() => {
   timerTick = setInterval(tickOpenPopup, TIMER_TICK_MS)
 })
 
-watch(() => [props.sitac, props.ownSideOnly], draw)
+watch(() => [props.sitac, props.ownSideOnly, props.closableMissions.join(), props.closingMissions.join()], draw)
 // a server's map that changes side (VMCT FEAT-SITAC-PILOT-SIDE-BY-SLOT): the open panel tells what the side left saw
 watch(
   () => playerSide(props.sitac),
@@ -1887,6 +1899,11 @@ onBeforeUnmount(() => {
   border-radius: 4px;
   background: rgb(180 83 9 / 0.9);
   font-weight: 600;
+}
+/* a task the game master ended, until a save without it is read */
+.campaign-mission-closing i,
+.campaign-mission-closing span {
+  opacity: 0.45;
 }
 /* a tactical note: neither a side's colour nor a campaign task's */
 .campaign-note i {

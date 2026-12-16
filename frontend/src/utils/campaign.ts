@@ -165,6 +165,7 @@ export const MISSION_ICONS: Record<string, string> = {
 }
 
 export interface MapMission {
+  id?: number // its number on the mission's board
   title: string
   kind: string
   zone?: string
@@ -190,6 +191,7 @@ export function missionsOnMap(sitac: CampaignSitac | null | undefined, model: Pi
     .map((m) => {
       const zone = m.zone ? byName.get(m.zone) : undefined
       return {
+        id: typeof m.id === 'number' ? m.id : undefined,
         title: m.title ?? '',
         kind: m.kind ?? '',
         zone: m.zone,
