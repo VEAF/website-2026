@@ -816,6 +816,7 @@ function draw() {
 
 function drawLayers() {
   if (!map || !control) return
+  followLayerSet()
   const model = buildMapModel(props.sitac)
   drawnModel = model
   // the zones a side concentrates its defence on, by name: only the game master's block carries them
@@ -1403,7 +1404,7 @@ function drawLayers() {
       inControl.delete(name)
     }
     if (!has && map.hasLayer(group)) map.removeLayer(group)
-    if (has && !map.hasLayer(group) && !hidden.has(name)) map.addLayer(group)
+    if (has && !hidden.has(name)) switchByDefault(() => setShown(group, true))
   }
 
   drawTools()
@@ -1483,7 +1484,10 @@ const level = ref<'icon' | 'name' | 'detail'>('name')
 
 // layers the user switched off stay off across refreshes and reloads (browser `localStorage`, every campaign)
 const hidden = new Set<string>()
+// the set `hidden` was read for: the controller's, or the one the other profiles share
+let hiddenOf = props.controllerLayers
 function readHidden() {
+  hiddenOf = props.controllerLayers
   hidden.clear()
   for (const name of readLayerPrefs(props.controllerLayers).hidden) if (LAYERS.includes(name)) hidden.add(name)
 }
@@ -1502,6 +1506,17 @@ const setShown = (layer: L.Layer, shown: boolean) => {
   if (!map || map.hasLayer(layer) === shown) return
   if (shown) map.addLayer(layer)
   else map.removeLayer(layer)
+}
+/** Another profile, another set of layers: called as the map is drawn, so no layer is switched on or kept for the profile
+ * left. */
+function followLayerSet() {
+  if (hiddenOf === props.controllerLayers) return
+  readHidden()
+  switchByDefault(() => {
+    for (const name of LAYERS) if (inControl.has(name)) setShown(groups[name], !hidden.has(name))
+  })
+  showAirfields()
+  showAirspaces()
 }
 /** The airfields, as the user left them, else on on a server's map and under Contrôleur. */
 function showAirfields() {
@@ -1728,19 +1743,7 @@ onMounted(() => {
   }, TIMER_TICK_MS)
 })
 
-// another profile, another set of layers; before the watch below, so the map is drawn with it
-watch(
-  () => props.controllerLayers,
-  () => {
-    readHidden()
-    switchByDefault(() => {
-      for (const name of LAYERS) if (inControl.has(name)) setShown(groups[name], !hidden.has(name))
-    })
-    showAirfields()
-    showAirspaces()
-  },
-)
-watch(() => [props.sitac, props.ownSideOnly, props.closableMissions.join(), props.closingMissions.join()], draw)
+watch(() => [props.sitac, props.controllerLayers, props.ownSideOnly, props.closableMissions.join(), props.closingMissions.join()], draw)
 // a server's map that changes side (VMCT FEAT-SITAC-PILOT-SIDE-BY-SLOT): the open panel tells what the side left saw
 watch(
   () => playerSide(props.sitac),

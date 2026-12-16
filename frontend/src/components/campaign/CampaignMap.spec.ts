@@ -265,6 +265,26 @@ describe('CampaignMap remembers the base map and the layers', () => {
     wrapper.unmount()
   })
 
+  it('writes no layer of one profile into the other when the data changes with the profile', async () => {
+    // GIVEN the controller's map, where the radar draws the players itself
+    const territory = [{ side: 'blue', polygon: [[36, 36], [36, 37], [37, 37]] }]
+    const wrapper = mount(CampaignMap, {
+      props: { sitac: { ...WITH_UNITS, territory }, controllerLayers: true } as never,
+      attachTo: document.body,
+    })
+    expect(store.get(PREFS_KEY)).toBeUndefined()
+
+    // WHEN another profile brings a layer at the same time
+    const players = [{ playerName: 'Zip', coalition: 'blue', latitude: 36.2, longitude: 36.3 }]
+    await wrapper.setProps({ sitac: { ...WITH_UNITS, territory, players }, controllerLayers: false } as never)
+
+    // THEN its layers are its own, and nothing was written
+    expect((row(wrapper, 'overlays', 'Territoire').element as HTMLInputElement).checked).toBe(true)
+    expect((row(wrapper, 'overlays', 'Joueurs').element as HTMLInputElement).checked).toBe(true)
+    expect(store.get(PREFS_KEY)).toBeUndefined()
+    wrapper.unmount()
+  })
+
   it('does not take the closing of the map for the user switching every layer off', () => {
     const wrapper = mountMap()
     wrapper.unmount()
