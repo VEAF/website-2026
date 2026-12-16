@@ -337,7 +337,6 @@ watch(
         <div v-else-if="realtime.lagging.value" class="rounded-sm bg-amber-50 px-3 py-1 text-amber-800 shadow-sm" data-testid="realtime-lagging">
           <i class="fa-solid fa-hourglass-half mr-1"></i>{{ t('realtimeLagging') }}
         </div>
-        <span v-if="allowed.length && profile !== allowed.at(-1)" class="rounded-sm bg-amber-50 px-3 py-1 text-xs text-amber-800 shadow-sm" data-testid="profile-preview">{{ t('profilePreview', { profile: t(`profile.${profile}`) }) }}</span>
         <div v-if="error" class="rounded-sm bg-amber-50 px-3 py-1 text-amber-800 shadow-sm" data-testid="refresh-error">
           {{ error }}<template v-if="data.updated_at"> · {{ t('updatedAt', { date: formatDate(data.updated_at) }) }}</template>
         </div>

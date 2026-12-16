@@ -297,7 +297,6 @@ describe('CampaignMapView profile preview', () => {
     expect(groups(wrapper)).toEqual([])
     expect(wrapper.findAll('[data-testid="side-stock"]')).toHaveLength(1)
     expect(wrapper.find('[data-testid="view-level"]').text()).toContain('Vue maître de jeu')
-    expect(wrapper.find('[data-testid="profile-preview"]').text()).toBe('Aperçu : profil Public')
     expect(options(wrapper)).toEqual(['public', 'advanced', 'controller', 'full'])
     expect(await boxes(wrapper)).toEqual([])
   })
@@ -309,7 +308,6 @@ describe('CampaignMapView profile preview', () => {
     expect(groups(wrapper)).toEqual(['mine', 'seen'])
     expect(wrapper.findAll('[data-testid="side-stock"]')).toHaveLength(1)
     expect(await supplySides(wrapper)).toHaveLength(1)
-    expect(wrapper.find('[data-testid="profile-preview"]').text()).toBe('Aperçu : profil Pilote')
     expect(await boxes(wrapper)).toEqual(['ownUnits', 'enemyDetectedUnits', 'ownSupply'])
   })
 
@@ -326,7 +324,6 @@ describe('CampaignMapView profile preview', () => {
       .filter((b) => (b.element as HTMLInputElement).checked)
     expect(checked).toHaveLength(6)
     // the profile is the real level: nothing to say it is a preview
-    expect(wrapper.find('[data-testid="profile-preview"]').exists()).toBe(false)
   })
 
   it('shows what a visitor would see with the Public profile', async () => {
@@ -410,10 +407,8 @@ describe('CampaignMapView profile preview', () => {
 
     expect(options(wrapper)).toEqual(['public', 'advanced'])
     expect(groups(wrapper)).toEqual([])
-    expect(wrapper.find('[data-testid="profile-preview"]').text()).toBe('Aperçu : profil Public')
     await wrapper.find('[data-testid="profile-select"]').setValue('advanced')
     expect(groups(wrapper)).toEqual(['mine', 'seen'])
-    expect(wrapper.find('[data-testid="profile-preview"]').exists()).toBe(false)
   })
 
   it('gives a visitor no selector and no menu', async () => {
@@ -422,7 +417,6 @@ describe('CampaignMapView profile preview', () => {
 
     expect(wrapper.find('[data-testid="profile-select"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="customize"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="profile-preview"]').exists()).toBe(false)
   })
 
   it('has the same selector and menu on the full-screen tab', async () => {
@@ -837,14 +831,13 @@ describe('CampaignMapView real time', () => {
     const pressed = (w: Page, button: string) => w.find(`[data-testid="${button}"]`).attributes('aria-pressed')
     const layersOf = (w: Page) => w.findComponent({ name: 'CampaignMap' }).props('controllerLayers')
     const tools = () => useCampaignControl().binding.value?.controller
-    const preview = (w: Page) => w.find('[data-testid="profile-preview"]').exists()
 
     beforeEach(() => store.clear())
     afterEach(() => {
       auth.user = null
     })
 
-    it("opens a controller's campaign on it: real time and radar on, his layers, his tools, no preview", async () => {
+    it("opens a controller's campaign on it: real time and radar on, his layers, his tools", async () => {
       const wrapper = await open(CONTROLLER, 'advanced')
       expect(profileOf(wrapper)).toBe('controller')
       expect(openCampaignLease).toHaveBeenCalledWith(KEY)
@@ -852,7 +845,6 @@ describe('CampaignMapView real time', () => {
       expect(pressed(wrapper, 'radar-toggle')).toBe('true')
       expect(layersOf(wrapper)).toBe(true)
       expect(tools()).toBe(true)
-      expect(preview(wrapper)).toBe(false)
       // the airfields of his side only, as a pilot
       expect(wrapper.findComponent({ name: 'CampaignMap' }).props('ownSideOnly')).toBe(true)
       wrapper.unmount()
@@ -868,7 +860,6 @@ describe('CampaignMapView real time', () => {
         await pick(wrapper, 'advanced')
         expect([tools(), layersOf(wrapper), wrapper.find('[data-testid="side-select"]').exists()]).toEqual([false, false, false])
         expect(pressed(wrapper, 'radar-toggle')).toBe('false')
-        expect(preview(wrapper)).toBe(true)
         // the side he worked for stays, told and no longer offered
         expect(wrapper.find('[data-testid="side-shown"]').text()).toContain('Rouge')
         expect(useCampaignControl().binding.value?.side).toBe('red')
