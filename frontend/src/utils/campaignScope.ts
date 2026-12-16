@@ -62,6 +62,7 @@ export interface ScopeContact {
   pos: LatLon
   mgrs: string | null
   altitude?: number
+  pressureAltitude?: number // metres, what an altimeter set to 1013.25 hPa reads: its flight level only
   heading?: number
   speed?: number
   fuel?: number
@@ -110,6 +111,7 @@ export function scopeContacts(sitac: CampaignSitac | null | undefined): ScopeCon
       pos: [p.latitude, p.longitude],
       mgrs: null,
       altitude: isNumber(p.altitude) ? p.altitude : undefined,
+      pressureAltitude: isNumber(p.pressure_altitude) ? p.pressure_altitude : undefined,
       heading: isNumber(live.heading) ? live.heading : undefined,
       speed: isNumber(live.speed) ? live.speed : undefined,
       fuel: isNumber(live.fuel) ? live.fuel : undefined,
@@ -136,6 +138,7 @@ export function scopeContacts(sitac: CampaignSitac | null | undefined): ScopeCon
       pos: [u.lat, u.lon],
       mgrs: typeof u.mgrs === 'string' ? u.mgrs : null,
       altitude: isNumber(u.altitude) ? u.altitude : undefined,
+      pressureAltitude: isNumber(u.pressure_altitude) ? u.pressure_altitude : undefined,
       heading: isNumber(u.heading) ? u.heading : undefined,
       speed: isNumber(u.speed) ? u.speed : undefined,
     })
@@ -205,12 +208,13 @@ export function formatAltitude(meters: number, unit: DistanceUnit): string {
 
 /**
  * An aircraft's altitude on its sheet, its block and the contacts' list: a flight level with nautical miles (`FL045`),
- * metres with kilometres. The mission sends metres above sea level, not a pressure altitude: nothing corrects it. The
- * feed does not say who is on the ground, so a parked aircraft reads its field's height (`FL002`); below the sea, `FL000`.
+ * metres above sea level with kilometres. The level is `pressureMeters`, the altitude on 1013.25 hPa the mission sends
+ * (VMCT FEAT-CAMPAIGN-SITAC-WEAPONS 06); without it, an older mission, the altitude above sea level, uncorrected. The
+ * feed does not say who is on the ground, so a parked aircraft reads a level too; below zero, `FL000`.
  */
-export function formatFlightLevel(meters: number, unit: DistanceUnit): string {
+export function formatFlightLevel(meters: number, unit: DistanceUnit, pressureMeters?: number): string {
   if (unit !== 'nm') return formatAltitude(meters, unit)
-  return `FL${String(Math.max(0, Math.round((meters * FEET) / 100))).padStart(3, '0')}`
+  return `FL${String(Math.max(0, Math.round(((pressureMeters ?? meters) * FEET) / 100))).padStart(3, '0')}`
 }
 
 /** Ground speed in the settings' unit: knots with nautical miles, km/h with kilometres. */
@@ -275,7 +279,7 @@ export function blockRows(
       case 'type':
         return contact.type
       case 'altitude':
-        return isNumber(contact.altitude) ? formatFlightLevel(contact.altitude, unit) : ''
+        return isNumber(contact.altitude) ? formatFlightLevel(contact.altitude, unit, contact.pressureAltitude) : ''
       case 'speed':
         return isNumber(contact.speed) ? formatSpeed(contact.speed, unit) : ''
       case 'heading':

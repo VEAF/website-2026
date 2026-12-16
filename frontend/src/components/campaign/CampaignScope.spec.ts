@@ -104,13 +104,14 @@ const LIVE = {
       latitude: 42.2,
       longitude: 42.5,
       altitude: 6096,
+      pressure_altitude: 6187, // the flight level everywhere; the BRAA and the metres keep `altitude`
       heading: 90,
       speed: 250,
       fuel: 0.15,
       weapons: [{ name: 'AIM-120C', count: 2, kind: 'missile' }],
     },
   ],
-  units: [{ kind: 'aircraft', name: 'MiG-1', group: 'Flanker CAP', type: 'Su-27', side: 'red', lat: 42.5, lon: 42.9, altitude: 8000, heading: 270, speed: 250 }],
+  units: [{ kind: 'aircraft', name: 'MiG-1', group: 'Flanker CAP', type: 'Su-27', side: 'red', lat: 42.5, lon: 42.9, altitude: 8000, pressure_altitude: 8100, heading: 270, speed: 250 }],
 } as unknown as CampaignSitac
 
 function radarOn() {
@@ -134,10 +135,10 @@ describe('the radar layer', () => {
     await wrapper.vm.$nextTick()
     expect(wrapper.findAll('.scope-contact')).toHaveLength(2)
     const blocks = wrapper.findAll('.scope-block')
-    expect(blocks.map((b) => b.find('.scope-block-short').text())).toEqual(['ZipFL200', 'Su-27FL262'])
+    expect(blocks.map((b) => b.find('.scope-block-short').text())).toEqual(['ZipFL203', 'Su-27FL266'])
     // the full block: altitude, speed and heading on one line; the fuel under the threshold in the alert colour
     const full = blocks[0].find('.scope-block-full')
-    expect(full.text()).toContain('FL200 486 kt 090')
+    expect(full.text()).toContain('FL203 486 kt 090')
     expect(full.find('.scope-alert').text()).toBe('15 %')
     // the plane turned along its heading: 90° is east, Font Awesome's own direction
     expect((wrapper.find('.scope-contact i').element as HTMLElement).style.transform).toBe('rotate(0deg)')
@@ -173,7 +174,7 @@ describe('the radar layer', () => {
     const sheet = wrapper.find('[data-testid="scope-sheet-Viper-1-1"]')
     expect(sheet.text()).toContain('Zip')
     expect(sheet.text()).toContain('Carburant 15 %')
-    expect(sheet.text()).toContain('FL200 · 486 kt · 090°')
+    expect(sheet.text()).toContain('FL203 · 486 kt · 090°')
     expect(sheet.text()).toMatch(/B \d{3}\/\d+ NM/)
     await sheet.find('[data-testid="scope-follow"]').trigger('click')
     expect(scope.following.value).toBe('Viper-1-1')
@@ -293,8 +294,8 @@ describe("the contacts' list", () => {
     const panel = mount(ScopePanel, { props: { sitac: LIVE, unit: 'nm' } })
     await wrapper.vm.$nextTick()
     const list = () => panel.find('[data-testid="scope-contacts"]').text()
-    expect(list()).toContain('FL200')
-    expect(list()).toContain('FL262')
+    expect(list()).toContain('FL203')
+    expect(list()).toContain('FL266')
     expect(list()).not.toContain(' ft')
     await panel.setProps({ unit: 'km' })
     expect(list()).toContain('6100 m')

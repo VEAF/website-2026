@@ -669,7 +669,7 @@ function sheetLines(c: ScopeContact): string[] {
   return [
     [c.type, t(`side.${c.side}`, {}, c.side)].filter(Boolean).join(' · '),
     [
-      c.altitude != null ? formatFlightLevel(c.altitude, props.unit) : '',
+      c.altitude != null ? formatFlightLevel(c.altitude, props.unit, c.pressureAltitude) : '',
       c.speed != null ? formatSpeed(c.speed, props.unit) : '',
       c.heading != null ? `${formatHeading(c.heading)}°` : '',
     ]
