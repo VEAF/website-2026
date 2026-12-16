@@ -7,7 +7,7 @@ import CampaignWorkspace from '@/components/campaign/CampaignWorkspace.vue'
 import { useCampaignProfile } from '@/composables/useCampaignProfile'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import { useCampaignRealtime } from '@/composables/useCampaignRealtime'
-import { buildMapModel, freshnessState, applyProfile, isServerLiveKey } from '@/utils/campaign'
+import { buildMapModel, freshnessState, applyProfile, isServerLiveKey, sideColor } from '@/utils/campaign'
 import { mergeLive } from '@/utils/campaignLive'
 import RadarToggle from '@/components/campaign/RadarToggle.vue'
 import { useCampaignScope } from '@/composables/useCampaignScope'
@@ -51,7 +51,11 @@ async function load() {
   refreshing.value = true
   nextRefreshAt.value = Date.now() + REFRESH_MS
   try {
+    const first = !data.value
     data.value = await getCampaign(props.campaignKey)
+    // the live table, read every second, says it better while there is one; no side when the bot did not answer
+    const read = data.value.sitac?.player_side
+    if (read && !realtime.live.value) followSlot(read, !first)
     fetchedAt.value = Date.now()
     error.value = null
   } catch (e) {
@@ -93,13 +97,16 @@ const state = computed(() => (data.value ? freshnessState(data.value) : null))
 const profiles = useCampaignProfile(computed(() => data.value?.view), liveOnly)
 const { profile, allowed, capabilities, disabled } = profiles
 // On a server's map, the side the picture is cut for (VMCT FEAT-SITAC-LIVE-FEEDBACK): the controller and the game
-// master choose it, every other account is blue (the backend refuses him red); a campaign's is its players' side
+// master choose it; every other account has the side of the slot his DCS player holds there, blue without one (VMCT
+// FEAT-SITAC-PILOT-SIDE-BY-SLOT). The backend decides: the page asks for no side, and follows the one it is answered.
+// A campaign's is its players' side
 const isController = computed(() => {
   const roles = auth.user?.roles ?? []
   return ['ROLE_CAMPAIGN_CONTROLLER', 'ROLE_CAMPAIGN_GAMEMASTER'].some((role) => roles.includes(role))
 })
 const chosenSide = ref<Side>('blue')
-const side = computed<Side | null>(() => (liveOnly.value ? (isController.value ? chosenSide.value : 'blue') : null))
+const pilotSide = ref<Side>('blue')
+const side = computed<Side | null>(() => (liveOnly.value ? (isController.value ? chosenSide.value : pilotSide.value) : null))
 function chooseSide(event: Event) {
   chosenSide.value = (event.target as HTMLSelectElement).value as Side
   // the radar's selection and BRAA lines were drawn on the other side's picture
@@ -112,7 +119,7 @@ function chooseSide(event: Event) {
 const realtime = useCampaignRealtime(
   () => props.campaignKey,
   () => load(),
-  () => side.value,
+  () => (isController.value ? side.value : null),
 )
 const sitac = computed(() => {
   if (!data.value) return null
@@ -123,6 +130,22 @@ const sitac = computed(() => {
   return allowed.value.length ? applyProfile(block, profile.value, disabled.value) : block
 })
 const model = computed(() => buildMapModel(sitac.value))
+// A pilot's slot change: the live table says it within two seconds. In the same breath (`sync`) as its units replace the
+// others', the radar drops what it held of the side left; the notes and the zones follow `side` (`control.bind`)
+watch(
+  () => realtime.live.value?.side,
+  (read) => {
+    if (read) followSlot(read)
+  },
+  { flush: 'sync' },
+)
+function followSlot(read: string, tell = true) {
+  const now: Side = read === 'red' ? 'red' : 'blue'
+  if (!liveOnly.value || isController.value || now === pilotSide.value) return
+  pilotSide.value = now
+  useCampaignScope().clear()
+  if (tell) toast.info(t('side.followed', { side: t(`side.${now}`).toLowerCase() }))
+}
 // A server's mission may be a campaign's: the bot then reads for its players' side, whatever was asked. The page follows,
 // the zones and the notes with it
 watch(
@@ -162,6 +185,8 @@ const started = computed(() => (typeof sitac.value?.started === 'number' ? sitac
 // The contact cards, the VEAF flights and the zones (VMCT FEAT-CAMPAIGN-SITAC-CONTROLLER part C) follow the campaign
 // and its mission run (`started`); the controller and the game master write them (the backend checks it again)
 const control = useCampaignControl()
+// his notes refused: he changed slot, and with the real time off nothing else says it before the next refresh
+watch(control.sideRefused, load)
 // The last theatre the server's mission gave: between two missions the bot gives none, and the map stays on the last
 // one, its notes with it. Without this the notes left the page, with the text being typed
 const theatre = ref<string | null>(null)
@@ -207,6 +232,7 @@ watch(
     loading.value = true
     autoStarted = false
     chosenSide.value = 'blue'
+    pilotSide.value = 'blue'
     load()
   },
 )
@@ -241,6 +267,15 @@ watch(
         >
           <option v-for="s in ['blue', 'red']" :key="s" :value="s" class="text-gray-900">{{ t(`side.${s}`) }}</option>
         </select>
+        <span
+          v-else-if="liveOnly && data.realtime"
+          class="ml-1 flex h-8 items-center gap-1.5 whitespace-nowrap px-2 text-sm text-white"
+          :title="t('side.bySlot')"
+          data-testid="side-shown"
+        >
+          <span class="inline-block h-2.5 w-2.5 rounded-full ring-1 ring-white/60" :style="{ background: sideColor(pilotSide) }"></span>
+          {{ t('side.shown', { side: t(`side.${pilotSide}`) }) }}
+        </span>
         <CampaignProfileMenu
           :profile="profile"
           :allowed="allowed"

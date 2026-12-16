@@ -92,9 +92,10 @@ def join_hint(user: User | None, *, private: bool) -> str | None:
     return "join" if private else "register"
 
 
-def may_play_red(user: User | None) -> bool:
-    """Whether the user may read a server map for the red side (VMCT FEAT-SITAC-LIVE-FEEDBACK): the controller and the
-    game master, who work for the side they are asked to; anyone else would read his opponents' picture."""
+def may_choose_side(user: User | None) -> bool:
+    """Whether the user chooses the side he reads a server map for (VMCT FEAT-SITAC-LIVE-FEEDBACK): the controller and
+    the game master, who work for the side they are asked to; anyone else has the side of his slot
+    (`api/campaign.py` `server_side`)."""
     return user is not None and (user.has_role(ROLE_CAMPAIGN_GAMEMASTER) or user.has_role(ROLE_CAMPAIGN_CONTROLLER))
 
 

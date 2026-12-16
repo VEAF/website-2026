@@ -6,7 +6,8 @@ aircraft reads its callsign; the mission, the zone and the parameters are read b
 a note by its writer only.
 
 On a server's map (no campaign), the zones have a side, and the controllers leave tactical notes the side's players read
-here and on their F10 map (VMCT FEAT-SITAC-LIVE-FEEDBACK). Red is read by the controllers and the game master only.
+here and on their F10 map (VMCT FEAT-SITAC-LIVE-FEEDBACK). The controllers and the game master choose the side they read;
+a pilot reads the one of his slot (VMCT FEAT-SITAC-PILOT-SIDE-BY-SLOT, `server_side`).
 """
 
 import asyncio
@@ -96,14 +97,14 @@ async def _require_reader(key: str, user: User | None) -> None:
 @router.get("/zones", response_model=CampaignZoneListOut)
 async def list_zones(
     key: str = Query(min_length=1, max_length=255),
-    side: Side = "blue",
+    side: Side | None = None,
     user: User | None = Depends(get_user_if_token),
     db: AsyncSession = Depends(get_db),
 ):
-    """The zones of a campaign; on a server's map, those of `side`."""
+    """The zones of a campaign; on a server's map, those of `side`, or of the user's own without it."""
     await _require_reader(key, user)
     wanted = [CampaignZone.campaign_key == key]
-    asked = server_side(key, side, user)
+    asked = await server_side(key, side, user, db)
     if asked is not None:
         wanted.append(CampaignZone.side == asked)
     zones = (await db.execute(select(CampaignZone).where(*wanted).order_by(CampaignZone.id))).scalars().all()
@@ -121,7 +122,7 @@ async def create_zone(
         raise _bad_request("bad_geometry") from exc
     zone = CampaignZone(
         campaign_key=data.key,
-        side=server_side(data.key, data.side, user),
+        side=await server_side(data.key, data.side, user, db),
         name=data.name,
         shape=data.shape,
         geometry=geometry,
@@ -247,16 +248,17 @@ async def _notes_answer(db: AsyncSession, key: str, theatre: str, side: str, use
 async def list_map_notes(
     key: str = Query(min_length=1, max_length=255),
     theatre: str = Query(min_length=1, max_length=64),
-    side: Side = "blue",
+    side: Side | None = None,
     user: User | None = Depends(get_user_if_token),
     db: AsyncSession = Depends(get_db),
 ):
-    """The notes of a side on a server and a theatre, for its pilots and controllers."""
+    """The notes of a side on a server and a theatre, for its pilots and controllers; of the user's own side when he
+    names none."""
     _require_server(key)
     await _require_reader(key, user)
-    server_side(key, side, user)
+    own = await server_side(key, side, user, db)
     await _push_unsent(db, key, theatre)
-    return MapNoteListOut(notes=[MapNoteOut.model_validate(n) for n in await _map_notes(db, key, theatre, side)])
+    return MapNoteListOut(notes=[MapNoteOut.model_validate(n) for n in await _map_notes(db, key, theatre, own)])
 
 
 @router.post("/map-notes", response_model=MapNoteListOut, status_code=status.HTTP_201_CREATED)

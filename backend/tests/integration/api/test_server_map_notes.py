@@ -60,11 +60,12 @@ async def test_the_controller_and_the_game_master_choose_the_side(
     assert [r[2]["side"] for r in bot.campaign_requests()] == ["blue", "red"]
 
 
-async def test_a_pilot_never_reads_nor_acts_for_red(
+async def test_a_pilot_with_no_red_slot_never_reads_nor_acts_for_red(
     client: AsyncClient,
     db_session: AsyncSession,
     bot,  # noqa: F811
 ):
+    bot.answers[("GET", "/serverapi/campaign/live")] = (200, {**LIVE, "view": "advanced"})
     user = await _user(db_session, ADVANCED, status=User.STATUS_MEMBER)
     marker = {"kind": "marker", "lat": 35, "lon": 36, "text": "-smoke", "side": "red"}
     answers = [
@@ -74,7 +75,8 @@ async def test_a_pilot_never_reads_nor_acts_for_red(
         await client.get(ZONES, params={"key": KEY, "side": "red"}, headers=_auth(user)),
     ]
     assert [(a.status_code, a.json()["detail"]["reason"]) for a in answers] == [(403, "side_forbidden")] * 4
-    assert bot.campaign_requests() == []
+    # the bot was asked where he sits, never for red nor to act
+    assert {(r[1], r[2].get("side")) for r in bot.campaign_requests()} == {("/serverapi/campaign/live", "blue")}
 
 
 async def test_an_action_runs_for_the_side_chosen_and_a_campaign_s_for_its_own(
@@ -174,7 +176,11 @@ async def test_a_note_is_kept_when_the_bot_does_not_take_it(
 
 
 async def test_a_set_the_bot_missed_is_sent_again_by_the_next_read(
-    client: AsyncClient, db_session: AsyncSession, bot, pushed, monkeypatch  # noqa: F811
+    client: AsyncClient,
+    db_session: AsyncSession,
+    bot,  # noqa: F811
+    pushed,
+    monkeypatch,
 ):
     author = await _user(db_session, CONTROLLER)
     note = (await client.post(NOTES, json=NOTE, headers=_auth(author))).json()["notes"][0]

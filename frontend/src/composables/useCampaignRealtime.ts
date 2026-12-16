@@ -31,7 +31,8 @@ function reasonOf(e: unknown): string {
 /**
  * @param key the campaign key, read at each call
  * @param onCapture called when the bot counts a capture pushed by the mission: the caller reads the SITAC again
- * @param side the side a server's map is read for, at each call; null for a campaign
+ * @param side the side a server's map is asked for, at each call; null for a campaign, and for a pilot, whose side the
+ * backend picks (the answer's `side`)
  */
 export function useCampaignRealtime(key: () => string, onCapture: () => void, side: () => Side | null = () => null) {
   const on = ref(false)
