@@ -12,6 +12,8 @@ const emit = defineEmits<{ focus: [pos: [number, number]] }>()
 const { t } = useCampaignMessages()
 
 const missions = computed(() => missionsOnMap(props.sitac, props.model))
+// a visitor gets a game master's free task without its title, which says its order: its kind names it
+const kindLabel = (kind: string) => (kind ? t(`mission.${kind}`, {}, kind) : '')
 // read when the panel draws (a refresh of the block draws it again)
 function timeLeft(ends: number): string | null {
   const now = missionNow(props.sitac.updated, props.clock ?? {}, Date.now())
@@ -34,9 +36,9 @@ function timeLeft(ends: number): string | null {
             <i :class="['fa-solid text-sm', MISSION_ICONS[m.kind] ?? 'fa-crosshairs']"></i>
           </span>
           <span class="min-w-0 flex-1">
-            <span class="block font-medium text-gray-900">{{ m.title }}</span>
+            <span class="block font-medium text-gray-900" data-testid="mission-title">{{ m.title || kindLabel(m.kind) }}</span>
             <span class="mt-0.5 flex flex-wrap gap-x-3 text-xs text-gray-500">
-              <span v-if="m.kind">{{ t(`mission.${m.kind}`, {}, m.kind) }}</span>
+              <span v-if="m.title && m.kind">{{ kindLabel(m.kind) }}</span>
               <span v-if="m.zone"><i class="fa-solid fa-location-dot mr-1"></i>{{ m.zone }}</span>
               <span v-if="m.ends != null && timeLeft(m.ends)" data-testid="mission-ends"
                 ><i class="fa-solid fa-hourglass-half mr-1"></i>{{ t('missionEnds', { time: timeLeft(m.ends) ?? '' }) }}</span
