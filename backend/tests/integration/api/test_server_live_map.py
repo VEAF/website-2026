@@ -97,6 +97,7 @@ async def test_a_server_map_is_a_live_only_block_on_the_server_s_map(
     # GIVEN a public server and a logged-in account, a base pilot there
     campaign_privacy.private = False
     user = await _user(db_session, "ROLE_USER")
+    bot.answers[("GET", "/serverapi/campaign/live")] = (200, {**LIVE, "view": "advanced"})
 
     # WHEN
     resp = await client.get(f"/api/dcsbot/campaigns/{KEY}", headers=_auth(user))

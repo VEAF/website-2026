@@ -53,8 +53,9 @@ async function load() {
   try {
     const first = !data.value
     data.value = await getCampaign(props.campaignKey)
-    // the live table, read every second, says it better while there is one
-    if (!realtime.live.value) followSlot(data.value.sitac?.player_side, !first)
+    // the live table, read every second, says it better while there is one; no side when the bot did not answer
+    const read = data.value.sitac?.player_side
+    if (read && !realtime.live.value) followSlot(read, !first)
     fetchedAt.value = Date.now()
     error.value = null
   } catch (e) {
@@ -138,7 +139,7 @@ watch(
   },
   { flush: 'sync' },
 )
-function followSlot(read: string | undefined, tell = true) {
+function followSlot(read: string, tell = true) {
   const now: Side = read === 'red' ? 'red' : 'blue'
   if (!liveOnly.value || isController.value || now === pilotSide.value) return
   pilotSide.value = now

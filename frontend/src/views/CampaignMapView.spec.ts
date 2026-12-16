@@ -688,6 +688,28 @@ describe('CampaignMapView real time', () => {
       wrapper.unmount()
     })
 
+    it('keeps the side of a pilot when the backend cannot say it', async () => {
+      // GIVEN a red pilot with the real time off
+      auth.user = { roles: ['ROLE_USER'] }
+      const wrapper = await mountServer('advanced')
+      await wrapper.find('[data-testid="realtime-toggle"]').trigger('click')
+      const answer = { ...(await getCampaign(SERVER_KEY)) }
+      const reload = async (player_side?: string) => {
+        vi.mocked(getCampaign).mockResolvedValue({ ...answer, sitac: { ...answer.sitac, player_side } } as CampaignData)
+        await vi.advanceTimersByTimeAsync(30_000)
+        await flushPromises()
+      }
+      await reload('red')
+      expect(useCampaignControl().binding.value?.side).toBe('red')
+
+      // WHEN the bot fails: the block names no side
+      await reload(undefined)
+
+      // THEN
+      expect(useCampaignControl().binding.value?.side).toBe('red')
+      wrapper.unmount()
+    })
+
     it('shows the game master what the chosen side sees, until he ticks the undetected enemies', async () => {
       // GIVEN a blue and a red unit, none seen by the other side
       auth.user = { roles: ['ROLE_CAMPAIGN_GAMEMASTER'] }

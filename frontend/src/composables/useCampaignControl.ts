@@ -60,7 +60,8 @@ function createState() {
   // counts the reads refused for their side: a pilot who changed slot (VMCT FEAT-SITAC-PILOT-SIDE-BY-SLOT). The page
   // then asks which side is his
   const sideRefused = ref(0)
-  let zonesDropped = false
+  // the zones on the map are not those of the binding: their last read failed, or their side was refused
+  let zonesMissing = false
   let timer: ReturnType<typeof setInterval> | null = null
   let flightsRead = false
 
@@ -81,10 +82,11 @@ function createState() {
       zones.value = []
       return
     }
+    zonesMissing = true
     const read = await orRefused(b, getCampaignZones(b.key, b.side))
     if (binding.value === b) {
       zones.value = read
-      zonesDropped = false
+      zonesMissing = false
     }
   }
 
@@ -97,7 +99,7 @@ function createState() {
       if (binding.value === b && axios.isAxiosError(e) && e.response?.data?.detail?.reason === 'side_forbidden') {
         notes.value = []
         zones.value = []
-        zonesDropped = true
+        zonesMissing = true
         sideRefused.value++
       }
       throw e
@@ -151,7 +153,7 @@ function createState() {
       return
     stop()
     binding.value = next
-    zonesDropped = false
+    zonesMissing = false
     cards.value = []
     if (!next) {
       zones.value = []
@@ -169,7 +171,7 @@ function createState() {
     timer = setInterval(() => {
       loadCards().catch(() => {})
       loadNotes().catch(() => {})
-      if (zonesDropped) loadZones().catch(() => {})
+      if (zonesMissing) loadZones().catch(() => {})
     }, CARDS_POLL_MS)
     if (next.controller && !flightsRead) {
       flightsRead = true

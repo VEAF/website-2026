@@ -247,10 +247,10 @@ async def test_a_silent_bot_gives_the_blue_notes_and_never_red(client: AsyncClie
     bot.live_requests.clear()
     live = await client.get(LIVE, headers=_auth(user))
 
-    # THEN blue, as before; a page that shows red is told to try again, not that red is not his; the live table keeps
+    # THEN blue, as before; the block does not say it, so a page open on red stays there; a page that shows red is told to try again, not that red is not his; the live table keeps
     # its own error, and asks once
     assert [n["text"] for n in notes.json()["notes"]] == ["blue"]
-    assert block.json()["sitac"]["player_side"] == "blue"
+    assert block.status_code == 200 and "player_side" not in block.json()["sitac"]
     assert (red.status_code, red.json()["detail"]["reason"]) == (503, "bot_error")
     assert live.status_code == 503 and len(bot.live_requests) == 1
 

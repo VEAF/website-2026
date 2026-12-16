@@ -61,4 +61,14 @@ describe('a side the backend refuses', () => {
     await next()
     expect([control.notes.value, control.zones.value, control.sideRefused.value]).toEqual([[NOTE], [ZONE], 0])
   })
+
+  it('reads the zones again when the bot failed as the side changed', async () => {
+    const control = useCampaignControl()
+    vi.mocked(getCampaignZones).mockRejectedValueOnce(refusal(503, 'bot_unreachable'))
+    await control.bind({ key: 'server:OT', started: 1, controller: false, advanced: true, side: 'red', theatre: 'Syria' })
+    await flushPromises()
+    expect(control.zones.value).toEqual([])
+    await next()
+    expect(control.zones.value).toEqual([ZONE])
+  })
 })

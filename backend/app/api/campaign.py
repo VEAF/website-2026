@@ -189,8 +189,12 @@ async def get_campaign(key: str, user: User | None = Depends(get_user_if_token),
         if server is not None:
             data = await dcsbot_service.get_server_sitac(server)
             if view != "public":
-                # the side the page starts on, and follows while its real time is off
-                data["sitac"]["player_side"] = await server_side(key, None, user, db)
+                # the side the page starts on, and follows while its real time is off; not said when the bot does not
+                # answer, so that a page open on red stays there
+                try:
+                    data["sitac"]["player_side"] = await server_side(key, None, user, db, or_blue=False)
+                except HTTPException:
+                    del data["sitac"]["player_side"]
         else:
             data = await dcsbot_service.get_campaign_sitac(key, view)
     except CampaignBotError as exc:
