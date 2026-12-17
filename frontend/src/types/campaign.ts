@@ -385,7 +385,7 @@ export interface CampaignLive {
   // the enemy AI aircraft in flight (same shape as a `units` entry of `kind = 'aircraft'`), served with the players
   aircraft?: (CampaignUnit & { name?: string })[]
   // the missiles, bombs and rocket salvos in flight, served with the players: all for the game master, else
-  // those the reader's side fired; a mission outside a campaign sends none
+  // those the reader's side fired
   weapons?: CampaignWeapon[]
   units: (CampaignUnit & { name?: string })[]
   units_age_seconds: number | null
@@ -399,6 +399,9 @@ export interface CampaignLive {
   // the side of each airfield (VMCT FEAT-SITAC-LIVE-FEEDBACK), the own side's only below the game master's view; null
   // until the mission sends them, and from one whose scripts do not
   airfields?: LiveAirfield[] | null
+  // each side's bullseye, from a mission outside a campaign (VMCT FEAT-SITAC-LIVE-GAPS): both for the game master, else
+  // the reader's side's; absent from a campaign's, whose save has them, and from scripts or a bot that do not send it
+  bullseye?: Record<string, CampaignBullseye>
 }
 
 export interface LiveAirfield {

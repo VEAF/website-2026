@@ -988,3 +988,27 @@ describe('weapons in flight and impacts (VMCT FEAT-CAMPAIGN-SITAC-WEAPONS)', () 
     expect(out.weapons).toBe(block.weapons)
   })
 })
+
+// VMCT FEAT-SITAC-LIVE-GAPS
+describe("a server's bullseyes", () => {
+  const bullseye = { blue: { latitude: 36, longitude: 37 }, red: { latitude: 35, longitude: 38 } }
+  const block = { zones: [], live_only: true, bullseye } as unknown as CampaignSitac
+
+  it('are both the game master\'s, and his own side\'s alone in his previews', () => {
+    expect(applyProfile(block, 'full', new Set()).bullseye).toEqual(bullseye)
+    for (const profile of ['controller', 'advanced'] as const) {
+      expect(applyProfile({ ...block, player_side: 'red' }, profile, new Set()).bullseye).toEqual({ red: bullseye.red })
+      expect(applyProfile({ ...block, player_side: 'blue' }, profile, new Set()).bullseye).toEqual({ blue: bullseye.blue })
+    }
+  })
+
+  it('leave no empty entry for a side without one', () => {
+    const blueOnly = { ...block, player_side: 'red', bullseye: { blue: bullseye.blue } } as CampaignSitac
+    expect(buildMapModel(applyProfile(blueOnly, 'advanced', new Set())).bullseyes).toEqual([])
+  })
+
+  it("stay as they were on a campaign's map", () => {
+    const campaign = { ...block, live_only: undefined } as CampaignSitac
+    expect(applyProfile(campaign, 'advanced', new Set()).bullseye).toBe(bullseye)
+  })
+})

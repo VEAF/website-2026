@@ -714,6 +714,10 @@ async def _read_campaign_live(key: str, view: str, side: str | None = None) -> d
             else []
         )
         data = {**data, "weapons": kept}
+        # and his side's bullseye alone, on a server's map (VMCT FEAT-SITAC-LIVE-GAPS)
+        bullseye = data.pop("bullseye", None)
+        if own and isinstance(bullseye, dict) and own in bullseye:
+            data["bullseye"] = {own: bullseye[own]}
     refresh = data.get("refresh")
     seq = refresh.get("seq") if isinstance(refresh, dict) else None
     if isinstance(seq, int):
