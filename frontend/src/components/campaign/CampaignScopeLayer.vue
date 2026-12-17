@@ -3,7 +3,8 @@
 // time and the « Radar » switch are on, each aircraft of the live table gets its icon turned along its heading, its
 // speed vector with minute marks, its trail and its data block; a selected contact gets a sheet (pinned, followed,
 // range rings); a Ctrl + right-drag (a long press on touch) draws a BRAA line between two references. Its markers
-// live across the live ticks (moved, not rebuilt), so a click, a hover or a drag survives the next second.
+// live across the live ticks (moved, not rebuilt), so a click, a hover or a drag survives the next second, and a tick
+// writes to the page what changed alone.
 import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import L from 'leaflet'
 import type { CampaignSitac, LatLon } from '@/types/campaign'
@@ -52,6 +53,7 @@ import {
 import type { DistanceUnit } from '@/utils/mapTools'
 import type { MapRadioTarget } from '@/utils/radioShortcut'
 import { speakingPlayers, type Speaker } from '@/utils/campaignSpeaking'
+import { KeyedLayer, keepOnTop } from '@/utils/keyedLayer'
 
 // `speakers` and `radioReady`: what the map does for its own pilot markers, which the radar replaces (#270, #261)
 const props = withDefaults(
@@ -66,7 +68,9 @@ const control = useCampaignControl()
 const editsCards = computed(() => !!control.binding.value?.controller)
 
 const group = L.layerGroup()
-const braaGroup = L.layerGroup()
+// the minute marks, the range rings and the report circles, then the BRAA lines
+const shapes = new KeyedLayer()
+const braaLayer = new KeyedLayer()
 const dragGroup = L.layerGroup()
 const SNAP_PX = 30
 const DEFAULT_OFFSET = L.point(18, -34)
@@ -77,11 +81,11 @@ interface Entry {
   icon: L.Marker
   block: L.Marker
   vector: L.Polyline
-  marks: L.LayerGroup
   trail: L.Polyline
   leader: L.Polyline
-  rings: L.LayerGroup
-  report: L.LayerGroup
+  turn: number // degrees the icon is turned by, NaN before the first draw
+  html: string // what the block says
+  size: { of: string; at: L.Point } | null // what the block measured, and what it said then
 }
 const entries = new Map<string, Entry>()
 const trails = new Map<string, TrailPoint[]>()
@@ -147,7 +151,7 @@ function opacityOf(c: ScopeContact): number | null {
   return verdict === 'fade' || c.detected === false ? scope.settings.value.filters.opacity : 1
 }
 
-const layersOf = (e: Entry): L.Layer[] => [e.icon, e.block, e.vector, e.marks, e.trail, e.leader, e.rings, e.report]
+const layersOf = (e: Entry): L.Layer[] => [e.icon, e.block, e.vector, e.trail, e.leader]
 
 function remove(id: string) {
   const e = entries.get(id)
@@ -185,14 +189,31 @@ function create(c: ScopeContact): Entry {
     icon,
     block,
     vector: L.polyline([], { color, weight: 2, interactive: false }),
-    marks: L.layerGroup(),
     trail: L.polyline([], { color, weight: 2, opacity: 0.5, dashArray: '2, 4', interactive: false }),
     leader: L.polyline([], { color, weight: 1, opacity: 0.8, interactive: false }),
-    rings: L.layerGroup(),
-    report: L.layerGroup(),
+    turn: NaN,
+    html: '',
+    size: null,
   }
   for (const layer of layersOf(entry)) group.addLayer(layer)
+  // under the zones and the circles of the map
+  for (const line of [entry.leader, entry.trail, entry.vector]) line.bringToBack()
   return entry
+}
+
+// what is already so is not written again: each write costs the page a style, a path or a layout
+function moveTo(marker: L.Marker, pos: LatLon | L.LatLng) {
+  if (!marker.getLatLng().equals(pos, 0)) marker.setLatLng(pos)
+}
+function fade(layer: L.Marker | L.Polyline, opacity: number) {
+  if (layer.options.opacity === opacity) return
+  if (layer instanceof L.Marker) layer.setOpacity(opacity)
+  else layer.setStyle({ opacity })
+}
+function drawLine(line: L.Polyline, points: (LatLon | L.LatLng)[], opacity: number) {
+  fade(line, opacity)
+  const drawn = line.getLatLngs() as L.LatLng[]
+  if (drawn.length !== points.length || points.some((p, i) => !drawn[i].equals(p, 0))) line.setLatLngs(points)
 }
 
 // the pilot who talks on the live radio, lit as the map lights its own pilot markers
@@ -219,14 +240,50 @@ function setHover(id: string | null) {
   for (const [key, e] of entries) e.block.getElement()?.classList.toggle('scope-block-hover', key === id)
 }
 
+/** The room a block takes. Read from the page once for a text: the browser lays the page out again to answer. */
+function sizeOf(e: Entry, unfolded: boolean): L.Point {
+  const of = `${unfolded}${e.html}`
+  if (e.size?.of === of) return e.size.at
+  const el = e.block.getElement()
+  const width = el?.offsetWidth
+  const at = L.point(width || 60, (width && el.offsetHeight) || 16)
+  // a map not shown measures nothing: asked again at the next draw
+  e.size = width ? { of, at } : null
+  return at
+}
+
+/**
+ * Each block beside its icon and never over it; pushed further out (with a leader line) when it would cover another
+ * block. All are measured before the first one moves: a read after each write would lay the page out for each block.
+ */
+function placeBlocks(blocks: { c: ScopeContact; e: Entry; opacity: number }[]) {
+  const sizes = blocks.map(({ c, e }) => sizeOf(e, hovered === c.id))
+  const placed: L.Bounds[] = []
+  blocks.forEach(({ c, e, opacity }, i) => {
+    const origin = props.map.latLngToContainerPoint(c.pos)
+    const dragged = offsets.get(c.id)
+    let offset = dragged ?? DEFAULT_OFFSET
+    let box = L.bounds(origin.add(offset), origin.add(offset).add(sizes[i]))
+    for (let tries = 0; !dragged && tries < 6 && placed.some((b) => b.intersects(box)); tries++) {
+      offset = offset.multiplyBy(1.5)
+      box = L.bounds(origin.add(offset), origin.add(offset).add(sizes[i]))
+    }
+    placed.push(box)
+    const at = props.map.containerPointToLatLng(origin.add(offset))
+    moveTo(e.block, at)
+    drawLine(e.leader, offset === DEFAULT_OFFSET ? [] : [c.pos, at], opacity * 0.8)
+  })
+}
+
 function draw() {
   const s = scope.settings.value
   const contacts = scope.contacts.value
   const now = Date.now()
   updateTrails(trails, contacts, now, s.trailSeconds, s.trailInterval)
   const lit = identLit(identSeen, contacts, now)
-  const placed: L.Bounds[] = []
   const present = new Set<string>()
+  const blocks: { c: ScopeContact; e: Entry; opacity: number }[] = []
+  shapes.begin()
   for (const c of contacts) {
     const opacity = opacityOf(c)
     if (opacity == null) continue
@@ -237,76 +294,69 @@ function draw() {
     const e = entries.get(c.id) ?? create(c)
     entries.set(c.id, e)
     // the icon: moved, turned, faded, ringed when selected
-    e.icon.setLatLng(c.pos)
-    const glyph = e.icon.getElement()?.querySelector('i')
-    if (glyph) glyph.style.transform = `rotate(${turnOf(c)}deg)`
-    e.icon.setOpacity(opacity)
+    moveTo(e.icon, c.pos)
+    const turn = turnOf(c)
+    const glyph = e.turn === turn ? null : e.icon.getElement()?.querySelector('i')
+    if (glyph) {
+      glyph.style.transform = `rotate(${turn}deg)`
+      e.turn = turn
+    }
+    fade(e.icon, opacity)
     e.icon.getElement()?.classList.toggle('scope-selected', scope.selected.value === c.id)
     // IDENT: the icon pulses while the pilot squawks it, and 5 s at least
     e.icon.getElement()?.classList.toggle('scope-ident', lit.has(c.id))
     // the speed vector, its minute marks and the trail
+    const color = sideColor(c.side)
     const end = vectorEnd(c.pos, c.heading, c.speed, s.vectorSeconds)
-    e.vector.setLatLngs(end ? [c.pos, end] : []).setStyle({ opacity })
-    e.marks.clearLayers()
+    drawLine(e.vector, end ? [c.pos, end] : [], opacity)
     if (s.minuteMarks)
-      for (const m of minuteMarks(c.pos, c.heading, c.speed, s.vectorSeconds))
-        e.marks.addLayer(L.circleMarker(m, { radius: 2, color: sideColor(c.side), opacity, fillOpacity: opacity, interactive: false }))
+      minuteMarks(c.pos, c.heading, c.speed, s.vectorSeconds).forEach((at, i) =>
+        shapes.path(`${c.id}:minute ${i}`, {
+          shape: 'circleMarker',
+          at,
+          radius: 2,
+          style: { color, opacity, fillOpacity: opacity, interactive: false },
+        }),
+      )
     const trail = s.trailSeconds ? (trails.get(c.id) ?? []).map((p) => p.pos) : []
-    e.trail.setLatLngs(trail.length ? [...trail, c.pos] : []).setStyle({ opacity: opacity * 0.5 })
+    drawLine(e.trail, trail.length ? [...trail, c.pos] : [], opacity * 0.5)
     // range rings
-    e.rings.clearLayers()
     if (scope.ringsOn.value.includes(c.id))
       for (const nm of RANGE_RINGS_NM)
-        e.rings.addLayer(
-          L.circle(c.pos, { radius: nm * NAUTICAL_MILE, color: sideColor(c.side), weight: 1, dashArray: '4, 6', fill: false, interactive: false }),
-        )
+        shapes.path(`${c.id}:ring ${nm}`, {
+          shape: 'circle',
+          at: c.pos,
+          radius: nm * NAUTICAL_MILE,
+          style: { color, weight: 1, dashArray: '4, 6', fill: false, interactive: false },
+        })
     // the report circle of the pilot's contact card (part C), saved or not: where the reader can open one, and so hide it
-    e.report.clearLayers()
     const opens = hasCard(c) && control.binding.value?.started != null && c.spawnedAt != null
     const card = opens ? cardSettings(cardOf(control.cards.value, c.name, c.spawnedAt), s.cards, c.type) : null
     if (card?.showCircle.value)
-      e.report.addLayer(
-        L.circle(c.pos, {
-          radius: card.reportDistance.value * NAUTICAL_MILE,
-          color: '#facc15',
-          weight: 1,
-          dashArray: '2, 6',
-          fill: false,
-          opacity,
-          interactive: false,
-        }),
-      )
-    // the block, beside its icon and never over it; pushed further out (with a leader line) when it would cover
-    // another block
+      shapes.path(`${c.id}:report`, {
+        shape: 'circle',
+        at: c.pos,
+        radius: card.reportDistance.value * NAUTICAL_MILE,
+        style: { color: '#facc15', weight: 1, dashArray: '2, 6', fill: false, opacity, interactive: false },
+      })
+    // the block's text
     const html = blockHtml(c)
     const blockEl = e.block.getElement()
+    fade(e.block, html == null ? 0 : opacity)
+    if (blockEl) blockEl.style.pointerEvents = html == null ? 'none' : ''
     if (html == null) {
-      e.block.setOpacity(0)
-      if (blockEl) blockEl.style.pointerEvents = 'none'
-      e.leader.setLatLngs([])
+      drawLine(e.leader, [], opacity * 0.8)
       continue
     }
-    e.block.setOpacity(opacity)
     if (blockEl) {
-      blockEl.style.pointerEvents = ''
-      if (blockEl.innerHTML !== html) blockEl.innerHTML = html
+      if (e.html !== html) blockEl.innerHTML = html
+      e.html = html
       blockEl.classList.toggle('scope-block-hover', hovered === c.id)
     }
-    if (dragging === c.id) continue
-    const origin = props.map.latLngToContainerPoint(c.pos)
-    const dragged = offsets.get(c.id)
-    let offset = dragged ?? DEFAULT_OFFSET
-    const size = blockEl ? L.point(blockEl.offsetWidth || 60, blockEl.offsetHeight || 16) : L.point(60, 16)
-    let box = L.bounds(origin.add(offset), origin.add(offset).add(size))
-    for (let tries = 0; !dragged && tries < 6 && placed.some((b) => b.intersects(box)); tries++) {
-      offset = offset.multiplyBy(1.5)
-      box = L.bounds(origin.add(offset), origin.add(offset).add(size))
-    }
-    placed.push(box)
-    const at = props.map.containerPointToLatLng(origin.add(offset))
-    e.block.setLatLng(at)
-    e.leader.setLatLngs(offset === DEFAULT_OFFSET ? [] : [c.pos, at]).setStyle({ opacity: opacity * 0.8 })
+    if (dragging !== c.id) blocks.push({ c, e, opacity })
   }
+  shapes.end()
+  placeBlocks(blocks)
   for (const id of [...entries.keys()]) if (!present.has(id)) remove(id)
   for (const id of [...offsets.keys()]) if (!contacts.some((c) => c.id === id)) offsets.delete(id)
   drawBraa()
@@ -351,7 +401,7 @@ const lastEnds = new Map<number, { a: LatLon; b: LatLon; text: string }>()
 
 function drawBraa(age = true) {
   if (age) scope.braaLines.value = ageBraaLines(scope.braaLines.value, scope.contacts.value, scope.places.value, Date.now())
-  braaGroup.clearLayers()
+  braaLayer.begin()
   const kept = new Set<number>()
   for (const line of scope.braaLines.value) {
     kept.add(line.id)
@@ -362,14 +412,20 @@ function drawBraa(age = true) {
     const ends = lastEnds.get(line.id)
     if (!ends) continue
     const lost = line.lostAt != null
-    L.polyline([ends.a, ends.b], { color: '#facc15', weight: 2, dashArray: lost ? '4, 8' : undefined, opacity: lost ? 0.6 : 1, interactive: false }).addTo(braaGroup)
-    const mid = L.latLng((ends.a[0] + ends.b[0]) / 2, (ends.a[1] + ends.b[1]) / 2)
-    L.marker(mid, {
-      icon: L.divIcon({ className: 'scope-braa-label', html: `<span>${escapeHtml(lost ? t('scope.lost') : ends.text)}</span>`, iconSize: undefined }),
-      interactive: false,
-      pane: 'scopeBlockPane',
-    }).addTo(braaGroup)
+    braaLayer.path(`${line.id}:line`, {
+      shape: 'polyline',
+      at: [ends.a, ends.b],
+      style: { color: '#facc15', weight: 2, dashArray: lost ? '4, 8' : undefined, opacity: lost ? 0.6 : 1, interactive: false },
+    })
+    braaLayer.marker(`${line.id}:label`, {
+      pos: [(ends.a[0] + ends.b[0]) / 2, (ends.a[1] + ends.b[1]) / 2],
+      icon: { className: 'scope-braa-label', html: `<span>${escapeHtml(lost ? t('scope.lost') : ends.text)}</span>`, iconSize: undefined },
+      options: { interactive: false, pane: 'scopeBlockPane' },
+    })
   }
+  braaLayer.end()
+  // over the zones and the circles of the map, the line being drawn last
+  keepOnTop([...shapes.layers(), ...braaLayer.layers()])
   for (const id of [...lastEnds.keys()]) if (!kept.has(id)) lastEnds.delete(id)
   drawDrag()
 }
@@ -574,7 +630,8 @@ onMounted(() => {
   if (!props.map.getPane('scopePane')) props.map.createPane('scopePane').style.zIndex = '620'
   if (!props.map.getPane('scopeBlockPane')) props.map.createPane('scopeBlockPane').style.zIndex = '640'
   group.addTo(props.map)
-  braaGroup.addTo(props.map)
+  shapes.group.addTo(props.map)
+  braaLayer.group.addTo(props.map)
   dragGroup.addTo(props.map)
   props.map.on('zoomend', draw)
   props.map.on('dragstart', onDragStart)
@@ -603,7 +660,8 @@ onBeforeUnmount(() => {
   document.removeEventListener('mousemove', onMouseMove)
   document.removeEventListener('mouseup', onMouseUp)
   group.remove()
-  braaGroup.remove()
+  shapes.group.remove()
+  braaLayer.group.remove()
   dragGroup.remove()
   if (drag.from) props.map.dragging.enable()
 })

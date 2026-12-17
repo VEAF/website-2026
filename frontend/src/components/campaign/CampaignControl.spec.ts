@@ -545,7 +545,8 @@ describe('the callsign and IDENT on the map', () => {
       coalition,
     })
     const live = (...players: object[]) => ({ ...LIVE, players }) as unknown as CampaignSitac
-    const radii = (layers: L.Circle[]) => layers.map((c) => Math.round(c.getRadius() / 1852))
+    // of the circles on the map now
+    const radii = (layers: L.Circle[]) => layers.filter((c) => (c.getElement() as Element)?.isConnected).map((c) => Math.round(c.getRadius() / 1852))
 
     async function mountMap(sitac: CampaignSitac) {
       const drawn: L.Circle[] = []
@@ -557,7 +558,6 @@ describe('the callsign and IDENT on the map', () => {
       const wrapper = mount(CampaignMap, { props: { sitac }, attachTo: document.body })
       await flushPromises()
       const last = async (act: () => unknown) => {
-        drawn.length = 0
         await act()
         await flushPromises()
         return radii(drawn)
