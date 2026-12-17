@@ -36,6 +36,7 @@ import {
   getContactCards,
   getVeafFlights,
   saveContactCard,
+  saveContactNote,
   updateCampaignZone,
 } from '@/api/campaignControl'
 
@@ -129,10 +130,7 @@ describe('the contact card', () => {
       callsign: 'Archer 1-1',
       mission: 'CAP',
       zone: null,
-      // not set by hand: the type's values shown in the form are not the card's
-      report_distance: null,
-      coord_format: null,
-      show_circle: null,
+      // no setting: the type's values shown in the form are not the card's
     })
   })
 
@@ -210,6 +208,12 @@ describe('the contact card', () => {
 const NO_COMMON = { reportDistance: null, coordFormat: null, showCircle: false }
 const COMMON = { reportDistance: 40, coordFormat: 'mgrs' as const, showCircle: true }
 
+/** The settings the last save wrote: those it does not name, the backend leaves as they are. */
+function settingsSent() {
+  const sent = vi.mocked(saveContactCard).mock.calls.at(-1)![0]
+  return Object.fromEntries(Object.entries(sent).filter(([k]) => ['report_distance', 'coord_format', 'show_circle'].includes(k)))
+}
+
 describe('the common setting in the card', () => {
   const mountForm = async (contact = VIPER) => {
     const wrapper = mount(ContactCardForm, { props: { contact } })
@@ -220,8 +224,7 @@ describe('the common setting in the card', () => {
     const save = async () => {
       await wrapper.find('[data-testid="card-save"]').trigger('click')
       await flushPromises()
-      const { report_distance, coord_format, show_circle } = vi.mocked(saveContactCard).mock.calls.at(-1)![0]
-      return [report_distance, coord_format, show_circle]
+      return settingsSent()
     }
     return { wrapper, value, checked, from, save }
   }
@@ -241,10 +244,10 @@ describe('the common setting in the card', () => {
     expect(wrapper.find('[data-testid="card-position"]').text()).toBe('37T GG 36410 42601')
     expect(['distance', 'format', 'circle'].map(from)).toEqual(Array(3).fill('réglage commun'))
     await wrapper.find('[data-testid="card-free-callsign"]').setValue('Archer 1-1')
-    expect(await save()).toEqual([null, null, null])
+    expect(await save()).toEqual({})
   })
 
-  it('writes the one setting changed, and keeps those already set by hand', async () => {
+  it('writes the one setting changed, and names no other', async () => {
     // GIVEN a distance set by hand
     useCampaignScope().change({ cards: COMMON })
     vi.mocked(getContactCards).mockResolvedValue([card({ report_distance: 15 })])
@@ -257,7 +260,7 @@ describe('the common setting in the card', () => {
     await wrapper.find('[data-testid="card-format"]').setValue('dms')
 
     // THEN
-    expect(await save()).toEqual([15, 'dms', null])
+    expect(await save()).toEqual({ coord_format: 'dms' })
   })
 
   it('switches the circle off on one card only', async () => {
@@ -280,14 +283,51 @@ describe('the common setting in the card', () => {
     vi.mocked(getContactCards).mockResolvedValue([card({ report_distance: 15, coord_format: 'dms', show_circle: false })])
     await bindAs(true)
     const { wrapper, value } = await mountForm()
+    vi.mocked(getContactCards).mockResolvedValue([card({ coord_format: 'dms', show_circle: false })])
 
     // WHEN
     await wrapper.find('[data-testid="card-unset-distance"]').trigger('click')
     await flushPromises()
 
     // THEN the two others stay set by hand
-    expect(vi.mocked(saveContactCard).mock.calls[0][0]).toMatchObject({ report_distance: null, coord_format: 'dms', show_circle: false })
-    expect(value('card-distance')).toBe('40')
+    expect(settingsSent()).toEqual({ report_distance: null })
+    expect([value('card-distance'), value('card-format')]).toEqual(['40', 'dms'])
+  })
+
+  it('shows the card again when giving back, or the circle, could not be saved', async () => {
+    // GIVEN a backend that refuses
+    vi.mocked(getContactCards).mockResolvedValue([card({ report_distance: 15 })])
+    vi.mocked(saveContactCard).mockRejectedValue(new Error('down'))
+    await bindAs(true)
+    const { wrapper, value, checked } = await mountForm()
+
+    // WHEN
+    await wrapper.find('[data-testid="card-unset-distance"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-testid="card-circle"]').setValue(true)
+    await flushPromises()
+
+    // THEN, and both can be tried again
+    expect([value('card-distance'), checked()]).toEqual(['15', false])
+    expect(wrapper.find('[data-testid="card-unset-distance"]').exists()).toBe(true)
+    expect(toast.error).toHaveBeenCalledTimes(2)
+    vi.mocked(saveContactCard).mockReset()
+  })
+
+  it('saves the notes being typed along with the card', async () => {
+    // GIVEN a backend whose card changes with the save
+    vi.mocked(getContactCards).mockResolvedValue([card({ report_distance: 15 })])
+    await bindAs(true)
+    const { wrapper } = await mountForm()
+    await wrapper.find('[data-testid="card-notes"]').setValue('Bingo tôt')
+    vi.mocked(getContactCards).mockResolvedValue([card()])
+
+    // WHEN
+    await wrapper.find('[data-testid="card-unset-distance"]').trigger('click')
+    await flushPromises()
+
+    // THEN
+    expect(vi.mocked(saveContactNote).mock.calls.map((c) => c[1])).toEqual(['Bingo tôt'])
   })
 
   it('writes nothing to give back a value typed and not saved', async () => {
@@ -320,7 +360,7 @@ describe('the common setting in the card', () => {
 
     // THEN
     expect(value('card-distance')).toBe('20')
-    expect(await save()).toEqual([null, null, null])
+    expect(await save()).toEqual({ report_distance: null })
   })
 
   it('reaches an aircraft that arrives later, and a pilot who spawned again', async () => {
@@ -569,6 +609,14 @@ describe('the callsign and IDENT on the map', () => {
       await bindAs(true)
       const { first, done } = await mountMap(live(pilot('Zip', 'blue')))
       expect(first).toEqual([40])
+      done()
+    })
+
+    it('shows none where the mission is too old for a card', async () => {
+      useCampaignScope().change({ cards: COMMON })
+      await useCampaignControl().bind({ key: KEY, started: null, controller: true, advanced: true })
+      const { first, done } = await mountMap(live(pilot('Zip', 'blue')))
+      expect(first).toEqual([])
       done()
     })
 

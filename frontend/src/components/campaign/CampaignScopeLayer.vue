@@ -262,7 +262,8 @@ function draw() {
         )
     // the report circle of the pilot's contact card (part C), saved or not: where the reader can open one, and so hide it
     e.report.clearLayers()
-    const card = hasCard(c) ? cardSettings(cardOf(control.cards.value, c.name, c.spawnedAt), s.cards, c.type) : null
+    const opens = hasCard(c) && control.binding.value?.started != null && c.spawnedAt != null
+    const card = opens ? cardSettings(cardOf(control.cards.value, c.name, c.spawnedAt), s.cards, c.type) : null
     if (card?.showCircle.value)
       e.report.addLayer(
         L.circle(c.pos, {

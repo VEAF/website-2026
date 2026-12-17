@@ -96,14 +96,14 @@ export interface ContactCard {
   note?: string | null
 }
 
-/** The three settings of a card are null when no controller set them by hand. */
+/** The three settings: null for « not set by hand », left out to keep the card's. */
 export interface ContactCardIn extends ContactCardKey {
   callsign: string | null
   mission: string | null
   zone: string | null
-  report_distance: number | null
-  coord_format: CoordFormat | null
-  show_circle: boolean | null
+  report_distance?: number | null
+  coord_format?: CoordFormat | null
+  show_circle?: boolean | null
 }
 
 export interface ContactRespawnIn {

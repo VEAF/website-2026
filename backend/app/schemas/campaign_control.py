@@ -152,8 +152,8 @@ class ContactCardKey(BaseModel):
 
 
 class ContactCardIn(ContactCardKey):
-    """The shared fields of a card; a setting (`report_distance`, `coord_format`, `show_circle`) is null when no
-    controller set it by hand."""
+    """The shared fields of a card; a setting (`report_distance`, `coord_format`, `show_circle`) is null to say no
+    controller set it by hand, and left out to keep the card's."""
 
     callsign: str | None = Field(default=None, max_length=64)
     mission: str | None = Field(default=None, max_length=64)

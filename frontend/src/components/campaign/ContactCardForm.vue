@@ -44,10 +44,10 @@ const number = ref('')
 const freeCallsign = ref('')
 const mission = ref('')
 const zone = ref('')
-// the settings set by hand on this card, null: not set
+// the settings changed here over the card's (null: given back), the only ones a save writes
 type ByHand = Pick<ContactCardIn, 'report_distance' | 'coord_format' | 'show_circle'>
-const byHand = ref<ByHand>({ report_distance: null, coord_format: null, show_circle: null })
-const settings = computed(() => cardSettings(byHand.value, scope.settings.value.cards, props.contact.type))
+const changed = ref<ByHand>({})
+const settings = computed(() => cardSettings({ ...card.value, ...changed.value }, scope.settings.value.cards, props.contact.type))
 // the distance as it is typed: cleared for another, it does not fill up again at once
 const typedDistance = ref<string | null>(null)
 const notes = ref('')
@@ -74,11 +74,7 @@ function fill() {
   splitCallsign(c?.callsign ?? props.contact.slotCallsign ?? '')
   mission.value = c?.mission ?? ''
   zone.value = c?.zone ?? ''
-  byHand.value = {
-    report_distance: c?.report_distance ?? null,
-    coord_format: c?.coord_format ?? null,
-    show_circle: c?.show_circle ?? null,
-  }
+  changed.value = {}
   typedDistance.value = null
   notes.value = c?.note ?? ''
 }
@@ -97,20 +93,27 @@ const callsign = computed(() =>
 const position = computed(() => formatCardPosition(props.contact.pos, settings.value.coordFormat.value))
 const mode3 = computed(() => mode3Of(props.contact.iff))
 
-async function save() {
-  if (spawnedAt.value == null) return
+/** True once saved; a failure is told. */
+async function save(): Promise<boolean> {
+  if (spawnedAt.value == null) return false
   saving.value = true
+  // read before the card comes back changed, which fills the form again
+  const typed = notes.value
+  const noteToSave = typed.trim() !== (card.value?.note ?? '')
   try {
     await control.saveCard(player.value, spawnedAt.value, {
       callsign: callsign.value || null,
       mission: mission.value.trim() || null,
       zone: zone.value.trim() || null,
-      ...byHand.value,
+      ...changed.value,
     })
-    if (notes.value.trim() !== (card.value?.note ?? '')) await control.saveNote(player.value, spawnedAt.value, notes.value)
+    changed.value = {}
+    if (noteToSave) await control.saveNote(player.value, spawnedAt.value, typed)
     toast.success(t('card.saved'))
+    return true
   } catch (e) {
     toast.error(e)
+    return false
   } finally {
     saving.value = false
   }
@@ -126,8 +129,14 @@ async function answer(keep: boolean) {
   }
 }
 
-function set(patch: Partial<ByHand>) {
-  byHand.value = { ...byHand.value, ...patch }
+function set(patch: ByHand) {
+  changed.value = { ...changed.value, ...patch }
+}
+
+/** Forget a change made here: the card's own value shows again. */
+function forget(name: keyof ByHand) {
+  const { [name]: _, ...others } = changed.value
+  changed.value = others
 }
 
 function typeDistance(event: Event) {
@@ -139,14 +148,15 @@ function typeDistance(event: Event) {
 // the circle shows at once
 async function toggleCircle() {
   set({ show_circle: !settings.value.showCircle.value })
-  await save()
+  if (!(await save())) forget('show_circle')
 }
 
 /** Give a setting back to the common one, or to the type's: saved at once, when the card holds it. */
 async function unset(name: keyof ByHand) {
-  set({ [name]: null })
   if (name === 'report_distance') typedDistance.value = null
-  if (card.value?.[name] != null) await save()
+  if (card.value?.[name] == null) return forget(name)
+  set({ [name]: null })
+  if (!(await save())) forget(name)
 }
 </script>
 
