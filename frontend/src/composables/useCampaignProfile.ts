@@ -1,6 +1,7 @@
 // The profile the user previews the campaign map with, and the capabilities they unticked. State of the page:
-// it lives in memory for the visit (the 30 s refresh does not touch it) and every page load starts on Public; a
-// server's live map starts on the user's own level, since all it has to show is what Public hides.
+// it lives in memory for the visit (the 30 s refresh does not touch it) and every page load starts on Public, a
+// game master's on Maître de jeu: a preview never hides his tools the next time. A server's live map starts on the
+// user's own level, since all it has to show is what Public hides.
 // A controller's map starts on Contrôleur, or on the profile he picked himself last time: the only one kept in the
 // browser (VMCT FEAT-SITAC-CONTROLLER-PROFILE). Nothing is sent to the account.
 import { computed, ref, watch, type Ref } from 'vue'

@@ -1,5 +1,6 @@
 ## next release
 
+- CHANGED campaign - a game master's campaign opens on « Maître de jeu », at every opening: a profile picked for a preview is not kept. The undetected enemies show at once, on a shared screen too. Real time and radar stay off until switched on (VMCT FEAT-SITAC-CONTROLLER-PROFILE 03).
 - ADDED campaign - the impacts of a weapon DCS cannot name, fired from a mod the server does not have, show as « Arme inconnue » / « Unknown weapon » with the shooter and what was hit (VMCT FEAT-CAMPAIGN-SITAC-WEAPONS 05). They follow the losses slider like any impact.
 - CHANGED campaign - the banner « Aperçu : profil … » is gone from the map: the profile list of the top bar already tells the profile shown.
 - ADDED campaign - a profile « Contrôleur » on the map, for a controller and a game master (VMCT FEAT-SITAC-CONTROLLER-PROFILE): the same data as Pilote, with the contact cards, the control zones, the tactical notes and the choice of the side, which leave Pilote and Public. A controller's map opens on it, real time and radar on, with a set of layers of its own; the profile he picks himself is remembered. A game master previews Pilote and Contrôleur with their commands only: under Public too, the illumination, the shelling and the tasks wait for the Maître de jeu profile.
