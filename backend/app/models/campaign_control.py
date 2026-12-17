@@ -92,11 +92,14 @@ class CampaignContactCard(Base):
     callsign: Mapped[str | None] = mapped_column(String(64), nullable=True)
     mission: Mapped[str | None] = mapped_column(String(64), nullable=True)
     zone: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    # Nautical miles; None = the aircraft type's default
+    # The three settings: a value is one a controller set by hand on this card, for every controller; None = not set, the
+    # page then uses the reader's common setting, kept in his browser, else the aircraft type's value
+    # (VMCT FEAT-SITAC-CARD-COMMON-SETTINGS)
+    # Nautical miles
     report_distance: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    # `mgrs`, `ddm` (degrees, decimal minutes) or `dms`; None = the aircraft type's default
+    # `mgrs`, `ddm` (degrees, decimal minutes) or `dms`
     coord_format: Mapped[str | None] = mapped_column(String(8), nullable=True)
-    show_circle: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
+    show_circle: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     superseded: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
     updated_by_nickname: Mapped[str] = mapped_column(String(255), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)

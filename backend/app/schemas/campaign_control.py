@@ -152,12 +152,15 @@ class ContactCardKey(BaseModel):
 
 
 class ContactCardIn(ContactCardKey):
+    """The shared fields of a card; a setting (`report_distance`, `coord_format`, `show_circle`) is null when no
+    controller set it by hand."""
+
     callsign: str | None = Field(default=None, max_length=64)
     mission: str | None = Field(default=None, max_length=64)
     zone: str | None = Field(default=None, max_length=64)
     report_distance: int | None = Field(default=None, ge=1, le=500)
     coord_format: CoordFormat | None = None
-    show_circle: bool = False
+    show_circle: bool | None = None
 
     @field_validator("callsign", "mission", "zone")
     @classmethod
