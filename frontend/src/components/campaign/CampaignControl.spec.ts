@@ -7,6 +7,7 @@ import L from 'leaflet'
 import CampaignMap from '@/components/campaign/CampaignMap.vue'
 import CampaignZonesTool from '@/components/campaign/CampaignZonesTool.vue'
 import ContactCardForm from '@/components/campaign/ContactCardForm.vue'
+import ScopePanel from '@/components/campaign/ScopePanel.vue'
 import { resetCampaignControl, useCampaignControl } from '@/composables/useCampaignControl'
 import { resetCampaignScope, useCampaignScope } from '@/composables/useCampaignScope'
 import type { CampaignSitac } from '@/types/campaign'
@@ -128,9 +129,10 @@ describe('the contact card', () => {
       callsign: 'Archer 1-1',
       mission: 'CAP',
       zone: null,
-      report_distance: 20,
-      coord_format: 'ddm',
-      show_circle: false,
+      // not set by hand: the type's values shown in the form are not the card's
+      report_distance: null,
+      coord_format: null,
+      show_circle: null,
     })
   })
 
@@ -200,6 +202,216 @@ describe('the contact card', () => {
     // THEN
     expect(wrapper.find('[data-testid="card-no-run"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="card-save"]').exists()).toBe(false)
+  })
+})
+
+// --- the setting common to all the cards (VMCT FEAT-SITAC-CARD-COMMON-SETTINGS)
+
+const NO_COMMON = { reportDistance: null, coordFormat: null, showCircle: false }
+const COMMON = { reportDistance: 40, coordFormat: 'mgrs' as const, showCircle: true }
+
+describe('the common setting in the card', () => {
+  const mountForm = async (contact = VIPER) => {
+    const wrapper = mount(ContactCardForm, { props: { contact } })
+    await flushPromises()
+    const value = (id: string) => (wrapper.find(`[data-testid="${id}"]`).element as HTMLInputElement).value
+    const checked = () => (wrapper.find('[data-testid="card-circle"]').element as HTMLInputElement).checked
+    const from = (id: string) => wrapper.find(`[data-testid="card-from-${id}"]`).text()
+    const save = async () => {
+      await wrapper.find('[data-testid="card-save"]').trigger('click')
+      await flushPromises()
+      const { report_distance, coord_format, show_circle } = vi.mocked(saveContactCard).mock.calls.at(-1)![0]
+      return [report_distance, coord_format, show_circle]
+    }
+    return { wrapper, value, checked, from, save }
+  }
+
+  it('reaches a form already open, and a callsign saved alone leaves the card open to the next one', async () => {
+    // GIVEN a form on the type's values
+    await bindAs(true)
+    const { wrapper, value, checked, from, save } = await mountForm()
+    expect(from('distance')).toContain('selon l’avion')
+
+    // WHEN
+    useCampaignScope().change({ cards: COMMON })
+    await flushPromises()
+
+    // THEN
+    expect([value('card-distance'), value('card-format'), checked()]).toEqual(['40', 'mgrs', true])
+    expect(wrapper.find('[data-testid="card-position"]').text()).toBe('37T GG 36410 42601')
+    expect(['distance', 'format', 'circle'].map(from)).toEqual(Array(3).fill('réglage commun'))
+    await wrapper.find('[data-testid="card-free-callsign"]').setValue('Archer 1-1')
+    expect(await save()).toEqual([null, null, null])
+  })
+
+  it('writes the one setting changed, and keeps those already set by hand', async () => {
+    // GIVEN a distance set by hand
+    useCampaignScope().change({ cards: COMMON })
+    vi.mocked(getContactCards).mockResolvedValue([card({ report_distance: 15 })])
+    await bindAs(true)
+    const { wrapper, value, from, save } = await mountForm()
+    expect(value('card-distance')).toBe('15')
+    expect(from('distance')).toContain('à la main')
+
+    // WHEN
+    await wrapper.find('[data-testid="card-format"]').setValue('dms')
+
+    // THEN
+    expect(await save()).toEqual([15, 'dms', null])
+  })
+
+  it('switches the circle off on one card only', async () => {
+    // GIVEN a circle the common setting shows
+    useCampaignScope().change({ cards: COMMON })
+    await bindAs(true)
+    const { wrapper } = await mountForm()
+
+    // WHEN
+    await wrapper.find('[data-testid="card-circle"]').trigger('change')
+    await flushPromises()
+
+    // THEN « off » by hand, not « not set »
+    expect(vi.mocked(saveContactCard).mock.calls[0][0].show_circle).toBe(false)
+  })
+
+  it('gives a setting back to the common one in one click, saved at once', async () => {
+    // GIVEN
+    useCampaignScope().change({ cards: COMMON })
+    vi.mocked(getContactCards).mockResolvedValue([card({ report_distance: 15, coord_format: 'dms', show_circle: false })])
+    await bindAs(true)
+    const { wrapper, value } = await mountForm()
+
+    // WHEN
+    await wrapper.find('[data-testid="card-unset-distance"]').trigger('click')
+    await flushPromises()
+
+    // THEN the two others stay set by hand
+    expect(vi.mocked(saveContactCard).mock.calls[0][0]).toMatchObject({ report_distance: null, coord_format: 'dms', show_circle: false })
+    expect(value('card-distance')).toBe('40')
+  })
+
+  it('writes nothing to give back a value typed and not saved', async () => {
+    // GIVEN
+    await bindAs(true)
+    const { wrapper, value } = await mountForm()
+    await wrapper.find('[data-testid="card-distance"]').setValue('15')
+
+    // WHEN
+    await wrapper.find('[data-testid="card-unset-distance"]').trigger('click')
+    await flushPromises()
+
+    // THEN
+    expect(saveContactCard).not.toHaveBeenCalled()
+    expect(value('card-distance')).toBe('20')
+  })
+
+  it('lets the distance be cleared while another is typed; left empty, it is not set', async () => {
+    // GIVEN
+    vi.mocked(getContactCards).mockResolvedValue([card({ report_distance: 15 })])
+    await bindAs(true)
+    const { wrapper, value, save } = await mountForm()
+    const input = wrapper.find('[data-testid="card-distance"]')
+
+    // WHEN cleared, the key strokes alone
+    ;(input.element as HTMLInputElement).value = ''
+    await input.trigger('input')
+    expect(value('card-distance')).toBe('')
+    await input.trigger('change')
+
+    // THEN
+    expect(value('card-distance')).toBe('20')
+    expect(await save()).toEqual([null, null, null])
+  })
+
+  it('reaches an aircraft that arrives later, and a pilot who spawned again', async () => {
+    // GIVEN a card of the first spawn with its distance alone set by hand, taken back
+    useCampaignScope().change({ cards: COMMON })
+    vi.mocked(getContactCards).mockResolvedValue([
+      card({ report_distance: 15, superseded: true }),
+      card({ spawned_at: 900, report_distance: 15 }),
+    ])
+    await bindAs(true)
+
+    // WHEN
+    const back = await mountForm({ ...VIPER, spawnedAt: 900 })
+    const later = await mountForm({ ...VIPER, id: 'Hawg-1-1', name: 'Maverick', type: 'F-16C_50', spawnedAt: 950 })
+
+    // THEN
+    expect([back.value('card-distance'), back.value('card-format')]).toEqual(['15', 'mgrs'])
+    expect([later.value('card-distance'), later.value('card-format'), later.checked()]).toEqual(['40', 'mgrs', true])
+  })
+})
+
+describe('the common setting in the radar panel', () => {
+  async function mountPanel(controller = true) {
+    const scope = useCampaignScope()
+    scope.available.value = true
+    scope.change({ radar: true })
+    await bindAs(controller)
+    const wrapper = mount(ScopePanel, { props: { sitac: LIVE, unit: 'nm' } })
+    await flushPromises()
+    return { scope, wrapper }
+  }
+  const tab = '[data-testid="scope-tab-cards"]'
+
+  it('is set in one place, kept in the browser and sent to nobody', async () => {
+    // GIVEN
+    const { scope, wrapper } = await mountPanel()
+    await wrapper.find(tab).trigger('click')
+
+    // WHEN
+    await wrapper.find('[data-testid="common-distance"]').setValue('40')
+    await wrapper.find('[data-testid="common-distance"]').trigger('change')
+    await wrapper.find('[data-testid="common-format"]').setValue('mgrs')
+    await wrapper.find('[data-testid="common-circle"]').setValue(true)
+    await flushPromises()
+
+    // THEN a page opened again finds it, and the other controllers never hear of it
+    expect(scope.settings.value.cards).toEqual(COMMON)
+    resetCampaignScope()
+    expect(useCampaignScope().settings.value.cards).toEqual(COMMON)
+    expect(saveContactCard).not.toHaveBeenCalled()
+  })
+
+  it('goes back to the aircraft types in one click', async () => {
+    // GIVEN
+    const { scope, wrapper } = await mountPanel()
+    await wrapper.find(tab).trigger('click')
+    expect(wrapper.find('[data-testid="common-reset"]').attributes('disabled')).toBeDefined()
+    scope.change({ cards: COMMON })
+    await flushPromises()
+
+    // WHEN
+    await wrapper.find('[data-testid="common-reset"]').trigger('click')
+
+    // THEN
+    expect(scope.settings.value.cards).toEqual(NO_COMMON)
+  })
+
+  it('takes a whole distance from 1 to 500, and shows what it took', async () => {
+    const { scope, wrapper } = await mountPanel()
+    await wrapper.find(tab).trigger('click')
+    const input = wrapper.find('[data-testid="common-distance"]')
+    for (const [typed, kept] of [['900', 500], ['950', 500], ['12.4', 12], ['0', 1], ['', null]] as const) {
+      await input.setValue(typed)
+      await input.trigger('change')
+      expect(scope.settings.value.cards.reportDistance).toBe(kept)
+      expect((input.element as HTMLInputElement).value).toBe(kept == null ? '' : String(kept))
+    }
+  })
+
+  it('is offered under the profiles that have the cards only', async () => {
+    // GIVEN the tab open
+    const { wrapper } = await mountPanel()
+    await wrapper.find(tab).trigger('click')
+
+    // WHEN the controller reads the map as a pilot
+    await bindAs(false)
+
+    // THEN
+    expect(wrapper.find(tab).exists()).toBe(false)
+    expect(wrapper.find('[data-testid="scope-cards"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="scope-contacts"], [data-testid="scope-search"]').exists()).toBe(true)
   })
 })
 
@@ -283,6 +495,91 @@ describe('the callsign and IDENT on the map', () => {
     // THEN
     expect(circles()).toHaveLength(0)
     wrapper.unmount()
+  })
+
+  describe('with the common circle', () => {
+    const pilot = (name: string, coalition: string) => ({
+      ...(LIVE as unknown as { players: object[] }).players[0],
+      name: `${name}-unit`,
+      playerName: name,
+      coalition,
+    })
+    const live = (...players: object[]) => ({ ...LIVE, players }) as unknown as CampaignSitac
+    const radii = (layers: L.Circle[]) => layers.map((c) => Math.round(c.getRadius() / 1852))
+
+    async function mountMap(sitac: CampaignSitac) {
+      const drawn: L.Circle[] = []
+      const circle = vi.spyOn(L, 'circle').mockImplementation((at, options) => {
+        const made = new L.Circle(at, options as L.CircleOptions)
+        if ((options as L.CircleOptions).dashArray === '2, 6') drawn.push(made)
+        return made
+      })
+      const wrapper = mount(CampaignMap, { props: { sitac }, attachTo: document.body })
+      await flushPromises()
+      const last = async (act: () => unknown) => {
+        drawn.length = 0
+        await act()
+        await flushPromises()
+        return radii(drawn)
+      }
+      return { wrapper, last, first: radii(drawn), done: () => (wrapper.unmount(), circle.mockRestore()) }
+    }
+    beforeEach(() => {
+      useCampaignScope().available.value = true
+      useCampaignScope().change({ radar: true })
+    })
+
+    it('shows it at once on every friendly pilot, card or not, and on those that arrive', async () => {
+      // GIVEN a pilot with no card, and an enemy one
+      await bindAs(true)
+      const { wrapper, last, first, done } = await mountMap(live(pilot('Zip', 'blue'), pilot('Ivan', 'red')))
+      expect(first).toEqual([])
+
+      // WHEN, THEN the type's distance, then the common one
+      const cards = { ...NO_COMMON, showCircle: true }
+      expect(await last(() => useCampaignScope().change({ cards }))).toEqual([20])
+      expect(await last(() => useCampaignScope().change({ cards: { ...cards, reportDistance: 40 } }))).toEqual([40])
+
+      // WHEN another pilot arrives
+      const more = live(pilot('Zip', 'blue'), pilot('Ivan', 'red'), pilot('Maverick', 'blue'))
+      expect(await last(() => wrapper.setProps({ sitac: more }))).toEqual([40, 40])
+      done()
+    })
+
+    it('leaves a card its own distance, and no circle where it was switched off', async () => {
+      // GIVEN
+      useCampaignScope().change({ cards: COMMON })
+      vi.mocked(getContactCards).mockResolvedValue([
+        card({ report_distance: 15 }),
+        card({ player_name: 'Maverick', show_circle: false }),
+      ])
+      await bindAs(true)
+
+      // WHEN
+      const { first, done } = await mountMap(live(pilot('Zip', 'blue'), pilot('Maverick', 'blue')))
+
+      // THEN
+      expect(first).toEqual([15])
+      done()
+    })
+
+    it('draws a circle shown by hand at the common distance', async () => {
+      useCampaignScope().change({ cards: { ...NO_COMMON, reportDistance: 40 } })
+      vi.mocked(getContactCards).mockResolvedValue([card({ show_circle: true })])
+      await bindAs(true)
+      const { first, done } = await mountMap(live(pilot('Zip', 'blue')))
+      expect(first).toEqual([40])
+      done()
+    })
+
+    it('shows none under a profile with no card to open', async () => {
+      useCampaignScope().change({ cards: COMMON })
+      vi.mocked(getContactCards).mockResolvedValue([card({ show_circle: true })])
+      await bindAs(false)
+      const { first, done } = await mountMap(live(pilot('Zip', 'blue')))
+      expect(first).toEqual([])
+      done()
+    })
   })
 })
 

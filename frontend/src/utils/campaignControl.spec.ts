@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   absentCards,
   callsignOf,
+  cardSettings,
   defaultParams,
   flightsFor,
   formatCardPosition,
@@ -47,6 +48,42 @@ describe('formatCardPosition', () => {
     expect(formatCardPosition([41.9, 41.85], 'mgrs')).toBe('37T GG 36410 42601')
     expect(formatCardPosition([41.9, 41.85], 'ddm')).toBe("N 41°54.0000' E 041°51.0000'")
     expect(formatCardPosition([41.9, 41.85], 'dms')).toBe('N 41°54\'00.00" E 041°51\'00.00"')
+  })
+})
+
+describe('cardSettings', () => {
+  const NONE = { reportDistance: null, coordFormat: null, showCircle: false }
+  const COMMON = { reportDistance: 40, coordFormat: 'mgrs' as const, showCircle: true }
+
+  it('takes the aircraft type values when neither the card nor the common setting says any', () => {
+    expect(cardSettings(undefined, NONE, 'F-16C_50')).toEqual({
+      reportDistance: { value: 20, from: 'type' },
+      coordFormat: { value: 'ddm', from: 'type' },
+      showCircle: { value: false, from: 'type' },
+    })
+  })
+
+  it('takes the common setting over the type, for a pilot with no card as for a card with nothing set', () => {
+    const common = {
+      reportDistance: { value: 40, from: 'common' },
+      coordFormat: { value: 'mgrs', from: 'common' },
+      showCircle: { value: true, from: 'common' },
+    }
+    expect(cardSettings(undefined, COMMON, 'F-16C_50')).toEqual(common)
+    expect(cardSettings({ report_distance: null, coord_format: null, show_circle: null }, COMMON, 'F-16C_50')).toEqual(common)
+  })
+
+  it('keeps what was set by hand over both, a circle switched off included', () => {
+    expect(cardSettings({ report_distance: 15, coord_format: 'dms', show_circle: false }, COMMON, 'F-16C_50')).toEqual({
+      reportDistance: { value: 15, from: 'card' },
+      coordFormat: { value: 'dms', from: 'card' },
+      showCircle: { value: false, from: 'card' },
+    })
+  })
+
+  it('decides each setting on its own', () => {
+    const read = cardSettings({ report_distance: 15 }, { ...NONE, coordFormat: 'mgrs' }, 'F-16C_50')
+    expect([read.reportDistance.from, read.coordFormat.from, read.showCircle.from]).toEqual(['card', 'common', 'type'])
   })
 })
 

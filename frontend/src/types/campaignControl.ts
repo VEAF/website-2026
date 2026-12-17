@@ -72,7 +72,8 @@ export interface CampaignZoneIn {
   geometry: Partial<CircleGeometry & PolygonGeometry>
 }
 
-export type CoordFormat = 'mgrs' | 'ddm' | 'dms'
+export const COORD_FORMATS = ['mgrs', 'ddm', 'dms'] as const
+export type CoordFormat = (typeof COORD_FORMATS)[number]
 
 export interface ContactCardKey {
   key: string
@@ -95,13 +96,14 @@ export interface ContactCard {
   note?: string | null
 }
 
+/** The three settings of a card are null when no controller set them by hand. */
 export interface ContactCardIn extends ContactCardKey {
   callsign: string | null
   mission: string | null
   zone: string | null
   report_distance: number | null
   coord_format: CoordFormat | null
-  show_circle: boolean
+  show_circle: boolean | null
 }
 
 export interface ContactRespawnIn {

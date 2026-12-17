@@ -1,9 +1,11 @@
 <script setup lang="ts">
 // The radar's panel (FEAT-CAMPAIGN-SITAC-CONTROLLER): the track list of the live table's aircraft (sorted,
-// searched, a click selects the contact on the map), the filters, and the open BRAA lines.
+// searched, a click selects the contact on the map), the filters, the open BRAA lines and, for who has the contact cards,
+// the setting common to all of them.
 import { computed, ref } from 'vue'
 import type { CampaignSitac } from '@/types/campaign'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
+import { useCampaignControl } from '@/composables/useCampaignControl'
 import { useCampaignScope } from '@/composables/useCampaignScope'
 import { sideColor } from '@/utils/campaign'
 import {
@@ -23,12 +25,19 @@ import {
   type BraaLine,
 } from '@/utils/campaignScope'
 import type { DistanceUnit } from '@/utils/mapTools'
+import { MAX_REPORT_DISTANCE, NO_COMMON_SETTINGS, type CommonCardSettings } from '@/utils/campaignControl'
+import { COORD_FORMATS, type CoordFormat } from '@/types/campaignControl'
 
 const props = defineProps<{ sitac: CampaignSitac; unit: DistanceUnit }>()
 const { t } = useCampaignMessages()
 const scope = useCampaignScope()
+const control = useCampaignControl()
 
-const tab = ref<'contacts' | 'filters' | 'braa'>('contacts')
+type Tab = 'contacts' | 'filters' | 'braa' | 'cards'
+const tabs = computed<Tab[]>(() => ['contacts', 'filters', 'braa', ...(control.binding.value?.controller ? (['cards'] as const) : [])])
+const picked = ref<Tab>('contacts')
+// the cards go with the controller's profiles: their tab does not stay open under another
+const tab = computed<Tab>({ get: () => (tabs.value.includes(picked.value) ? picked.value : 'contacts'), set: (name) => (picked.value = name) })
 const query = ref('')
 const column = ref<ContactColumn>('name')
 const ascending = ref(true)
@@ -87,6 +96,21 @@ function band(key: 'altitudeMin' | 'altitudeMax' | 'speedMin' | 'speedMax', fact
   setFilters({ [key]: raw === '' || !Number.isFinite(value) || value < 0 ? null : value / factor })
 }
 
+// --- the setting common to all the contact cards (VMCT FEAT-SITAC-CARD-COMMON-SETTINGS), kept in this browser
+const cards = computed(() => scope.settings.value.cards)
+const nothingCommon = computed(() => cards.value.reportDistance == null && cards.value.coordFormat == null && !cards.value.showCircle)
+function setCards(patch: Partial<CommonCardSettings>) {
+  scope.change({ cards: { ...cards.value, ...patch } })
+}
+function setCommonDistance(event: Event) {
+  const input = event.target as HTMLInputElement
+  const typed = input.value.trim() === '' ? NaN : Number(input.value)
+  const reportDistance = Number.isFinite(typed) ? Math.min(MAX_REPORT_DISTANCE, Math.max(1, Math.round(typed))) : null
+  setCards({ reportDistance })
+  // what was taken, also when it is what was there already
+  input.value = reportDistance == null ? '' : String(reportDistance)
+}
+
 // --- BRAA
 function refName(line: BraaLine, end: 'from' | 'to'): string {
   return refLabel(line[end], scope.contacts.value, scope.places.value, t('scope.bullseye'), line.names?.[end])
@@ -99,7 +123,7 @@ function refName(line: BraaLine, end: 'from' | 'to'): string {
     <template v-else>
       <div class="mb-3 flex gap-1 rounded-md bg-gray-100 p-1">
         <button
-          v-for="name in ['contacts', 'filters', 'braa'] as const"
+          v-for="name in tabs"
           :key="name"
           class="flex-1 rounded-sm px-2 py-1 text-xs font-medium"
           :class="tab === name ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-500 hover:text-gray-800'"
@@ -176,6 +200,54 @@ function refName(line: BraaLine, end: 'from' | 'to'): string {
           </label>
         </div>
         <button class="btn-secondary px-2 py-1 text-xs" data-testid="filter-reset" @click="scope.change({ filters: DEFAULT_FILTERS })">{{ t('scope.filter.reset') }}</button>
+      </div>
+
+      <div v-else-if="tab === 'cards'" class="space-y-3 text-xs" data-testid="scope-cards">
+        <p class="text-gray-500">{{ t('common.hint') }}</p>
+        <label class="block font-semibold text-gray-500">
+          {{ t('card.reportDistance') }}
+          <input
+            class="input mt-1 block w-32 py-0.5 text-xs font-normal"
+            type="number"
+            min="1"
+            :max="MAX_REPORT_DISTANCE"
+            :placeholder="t('common.byType')"
+            autocomplete="off"
+            data-1p-ignore
+            :value="cards.reportDistance ?? ''"
+            data-testid="common-distance"
+            @change="setCommonDistance"
+          />
+        </label>
+        <label class="block font-semibold text-gray-500">
+          {{ t('card.coordFormat') }}
+          <select
+            class="input mt-1 block py-0.5 text-xs font-normal"
+            autocomplete="off"
+            data-1p-ignore
+            :value="cards.coordFormat ?? ''"
+            data-testid="common-format"
+            @change="setCards({ coordFormat: (($event.target as HTMLSelectElement).value || null) as CoordFormat | null })"
+          >
+            <option value="">{{ t('common.byType') }}</option>
+            <option v-for="f in COORD_FORMATS" :key="f" :value="f">{{ t(`card.coord.${f}`) }}</option>
+          </select>
+        </label>
+        <label class="flex items-center gap-1">
+          <input
+            type="checkbox"
+            autocomplete="off"
+            data-1p-ignore
+            :checked="cards.showCircle"
+            data-testid="common-circle"
+            @change="setCards({ showCircle: ($event.target as HTMLInputElement).checked })"
+          />
+          {{ t('card.circle') }}
+        </label>
+        <button class="btn-secondary px-2 py-1 text-xs" :disabled="nothingCommon" data-testid="common-reset" @click="setCards(NO_COMMON_SETTINGS)">
+          {{ t('common.reset') }}
+        </button>
+        <p class="text-gray-400">{{ t('common.own') }}</p>
       </div>
 
       <div v-else class="text-xs" data-testid="scope-braa">

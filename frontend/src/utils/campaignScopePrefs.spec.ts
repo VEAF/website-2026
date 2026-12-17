@@ -32,6 +32,17 @@ describe('the radar settings in the browser', () => {
     expect(readScopeSettings()).toEqual(settings)
   })
 
+  it('keeps the common setting of the contact cards, and drops a value it cannot use', () => {
+    const cards = { reportDistance: 40, coordFormat: 'mgrs' as const, showCircle: true }
+    writeScopeSettings({ ...DEFAULT_SCOPE, cards })
+    expect(readScopeSettings().cards).toEqual(cards)
+    for (const reportDistance of [0, 501, 12.5, '40'])
+      expect((store.set(SCOPE_PREFS_KEY, JSON.stringify({ cards: { reportDistance, coordFormat: 'utm', showCircle: 1 } })), readScopeSettings().cards)).toEqual(
+        DEFAULT_SCOPE.cards,
+      )
+    expect(DEFAULT_SCOPE.cards).toEqual({ reportDistance: null, coordFormat: null, showCircle: false })
+  })
+
   it('gives the default for each field it cannot read, and keeps the others', () => {
     store.set(
       SCOPE_PREFS_KEY,
