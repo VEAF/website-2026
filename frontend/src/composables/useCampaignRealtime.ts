@@ -1,4 +1,4 @@
-import { onScopeDispose, ref } from 'vue'
+import { onScopeDispose, ref, shallowRef } from 'vue'
 import axios from 'axios'
 import { getCampaignLive, openCampaignLease } from '@/api/campaign'
 import { isLiveFresh } from '@/utils/campaignLive'
@@ -36,7 +36,8 @@ function reasonOf(e: unknown): string {
  */
 export function useCampaignRealtime(key: () => string, onCapture: () => void, side: () => Side | null = () => null) {
   const on = ref(false)
-  const live = ref<CampaignLive | null>(null)
+  // replaced whole at each read: not watched inside
+  const live = shallowRef<CampaignLive | null>(null)
   const lagging = ref(false)
   const error = ref<string | null>(null)
 

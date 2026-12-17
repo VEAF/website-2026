@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import axios from 'axios'
 import { getCampaign } from '@/api/campaign'
 import CampaignProfileMenu from '@/components/campaign/CampaignProfileMenu.vue'
@@ -36,7 +36,8 @@ const canSeeHistory = computed(() => {
   return ['ROLE_ADMIN', 'ROLE_CAMPAIGN_ADMIN', 'ROLE_CAMPAIGN_GAMEMASTER'].some((role) => roles.includes(role))
 })
 
-const data = ref<CampaignData | null>(null)
+// replaced whole at each read, never changed in place: not watched inside (a thousand units would each get a proxy)
+const data = shallowRef<CampaignData | null>(null)
 const loading = ref(true)
 const refreshing = ref(false)
 const error = ref<string | null>(null)
