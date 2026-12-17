@@ -10,6 +10,8 @@ import {
   type ContactBlock,
   type ScopeFilters,
 } from '@/utils/campaignScope'
+import { MAX_REPORT_DISTANCE, NO_COMMON_SETTINGS, type CommonCardSettings } from '@/utils/campaignControl'
+import { COORD_FORMATS } from '@/types/campaignControl'
 
 export const SCOPE_PREFS_KEY = 'campaign-scope-prefs'
 export const SCOPE_BLOCKS_KEY = 'campaign-scope-blocks'
@@ -29,6 +31,7 @@ export interface ScopeSettings {
   fuelPercent: number // below it, the fuel line turns to the low fuel colour
   rings: boolean // range rings around a selected contact
   filters: ScopeFilters
+  cards: CommonCardSettings // a controller's, for all the contact cards he opens
 }
 
 export const DEFAULT_SCOPE: ScopeSettings = {
@@ -42,6 +45,7 @@ export const DEFAULT_SCOPE: ScopeSettings = {
   fuelPercent: 20,
   rings: false,
   filters: DEFAULT_FILTERS,
+  cards: NO_COMMON_SETTINGS,
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -89,6 +93,17 @@ function readFilters(value: unknown): ScopeFilters {
   }
 }
 
+function readCards(value: unknown): CommonCardSettings {
+  const raw = isObject(value) ? value : {}
+  const distance = raw.reportDistance
+  return {
+    reportDistance:
+      isNumber(distance) && Number.isInteger(distance) && distance >= 1 && distance <= MAX_REPORT_DISTANCE ? distance : null,
+    coordFormat: COORD_FORMATS.find((f) => f === raw.coordFormat) ?? null,
+    showCircle: raw.showCircle === true,
+  }
+}
+
 export function readScopeSettings(): ScopeSettings {
   const raw = readJson(SCOPE_PREFS_KEY)
   const r = isObject(raw) ? raw : {}
@@ -104,6 +119,7 @@ export function readScopeSettings(): ScopeSettings {
       isNumber(r.fuelPercent) && r.fuelPercent > 0 && r.fuelPercent < 100 ? r.fuelPercent : DEFAULT_SCOPE.fuelPercent,
     rings: bool(r.rings, DEFAULT_SCOPE.rings),
     filters: readFilters(r.filters),
+    cards: readCards(r.cards),
   }
 }
 

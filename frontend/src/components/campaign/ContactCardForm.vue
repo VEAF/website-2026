@@ -1,49 +1,55 @@
 <script setup lang="ts">
 // A players' side pilot's contact card (VMCT FEAT-CAMPAIGN-SITAC-CONTROLLER 19), in his radar sheet, for a controller
 // or the game master: callsign (a VEAF flight and its number, or free text), mission, zone, report distance and
-// coordinate format, the report circle, and the reader's own notes. When the pilot spawned again, the card first asks
+// coordinate format, the report circle, and the reader's own notes. A setting is saved on the card only once set by hand
+// there: else the form shows the reader's common setting, or the aircraft type's value. When the pilot spawned again, the card first asks
 // whether to take his old card back or start afresh.
 import { computed, ref, watch } from 'vue'
 import { useCampaignControl } from '@/composables/useCampaignControl'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
+import { useCampaignScope } from '@/composables/useCampaignScope'
 import { useToast } from '@/composables/useToast'
 import {
   CARD_MISSIONS,
   cardOf,
-  defaultParams,
+  cardSettings,
   flightsFor,
   formatCardPosition,
+  MAX_REPORT_DISTANCE,
   mode3Of,
   respawnQuestion,
 } from '@/utils/campaignControl'
 import type { ScopeContact } from '@/utils/campaignScope'
-import type { CoordFormat } from '@/types/campaignControl'
+import { COORD_FORMATS, type ContactCardIn, type CoordFormat } from '@/types/campaignControl'
+import CardSettingSource from './CardSettingSource.vue'
 
 const props = defineProps<{ contact: ScopeContact; identing?: boolean }>()
 const { t } = useCampaignMessages()
 const toast = useToast()
 const control = useCampaignControl()
+const scope = useCampaignScope()
 
 const FREE = ''
-const COORD_FORMATS: CoordFormat[] = ['mgrs', 'ddm', 'dms']
 
 const player = computed(() => props.contact.name)
 const spawnedAt = computed(() => props.contact.spawnedAt)
 const card = computed(() => cardOf(control.cards.value, player.value, spawnedAt.value))
 const question = computed(() => respawnQuestion(control.cards.value, player.value, spawnedAt.value))
 const flights = computed(() => flightsFor(control.flights.value, props.contact.type))
-const defaults = computed(() => defaultParams(props.contact.type))
 const noRun = computed(() => control.binding.value?.started == null || spawnedAt.value == null)
 
-// the form, filled from the card (or the slot callsign and the type's defaults) when the pilot or his card changes
+// the form, filled from the card (or the slot callsign) when the pilot or his card changes
 const flight = ref(FREE)
 const number = ref('')
 const freeCallsign = ref('')
 const mission = ref('')
 const zone = ref('')
-const reportDistance = ref<number | null>(null)
-const coordFormat = ref<CoordFormat>('dms')
-const showCircle = ref(false)
+// the settings changed here over the card's (null: given back), the only ones a save writes
+type ByHand = Pick<ContactCardIn, 'report_distance' | 'coord_format' | 'show_circle'>
+const changed = ref<ByHand>({})
+const settings = computed(() => cardSettings({ ...card.value, ...changed.value }, scope.settings.value.cards, props.contact.type))
+// the distance as it is typed: cleared for another, it does not fill up again at once
+const typedDistance = ref<string | null>(null)
 const notes = ref('')
 const saving = ref(false)
 
@@ -68,9 +74,8 @@ function fill() {
   splitCallsign(c?.callsign ?? props.contact.slotCallsign ?? '')
   mission.value = c?.mission ?? ''
   zone.value = c?.zone ?? ''
-  reportDistance.value = c?.report_distance ?? defaults.value.reportDistance
-  coordFormat.value = c?.coord_format ?? defaults.value.coordFormat
-  showCircle.value = c?.show_circle ?? false
+  changed.value = {}
+  typedDistance.value = null
   notes.value = c?.note ?? ''
 }
 
@@ -85,25 +90,30 @@ watch(
 const callsign = computed(() =>
   flight.value === FREE ? freeCallsign.value.trim() : [flight.value, number.value.trim()].filter(Boolean).join(' '),
 )
-const position = computed(() => formatCardPosition(props.contact.pos, coordFormat.value))
+const position = computed(() => formatCardPosition(props.contact.pos, settings.value.coordFormat.value))
 const mode3 = computed(() => mode3Of(props.contact.iff))
 
-async function save() {
-  if (spawnedAt.value == null) return
+/** True once saved; a failure is told. */
+async function save(): Promise<boolean> {
+  if (spawnedAt.value == null) return false
   saving.value = true
+  // read before the card comes back changed, which fills the form again
+  const typed = notes.value
+  const noteToSave = typed.trim() !== (card.value?.note ?? '')
   try {
     await control.saveCard(player.value, spawnedAt.value, {
       callsign: callsign.value || null,
       mission: mission.value.trim() || null,
       zone: zone.value.trim() || null,
-      report_distance: reportDistance.value,
-      coord_format: coordFormat.value,
-      show_circle: showCircle.value,
+      ...changed.value,
     })
-    if (notes.value.trim() !== (card.value?.note ?? '')) await control.saveNote(player.value, spawnedAt.value, notes.value)
+    changed.value = {}
+    if (noteToSave) await control.saveNote(player.value, spawnedAt.value, typed)
     toast.success(t('card.saved'))
+    return true
   } catch (e) {
     toast.error(e)
+    return false
   } finally {
     saving.value = false
   }
@@ -119,10 +129,34 @@ async function answer(keep: boolean) {
   }
 }
 
-// the circle shows at once, without saving the rest of the form
+function set(patch: ByHand) {
+  changed.value = { ...changed.value, ...patch }
+}
+
+/** Forget a change made here: the card's own value shows again. */
+function forget(name: keyof ByHand) {
+  const { [name]: _, ...others } = changed.value
+  changed.value = others
+}
+
+function typeDistance(event: Event) {
+  const raw = (event.target as HTMLInputElement).value
+  typedDistance.value = raw
+  set({ report_distance: raw === '' ? null : Number(raw) })
+}
+
+// the circle shows at once
 async function toggleCircle() {
-  showCircle.value = !showCircle.value
-  await save()
+  set({ show_circle: !settings.value.showCircle.value })
+  if (!(await save())) forget('show_circle')
+}
+
+/** Give a setting back to the common one, or to the type's: saved at once, when the card holds it. */
+async function unset(name: keyof ByHand) {
+  if (name === 'report_distance') typedDistance.value = null
+  if (card.value?.[name] == null) return forget(name)
+  set({ [name]: null })
+  if (!(await save())) forget(name)
 }
 </script>
 
@@ -208,30 +242,55 @@ async function toggleCircle() {
             <option v-for="z in control.zones.value" :key="z.id" :value="z.name"></option>
           </datalist>
         </label>
-        <label class="flex flex-col text-gray-500">
-          {{ t('card.reportDistance') }}
+        <div class="flex flex-col justify-end">
+          <label class="flex flex-col text-gray-500">
+            {{ t('card.reportDistance') }}
+            <input
+              :value="typedDistance ?? settings.reportDistance.value"
+              type="number"
+              min="1"
+              :max="MAX_REPORT_DISTANCE"
+              class="input py-0.5 text-xs text-gray-900"
+              autocomplete="off"
+              data-1p-ignore
+              data-testid="card-distance"
+              @input="typeDistance"
+              @change="typedDistance = null"
+            />
+          </label>
+          <CardSettingSource :from="settings.reportDistance.from" name="distance" @unset="unset('report_distance')" />
+        </div>
+        <div class="flex flex-col justify-end">
+          <label class="flex flex-col text-gray-500">
+            {{ t('card.coordFormat') }}
+            <select
+              :value="settings.coordFormat.value"
+              class="input py-0.5 text-xs text-gray-900"
+              autocomplete="off"
+              data-1p-ignore
+              data-testid="card-format"
+              @change="set({ coord_format: ($event.target as HTMLSelectElement).value as CoordFormat })"
+            >
+              <option v-for="f in COORD_FORMATS" :key="f" :value="f">{{ t(`card.coord.${f}`) }}</option>
+            </select>
+          </label>
+          <CardSettingSource :from="settings.coordFormat.from" name="format" @unset="unset('coord_format')" />
+        </div>
+      </div>
+      <div class="mt-1 flex items-center justify-between gap-1">
+        <label class="flex items-center gap-1">
           <input
-            v-model.number="reportDistance"
-            type="number"
-            min="1"
-            max="500"
-            class="input py-0.5 text-xs text-gray-900"
+            type="checkbox"
+            :checked="settings.showCircle.value"
             autocomplete="off"
             data-1p-ignore
-            data-testid="card-distance"
+            data-testid="card-circle"
+            @change="toggleCircle"
           />
+          {{ t('card.circle') }}
         </label>
-        <label class="flex flex-col text-gray-500">
-          {{ t('card.coordFormat') }}
-          <select v-model="coordFormat" class="input py-0.5 text-xs text-gray-900" autocomplete="off" data-1p-ignore data-testid="card-format">
-            <option v-for="f in COORD_FORMATS" :key="f" :value="f">{{ t(`card.coord.${f}`) }}</option>
-          </select>
-        </label>
+        <CardSettingSource :from="settings.showCircle.from" name="circle" @unset="unset('show_circle')" />
       </div>
-      <label class="mt-1 flex items-center gap-1">
-        <input type="checkbox" :checked="showCircle" autocomplete="off" data-1p-ignore data-testid="card-circle" @change="toggleCircle" />
-        {{ t('card.circle') }}
-      </label>
       <label class="mt-1 block text-gray-500">{{ t('card.notes') }}</label>
       <textarea
         v-model="notes"

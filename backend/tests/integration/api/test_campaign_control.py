@@ -433,6 +433,60 @@ async def test_a_kept_card_follows_the_pilot_to_his_new_spawn(client: AsyncClien
     assert (cards[120]["superseded"], cards[120]["note"]) == (True, None)
 
 
+async def test_a_callsign_saved_alone_leaves_the_settings_not_set(client: AsyncClient, db_session: AsyncSession):
+    # GIVEN
+    controller = await _user(db_session, CONTROLLER)
+
+    # WHEN a card is saved with no setting, and another is created by a note
+    await client.put("/api/campaign-control/cards", json=_card(callsign="Archer 1-1"), headers=_auth(controller))
+    await client.put("/api/campaign-control/notes", json=_card("Maverick", text="Bingo tôt"), headers=_auth(controller))
+
+    # THEN « not set » is null, the circle included: it is not « off »
+    rows = (await db_session.execute(select(CampaignContactCard))).scalars().all()
+    assert [(r.report_distance, r.coord_format, r.show_circle) for r in rows] == [(None, None, None)] * 2
+
+
+async def test_a_save_leaves_the_settings_it_does_not_name(client: AsyncClient, db_session: AsyncSession):
+    # GIVEN a distance one controller just set by hand, which the other's page has not read yet
+    first = await _user(db_session, CONTROLLER)
+    second = await _user(db_session, CONTROLLER)
+    await client.put("/api/campaign-control/cards", json=_card(report_distance=15), headers=_auth(first))
+
+    # WHEN the other saves a callsign and a format
+    await client.put(
+        "/api/campaign-control/cards", json=_card(callsign="Archer 1-1", coord_format="mgrs"), headers=_auth(second)
+    )
+
+    # THEN
+    card = (await _cards(client, first))[120]
+    assert (card["callsign"], card["report_distance"], card["coord_format"]) == ("Archer 1-1", 15, "mgrs")
+
+
+async def test_a_circle_switched_off_by_hand_is_not_a_circle_not_set(client: AsyncClient, db_session: AsyncSession):
+    # GIVEN a circle switched off by hand
+    controller = await _user(db_session, CONTROLLER)
+    off = await client.put("/api/campaign-control/cards", json=_card(show_circle=False), headers=_auth(controller))
+
+    # WHEN it is given back
+    back = await client.put("/api/campaign-control/cards", json=_card(show_circle=None), headers=_auth(controller))
+
+    # THEN
+    assert (off.json()["show_circle"], back.json()["show_circle"]) == (False, None)
+
+
+async def test_a_respawn_carries_the_settings_set_by_hand_and_no_other(client: AsyncClient, db_session: AsyncSession):
+    # GIVEN a card whose distance alone was set by hand
+    controller = await _user(db_session, CONTROLLER)
+    await client.put("/api/campaign-control/cards", json=_card(report_distance=15), headers=_auth(controller))
+
+    # WHEN the pilot takes his card back
+    await client.post("/api/campaign-control/respawn", json=_respawn(True), headers=_auth(controller))
+
+    # THEN
+    card = (await _cards(client, controller))[900]
+    assert (card["report_distance"], card["coord_format"], card["show_circle"]) == (15, None, None)
+
+
 async def test_starting_afresh_leaves_an_empty_card(client: AsyncClient, db_session: AsyncSession):
     # GIVEN
     controller = await _user(db_session, CONTROLLER)

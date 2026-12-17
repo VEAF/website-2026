@@ -105,6 +105,42 @@ export function defaultParams(type: string | undefined): CardParams {
   return AIRCRAFT_PARAMS.find((entry) => type?.startsWith(entry.prefix))?.params ?? DEFAULT_PARAMS
 }
 
+// --- the settings of a card (VMCT FEAT-SITAC-CARD-COMMON-SETTINGS)
+
+export const MAX_REPORT_DISTANCE = 500
+
+/** What a controller sets for all the cards he opens, in his browser alone; null (no circle): nothing set. */
+export interface CommonCardSettings {
+  reportDistance: number | null // nautical miles
+  coordFormat: CoordFormat | null
+  showCircle: boolean
+}
+
+export const NO_COMMON_SETTINGS: CommonCardSettings = { reportDistance: null, coordFormat: null, showCircle: false }
+
+/** Who said a setting: this card, set by hand; the reader's common setting; the aircraft type. */
+export type SettingSource = 'card' | 'common' | 'type'
+export interface CardSetting<T> {
+  value: T
+  from: SettingSource
+}
+
+/** The settings a card is read with, each on its own: set by hand on the card, else common, else the type's. */
+export function cardSettings(
+  card: Pick<ContactCard, 'report_distance' | 'coord_format' | 'show_circle'> | undefined,
+  common: CommonCardSettings,
+  type: string | undefined,
+) {
+  const pick = <T>(own: T | null | undefined, shared: T | null, byType: T): CardSetting<T> =>
+    own != null ? { value: own, from: 'card' } : shared != null ? { value: shared, from: 'common' } : { value: byType, from: 'type' }
+  const params = defaultParams(type)
+  return {
+    reportDistance: pick(card?.report_distance, common.reportDistance, params.reportDistance),
+    coordFormat: pick(card?.coord_format, common.coordFormat, params.coordFormat),
+    showCircle: pick(card?.show_circle, common.showCircle || null, false),
+  }
+}
+
 /** The flights the card offers, those given to `type` first, each part in the admin's order. */
 export function flightsFor(flights: VeafFlight[], type: string | undefined): VeafFlight[] {
   const given = (f: VeafFlight) => !!type && f.aircraft_types.includes(type)

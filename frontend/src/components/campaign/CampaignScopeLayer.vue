@@ -11,7 +11,7 @@ import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import { useCampaignScope } from '@/composables/useCampaignScope'
 import { playerSide, sideColor } from '@/utils/campaign'
 import { useCampaignControl } from '@/composables/useCampaignControl'
-import { absentCards, callsignOf, cardOf, identLit } from '@/utils/campaignControl'
+import { absentCards, callsignOf, cardOf, cardSettings, identLit } from '@/utils/campaignControl'
 import ContactCardForm from './ContactCardForm.vue'
 import {
   ageBraaLines,
@@ -260,13 +260,14 @@ function draw() {
         e.rings.addLayer(
           L.circle(c.pos, { radius: nm * NAUTICAL_MILE, color: sideColor(c.side), weight: 1, dashArray: '4, 6', fill: false, interactive: false }),
         )
-    // the report circle of the pilot's contact card (part C)
+    // the report circle of the pilot's contact card (part C), saved or not: where the reader can open one, and so hide it
     e.report.clearLayers()
-    const card = c.player ? cardOf(control.cards.value, c.name, c.spawnedAt) : undefined
-    if (card?.show_circle && card.report_distance)
+    const opens = hasCard(c) && control.binding.value?.started != null && c.spawnedAt != null
+    const card = opens ? cardSettings(cardOf(control.cards.value, c.name, c.spawnedAt), s.cards, c.type) : null
+    if (card?.showCircle.value)
       e.report.addLayer(
         L.circle(c.pos, {
-          radius: card.report_distance * NAUTICAL_MILE,
+          radius: card.reportDistance.value * NAUTICAL_MILE,
           color: '#facc15',
           weight: 1,
           dashArray: '2, 6',
@@ -628,6 +629,8 @@ watch(
 // a symbol of the ground added, moved or gone between two feeds (a markpoint, a note)
 watch(scope.places, () => drawBraa())
 watch(control.cards, feed)
+// the profile changes: the contact cards, and their circles, go or come back with it
+watch(editsCards, draw)
 watch(() => props.speakers, applySpeaking, { deep: true })
 watch(() => [scope.settings.value, scope.blocks.value, scope.selected.value, scope.ringsOn.value, props.unit], draw, { deep: true })
 watch(scope.focusRequest, (id) => {
