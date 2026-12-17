@@ -291,8 +291,17 @@ describe('CampaignMapView profile preview', () => {
     vi.mocked(getCampaign).mockReset()
   })
 
-  it('opens on Public for a game master: what a visitor sees, the level line keeping the real level', async () => {
+  it('opens on Maître de jeu for a game master, nothing else switched on', async () => {
     const wrapper = await mountAt(PATH)
+
+    expect((wrapper.find('[data-testid="profile-select"]').element as HTMLSelectElement).value).toBe('full')
+    expect(groups(wrapper)).toEqual(['mine', 'seen', 'hidden'])
+    expect(await boxes(wrapper)).toHaveLength(6)
+  })
+
+  it('shows a game master on Public what a visitor sees, the level line keeping the real level', async () => {
+    const wrapper = await mountAt(PATH)
+    await wrapper.find('[data-testid="profile-select"]').setValue('public')
 
     expect(groups(wrapper)).toEqual([])
     expect(wrapper.findAll('[data-testid="side-stock"]')).toHaveLength(1)
@@ -311,9 +320,10 @@ describe('CampaignMapView profile preview', () => {
     expect(await boxes(wrapper)).toEqual(['ownUnits', 'enemyDetectedUnits', 'ownSupply'])
   })
 
-  it('shows everything with the game master profile, whose six capabilities start ticked', async () => {
+  it('shows everything with the game master profile picked again, whose six capabilities start ticked', async () => {
     const wrapper = await mountAt(FULLSCREEN)
 
+    await wrapper.find('[data-testid="profile-select"]').setValue('public')
     await wrapper.find('[data-testid="profile-select"]').setValue('full')
     expect(groups(wrapper)).toEqual(['mine', 'seen', 'hidden'])
     expect(wrapper.findAll('[data-testid="side-stock"]')).toHaveLength(2)
@@ -323,7 +333,6 @@ describe('CampaignMapView profile preview', () => {
       .findAll('[data-testid="customize"] input[type="checkbox"]')
       .filter((b) => (b.element as HTMLInputElement).checked)
     expect(checked).toHaveLength(6)
-    // the profile is the real level: nothing to say it is a preview
   })
 
   it('shows what a visitor would see with the Public profile', async () => {
@@ -381,8 +390,8 @@ describe('CampaignMapView profile preview', () => {
     expect(((await capability(wrapper, 'enemyHiddenUnits')).element as HTMLInputElement).checked).toBe(false)
   })
 
-  it('opens on Public again at every page load, for the three roles, whatever was chosen before', async () => {
-    for (const view of ['public', 'advanced', 'full']) {
+  it('opens on Public again at every page load for a visitor and a pilot, whatever was chosen before', async () => {
+    for (const view of ['public', 'advanced']) {
       vi.mocked(getCampaign).mockResolvedValue({ ...gm, view } as CampaignData)
       const first = await mountAt(PATH)
       if (view !== 'public') await first.find('[data-testid="profile-select"]').setValue(view)
@@ -876,6 +885,18 @@ describe('CampaignMapView real time', () => {
       }
       expect(read).toEqual({ public: false, advanced: false, controller: true, full: true })
       wrapper.unmount()
+    })
+
+    it('opens on Maître de jeu again after a preview, its real time and radar as they were', async () => {
+      const first = await open(GAMEMASTER, 'full')
+      await pick(first, 'advanced')
+      first.unmount()
+      vi.mocked(openCampaignLease).mockClear()
+      const second = await open([...GAMEMASTER, ...CONTROLLER], 'full')
+      expect(profileOf(second)).toBe('full')
+      expect([tools(), layersOf(second), pressed(second, 'realtime-toggle')]).toEqual([true, false, 'false'])
+      expect(openCampaignLease).not.toHaveBeenCalled()
+      second.unmount()
     })
 
     it('shows the game master a true preview: no save history under Pilote nor Contrôleur', async () => {
