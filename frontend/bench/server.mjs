@@ -216,6 +216,9 @@ createServer((req, res) => {
   }
   if (url.pathname === '/bench/freeze') {
     frozen = url.searchParams.get('on') === '1'
+    // `&at=57`: on that second, to show two builds the same picture
+    const at = Number(url.searchParams.get('at'))
+    if (at) for (const key of Object.keys(SCENARIOS)) ticks[key] = at
     res.writeHead(204, headers).end()
   } else if (url.pathname === '/bench/reset') {
     for (const key of Object.keys(ticks)) delete ticks[key]

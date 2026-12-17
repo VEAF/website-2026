@@ -96,6 +96,7 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 │   ├── tsconfig.json
 │   ├── index.html                    # SPA entry HTML
 │   ├── public/                       # Static assets (images, favicon)
+│   ├── bench/                        # Campaign map bench: fake live feed and in-page probe (README.md)
 │   └── src/
 │       ├── main.ts                   # Vue app bootstrap (Pinia, Router, Toast)
 │       ├── App.vue                   # Root component (ConfirmModal mounted here)
@@ -123,7 +124,7 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 │       ├── types/                    # TypeScript interfaces
 │       │   ├── api.ts, user.ts, calendar.ts, module.ts
 │       ├── constants/                # Shared constants (modules.ts)
-│       ├── utils/                    # Utilities (format.ts)
+│       ├── utils/                    # Utilities (format.ts, keyedLayer.ts: the campaign map's symbols updated in place)
 │       └── assets/css/               # Tailwind layers + custom components
 ├── nginx/
 │   └── default.conf                  # Dev reverse proxy config

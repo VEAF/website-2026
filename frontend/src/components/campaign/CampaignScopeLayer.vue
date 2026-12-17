@@ -196,9 +196,12 @@ function create(c: ScopeContact): Entry {
     size: null,
   }
   for (const layer of layersOf(entry)) group.addLayer(layer)
-  // under the zones and the circles of the map
-  for (const line of [entry.leader, entry.trail, entry.vector]) line.bringToBack()
   return entry
+}
+
+/** The vectors, trails and leader lines under the zones and the circles of the map, in the order the contacts came. */
+function linesUnder() {
+  for (const e of [...entries.values()].reverse()) for (const line of [e.leader, e.trail, e.vector]) line.bringToBack()
 }
 
 // what is already so is not written again: each write costs the page a style, a path or a layout
@@ -283,6 +286,7 @@ function draw() {
   const lit = identLit(identSeen, contacts, now)
   const present = new Set<string>()
   const blocks: { c: ScopeContact; e: Entry; opacity: number }[] = []
+  let arrived = false
   shapes.begin()
   for (const c of contacts) {
     const opacity = opacityOf(c)
@@ -291,8 +295,12 @@ function draw() {
     // a pilot who changed aircraft or side under the same id gets a new icon
     const known = entries.get(c.id)
     if (known && (known.kind !== c.kind || known.side !== c.side)) remove(c.id)
-    const e = entries.get(c.id) ?? create(c)
-    entries.set(c.id, e)
+    let e = entries.get(c.id)
+    if (!e) {
+      e = create(c)
+      entries.set(c.id, e)
+      arrived = true
+    }
     // the icon: moved, turned, faded, ringed when selected
     moveTo(e.icon, c.pos)
     const turn = turnOf(c)
@@ -356,6 +364,7 @@ function draw() {
     if (dragging !== c.id) blocks.push({ c, e, opacity })
   }
   shapes.end()
+  if (arrived) linesUnder()
   placeBlocks(blocks)
   for (const id of [...entries.keys()]) if (!present.has(id)) remove(id)
   for (const id of [...offsets.keys()]) if (!contacts.some((c) => c.id === id)) offsets.delete(id)

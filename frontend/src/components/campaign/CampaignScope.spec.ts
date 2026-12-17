@@ -252,6 +252,9 @@ describe('the radar layer', () => {
       expect(paths.at(-1)!.stroke).toBe('#facc15') // the BRAA line, the last
       expect(paths.findIndex((p) => p['stroke-dasharray'] === '4, 6')).toBeGreaterThan(isZone.lastIndexOf(true)) // the range rings
       expect(paths.map((p) => p['stroke-dasharray']).lastIndexOf('2, 4')).toBeLessThan(isZone.indexOf(true)) // the trails
+      // the first contact's lines first: a blue one, then a red one
+      const trails = paths.filter((p) => p['stroke-dasharray'] === '2, 4').map((p) => p.stroke)
+      expect(trails).toEqual(['#3b82f6', '#ef4444'])
       wrapper.unmount()
     })
   })
