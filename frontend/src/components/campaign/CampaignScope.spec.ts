@@ -188,6 +188,77 @@ describe('the radar layer', () => {
     wrapper.unmount()
   })
 
+  // VMCT PERF-SITAC-MAP-RENDERING
+  describe('at a live read', () => {
+    const read = (patch: object = {}) =>
+      structuredClone({ ...LIVE, players: [{ ...(LIVE as unknown as { players: object[] }).players[0], playerName: "L'As", ...patch }] }) as CampaignSitac
+
+    async function show() {
+      const scope = radarOn()
+      scope.change({ trailSeconds: 0, minuteMarks: true })
+      scope.toggleRings('Viper-1-1')
+      scope.places.value = []
+      const wrapper = mount(CampaignMap, { props: { sitac: read() }, attachTo: document.body })
+      await wrapper.vm.$nextTick()
+      scope.addBraa({ kind: 'contact', id: 'Viper-1-1' }, { kind: 'contact', id: 'MiG-1' })
+      await wrapper.setProps({ sitac: read() })
+      return wrapper
+    }
+
+    it('touches nothing when nothing changed', async () => {
+      const wrapper = await show()
+      expect(wrapper.findAll('.scope-braa-label')).toHaveLength(1)
+      const records: MutationRecord[] = []
+      const observer = new MutationObserver((list) => void records.push(...list))
+      observer.observe(wrapper.find('.campaign-map').element, { childList: true, subtree: true, attributeOldValue: true, characterData: true })
+      await wrapper.setProps({ sitac: read() })
+      await new Promise((done) => setTimeout(done, 5))
+      observer.disconnect()
+      // happy-dom also tells an attribute written with the value it has
+      const real = records.filter((m) => m.type !== 'attributes' || (m.target as Element).getAttribute(m.attributeName!) !== m.oldValue)
+      expect(real.map((m) => [m.type, m.attributeName, (m.target as Element).className])).toEqual([])
+      wrapper.unmount()
+    })
+
+    it('measures every block before it moves one, and not again while it says the same', async () => {
+      const wrapper = await show()
+      const log: string[] = []
+      const width = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(() => (log.push('measure'), 60))
+      const move = vi.spyOn(L.Marker.prototype, 'setLatLng').mockImplementation(function (this: L.Marker) {
+        if (this.options.draggable) log.push('move') // a block, not a line's label
+        return this
+      })
+
+      // WHEN both aircraft move and climb
+      const mig = { ...LIVE.units![0], lat: 42.6, pressure_altitude: 9000 }
+      await wrapper.setProps({ sitac: { ...read({ latitude: 42.25, pressure_altitude: 7000 }), units: [mig] } as CampaignSitac })
+      expect(log).toEqual(['measure', 'measure', 'move', 'move'])
+
+      // WHEN they move on and their blocks say the same
+      log.length = 0
+      await wrapper.setProps({ sitac: { ...read({ latitude: 42.3, pressure_altitude: 7000 }), units: [{ ...mig, lat: 42.7 }] } as CampaignSitac })
+      expect(log).toEqual(['move', 'move'])
+      width.mockRestore()
+      move.mockRestore()
+      wrapper.unmount()
+    })
+
+    it('keeps the rings and the BRAA lines over the map, the vectors under it', async () => {
+      const wrapper = await show()
+      const zones = [...ZONES, { name: 'Senaki', kind: 'airfield', lat: 42.24, lon: 42.05 }]
+      await wrapper.setProps({ sitac: { ...read({ latitude: 42.3 }), zones } as CampaignSitac })
+      const paths = wrapper.findAll('.leaflet-overlay-pane g > path').map((p) => p.attributes())
+      const isZone = paths.map((p) => p['fill-opacity'] === '0.3')
+      expect(paths.at(-1)!.stroke).toBe('#facc15') // the BRAA line, the last
+      expect(paths.findIndex((p) => p['stroke-dasharray'] === '4, 6')).toBeGreaterThan(isZone.lastIndexOf(true)) // the range rings
+      expect(paths.map((p) => p['stroke-dasharray']).lastIndexOf('2, 4')).toBeLessThan(isZone.indexOf(true)) // the trails
+      // the first contact's lines first: a blue one, then a red one
+      const trails = paths.filter((p) => p['stroke-dasharray'] === '2, 4').map((p) => p.stroke)
+      expect(trails).toEqual(['#3b82f6', '#ef4444'])
+      wrapper.unmount()
+    })
+  })
+
   it('fades the ground units an unticked filter leaves out, and hides them when asked', async () => {
     const scope = radarOn()
     const wrapper = mount(CampaignMap, { props: { sitac: { zones: ZONES, units: [tank()] } as CampaignSitac }, attachTo: document.body })
@@ -446,7 +517,7 @@ describe('a BRAA line on the symbols of the ground', () => {
     w.unmount()
   })
 
-  it('keeps a line drawn by touch from a unit the live tick draws again, and a second finger drops it', async () => {
+  it('keeps a line drawn by touch from a unit the live tick tells again, and a second finger drops it', async () => {
     vi.useFakeTimers()
     const w = await show(server([enemy()]))
     const at = (pos: [number, number]) => leaflet(w).latLngToContainerPoint(pos)
@@ -460,16 +531,16 @@ describe('a BRAA line on the symbols of the ground', () => {
     const pressed = marker()
     touch(pressed, 'touchstart', [42, 42])
     vi.advanceTimersByTime(700)
-    // WHEN the live read draws the units again before the drag (the browser keeps sending to the element pressed)
+    // WHEN the live read tells the units again before the drag
     await w.setProps({ sitac: server([enemy()]) })
-    expect(pressed.isConnected).toBe(false)
+    expect(pressed.isConnected).toBe(true)
     touch(pressed, 'touchmove', JET)
     touch(pressed, 'touchend', JET)
     // THEN the line is drawn, and the map moves again
     expect(lines()).toHaveLength(1)
     expect(target(w)).toEqual([])
     expect(leaflet(w).dragging.enabled()).toBe(true)
-    // a press whose menu was held opens it, though its unit was drawn again
+    // a press whose menu was held opens it, though its unit was told again
     const held = marker()
     touch(held, 'touchstart', [42, 42])
     held.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: at([42, 42]).x, clientY: at([42, 42]).y }))

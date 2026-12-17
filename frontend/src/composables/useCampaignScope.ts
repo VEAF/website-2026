@@ -1,7 +1,7 @@
 // The controller's scope (VMCT FEAT-CAMPAIGN-SITAC-CONTROLLER part B): one state for the page, shared by the switch
 // in the toolbar, the layer drawn on the map, its settings and its panel. The page shows one campaign map at a time,
 // so the state is a module singleton; `resetCampaignScope` gives the tests a fresh one.
-import { computed, ref } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import type { BraaLine, ContactBlock, ScopeContact, ScopePlace, ScopeRef } from '@/utils/campaignScope'
 import { followAfter, refLabel } from '@/utils/campaignScope'
 import { readPrefs, writeControllerPrefs } from '@/utils/campaignPrefs'
@@ -22,9 +22,10 @@ function createState() {
   const controllerRadar = ref(readPrefs().controller?.radar ?? true)
   const radar = computed(() => (controller.value ? controllerRadar.value : settings.value.radar))
   const blocks = ref<Record<string, ContactBlock>>(readContactBlocks())
-  const contacts = ref<ScopeContact[]>([])
+  // replaced whole at each live read, like `places`: not watched inside
+  const contacts = shallowRef<ScopeContact[]>([])
   // the symbols of the ground a BRAA line can be attached to, written by the map as it draws them
-  const places = ref<ScopePlace[]>([])
+  const places = shallowRef<ScopePlace[]>([])
   const selected = ref<string | null>(null)
   const pinned = ref<string[]>([])
   const following = ref<string | null>(null)
