@@ -446,7 +446,7 @@ describe('a BRAA line on the symbols of the ground', () => {
     w.unmount()
   })
 
-  it('keeps a line drawn by touch from a unit the live tick draws again, and a second finger drops it', async () => {
+  it('keeps a line drawn by touch from a unit the live tick tells again, and a second finger drops it', async () => {
     vi.useFakeTimers()
     const w = await show(server([enemy()]))
     const at = (pos: [number, number]) => leaflet(w).latLngToContainerPoint(pos)
@@ -460,16 +460,16 @@ describe('a BRAA line on the symbols of the ground', () => {
     const pressed = marker()
     touch(pressed, 'touchstart', [42, 42])
     vi.advanceTimersByTime(700)
-    // WHEN the live read draws the units again before the drag (the browser keeps sending to the element pressed)
+    // WHEN the live read tells the units again before the drag
     await w.setProps({ sitac: server([enemy()]) })
-    expect(pressed.isConnected).toBe(false)
+    expect(pressed.isConnected).toBe(true)
     touch(pressed, 'touchmove', JET)
     touch(pressed, 'touchend', JET)
     // THEN the line is drawn, and the map moves again
     expect(lines()).toHaveLength(1)
     expect(target(w)).toEqual([])
     expect(leaflet(w).dragging.enabled()).toBe(true)
-    // a press whose menu was held opens it, though its unit was drawn again
+    // a press whose menu was held opens it, though its unit was told again
     const held = marker()
     touch(held, 'touchstart', [42, 42])
     held.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: at([42, 42]).x, clientY: at([42, 42]).y }))

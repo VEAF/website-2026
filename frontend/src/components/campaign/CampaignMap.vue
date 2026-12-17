@@ -1,7 +1,7 @@
 <script setup lang="ts">
-// Leaflet map of one campaign: draws what buildMapModel() gives, redrawing the layers (not the view)
-// whenever the data changes. Layers the data does not carry (every member-only one in the public view)
-// are neither drawn nor offered in the layer control.
+// Leaflet map of one campaign: draws what buildMapModel() gives, again whenever the data changes: each draw tells
+// every symbol of every layer under a key, and only those that changed reach the page (`KeyedLayer`). Layers the data
+// does not carry (every member-only one in the public view) are neither drawn nor offered in the layer control.
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
@@ -36,6 +36,7 @@ import {
 } from '@/utils/mapTools'
 import { LOSS_WINDOWS, readLayerPrefs, readPrefs, writeLayerPrefs, writePrefs, type LayerPrefs, type LossWindow, type Markpoint } from '@/utils/campaignPrefs'
 import { setLayerOpacity } from '@/utils/layerOpacity'
+import { KeyedLayer, settleOrder, type IconSpec } from '@/utils/keyedLayer'
 import { followTrails } from '@/utils/campaignLive'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import type { MapRadioTarget } from '@/utils/radioShortcut'
@@ -172,6 +173,7 @@ const QuietLayers = L.Control.Layers.extend({
 // The line of the control that explains a sleeping zone (dashed border, moon): there only while a zone sleeps. It sits
 // in the control's own panel, after the lists Leaflet rebuilds, so it survives their redraw.
 let legend: HTMLElement | null = null
+let legendSays = ''
 function drawLegend() {
   if (!control) return
   if (!sleeping.value && !intelShown.value) {
@@ -186,7 +188,11 @@ function drawLegend() {
     legend.className = 'campaign-legend-asleep'
     legend.dataset.testid = 'legend-asleep'
     panel.appendChild(legend)
+    legendSays = ''
   }
+  const says = [sleeping.value ? t('legendAsleep') : '', intelShown.value ? t('legendIntel') : ''].join('|')
+  if (says === legendSays) return
+  legendSays = says
   const lines: Node[] = []
   if (sleeping.value) {
     const moon = document.createElement('i')
@@ -205,12 +211,16 @@ function drawLegend() {
 let buildControl: () => void = () => {}
 // the overlays the control offers now: Leaflet rebuilds the whole list at each add or remove, so only a change is sent
 const inControl = new Set<string>()
+// the data layers, by name: what is drawn in them, and their group in the control
+let paint: Record<string, KeyedLayer> = {}
 let groups: Record<string, L.LayerGroup> = {}
+// a symbol reached the map since the symbols were last put in order
+let unsettled = false
 let fitted = false
 
 // The airfield diagrams (VMCT FEAT-SITAC-AIRFIELD-DIAGRAMS): the theatre's file, loaded once, drawn into a layer of its
 // own, off unless the user switched it on; on a server's live map, on unless he switched it off (VMCT
-// FEAT-SITAC-LIVE-FEEDBACK): it has no zone to tell where the fields are. Not one of LAYERS: those are rebuilt at each data refresh, and an airfield
+// FEAT-SITAC-LIVE-FEEDBACK): it has no zone to tell where the fields are. Not one of LAYERS: those are told again at each data refresh, and an airfield
 // does not move; this one is drawn when it is switched on, zoomed or moved, and when the fields its side holds change.
 const airfieldsGroup = L.layerGroup()
 let airfieldFile: AirfieldFile | null = null
@@ -276,6 +286,28 @@ const LAYERS = [
   'bullseye',
   'controlZones',
   'notes',
+]
+// the order they are drawn in: of two symbols that overlap, the later one is on top
+const DRAW_ORDER = [
+  'territory',
+  'front',
+  'connections',
+  'zones',
+  'convoys',
+  'supply',
+  'losses',
+  'impacts',
+  'units',
+  'threats',
+  'aircraft',
+  'weapons',
+  'support',
+  'players',
+  'ejected',
+  'controlZones',
+  'notes',
+  'missions',
+  'bullseye',
 ]
 
 // The opacity of each data layer, by its key (FEAT-CAMPAIGN-LAYER-OPACITY): 1 unless its slider moved, kept with the
@@ -507,7 +539,7 @@ function icon(
   asleep = false,
   mic = false,
   priority = false,
-): L.DivIcon {
+): IconSpec {
   const more = detail ? `<span class="campaign-label-detail"> · ${escapeHtml(detail)}</span>` : ''
   const text = label ? `<span class="campaign-label">${escapeHtml(label)}${more}</span>` : ''
   // a sleeping zone wears a small moon on its icon, seen without a click (FEAT-CAMPAIGN-SITAC-PARITY 05)
@@ -518,43 +550,43 @@ function icon(
   const shield = priority
     ? '<i class="fa-solid fa-shield-halved campaign-priority-badge" data-priority-base="true"></i>'
     : ''
-  return L.divIcon({
+  return {
     className: 'campaign-icon',
     html: faClass.startsWith('<svg')
       ? `<span style="color:${color}">${faClass}</span>${moon}${shield}${micBadge}${text}`
       : `<i class="fa-solid ${faClass}" style="color:${color}"></i>${moon}${shield}${micBadge}${text}`,
     iconSize: [28, 28],
     iconAnchor: [14, 14],
-  })
+  }
 }
 
 // An enemy aircraft: Font Awesome's plane points to the east, turned so that its nose follows the heading (degrees
 // from the north, clockwise); no heading, no turn. The label is the type, from the middle zoom on.
-function aircraftIcon(color: string, heading: number | undefined, type: string): L.DivIcon {
+function aircraftIcon(color: string, heading: number | undefined, type: string): IconSpec {
   const turn = heading == null ? 0 : heading - 90
   const text = type ? `<span class="campaign-label">${escapeHtml(type)}</span>` : ''
-  return L.divIcon({
+  return {
     className: 'campaign-icon',
     html: `<i class="fa-solid fa-plane" style="color:${color};transform:rotate(${turn}deg);display:inline-block" data-heading="${heading ?? ''}"></i>${text}`,
     iconSize: [28, 28],
     iconAnchor: [14, 14],
-  })
+  }
 }
 
 // A destroyed unit (FEAT-CAMPAIGN-SITAC-LOSSES): its family's glyph, grey and half transparent; its marker goes in a
 // pane under the markers' one, so that a living unit is always drawn above a wreck
 const LOSS_COLOR = '#6b7280'
-function lossIcon(glyph: { fa?: string; svg?: string }, label: string): L.DivIcon {
+function lossIcon(glyph: { fa?: string; svg?: string }, label: string): IconSpec {
   const text = label ? `<span class="campaign-label">${escapeHtml(label)}</span>` : ''
   const style = `color:${LOSS_COLOR};opacity: 0.5`
-  return L.divIcon({
+  return {
     className: 'campaign-icon',
     html: glyph.svg
       ? `<span data-loss="true" style="${style}">${glyph.svg}</span>${text}`
       : `<i data-loss="true" class="fa-solid ${glyph.fa ?? 'fa-crosshairs'}" style="${style}"></i>${text}`,
     iconSize: [28, 28],
     iconAnchor: [14, 14],
-  })
+  }
 }
 
 // The weapons of the running mission (VMCT FEAT-CAMPAIGN-SITAC-WEAPONS): a glyph per category, in
@@ -566,26 +598,26 @@ const WEAPON_GLYPHS: Record<string, { fa: string; points: number }> = {
   bomb: { fa: 'fa-bomb', points: 0 },
 }
 
-function weaponIcon(category: string, color: string, heading?: number, count = 1): L.DivIcon {
+function weaponIcon(category: string, color: string, heading?: number, count = 1): IconSpec {
   const glyph = WEAPON_GLYPHS[category] ?? WEAPON_GLYPHS.missile
   const turn = heading == null || category === 'bomb' ? 0 : heading - glyph.points
   const text = count > 1 ? `<span class="campaign-label">×${count}</span>` : ''
-  return L.divIcon({
+  return {
     className: 'campaign-icon',
     html: `<i data-weapon="${escapeHtml(category)}" class="fa-solid ${glyph.fa}" style="color:${color};font-size:12px;transform:rotate(${turn}deg);display:inline-block"></i>${text}`,
     iconSize: [18, 18],
     iconAnchor: [9, 9],
-  })
+  }
 }
 
 /** Where a weapon ended: a burst in the shooter's colour, in a pane under the living units' markers. */
-function impactIcon(category: string, color: string): L.DivIcon {
-  return L.divIcon({
+function impactIcon(category: string, color: string): IconSpec {
+  return {
     className: 'campaign-icon',
     html: `<i data-impact="${escapeHtml(category)}" class="fa-solid fa-burst" style="color:${color};font-size:13px;opacity:0.85"></i>`,
     iconSize: [18, 18],
     iconAnchor: [9, 9],
-  })
+  }
 }
 
 // Each weapon in flight's last positions, kept from one live read to the next (`followTrails`)
@@ -633,13 +665,11 @@ function applySpeaking() {
   })
 }
 
-// The popup that is open, and the zone it belongs to by a key that survives a redraw (`draw` recreates every marker):
-// only the zone markers bind a popup, the other layers carry hover tooltips, which close by themselves.
-// The open popup is never closed and reopened by a redraw (Leaflet would replay its opening animation at every
-// refresh: a blink): `draw` detaches it from the old marker, and binds the same popup to the new marker of its zone.
+// The popup that is open, and the zone it belongs to: only the zone markers bind a popup, the other layers carry hover
+// tooltips. Both stay open through a redraw, which keeps the markers.
 let openPopupKey: string | null = null
 let openPopup: L.Popup | null = null
-const popupMarkers = new Map<string, L.Marker>()
+const zoneMarkers = new Map<string, L.Marker>()
 // what each zone's popup says, rebuilt on demand: a zone with a running timer has its open popup rewritten every second
 const popupContents = new Map<string, { timed: boolean; build: () => string }>()
 const TIMER_TICK_MS = 1000
@@ -739,7 +769,7 @@ function redrawAirfields() {
     label: (airfield) => (zonesShown && zoneAirfields.has(airfield.id) ? null : airfield.name),
     onClick: (airfield) => {
       const zone = zoneAirfields.get(airfield.id)
-      const marker = zone && zonesShown ? popupMarkers.get(zone) : undefined
+      const marker = zone && zonesShown ? zoneMarkers.get(zone) : undefined
       if (marker) marker.openPopup()
       else if (map) L.popup().setLatLng([airfield.lat, airfield.lon]).setContent(airfieldPopupHtml(airfield)).openOn(map)
     },
@@ -802,20 +832,6 @@ function updatePlaces() {
 
 function draw() {
   if (!map || !control) return
-  // `unbindPopup` removes the marker's handlers without closing the popup: clearing the layers would close it
-  if (openPopupKey) popupMarkers.get(openPopupKey)?.unbindPopup()
-  drawLayers()
-  // the zone is gone, or its layer is switched off: the popup closes (and stays closed)
-  if (openPopup && (!openPopupKey || !popupMarkers.has(openPopupKey) || !map.hasLayer(groups.zones))) {
-    const popup = openPopup
-    openPopup = null
-    openPopupKey = null
-    popup.close()
-  }
-}
-
-function drawLayers() {
-  if (!map || !control) return
   followLayerSet()
   const model = buildMapModel(props.sitac)
   drawnModel = model
@@ -827,34 +843,34 @@ function drawLayers() {
   intelShown.value = model.zones.some((z) => z.intel?.level === 'informed' || z.intel?.level === 'detected')
   drawLegend()
 
-  for (const group of Object.values(groups)) group.clearLayers()
-  popupMarkers.clear()
+  for (const layer of Object.values(paint)) layer.begin()
+  zoneMarkers.clear()
   popupContents.clear()
   const previousZoneAirfields = [...zoneAirfields].join()
   zoneAirfields = new Map()
 
-  model.territory.forEach((cell) =>
-    L.polygon(cell.polygon, {
-      pane: 'territoryPane',
-      interactive: false,
-      stroke: false,
-      fillColor: cell.color,
-      fillOpacity: 0.12,
-    }).addTo(groups.territory),
+  model.territory.forEach((cell, i) =>
+    paint.territory.path(`${i}`, {
+      shape: 'polygon',
+      at: cell.polygon,
+      style: { pane: 'territoryPane', interactive: false, stroke: false, fillColor: cell.color, fillOpacity: 0.12 },
+    }),
   )
-  model.front.forEach((segment) =>
-    L.polyline(segment, { pane: 'frontPane', interactive: false, color: '#222', weight: 3, opacity: 0.85 }).addTo(
-      groups.front,
-    ),
+  model.front.forEach((segment, i) =>
+    paint.front.path(`${i}`, {
+      shape: 'polyline',
+      at: segment,
+      style: { pane: 'frontPane', interactive: false, color: '#222', weight: 3, opacity: 0.85 },
+    }),
   )
   // a white halo under a dark dashed line: readable on the dark satellite imagery and on the light maps alike
-  model.connections.forEach((c) => {
-    L.polyline([c.from, c.to], { interactive: false, color: '#ffffff', weight: 5, opacity: 0.85 }).addTo(
-      groups.connections,
-    )
-    L.polyline([c.from, c.to], { interactive: false, color: '#1f2937', weight: 2, opacity: 0.95, dashArray: '8, 12' }).addTo(
-      groups.connections,
-    )
+  model.connections.forEach((c, i) => {
+    const line = { shape: 'polyline' as const, at: [c.from, c.to] }
+    paint.connections.path(`${i}:halo`, { ...line, style: { interactive: false, color: '#ffffff', weight: 5, opacity: 0.85 } })
+    paint.connections.path(`${i}:line`, {
+      ...line,
+      style: { interactive: false, color: '#1f2937', weight: 2, opacity: 0.95, dashArray: '8, 12' },
+    })
   })
 
   // « WP2 - Minakh »: the waypoint of the pilots' flight plan before the name, the name alone without one
@@ -875,28 +891,28 @@ function drawLayers() {
         [],
         { kind: 'elevation', meters: zone.elevation },
       )
-    L.circle([zone.lat, zone.lon], {
+    paint.zones.path(`${zone.name}:area`, {
+      shape: 'circle',
+      at: [zone.lat, zone.lon],
       radius: zoneRadius(zone),
-      color,
-      weight: 2,
-      fillColor: color,
-      fillOpacity: asleep ? 0.12 : 0.3,
-      dashArray: asleep ? '6, 6' : undefined,
-      // a click on the zone is the zone's, never an empty point of the map as well
-      bubblingMouseEvents: false,
-    })
-      .on('click', pick)
-      .addTo(groups.zones)
-    if (zone.capture?.side) {
-      L.circle([zone.lat, zone.lon], {
-        radius: zoneRadius(zone) * 1.3,
-        color: sideColor(zone.capture.side),
+      style: {
+        color,
         weight: 2,
-        dashArray: '4, 6',
-        fill: false,
-        interactive: false,
-      }).addTo(groups.zones)
-    }
+        fillColor: color,
+        fillOpacity: asleep ? 0.12 : 0.3,
+        dashArray: asleep ? '6, 6' : undefined,
+        // a click on the zone is the zone's, never an empty point of the map as well
+        bubblingMouseEvents: false,
+      },
+      onClick: pick,
+    })
+    if (zone.capture?.side)
+      paint.zones.path(`${zone.name}:capture`, {
+        shape: 'circle',
+        at: [zone.lat, zone.lon],
+        radius: zoneRadius(zone) * 1.3,
+        style: { color: sideColor(zone.capture.side), weight: 2, dashArray: '4, 6', fill: false, interactive: false },
+      })
     const rows = [`<b>${escapeHtml(zone.name)}</b>`]
     if (zone.kind) rows.push(escapeHtml(t(`kind.${zone.kind}`, {}, zone.kind)))
     if (zone.owner) rows.push(escapeHtml(t(`side.${zone.owner}`, {}, zone.owner)))
@@ -933,45 +949,43 @@ function drawLayers() {
     if (priorityOf) rows.push(escapeHtml(t('priorityBase', { side: t(`side.${priorityOf}`, {}, priorityOf).toLowerCase() })))
     const build = () => [...rows.slice(0, timersAt), ...timerLines(zone).map(escapeHtml), ...rows.slice(timersAt)].join('<br>')
     popupContents.set(zone.name, { timed: hasTimers(zone), build })
-    const marker = L.marker([zone.lat, zone.lon], {
-      icon: icon(KIND_ICONS[zone.kind ?? ''] ?? 'fa-circle', color, zoneLabel(zone), '', asleep, false, !!priorityOf),
-    })
-      .on('click', pick)
-      .on('popupopen', (e: L.PopupEvent) => {
-        openPopupKey = zone.name
-        openPopup = e.popup
-      })
-      .on('popupclose', () => {
-        if (openPopupKey === zone.name) {
-          openPopupKey = null
-          openPopup = null
-        }
-      })
-      .addTo(groups.zones)
-    if (openPopup && openPopupKey === zone.name) {
-      // the same popup, on the new marker: only its place and content change, and the map must not pan at a refresh
-      const autoPan = openPopup.options.autoPan
-      openPopup.options.autoPan = false
-      marker.bindPopup(openPopup)
-      openPopup.setLatLng(marker.getLatLng())
-      openPopup.options.autoPan = autoPan
-      setContentInPlace(openPopup, build())
-    } else {
-      marker.bindPopup(build())
-    }
-    popupMarkers.set(zone.name, marker)
     // on hover: asleep, or why it is awake (the reason reaches the game master's view only)
-    const hover = zoneHover(zone)
-    if (hover) marker.bindTooltip(escapeHtml(hover), { direction: 'top', offset: [0, -12] })
+    const marker = paint.zones.marker(`${zone.name}:marker`, {
+      pos: [zone.lat, zone.lon],
+      icon: icon(KIND_ICONS[zone.kind ?? ''] ?? 'fa-circle', color, zoneLabel(zone), '', asleep, false, !!priorityOf),
+      tooltip: escapeHtml(zoneHover(zone)),
+      tooltipOptions: { direction: 'top', offset: [0, -12] },
+      onClick: pick,
+    })
+    const html = build()
+    const popup = marker.getPopup()
+    if (!popup)
+      marker
+        .bindPopup(html)
+        .on('popupopen', (e: L.PopupEvent) => {
+          openPopupKey = zone.name
+          openPopup = e.popup
+        })
+        .on('popupclose', () => {
+          if (openPopupKey === zone.name) {
+            openPopupKey = null
+            openPopup = null
+          }
+        })
+    else if (popup.getContent() !== html) setContentInPlace(popup, html)
+    zoneMarkers.set(zone.name, marker)
   })
 
   model.convoys.forEach((c) => {
-    L.polyline([c.from, c.to], { color: sideColor(c.side), weight: 4, opacity: 0.9 }).addTo(groups.convoys)
+    const key = `${c.side}|${c.fromName}|${c.toName}|${c.group ?? ''}`
+    paint.convoys.path(`${key}:line`, { shape: 'polyline', at: [c.from, c.to], style: { color: sideColor(c.side), weight: 4, opacity: 0.9 } })
     // its axis, when the players' side knows of it (FEAT-CAMPAIGN-SITAC-ENEMY-VISIBILITY): thin and dashed
     if (c.route.length >= 2)
-      L.polyline(c.route, { color: sideColor(c.side), weight: 2, opacity: 0.8, dashArray: '6, 6', interactive: false }).addTo(
-        groups.convoys,
-      )
+      paint.convoys.path(`${key}:axis`, {
+        shape: 'polyline',
+        at: c.route,
+        style: { color: sideColor(c.side), weight: 2, opacity: 0.8, dashArray: '6, 6', interactive: false },
+      })
     // the truck sits at the convoy's progress when the view carries its vehicles (`units`), else two thirds of
     // the way, and its tooltip then says that place is a stand-in
     const lines = [
@@ -979,9 +993,11 @@ function drawLayers() {
       c.ambiguous ? t('convoyPlaceUnknown') : '',
       c.informed && c.side !== playerSide(props.sitac) ? t('convoyInformed') : '',
     ]
-    L.marker(c.pos, { icon: icon('fa-truck-moving', sideColor(c.side)) })
-      .bindTooltip(lines.filter(Boolean).map(escapeHtml).join('<br>'))
-      .addTo(groups.convoys)
+    paint.convoys.marker(`${key}:truck`, {
+      pos: c.pos,
+      icon: icon('fa-truck-moving', sideColor(c.side)),
+      tooltip: lines.filter(Boolean).map(escapeHtml).join('<br>'),
+    })
   })
 
   // Deliveries on their way, along their `route` (only present when the view carries `supply`): a line
@@ -999,20 +1015,17 @@ function drawLayers() {
         .map(escapeHtml)
         .join('<br>')
       const timer = d.how === 'timer'
+      const key = `${side.side}|${d.source ?? ''}|${d.zone ?? ''}|${d.how ?? ''}`
       if (d.path.length >= 2)
-        L.polyline(d.path, {
-          color,
-          weight: timer ? 2 : 3,
-          opacity: timer ? 0.6 : 0.8,
-          dashArray: timer ? '1, 8' : '10, 6',
+        paint.supply.path(`${key}:line`, {
+          shape: 'polyline',
+          at: d.path,
+          style: { color, weight: timer ? 2 : 3, opacity: timer ? 0.6 : 0.8, dashArray: timer ? '1, 8' : '10, 6' },
+          tooltip,
         })
-          .bindTooltip(tooltip)
-          .addTo(groups.supply)
       // a path's ends are not where the vehicle is: only a single point gets a marker
       else if (d.path.length === 1)
-        L.marker(d.path[0], { icon: icon(DELIVERY_ICONS[d.how ?? ''] ?? 'fa-box', color) })
-          .bindTooltip(tooltip)
-          .addTo(groups.supply)
+        paint.supply.marker(`${key}:vehicle`, { pos: d.path[0], icon: icon(DELIVERY_ICONS[d.how ?? ''] ?? 'fa-box', color), tooltip })
     }),
   )
 
@@ -1044,9 +1057,12 @@ function drawLayers() {
     const named = typeLabel(u.type, unitNames, t)
     const label = [named.name, inCard(u.side, u.group)].filter(Boolean).join(' · ')
     const by = u.by === 'ai' ? t('lossByAi') : u.by ? t('lossBy', { by: u.by }) : ''
-    L.marker(u.pos, { icon: lossIcon(lossGlyph(u.role, u.kind), ''), pane: 'campaignLossesPane' })
-      .bindTooltip([typeHtml(named, onMap(u.side, u.group)) || escapeHtml(u.kind), escapeHtml(t('lossDestroyed'))].filter(Boolean).join(' — '))
-      .on('click', () =>
+    paint.losses.marker(`${u.side}|${u.type}|${u.group}|${u.pos}`, {
+      pos: u.pos,
+      icon: lossIcon(lossGlyph(u.role, u.kind), ''),
+      options: { pane: 'campaignLossesPane' },
+      tooltip: [typeHtml(named, onMap(u.side, u.group)) || escapeHtml(u.kind), escapeHtml(t('lossDestroyed'))].filter(Boolean).join(' — '),
+      onClick: () =>
         select(
           label || u.kind,
           [
@@ -1067,8 +1083,7 @@ function drawLayers() {
           { kind: 'elevation', meters: u.elevation },
           named.note,
         ),
-      )
-      .addTo(groups.losses)
+    })
   })
 
   model.impacts.forEach((i) => {
@@ -1079,9 +1094,12 @@ function drawLayers() {
     const target = typeText(i.target?.type, unitNames)
     const hit = target ? t('impactHit', { target: i.target?.player ? `${target} (${i.target.player})` : target }) : ''
     const kind = i.count > 1 ? t('weaponSalvo', { n: i.count }) : t(`weapon.${i.category}`, {}, i.category)
-    L.marker(i.pos, { icon: impactIcon(i.category, sideColor(i.side)), pane: 'campaignImpactsPane' })
-      .bindTooltip([what, hit].filter(Boolean).map(escapeHtml).join(' — '))
-      .on('click', () =>
+    paint.impacts.marker(`${i.side}|${i.type}|${i.time ?? i.at ?? ''}|${i.pos}`, {
+      pos: i.pos,
+      icon: impactIcon(i.category, sideColor(i.side)),
+      options: { pane: 'campaignImpactsPane' },
+      tooltip: [what, hit].filter(Boolean).map(escapeHtml).join(' — '),
+      onClick: () =>
         select(
           what,
           [t(`side.${i.side}`, {}, i.side), kind === what ? '' : kind, shooter, hit, agoText(age)].filter(Boolean).join(' · '),
@@ -1092,8 +1110,7 @@ function drawLayers() {
           [],
           { kind: 'elevation', meters: i.elevation },
         ),
-      )
-      .addTo(groups.impacts)
+    })
   })
 
   // the radar's filters (FEAT-CAMPAIGN-SITAC-CONTROLLER) fade or hide the ground units too, while it is on
@@ -1103,10 +1120,14 @@ function drawLayers() {
     if (verdict === 'hide') return
     const opacity = verdict === 'fade' ? scope.settings.value.filters.opacity : 1
     const color = sideColor(u.side)
+    // its name when the view carries it; else its group and type, told apart by their rank
+    const key = u.name ? `name:${u.name}` : `${u.side}|${u.groupKey || u.group}|${u.type}`
     if (u.route.length >= 2)
-      L.polyline(u.route, { color, weight: 3, opacity: 0.7 * opacity, dashArray: '4, 8', interactive: false }).addTo(
-        groups.units,
-      )
+      paint.units.path(`${key}:route`, {
+        shape: 'polyline',
+        at: u.route,
+        style: { color, weight: 3, opacity: 0.7 * opacity, dashArray: '4, 8', interactive: false },
+      })
     const named = typeLabel(u.type, unitNames, t)
     const label = [named.name, inCard(u.side, u.group)].filter(Boolean).join(' · ')
     const glyph = unitGlyph(u.role, u.kind)
@@ -1117,9 +1138,12 @@ function drawLayers() {
       u.speed != null ? t('unitSpeed', { v: formatSpeed(u.speed, props.unit) }) : '',
       u.heading != null ? t('unitHeading', { h: `${formatHeading(u.heading)}°` }) : '',
     ].filter(Boolean)
-    L.marker(u.pos, { icon: icon(glyph.svg ?? glyph.fa ?? 'fa-crosshairs', color), opacity })
-      .bindTooltip([escapeHtml(family), typeHtml(named, onMap(u.side, u.group)) || escapeHtml(u.kind)].filter(Boolean).join(' — '))
-      .on('click', () =>
+    paint.units.marker(key, {
+      pos: u.pos,
+      icon: icon(glyph.svg ?? glyph.fa ?? 'fa-crosshairs', color),
+      opacity,
+      tooltip: [escapeHtml(family), typeHtml(named, onMap(u.side, u.group)) || escapeHtml(u.kind)].filter(Boolean).join(' — '),
+      onClick: () =>
         select(
           label || u.kind,
           [t(`side.${u.side}`, {}, u.side), family, u.zone ? t('unitIn', { zone: u.zone }) : '', u.detected === false ? t('unitDetected') : '']
@@ -1133,8 +1157,7 @@ function drawLayers() {
           { kind: 'elevation', meters: u.elevation },
           named.note,
         ),
-      )
-      .addTo(groups.units)
+    })
   })
 
   // threat circles (FEAT-CAMPAIGN-SITAC-CONTROLLER): one per air defence site, at its widest reach, in its side's
@@ -1147,15 +1170,19 @@ function drawLayers() {
   threatCircles(model.units.map((u) => ({ side: u.side, group: u.groupKey || u.zone || u.type, pos: u.pos, threat: u.threat })))
     .filter((c) => circleOpacity(c.side) > 0)
     .forEach((c) =>
-      L.circle(c.pos, {
+      paint.threats.path(`${c.side}|${c.group}`, {
+        shape: 'circle',
+        at: c.pos,
         radius: c.radius,
-        color: sideColor(c.side),
-        weight: 1,
-        fillOpacity: 0.12 * circleOpacity(c.side),
-        opacity: 0.6 * circleOpacity(c.side),
-        interactive: false,
-      }).addTo(groups.threats),
-  )
+        style: {
+          color: sideColor(c.side),
+          weight: 1,
+          fillOpacity: 0.12 * circleOpacity(c.side),
+          opacity: 0.6 * circleOpacity(c.side),
+          interactive: false,
+        },
+      }),
+    )
 
   // enemy AI aircraft: a plane pointed along its heading, in the side's colour; what it says on hover is what a
   // controller reads (type, group, altitude, speed, heading), and « Non détecté » when no radar of ours sees it
@@ -1169,13 +1196,13 @@ function drawLayers() {
     const kt = a.speed == null ? '' : t('aircraftSpeed', { kt: Math.round(a.speed * 1.943844) })
     const deg = a.heading == null ? '' : t('aircraftHeading', { deg: Math.round(a.heading) })
     const flight = [ft, kt, deg].filter(Boolean).join(' · ')
-    L.marker(a.pos, { icon: aircraftIcon(color, a.heading, a.type) })
-      .bindTooltip(
-        [`<b>${escapeHtml(label || family)}</b>`, escapeHtml(family), escapeHtml(flight), a.detected === false ? escapeHtml(t('unitDetected')) : '']
-          .filter(Boolean)
-          .join('<br>'),
-      )
-      .on('click', () =>
+    paint.aircraft.marker(`${a.side}|${a.group}|${a.type}`, {
+      pos: a.pos,
+      icon: aircraftIcon(color, a.heading, a.type),
+      tooltip: [`<b>${escapeHtml(label || family)}</b>`, escapeHtml(family), escapeHtml(flight), a.detected === false ? escapeHtml(t('unitDetected')) : '']
+        .filter(Boolean)
+        .join('<br>'),
+      onClick: () =>
         select(
           card || family,
           [t(`side.${a.side}`, {}, a.side), family, flight, a.detected === false ? t('unitDetected') : '']
@@ -1188,8 +1215,7 @@ function drawLayers() {
           [],
           { kind: 'altitude', meters: a.altitude },
         ),
-      )
-      .addTo(groups.aircraft)
+    })
   })
 
   // the weapons in flight (live only), each with a short trail of its last positions
@@ -1199,9 +1225,11 @@ function drawLayers() {
     const color = sideColor(w.side)
     const trail = weaponTrails.get(w.id) ?? []
     if (trail.length >= 2)
-      L.polyline(trail, { color, weight: 2, opacity: 0.7, interactive: false, className: 'campaign-weapon-trail' }).addTo(
-        groups.weapons,
-      )
+      paint.weapons.path(`${w.id}:trail`, {
+        shape: 'polyline',
+        at: trail,
+        style: { color, weight: 2, opacity: 0.7, interactive: false, className: 'campaign-weapon-trail' },
+      })
     const what = w.name || w.type || t(`weapon.${w.category}`, {}, w.category)
     const kind = w.count > 1 ? t('weaponSalvo', { n: w.count }) : t(`weapon.${w.category}`, {}, w.category)
     const shooter = w.shooter ? t('weaponShooter', { by: shooterOf(w.shooter, w.shooterType) }) : ''
@@ -1210,9 +1238,11 @@ function drawLayers() {
     const hover = named ? shooter : t('weaponShooter', { by: typeText(w.shooterType, unitNames) || w.shooterType! })
     const ft = w.altitude == null ? '' : t('aircraftAltitude', { ft: Math.round((w.altitude * 3.28084) / 100) * 100 })
     const kt = w.speed == null ? '' : t('aircraftSpeed', { kt: Math.round(w.speed * 1.943844) })
-    L.marker(w.pos, { icon: weaponIcon(w.category, color, w.heading, w.count) })
-      .bindTooltip([`<b>${escapeHtml(what)}</b>`, escapeHtml(hover)].filter(Boolean).join('<br>'))
-      .on('click', () =>
+    paint.weapons.marker(`${w.id}`, {
+      pos: w.pos,
+      icon: weaponIcon(w.category, color, w.heading, w.count),
+      tooltip: [`<b>${escapeHtml(what)}</b>`, escapeHtml(hover)].filter(Boolean).join('<br>'),
+      onClick: () =>
         select(
           what,
           [t(`side.${w.side}`, {}, w.side), kind, shooter, [ft, kt].filter(Boolean).join(' · ')].filter(Boolean).join(' · '),
@@ -1223,35 +1253,43 @@ function drawLayers() {
           [],
           { kind: 'altitude', meters: w.altitude },
         ),
-      )
-      .addTo(groups.weapons)
+    })
   })
 
   model.support.forEach((s) => {
     if (s.route.length >= 2)
-      L.polyline(s.route, { color: s.color, weight: 2, opacity: 0.6, dashArray: '2, 8', interactive: false }).addTo(
-        groups.support,
-      )
+      paint.support.path(`${s.name}:route`, {
+        shape: 'polyline',
+        at: s.route,
+        style: { color: s.color, weight: 2, opacity: 0.6, dashArray: '2, 8', interactive: false },
+      })
     if (s.orbit.length >= 2)
-      L.polyline(s.orbit, { color: s.color, weight: 4, opacity: 0.85, interactive: false }).addTo(groups.support)
+      paint.support.path(`${s.name}:orbit`, {
+        shape: 'polyline',
+        at: s.orbit,
+        style: { color: s.color, weight: 4, opacity: 0.85, interactive: false },
+      })
     else if (s.orbit.length === 1)
       // a Circle orbit: its radius is not in the block, so a fixed 5 nm ring marks the pattern
-      L.circle(s.orbit[0], { radius: 9260, color: s.color, weight: 3, opacity: 0.85, fill: false, interactive: false }).addTo(
-        groups.support,
-      )
+      paint.support.path(`${s.name}:orbit`, {
+        shape: 'circle',
+        at: s.orbit[0],
+        radius: 9260,
+        style: { color: s.color, weight: 3, opacity: 0.85, fill: false, interactive: false },
+      })
     if (!s.pos) return
     const radio = [s.frequency != null ? `${s.frequency.toFixed(2)} MHz` : '', s.tacan ? `TACAN ${s.tacan}` : '']
       .filter(Boolean)
       .join(' · ')
     const pos = s.pos
-    L.marker(pos, { icon: icon(s.kind === 'awacs' ? 'fa-satellite-dish' : 'fa-gas-pump', s.color, s.name) })
-      .bindTooltip(
-        [`<b>${escapeHtml(s.name)}</b> — ${escapeHtml(t(`support.${s.kind}`, {}, t('support.tanker')))}`, radio, feet(s.altitude)]
-          .filter(Boolean)
-          .map((line, i) => (i === 0 ? line : escapeHtml(line)))
-          .join('<br>'),
-      )
-      .on('click', () =>
+    paint.support.marker(s.name, {
+      pos,
+      icon: icon(s.kind === 'awacs' ? 'fa-satellite-dish' : 'fa-gas-pump', s.color, s.name),
+      tooltip: [`<b>${escapeHtml(s.name)}</b> — ${escapeHtml(t(`support.${s.kind}`, {}, t('support.tanker')))}`, radio, feet(s.altitude)]
+        .filter(Boolean)
+        .map((line, i) => (i === 0 ? line : escapeHtml(line)))
+        .join('<br>'),
+      onClick: () =>
         select(
           s.name,
           [t(`support.${s.kind}`, {}, t('support.tanker')), radio].filter(Boolean).join(' · '),
@@ -1262,8 +1300,7 @@ function drawLayers() {
           [],
           { kind: 'altitude', meters: s.altitude },
         ),
-      )
-      .addTo(groups.support)
+    })
   })
 
   playerMarkers.clear()
@@ -1271,13 +1308,13 @@ function drawLayers() {
   if (!scopeOn) model.players.forEach((p) => {
     // the callsign of the pilot's contact card in place of his name, his name smaller and in the tooltip
     const callsign = callsignOf(cards, p.name, p.spawnedAt)
-    const marker = L.marker(p.pos, { icon: icon('fa-plane', p.color, callsign ?? p.name, callsign ? p.name : p.unit, false, true) })
-      .bindTooltip(
-        [callsign ? `<b>${escapeHtml(callsign)}</b>` : '', escapeHtml(p.name), escapeHtml(p.unit), escapeHtml(feet(p.altitude))]
-          .filter(Boolean)
-          .join('<br>'),
-      )
-      .on('click', () =>
+    const marker = paint.players.marker(p.name, {
+      pos: p.pos,
+      icon: icon('fa-plane', p.color, callsign ?? p.name, callsign ? p.name : p.unit, false, true),
+      tooltip: [callsign ? `<b>${escapeHtml(callsign)}</b>` : '', escapeHtml(p.name), escapeHtml(p.unit), escapeHtml(feet(p.altitude))]
+        .filter(Boolean)
+        .join('<br>'),
+      onClick: () =>
         select(
           p.name,
           [p.unit, inCard(p.side ?? '', p.unitName ?? undefined)].filter(Boolean).join(' · '),
@@ -1288,70 +1325,67 @@ function drawLayers() {
           [],
           { kind: 'altitude', meters: p.altitude },
         ),
-      )
-      // the icon only exists once the marker is on the map (and again when its layer is switched on)
-      .on('add', applySpeaking)
-      .addTo(groups.players)
+    })
     playerMarkers.set(p.name, marker)
   })
-  applySpeaking()
 
   // an ejected pilot on the ground: the terrain under him, when the block carries it (VMCT FEAT-CAMPAIGN-SITAC-ELEVATION);
   // he keeps his pilot's callsign
   model.ejected.forEach((p) => {
     const callsign = callsignOf(cards, p.name, undefined)
-    L.marker(p.pos, { icon: icon('fa-parachute-box', '#f59e0b', callsign ?? p.name) })
-      .bindTooltip(
-        [
-          callsign ? `<b>${escapeHtml(callsign)}</b>` : '',
-          escapeHtml(p.name),
-          escapeHtml(t('ejected', { alt: Math.round(p.altitude ?? 0) })),
-          typeof p.elevation === 'number' ? escapeHtml(t('heightLine.elevation', { h: formatHeight(p.elevation) })) : '',
-        ]
-          .filter(Boolean)
-          .join('<br>'),
-      )
-      .on('click', () =>
+    paint.ejected.marker(p.name, {
+      pos: p.pos,
+      icon: icon('fa-parachute-box', '#f59e0b', callsign ?? p.name),
+      tooltip: [
+        callsign ? `<b>${escapeHtml(callsign)}</b>` : '',
+        escapeHtml(p.name),
+        escapeHtml(t('ejected', { alt: Math.round(p.altitude ?? 0) })),
+        typeof p.elevation === 'number' ? escapeHtml(t('heightLine.elevation', { h: formatHeight(p.elevation) })) : '',
+      ]
+        .filter(Boolean)
+        .join('<br>'),
+      onClick: () =>
         select(p.name, t('ejectedPilot'), p.pos[0], p.pos[1], undefined, null, [], { kind: 'elevation', meters: p.elevation }),
-      )
-      .addTo(groups.ejected)
+    })
   })
 
   // the controllers' zones: a circle or a polygon and its name; a click selects it for the zones tool
   for (const z of campaignControl.zones.value) {
-    const style = { color: '#a855f7', weight: 2, dashArray: '8, 4', fillOpacity: 0.06 }
     const geometry = z.geometry as { center?: LatLon; radius_m?: number; points?: LatLon[] }
     const shape =
       z.shape === 'circle' && geometry.center && geometry.radius_m
-        ? L.circle(geometry.center, { ...style, radius: geometry.radius_m })
+        ? { shape: 'circle' as const, at: geometry.center, radius: geometry.radius_m }
         : geometry.points && geometry.points.length >= 3
-          ? L.polygon(geometry.points, style)
+          ? { shape: 'polygon' as const, at: geometry.points }
           : null
     if (!shape) continue
-    shape
-      .bindTooltip(escapeHtml(z.name), { permanent: true, direction: 'center', className: 'campaign-control-zone-label' })
-      .on('click', (e: L.LeafletMouseEvent) => {
+    paint.controlZones.path(`${z.id}`, {
+      ...shape,
+      style: { color: '#a855f7', weight: 2, dashArray: '8, 4', fillOpacity: 0.06 },
+      tooltip: escapeHtml(z.name),
+      tooltipOptions: { permanent: true, direction: 'center', className: 'campaign-control-zone-label' },
+      onClick: (e) => {
         if (!campaignControl.binding.value?.controller || campaignControl.zoneTool.value) return
         L.DomEvent.stopPropagation(e)
         campaignControl.selectedZone.value = z.id
-      })
-      .addTo(groups.controlZones)
+      },
+    })
   }
 
   // the tactical notes of a server's map, at their point: the kind's icon and the text
   for (const n of campaignControl.notes.value)
-    L.marker([n.lat, n.lon], {
-      icon: L.divIcon({
+    paint.notes.marker(`${n.id}`, {
+      pos: [n.lat, n.lon],
+      icon: {
         className: 'campaign-mission campaign-note',
         html: `<i class="fa-solid ${MISSION_ICONS[n.kind] ?? 'fa-scroll'}" data-note="${n.id}"></i><span>${escapeHtml(n.text)}</span>`,
         iconSize: [0, 0],
         iconAnchor: [10, 10],
-      }),
-      bubblingMouseEvents: false,
+      },
+      options: { bubblingMouseEvents: false },
+      tooltip: [t(`note.${n.kind}`), n.text, t('note.by', { name: n.author_nickname })].map(escapeHtml).join('<br>'),
+      onClick: () => emit('noteClick', n.id),
     })
-      .bindTooltip([t(`note.${n.kind}`), n.text, t('note.by', { name: n.author_nickname })].map(escapeHtml).join('<br>'))
-      .on('click', () => emit('noteClick', n.id))
-      .addTo(groups.notes)
 
   // missions on their zone: the kind's icon and the reward, offset so the zone's own marker stays readable
   // a game master's task tells its order, who posted it and, for a defence, its time left (FEAT-CAMPAIGN-SITAC-GAME-MASTER)
@@ -1361,41 +1395,44 @@ function drawLayers() {
     const id = m.id
     const closing = id != null && props.closingMissions.includes(id)
     const reward = m.reward ? `<span>${escapeHtml(t('reward', { n: m.reward }))}</span>` : ''
-    const marker = L.marker(m.pos, {
-      icon: L.divIcon({
+    paint.missions.marker(`${id ?? m.title}`, {
+      pos: m.pos,
+      icon: {
         className: closing ? 'campaign-mission campaign-mission-closing' : 'campaign-mission',
         html: `<i class="fa-solid ${MISSION_ICONS[m.kind] ?? 'fa-crosshairs'}" data-mission="${id ?? ''}"></i>${reward}`,
         iconSize: [0, 0],
         iconAnchor: [-14, 30],
-      }),
+      },
+      tooltip: [
+        m.title,
+        m.kind ? t(`mission.${m.kind}`, {}, m.kind) : '',
+        m.text && m.text !== m.title ? m.text : '',
+        m.ends != null && missionClock != null ? t('missionEnds', { time: timeLeftText(m.ends - missionClock) }) : '',
+        missionAuthor(m.by, t),
+        closing ? t('task.closing') : '',
+      ]
+        .filter(Boolean)
+        .map(escapeHtml)
+        .join('<br>'),
+      onClick: id != null && props.closableMissions.includes(id) ? () => emit('missionClick', id) : undefined,
     })
-      .bindTooltip(
-        [
-          m.title,
-          m.kind ? t(`mission.${m.kind}`, {}, m.kind) : '',
-          m.text && m.text !== m.title ? m.text : '',
-          m.ends != null && missionClock != null ? t('missionEnds', { time: timeLeftText(m.ends - missionClock) }) : '',
-          missionAuthor(m.by, t),
-          closing ? t('task.closing') : '',
-        ]
-          .filter(Boolean)
-          .map(escapeHtml)
-          .join('<br>'),
-      )
-      .addTo(groups.missions)
-    if (id != null && props.closableMissions.includes(id)) marker.on('click', () => emit('missionClick', id))
   })
 
   model.bullseyes.forEach((b) =>
-    L.marker(b.pos, { icon: icon('fa-bullseye', sideColor(b.side)) })
-      .bindTooltip(escapeHtml(t('bullseyeOf', { side: t(`side.${b.side}`, {}, b.side) })))
-      .addTo(groups.bullseye),
+    paint.bullseye.marker(b.side, {
+      pos: b.pos,
+      icon: icon('fa-bullseye', sideColor(b.side)),
+      tooltip: escapeHtml(t('bullseyeOf', { side: t(`side.${b.side}`, {}, b.side) })),
+    }),
   )
+
+  for (const layer of Object.values(paint)) if (layer.end()) unsettled = true
+  applySpeaking()
 
   // only the layers that carry something show in the control
   for (const name of LAYERS) {
     const group = groups[name]
-    const has = group.getLayers().length > 0
+    const has = paint[name].size > 0
     if (has && !inControl.has(name)) {
       control.addOverlay(group, t(`layer.${name}`))
       inControl.add(name)
@@ -1408,6 +1445,10 @@ function drawLayers() {
   }
 
   drawTools()
+  // above the airfields, which were drawn on a zoom or a move, and under the user's own drawings
+  if (unsettled)
+    settleOrder([...airfieldsGroup.getLayers(), ...DRAW_ORDER.flatMap((name) => paint[name].layers()), ...tools.layers()])
+  unsettled = false
   // the airfields the players' side holds: a capture, the airfield file arriving or a change of view cuts the two
   // layers again (FEAT-SITAC-ATC-OWN-SIDE)
   fieldSides = airfieldSides(props.sitac.airfields)
@@ -1437,43 +1478,42 @@ function markpointHeight(m: Markpoint): string {
 }
 
 // The user's own drawings (ruler, markpoints): a layer of their own, outside the layer control
-let tools: L.LayerGroup | null = null
+const tools = new KeyedLayer()
 
 function drawTools() {
-  const layer = tools
-  if (!layer) return
-  layer.clearLayers()
+  tools.begin()
   props.markpoints.forEach((m, index) =>
-    L.marker([m.lat, m.lon], { icon: icon('fa-location-pin', '#a855f7', m.label) })
-      .bindTooltip(
-        [formatCoordinates(m.lat, m.lon, props.coordFormat), markpointHeight(m)].filter(Boolean).map(escapeHtml).join('<br>'),
-      )
-      .on('click', () => emit('markpointClick', index))
-      .addTo(layer),
+    tools.marker(`markpoint:${index}`, {
+      pos: [m.lat, m.lon],
+      icon: icon('fa-location-pin', '#a855f7', m.label),
+      tooltip: [formatCoordinates(m.lat, m.lon, props.coordFormat), markpointHeight(m)].filter(Boolean).map(escapeHtml).join('<br>'),
+      onClick: () => emit('markpointClick', index),
+    }),
   )
   const points = props.rulerPoints
   if (points.length >= 2) {
-    L.polyline(points, { color: '#ffffff', weight: 6, opacity: 0.8, interactive: false }).addTo(layer)
-    L.polyline(points, { color: '#f59e0b', weight: 3, dashArray: '10, 6', interactive: false }).addTo(layer)
+    const line = { shape: 'polyline' as const, at: points }
+    tools.path('ruler:halo', { ...line, style: { color: '#ffffff', weight: 6, opacity: 0.8, interactive: false } })
+    tools.path('ruler:line', { ...line, style: { color: '#f59e0b', weight: 3, dashArray: '10, 6', interactive: false } })
   }
   points.forEach((p, i) => {
-    L.circleMarker(p, {
+    tools.path(`ruler:${i}`, {
+      shape: 'circleMarker',
+      at: p,
       radius: 5,
-      color: '#ffffff',
-      weight: 2,
-      fillColor: '#f59e0b',
-      fillOpacity: 1,
-      interactive: false,
-    }).addTo(layer)
+      style: { color: '#ffffff', weight: 2, fillColor: '#f59e0b', fillOpacity: 1, interactive: false },
+    })
     if (i === 0) return
     // the leg's length, in the unit chosen first, at its middle
     const mid: LatLon = [(points[i - 1][0] + p[0]) / 2, (points[i - 1][1] + p[1]) / 2]
     const length = formatDistance(distanceMeters(points[i - 1], p), props.unit).split(' · ')[0]
-    L.marker(mid, {
-      interactive: false,
-      icon: L.divIcon({ className: 'campaign-ruler-label', html: `<span>${escapeHtml(length)}</span>`, iconSize: [0, 0] }),
-    }).addTo(layer)
+    tools.marker(`ruler:${i}:length`, {
+      pos: mid,
+      icon: { className: 'campaign-ruler-label', html: `<span>${escapeHtml(length)}</span>`, iconSize: [0, 0] },
+      options: { interactive: false },
+    })
   })
+  if (tools.end()) settleOrder(tools.layers())
 }
 
 watch(() => [props.rulerPoints, props.markpoints, props.coordFormat, props.unit], drawTools, { deep: true })
@@ -1646,7 +1686,8 @@ onMounted(() => {
   map.createPane('campaignLossesPane').style.zIndex = '590'
   // the impacts, above the wrecks and under the living units
   map.createPane('campaignImpactsPane').style.zIndex = '595'
-  groups = Object.fromEntries(LAYERS.map((name) => [name, L.layerGroup()]))
+  paint = Object.fromEntries(LAYERS.map((name) => [name, new KeyedLayer(() => opacityOf(name))]))
+  groups = Object.fromEntries(LAYERS.map((name) => [name, paint[name].group]))
   map.on('overlayremove', (e: L.LayersControlEvent) => {
     if (e.layer === airfieldsGroup) {
       redrawAirfields()
@@ -1678,6 +1719,8 @@ onMounted(() => {
     }
     // The airfields' labels and clicks depend on whether the zones are shown.
     if (e.layer === groups.zones) redrawAirfields()
+    // the pilots' icons are new on the page: the one who talks is lit again
+    if (e.layer === groups.players) applySpeaking()
     const name = LAYERS.find((n) => groups[n] === e.layer)
     if (!name || closing || byDefault) return
     hidden.delete(name)
@@ -1685,7 +1728,9 @@ onMounted(() => {
   })
   map.on('layeradd', (e: L.LayerEvent) => {
     const key = ownerKey(e.layer)
-    if (key) setLayerOpacity(e.layer, opacityOf(key))
+    if (!key) return
+    unsettled = true
+    setLayerOpacity(e.layer, opacityOf(key))
   })
   map.on('baselayerchange', (e: L.LayersControlEvent) => {
     const key = Object.keys(baseLayers).find((k) => baseLayers[k] === e.layer)
@@ -1705,7 +1750,7 @@ onMounted(() => {
     e.originalEvent?.preventDefault()
     emit('mapMenu', [e.latlng.lat, e.latlng.lng], { x: e.containerPoint.x, y: e.containerPoint.y })
   })
-  tools = L.layerGroup().addTo(map)
+  tools.group.addTo(map)
   level.value = labelLevel(map.getZoom())
   map.on('zoomend', () => {
     if (map) level.value = labelLevel(map.getZoom())

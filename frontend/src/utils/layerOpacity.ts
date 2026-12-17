@@ -21,6 +21,12 @@ function baseOf(item: object, opacity: number | undefined, fillOpacity: number |
   return base
 }
 
+/** Whether the slider has set this layer's opacity: what it shows is then no longer its own. */
+export const followsSlider = (layer: L.Layer): boolean => bases.has(layer)
+
+/** The layer was just given an opacity of its own: the slider's next one starts from it. */
+export const takeOwnOpacity = (layer: L.Layer): boolean => bases.delete(layer)
+
 const scaled = (base: number, factor: number) => Math.min(1, base * factor)
 
 function setTooltipOpacity(tooltip: L.Tooltip | undefined, factor: number) {

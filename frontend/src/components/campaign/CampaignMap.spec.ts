@@ -587,7 +587,7 @@ describe('CampaignMap airfield weather (FEAT-CAMPAIGN-SITAC-WEATHER)', () => {
   })
 })
 
-// Regression (2026-12-12): `draw()` recreates every marker on each data arrival, and an open popup went with its marker
+// Regression (2026-12-12): `draw()` recreated every marker on each data arrival, and an open popup went with its marker
 describe('CampaignMap keeps an open popup across a redraw', () => {
   const zone = (name: string, extra: object = {}) => ({ name, kind: 'outpost', lat: 36.5, lon: 36.9, ...extra })
   const content = (wrapper: ReturnType<typeof mount>) =>
@@ -1503,8 +1503,9 @@ describe('CampaignMap weapons and impacts', () => {
     expect(mark.attributes('style')).toContain('rotate(')
     await wrapper.setProps({ sitac: sitac({ weapons: [weapon(36.6)] }) })
     await wrapper.setProps({ sitac: sitac({ weapons: [weapon(36.7)] }) })
-    const trails = polyline.mock.calls.filter((c) => (c[1] as L.PolylineOptions)?.className === 'campaign-weapon-trail')
-    expect(trails.at(-1)![0]).toEqual([[36.5, 37], [36.6, 37], [36.7, 37]])
+    const trails = polyline.mock.results.map((r) => r.value as L.Polyline).filter((l) => l.options.className === 'campaign-weapon-trail')
+    expect(trails).toHaveLength(1)
+    expect((trails[0].getLatLngs() as L.LatLng[]).map((p) => [p.lat, p.lng])).toEqual([[36.5, 37], [36.6, 37], [36.7, 37]])
     // gone from the feed: gone from the map, its trail forgotten
     await wrapper.setProps({ sitac: sitac({ weapons: [] }) })
     expect(wrapper.find('[data-weapon]').exists()).toBe(false)
@@ -1786,5 +1787,100 @@ describe('CampaignMap tasks', () => {
     expect(wrapper.find('.campaign-mission-closing [data-mission="2"]').exists()).toBe(true)
     expect(wrapper.findAll('.campaign-mission-closing')).toHaveLength(1)
     wrapper.unmount()
+  })
+})
+
+// VMCT PERF-SITAC-MAP-RENDERING: a live update reaches the page for what it changes, and for nothing else
+describe('CampaignMap updates in place', () => {
+  const unit = (i: number, more: object = {}) => ({
+    side: i % 2 ? 'red' : 'blue', kind: 'ground', role: i % 3 ? 'sam' : 'infantry', type: 'Kub', group: `G${i}`, name: `U${i}`,
+    lat: 36 + i / 50, lon: 37, threat: i % 3 ? 20000 : undefined, ...more,
+  })
+  const UNITS = Array.from({ length: 12 }, (_, i) => unit(i))
+  const ZONES = [
+    { name: 'Minakh', kind: 'airfield', lat: 36.5, lon: 36.9, owner: 'blue', awake: false },
+    { name: 'Alep', kind: 'depot', lat: 36.2, lon: 37.2, owner: 'red', capture: { side: 'blue', seconds: 60 } },
+  ]
+  const FULL = {
+    updated: 100,
+    zones: ZONES,
+    connections: [['Minakh', 'Alep']],
+    front: [[[36, 36], [36, 38]]],
+    territory: [{ owner: 'blue', polygon: [[36, 36], [37, 36], [37, 37]] }],
+    convoys: [{ side: 'red', from: 'Alep', to: 'Minakh', units: 3, informed: true, route: [[36.2, 37.2], [36.5, 36.9]] }],
+    supply: { blue: { deliveries: [{ zone: 'Minakh', source: 'Alep', how: 'timer', route: [[36.2, 37.2], [36.5, 36.9]] }, { zone: 'Alep', how: 'staged', route: [[36.3, 37]] }] } },
+    units: [...UNITS, { side: 'red', kind: 'aircraft', type: 'MiG-29S', group: 'CAP', lat: 36.4, lon: 37.4, heading: 90 }],
+    losses: [unit(1, { lat: 36.01, at: 50 })],
+    impacts: [{ category: 'bomb', side: 'blue', type: 'Mk-82', lat: 36.02, lon: 37, at: 60 }],
+    weapons: [{ id: 4, category: 'missile', side: 'blue', type: 'AGM_88', latitude: 36.1, longitude: 37.1, heading: 10 }],
+    support: [{ name: 'Texaco', kind: 'tanker', latitude: 36.6, longitude: 36.6, route: [], orbit: { points: [{ latitude: 36.6, longitude: 36.5 }, { latitude: 36.6, longitude: 36.7 }] } }],
+    players: [{ playerName: 'Zip', unitType: 'F-16C_50', coalition: 'blue', latitude: 36.7, longitude: 37 }],
+    ejectedPilots: [{ playerName: 'Mitch', latitude: 36.8, longitude: 37 }],
+    missions: [{ id: 2, kind: 'free', title: 'Escorter', target: [36.4, 37], reward: 80, by: 'gm' }],
+    bullseye: { blue: { latitude: 36, longitude: 37 } },
+  }
+  // a fresh read each time: no object is the one of the read before
+  const read = (patch: object = {}) => structuredClone({ ...FULL, ...patch }) as unknown as CampaignSitac
+  const show = () =>
+    mount(CampaignMap, { props: { sitac: read(), markpoints: [{ lat: 36.9, lon: 37, label: 'Repère 1' }] }, attachTo: document.body })
+
+  /** The elements of the page touched by `change`. */
+  async function touchedBy(wrapper: ReturnType<typeof show>, change: () => Promise<unknown>) {
+    const records: MutationRecord[] = []
+    const observer = new MutationObserver((list) => void records.push(...list))
+    observer.observe(wrapper.find('.campaign-map').element, { childList: true, subtree: true, attributeOldValue: true, characterData: true })
+    await change()
+    await new Promise((done) => setTimeout(done, 5))
+    records.push(...observer.takeRecords())
+    observer.disconnect()
+    // happy-dom also tells a class written with the value it has, where a browser's `classList.toggle` says nothing
+    const real = records.filter((m) => m.attributeName !== 'class' || (m.target as Element).getAttribute(m.attributeName!) !== m.oldValue)
+    return new Set(real.map((m) => m.target as Element))
+  }
+
+  it('touches nothing for an update that changes nothing', async () => {
+    const wrapper = show()
+    await wrapper.setProps({ sitac: read() }) // the first draw set the view, the level of the labels follows
+    expect(wrapper.findAll('.leaflet-marker-icon').length).toBeGreaterThan(20)
+    const touched = await touchedBy(wrapper, () => wrapper.setProps({ sitac: read() }))
+    expect([...touched].map((e) => e.className)).toEqual([])
+    wrapper.unmount()
+  })
+
+  it('touches one marker for an update that moves one unit', async () => {
+    const wrapper = show()
+    await wrapper.setProps({ sitac: read() })
+    const units = UNITS.map((u, i) => (i === 3 ? { ...u, lon: 37.01 } : u))
+    const aircraft = FULL.units.at(-1)
+    const touched = await touchedBy(wrapper, () => wrapper.setProps({ sitac: read({ units: [...units, aircraft] }) }))
+    expect(touched.size).toBe(1)
+    expect([...touched][0].classList.contains('campaign-icon')).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('shows, after updates, what a map drawn from scratch shows, in the same order', async () => {
+    // GIVEN a map that has lived: units gone, come back, changed, moved, a zone taken
+    const last = read({
+      units: [unit(20), ...UNITS.slice(2), unit(0, { role: 'aaa' })],
+      zones: [{ ...ZONES[1], owner: 'blue', capture: undefined }, { ...ZONES[0], awake: true }, { name: 'Afrin', lat: 36.5, lon: 36.8 }],
+      losses: [unit(0, { at: 70 }), ...FULL.losses],
+      weapons: [],
+    })
+    const lived = show()
+    await lived.setProps({ sitac: read({ units: UNITS.slice(5), zones: ZONES.slice(1) }) })
+    await lived.setProps({ sitac: last })
+    const panes = (w: typeof lived) =>
+      ['overlay', 'marker', 'front', 'territory', 'campaignLosses', 'campaignImpacts'].map((name) =>
+        [...w.element.querySelectorAll(`.leaflet-${name}-pane .leaflet-marker-icon, .leaflet-${name}-pane g > path`)].map((e) => {
+          const read = (name: string) => e.getAttribute(name)
+          return [e.innerHTML, read('class'), read('stroke'), read('fill-opacity'), read('stroke-dasharray')]
+        }),
+      )
+    // WHEN the same data is drawn by a new map THEN nothing tells them apart
+    const fresh = mount(CampaignMap, { props: { sitac: structuredClone(last), markpoints: [{ lat: 36.9, lon: 37, label: 'Repère 1' }] }, attachTo: document.body })
+    expect(panes(lived)[1].length).toBeGreaterThan(20)
+    expect(panes(lived)).toEqual(panes(fresh))
+    lived.unmount()
+    fresh.unmount()
   })
 })
