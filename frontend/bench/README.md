@@ -11,9 +11,10 @@ What the SITAC costs the browser, measured on a production build with a fake liv
    node bench/server.mjs dist 8123
    ```
 
-2. Open one of the two maps in a Chromium browser:
+2. Open one of the maps in a Chromium browser:
    - `http://localhost:8123/campaign/campaign/fullscreen`: a campaign in a game master's view (450 ground units, 16 players, 24 AI aircraft, losses, impacts, weapons in flight). Switch « Temps réel » on.
    - `http://localhost:8123/campaign/server:bench/fullscreen`: an Open Training's live map (1,000 ground units, 20 players, 12 aircraft). Real time starts by itself.
+   - `http://localhost:8123/campaign/server:weapons/fullscreen`: the same with 100 weapons in flight, the most a mission sends.
 3. Sign in and switch the radar on, from the console, then reload:
 
    ```js

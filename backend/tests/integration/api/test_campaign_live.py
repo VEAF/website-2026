@@ -332,3 +332,46 @@ async def test_the_controller_reads_his_sides_weapons_alone(
     # THEN: an enemy shot would give away what he cannot see
     assert resp.status_code == 200
     assert [w["id"] for w in resp.json()["weapons"]] == kept
+
+
+BULLSEYE = {"blue": {"latitude": 36.5, "longitude": 37.0}, "red": {"latitude": 35.0, "longitude": 38.0}}
+
+
+async def test_the_game_master_reads_both_bullseyes_of_a_server(client: AsyncClient, db_session: AsyncSession, bot):
+    # GIVEN a mission outside a campaign that says where each side's bullseye is (VMCT FEAT-SITAC-LIVE-GAPS)
+    user = await _user(db_session, "ROLE_USER,ROLE_CAMPAIGN_GAMEMASTER")
+    bot.answers[("GET", "/serverapi/campaign/live")] = (200, {**LIVE, "view": "full", "bullseye": BULLSEYE})
+
+    # WHEN
+    resp = await client.get(f"/api/dcsbot/campaigns/{KEY}/live", headers=_auth(user))
+
+    # THEN
+    assert resp.status_code == 200
+    assert resp.json()["bullseye"] == BULLSEYE
+
+
+@pytest.mark.parametrize(
+    "answered, kept",
+    [
+        ({"side": "blue", "bullseye": BULLSEYE}, {"blue": BULLSEYE["blue"]}),
+        ({"side": "red", "bullseye": BULLSEYE}, {"red": BULLSEYE["red"]}),
+        # a side without one, a bot that does not say the side, a bot or a mission too old: none
+        ({"side": "red", "bullseye": {"blue": BULLSEYE["blue"]}}, None),
+        ({"bullseye": BULLSEYE}, None),
+        ({"side": "blue", "bullseye": None}, None),
+        ({"side": "blue"}, None),
+    ],
+)
+async def test_the_controller_reads_his_sides_bullseye_alone(
+    client: AsyncClient, db_session: AsyncSession, bot, answered, kept
+):
+    # GIVEN a bot that, wrongly, put both bullseyes in the advanced cut
+    user = await _user(db_session, "ROLE_USER,ROLE_CAMPAIGN_CONTROLLER")
+    bot.answers[("GET", "/serverapi/campaign/live")] = (200, {**LIVE, "view": "advanced", **answered})
+
+    # WHEN
+    resp = await client.get(f"/api/dcsbot/campaigns/{KEY}/live", headers=_auth(user))
+
+    # THEN
+    assert resp.status_code == 200
+    assert resp.json().get("bullseye") == kept

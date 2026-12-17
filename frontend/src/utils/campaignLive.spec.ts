@@ -129,3 +129,22 @@ describe('the weapons in flight', () => {
     expect(trails.get(1)!.at(-1)).toEqual([36 + (TRAIL_POINTS + 3) / 10, 37])
   })
 })
+
+// VMCT FEAT-SITAC-LIVE-GAPS: a mission outside a campaign says where each side's bullseye is
+describe("a server's bullseye", () => {
+  const bullseye = { blue: { latitude: 36.5, longitude: 37 } }
+
+  it('goes on the block that has none', () => {
+    expect(mergeLive(SITAC, live({ bullseye })).bullseye).toEqual(bullseye)
+  })
+
+  it("leaves a campaign's alone", () => {
+    const saved = { blue: { latitude: 1, longitude: 2 }, red: { latitude: 3, longitude: 4 } }
+    expect(mergeLive({ ...SITAC, bullseye: saved }, live({ bullseye })).bullseye).toBe(saved)
+  })
+
+  it('is none without a fresh table, or from a mission that does not send it', () => {
+    expect(mergeLive(SITAC, live({ bullseye, players_age_seconds: null, units_age_seconds: null })).bullseye).toBeUndefined()
+    expect('bullseye' in mergeLive(SITAC, live())).toBe(false)
+  })
+})

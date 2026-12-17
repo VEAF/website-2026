@@ -6,7 +6,7 @@ import { campaignRoutes } from '@/router/campaignRoutes'
 import { useCampaignControl } from '@/composables/useCampaignControl'
 import { useCampaignScope } from '@/composables/useCampaignScope'
 import CampaignMapView from '@/views/CampaignMapView.vue'
-import type { CampaignData } from '@/types/campaign'
+import type { CampaignData, CampaignLive } from '@/types/campaign'
 
 vi.mock('@/api/campaign', () => ({ getCampaign: vi.fn(), openCampaignLease: vi.fn(), getCampaignLive: vi.fn() }))
 // the radio tool shows for the users the radio is open to: none here
@@ -758,6 +758,32 @@ describe('CampaignMapView real time', () => {
       expect(control.binding.value?.theatre).toBe('Syria')
       await reload('Caucasus')
       expect(control.binding.value?.theatre).toBe('Caucasus')
+      wrapper.unmount()
+    })
+
+    it("gives the map the bullseye and the weapons of the side worked, and both to the game master", async () => {
+      // GIVEN a mission outside a campaign that sends them (VMCT FEAT-SITAC-LIVE-GAPS)
+      auth.user = { roles: ['ROLE_CAMPAIGN_GAMEMASTER'] }
+      const live = await getCampaignLive(SERVER_KEY)
+      const weapon = (id: number, side: string) => ({ id, side, category: 'missile', latitude: 36, longitude: 37 })
+      vi.mocked(getCampaignLive).mockResolvedValue({
+        ...live,
+        bullseye: { blue: { latitude: 36, longitude: 37 }, red: { latitude: 35, longitude: 38 } },
+        weapons: [weapon(1, 'blue'), weapon(2, 'red')],
+      } as CampaignLive)
+      const wrapper = await mountServer('full')
+      const told = () => {
+        const { bullseye, weapons } = shown(wrapper).sitac!
+        return [Object.keys(bullseye ?? {}), weapons?.map((w) => w.id)]
+      }
+      expect(told()).toEqual([['blue', 'red'], [1, 2]])
+
+      // WHEN / THEN
+      await wrapper.find('[data-testid="profile-select"]').setValue('controller')
+      expect(told()).toEqual([['blue'], [1]])
+      await wrapper.find('[data-testid="side-select"]').setValue('red')
+      await flushPromises()
+      expect(told()).toEqual([['red'], [2]])
       wrapper.unmount()
     })
 

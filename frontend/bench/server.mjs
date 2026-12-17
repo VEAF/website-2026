@@ -115,6 +115,8 @@ const SCENARIOS = {
   campaign: campaign({ ground: 450, players: 16, aircraft: 24, weapons: 6, losses: 60, impacts: 40 }),
   // an Open Training with about a thousand ground units, on a server's live map
   'server:bench': campaign({ ground: 1000, players: 20, aircraft: 12, weapons: 0, losses: 0, impacts: 0 }),
+  // the same with the most weapons in flight a mission sends (VMCT `veafLive.SHOTS.max_in_flight`)
+  'server:weapons': campaign({ ground: 1000, players: 20, aircraft: 12, weapons: 100, losses: 0, impacts: 0 }),
 }
 const ticks = {}
 
@@ -164,7 +166,8 @@ function liveData(key) {
       const { latitude, longitude, ...rest } = flown(f, t)
       return { kind: 'aircraft', side: 'red', role: 'fighter', type: 'MiG-29S', group: `CAP ${f.i}`, name: `CAP ${f.i}-1`, lat: latitude, lon: longitude, detected: f.i % 3 !== 0, ...rest }
     }),
-    weapons: flights.weapons.map((f) => ({ id: f.i + 1, type: 'AGM_88', name: 'AGM-88C HARM', category: 'missile', side: 'blue', shooter: 'Pilote 1', ...flown(f, t) })),
+    weapons: flights.weapons.map((f) => ({ id: f.i + 1, type: 'AGM_88', name: 'AGM-88C HARM', category: 'missile', side: f.i % 7 === 6 ? 'red' : 'blue', shooter: 'Pilote 1', ...flown(f, t) })),
+    ...(key.startsWith('server:') && { bullseye: { blue: { latitude: 35.9, longitude: 37 }, red: { latitude: 35.4, longitude: 37.9 } } }),
     units: units.map((u) => (u.speed ? { ...u, lat: round(u.lat + 0.00035 * (pass % 200)) } : u)),
     units_age_seconds: 1,
     units_pass: pass,

@@ -933,6 +933,10 @@ export function applyProfile(
     if (profile === 'public') delete out.weapons
     else if (Array.isArray(sitac.weapons)) out.weapons = sitac.weapons.filter((w) => w?.side === own)
   }
+  // on a server's map the enemy's bullseye is the game master's (VMCT FEAT-SITAC-LIVE-GAPS), as the bot does; a
+  // campaign's block gives both to everyone
+  if (profile !== 'full' && sitac.live_only && sitac.bullseye)
+    out.bullseye = Object.fromEntries(Object.entries(sitac.bullseye).filter(([side]) => side === own))
 
   if (sitac.sides && typeof sitac.sides === 'object' && !Array.isArray(sitac.sides))
     out.sides = Object.fromEntries(

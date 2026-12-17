@@ -482,6 +482,21 @@ describe('a BRAA line on the symbols of the ground', () => {
     w.unmount()
   })
 
+  // VMCT FEAT-SITAC-LIVE-GAPS
+  it("draws the bullseye and the weapons in flight of a server's map, each on its layer, and a line to the bullseye", async () => {
+    const weapons = [{ id: 1, type: 'AGM_88', category: 'missile', side: 'blue', latitude: 42.5, longitude: 42, heading: 90 }]
+    const layers = (w: Awaited<ReturnType<typeof show>>) => w.findAll('.leaflet-control-layers-overlays label').map((l) => l.text())
+    const w = await show(server([], { bullseye: { blue: { latitude: 42, longitude: 43 } }, weapons } as Partial<CampaignSitac>))
+    expect(layers(w)).toEqual(expect.arrayContaining(['Armes en vol', 'Bullseye']))
+    drag(w, JET, [42, 43])
+    expect(lines().map((l) => l.to.kind)).toEqual(['bullseye'])
+    // WHEN the mission sends neither, THEN neither is offered
+    await w.setProps({ sitac: server([]) })
+    expect(layers(w)).not.toContain('Armes en vol')
+    expect(layers(w)).not.toContain('Bullseye')
+    w.unmount()
+  })
+
   it("takes a tactical note and an airfield of a server's map", async () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => ({
       ok: String(url).includes('/airfields/'),
