@@ -77,7 +77,15 @@ window.bench = (() => {
     return { fps: Math.round(1000 / average), gap: stats(gaps), work: stats(work) }
   }
 
+  /** The tasks over 50 ms since `start`: how many, the longest, and all of them. */
+  async function longSince(start) {
+    await sleep(200) // the observer is told late
+    const mine = long.filter((l) => l.start >= start).map((l) => Math.round(l.duration))
+    return { n: mine.length, max: Math.max(0, ...mine), total: mine.reduce((s, d) => s + d, 0) }
+  }
+
   async function pan() {
+    const start = performance.now()
     const box = map().getBoundingClientRect()
     const x = box.left + box.width / 2
     const y = box.top + box.height / 2
@@ -85,18 +93,19 @@ window.bench = (() => {
     const result = await frames(180, (i) => mouse('mousemove', x + 150 * Math.sin(i / 14), y + 80 * Math.sin(i / 9)))
     mouse('mouseup', x, y)
     await sleep(600)
-    return result
+    return { ...result, long: await longSince(start) }
   }
 
   /** In and out, by the control's buttons: the longest frame holds the rebuild at the new zoom. */
   async function zoom() {
     const out = []
+    const start = performance.now()
     for (const button of ['in', 'in', 'out', 'out']) {
       document.querySelector(`.leaflet-control-zoom-${button}`).click()
       out.push(await frames(45, () => {}))
-      await sleep(300)
+      await sleep(1000)
     }
-    return { fps: Math.min(...out.map((o) => o.fps)), worstGap: Math.max(...out.map((o) => o.gap.max)), work: stats(out.map((o) => o.work.max)) }
+    return { fps: Math.min(...out.map((o) => o.fps)), worstGap: Math.max(...out.map((o) => o.gap.max)), work: stats(out.map((o) => o.work.max)), long: await longSince(start) }
   }
 
   /** A filter of the radar, off and on again (the Radar panel's « Filtres » tab). */

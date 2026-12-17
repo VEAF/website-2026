@@ -230,6 +230,51 @@ describe('the order on the page', () => {
   })
 })
 
+describe('the name written on a shape', () => {
+  const name = (text: string) => {
+    layer.begin()
+    layer.path('zone', {
+      shape: 'circle',
+      at: [36, 37],
+      radius: 5000,
+      style: {},
+      tooltip: text,
+      tooltipOptions: { permanent: true, direction: 'center' },
+    })
+    layer.end()
+  }
+
+  it('stays centred through a zoom, measured once for a text', () => {
+    // GIVEN names 41 pixels wide, then 80
+    let size = 41
+    const measured = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(() => size)
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(20)
+    name('CAP Nord')
+    const tip = document.querySelector<HTMLElement>('.leaflet-tooltip')!
+    const left = () => map.latLngToLayerPoint([36, 37]).x - L.DomUtil.getPosition(tip).x
+    expect(left()).toBe(21)
+    measured.mockClear()
+
+    // WHEN, THEN
+    map.setView([36.2, 37.3], 10, { animate: false })
+    expect(left()).toBe(21)
+    expect(measured).not.toHaveBeenCalled()
+    size = 80
+    name('CAP Nord-Ouest')
+    expect(tip.textContent).toBe('CAP Nord-Ouest')
+    expect(left()).toBe(40)
+    vi.restoreAllMocks()
+  })
+
+  it('is measured again while the map is not shown', () => {
+    name('CAP Nord') // nothing has a size here
+    const measured = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(40)
+    map.setView([36.2, 37.3], 10, { animate: false })
+    expect(measured).toHaveBeenCalled()
+    vi.restoreAllMocks()
+  })
+})
+
 describe('the shapes kept on top', () => {
   it('go above what came after them, and stay put otherwise', () => {
     draw(unit('A'), unit('B'))

@@ -75,6 +75,34 @@ function moveMarker(marker: L.Marker, pos: LatLon) {
   if (popup) popup.options.autoPan = autoPan
 }
 
+// what Leaflet's tooltip has and its types do not say
+interface TooltipInside {
+  _container: HTMLElement
+  size?: L.Point | null
+}
+
+/**
+ * A permanent tooltip centred on its shape. Leaflet measures it at each zoom and each move of the map, twice for a zoom,
+ * and the browser lays the whole page out to answer; this one is measured once for a text.
+ */
+const CentredTooltip = L.Tooltip.extend({
+  _updateLayout(this: TooltipInside) {
+    this.size = null // its text was just written
+  },
+  _setPosition(this: TooltipInside, pos: L.Point) {
+    const el = this._container
+    const size = this.size ?? L.point(el.offsetWidth, el.offsetHeight)
+    if (size.x) this.size = size // zero: the map is not shown, asked again
+    el.classList.add('leaflet-tooltip-center')
+    L.DomUtil.setPosition(el, pos.subtract(size.divideBy(2).round()))
+  },
+}) as unknown as new (options?: L.TooltipOptions) => L.Tooltip
+
+function bindTooltip(layer: L.Layer, html: string, options?: L.TooltipOptions) {
+  if (options?.permanent && options.direction === 'center' && !options.offset) layer.bindTooltip(new CentredTooltip(options).setContent(html))
+  else layer.bindTooltip(html, options)
+}
+
 export class KeyedLayer {
   readonly group = L.layerGroup()
   private items = new Map<string, Item>()
@@ -152,7 +180,7 @@ export class KeyedLayer {
       ? L.marker(spec.pos, { ...spec.options, icon: L.divIcon({ ...spec.icon }), opacity: spec.opacity ?? 1 })
       : createPath(spec)
     const item: Item = { layer, spec, turn: this.turn, click: (e) => item.spec.onClick?.(e) }
-    if (spec.tooltip) layer.bindTooltip(spec.tooltip, spec.tooltipOptions)
+    if (spec.tooltip) bindTooltip(layer, spec.tooltip, spec.tooltipOptions)
     // only where there is something to do: a layer that listens keeps the click from the map
     if (spec.onClick) layer.on('click', item.click)
     this.group.addLayer(layer)
@@ -190,7 +218,7 @@ export class KeyedLayer {
     const named = !old.tooltip && !!spec.tooltip
     if (old.tooltip !== spec.tooltip) {
       if (!spec.tooltip) layer.unbindTooltip()
-      else if (named) layer.bindTooltip(spec.tooltip, spec.tooltipOptions)
+      else if (named) bindTooltip(layer, spec.tooltip, spec.tooltipOptions)
       else layer.setTooltipContent(spec.tooltip)
     }
     if (repainted && onSlider) takeOwnOpacity(layer)
