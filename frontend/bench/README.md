@@ -64,5 +64,6 @@ Milliseconds of the main thread; the page was not on screen, so no frame rate wa
 | A radar filter, median | 122.3 | 13.5 | 225.6 | 19.2 |
 | Work in a frame of a pan, median | 10.5 | 6.6 | 19.9 | 9.6 |
 | Longest task of a zoom | 99 | 62 | 194 | 98 |
+| Memory after 10 minutes, MB (floor of the JavaScript heap) | not measured | not measured | 16 | 12 |
 
 What is left at a zoom is Leaflet and the browser: every marker and shape gets a new place at once, and the page is laid out and painted again.

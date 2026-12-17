@@ -567,7 +567,7 @@ function releasePress() {
   cancelPress()
   pressStart = heldMenu = null
 }
-// A finger's events go to the element it first touched, even once the live tick drew the ground's symbols again and
+// A finger's events go to the element it first touched, even once its symbol is gone from the live table and
 // that element left the page: listened to there, not on the map
 let touched: EventTarget | null = null
 function listenTouched(target: EventTarget | null) {
