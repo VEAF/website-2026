@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick } from 'vue'
 import { RADIO_PTT_KEY } from '@/utils/pttKeys'
+import { RADIO_COLOURS_KEY } from '@/utils/radioColours'
 import { flushPromises, mount } from '@vue/test-utils'
 import { AxiosError, AxiosHeaders } from 'axios'
 import {
@@ -547,6 +548,25 @@ describe('useLiveRadio: AWACS-style watch and transmission', () => {
 
     expect(live.selected.value).toBe(0)
     expect(live.radios[live.selected.value].freq_mhz).toBe(124)
+  })
+
+  it('moves the keys and the colours up with the radios when one is removed (FEAT-SITAC-CARD-CONTENT 03)', async () => {
+    // GIVEN three radios, the third with its key and a colour chosen
+    const { live } = await connected()
+    tuneRadios(live, [{ freq_mhz: 251 }, { freq_mhz: 124 }, { freq_mhz: 30 }])
+    live.setRadioPttKey(2, 'KeyC')
+    live.setRadioColour(2, 'pink')
+    live.setRadioColour(1, 'not-a-colour')
+
+    // WHEN the first one is removed
+    live.removeRadio(0)
+
+    // THEN the old third radio, now the second, keeps both, and the browser keeps that
+    expect(live.radioPttKeys.value.slice(0, 3)).toEqual([null, 'KeyC', null])
+    expect(live.radioColours.value.slice(0, 2)).toEqual(['orange', 'pink'])
+    expect(live.radioColours.value.at(-1)).toBe('green')
+    expect(JSON.parse(store.get(RADIO_PTT_KEY)!)[1]).toBe('KeyC')
+    expect(JSON.parse(store.get(RADIO_COLOURS_KEY)!)[1]).toBe('pink')
   })
 
   it('drops a press that was released and replaced while the browser asked for the microphone', async () => {

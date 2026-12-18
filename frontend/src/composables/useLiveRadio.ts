@@ -24,6 +24,7 @@ import {
 } from '@/utils/liveRadio'
 import { WebAudioRadio, type LiveAudio } from '@/utils/liveRadioAudio'
 import { keyLabel, pttKeyConflict, readRadioPttKeys, validPttKey, writeRadioPttKeys } from '@/utils/pttKeys'
+import { RADIO_COLOURS, readRadioColours, withoutRadio, writeRadioColours } from '@/utils/radioColours'
 
 export type LiveState = 'idle' | 'connecting' | 'live' | 'closed'
 
@@ -182,6 +183,8 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
   // becomes (null: none)
   const radioPttKeys = ref<(string | null)[]>(readRadioPttKeys().map((key) => (key === pttKey.value ? null : key)))
   const pttCaptureRadio = ref<number | null>(null)
+  // One colour per radio (FEAT-SITAC-CARD-CONTENT 03), a palette id by radio number, kept beside the keys
+  const radioColours = ref<string[]>(readRadioColours())
   // Pilots the gateway lists (protocol 3), the one followed, and the name of a followed pilot who left SRS
   const pilots = ref<RadioPilot[]>([])
   const following = ref<string | null>(null)
@@ -239,6 +242,11 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
     if (radios.length <= 1 || txRadio.value !== null) return
     radios.splice(index, 1)
     speakingUntil.splice(index, 1)
+    // the radios after it keep their key and their colour as they move up
+    radioPttKeys.value = withoutRadio(radioPttKeys.value, index, null)
+    writeRadioPttKeys(radioPttKeys.value)
+    radioColours.value = withoutRadio(radioColours.value, index, radioColours.value[index])
+    writeRadioColours(radioColours.value)
     // The selected radio keeps its place: the ones after the removed radio move up by one
     if (index < selected.value || selected.value >= radios.length) selected.value--
     tune()
@@ -389,6 +397,15 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
     radioPttKeys.value = keys
     writeRadioPttKeys(keys)
     return null
+  }
+
+  // Radio `index`'s colour, a palette id; another id is refused
+  function setRadioColour(index: number, id: string) {
+    if (!RADIO_COLOURS.some((c) => c.id === id) || index < 0 || index >= radioColours.value.length) return
+    const colours = [...radioColours.value]
+    colours[index] = id
+    radioColours.value = colours
+    writeRadioColours(colours)
   }
 
   // --- following a pilot: the web radios take his frequencies, and follow his changes until the user tunes by hand
@@ -804,6 +821,8 @@ export function useLiveRadio(deps: LiveRadioDeps = {}) {
     radioPttKeys,
     pttCaptureRadio,
     setRadioPttKey,
+    radioColours,
+    setRadioColour,
     pilots,
     following,
     followLost,

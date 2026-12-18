@@ -462,6 +462,20 @@ async def test_a_save_leaves_the_settings_it_does_not_name(client: AsyncClient, 
     assert (card["callsign"], card["report_distance"], card["coord_format"]) == ("Archer 1-1", 15, "mgrs")
 
 
+async def test_a_save_leaves_the_mission_and_zone_it_does_not_name(client: AsyncClient, db_session: AsyncSession):
+    # GIVEN a mission and a zone one controller set, the other hiding both on his sheet (FEAT-SITAC-CARD-CONTENT)
+    first = await _user(db_session, CONTROLLER)
+    second = await _user(db_session, CONTROLLER)
+    await client.put("/api/campaign-control/cards", json=_card(mission="CAP", zone="Nord"), headers=_auth(first))
+
+    # WHEN the other saves the callsign alone
+    await client.put("/api/campaign-control/cards", json=_card(callsign="Archer 1-1"), headers=_auth(second))
+
+    # THEN
+    card = (await _cards(client, first))[120]
+    assert (card["callsign"], card["mission"], card["zone"]) == ("Archer 1-1", "CAP", "Nord")
+
+
 async def test_a_circle_switched_off_by_hand_is_not_a_circle_not_set(client: AsyncClient, db_session: AsyncSession):
     # GIVEN a circle switched off by hand
     controller = await _user(db_session, CONTROLLER)
