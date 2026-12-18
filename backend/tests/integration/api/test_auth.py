@@ -102,6 +102,30 @@ async def test_api_info(client: AsyncClient):
     assert "description" in data
 
 
+@pytest.mark.asyncio
+async def test_api_info_without_esri_key(client: AsyncClient, monkeypatch: pytest.MonkeyPatch):
+    # GIVEN no Esri key configured (local dev)
+    monkeypatch.setattr(settings, "ESRI_API_KEY", SecretStr(""))
+
+    # WHEN
+    response = await client.get("/api")
+
+    # THEN the Satellite base map falls back on the keyless tiles
+    assert response.json()["esri_api_key"] is None
+
+
+@pytest.mark.asyncio
+async def test_api_info_gives_the_esri_key(client: AsyncClient, monkeypatch: pytest.MonkeyPatch):
+    # GIVEN the server's Esri key
+    monkeypatch.setattr(settings, "ESRI_API_KEY", SecretStr("esri-test-key"))
+
+    # WHEN
+    response = await client.get("/api")
+
+    # THEN the browser gets it, without logging in
+    assert response.json()["esri_api_key"] == "esri-test-key"
+
+
 # --- Discord OAuth2 Tests ---
 
 DISCORD_USER_RESPONSE = {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue'
-import apiClient from '@/api/client'
+import { getSiteInfo } from '@/api/siteInfo'
 import { getDiscordVoiceStatus } from '@/api/discord-voice'
 import type { DiscordVoiceStatus, DiscordVoiceChannel } from '@/types/discord-voice'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
@@ -14,12 +14,7 @@ const discordSupportUrl = ref<string | null>(null)
 let pollTimer: ReturnType<typeof setInterval> | null = null
 
 async function fetchDiscordSupportUrl() {
-  try {
-    const { data } = await apiClient.get('/')
-    discordSupportUrl.value = data.discord_support_url || null
-  } catch {
-    // Ignore
-  }
+  discordSupportUrl.value = (await getSiteInfo()).discord_support_url || null
 }
 
 async function fetchData() {

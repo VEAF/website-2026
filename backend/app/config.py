@@ -47,6 +47,10 @@ class Settings(BaseSettings):
     DISCORD_BOT_TOKEN: str = ""
     DISCORD_GUILD_ID: str = ""
 
+    # ArcGIS Location Platform API key of the « Satellite » base map (Esri World Imagery), sent to the browser by
+    # GET /api: public by nature, restricted to the site's domain in the ArcGIS account. Empty = the keyless tiles.
+    ESRI_API_KEY: SecretStr = ""
+
     # App
     APP_URL: str = "http://localhost"
     UPLOAD_DIR: str = "./uploads"
