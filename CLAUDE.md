@@ -104,7 +104,8 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 │       ├── api/                      # Axios API clients
 │       │   ├── client.ts             # Base Axios instance (JWT injection, 401 refresh)
 │       │   ├── auth.ts, admin.ts, users.ts, calendar.ts, modules.ts, ...
-│       │   └── pages.ts, servers.ts, files.ts, urls.ts, recruitment.ts, roster.ts
+│       │   ├── pages.ts, servers.ts, files.ts, urls.ts, recruitment.ts, roster.ts
+│       │   └── siteInfo.ts           # GET /api once per page load (version, Discord support URL, Esri key)
 │       ├── stores/                   # Pinia stores (Composition API)
 │       │   ├── auth.ts, calendar.ts, menu.ts, header.ts
 │       ├── composables/              # Vue composables
@@ -124,7 +125,7 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 │       ├── types/                    # TypeScript interfaces
 │       │   ├── api.ts, user.ts, calendar.ts, module.ts
 │       ├── constants/                # Shared constants (modules.ts)
-│       ├── utils/                    # Utilities (format.ts, keyedLayer.ts: the campaign map's symbols updated in place)
+│       ├── utils/                    # Utilities (format.ts, keyedLayer.ts: the campaign map's symbols updated in place; esriImagery.ts: the Satellite base map)
 │       └── assets/css/               # Tailwind layers + custom components
 ├── nginx/
 │   └── default.conf                  # Dev reverse proxy config
