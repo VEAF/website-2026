@@ -3,7 +3,8 @@
 // or the game master: callsign (a VEAF flight and its number, or free text), mission, zone, report distance and
 // coordinate format, the report circle, and the reader's own notes. A setting is saved on the card only once set by hand
 // there: else the form shows the reader's common setting, or the aircraft type's value. When the pilot spawned again, the card first asks
-// whether to take his old card back or start afresh.
+// whether to take his old card back or start afresh. The fields the reader hides on his sheets (FEAT-SITAC-CARD-CONTENT)
+// are not shown, and a save leaves them out: the card keeps what another controller wrote there.
 import { computed, ref, watch } from 'vue'
 import { useCampaignControl } from '@/composables/useCampaignControl'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
@@ -19,17 +20,18 @@ import {
   mode3Of,
   respawnQuestion,
 } from '@/utils/campaignControl'
-import type { ScopeContact } from '@/utils/campaignScope'
+import type { ScopeContact, SheetField } from '@/utils/campaignScope'
 import { COORD_FORMATS, type ContactCardIn, type CoordFormat } from '@/types/campaignControl'
 import CardSettingSource from './CardSettingSource.vue'
 
-const props = defineProps<{ contact: ScopeContact; identing?: boolean }>()
+const props = defineProps<{ contact: ScopeContact; identing?: boolean; hidden?: ReadonlySet<SheetField> }>()
 const { t } = useCampaignMessages()
 const toast = useToast()
 const control = useCampaignControl()
 const scope = useCampaignScope()
 
 const FREE = ''
+const shows = (field: SheetField) => !props.hidden?.has(field)
 
 const player = computed(() => props.contact.name)
 const spawnedAt = computed(() => props.contact.spawnedAt)
@@ -99,13 +101,14 @@ async function save(): Promise<boolean> {
   saving.value = true
   // read before the card comes back changed, which fills the form again
   const typed = notes.value
-  const noteToSave = typed.trim() !== (card.value?.note ?? '')
+  const noteToSave = shows('notes') && typed.trim() !== (card.value?.note ?? '')
   try {
+    // a hidden field is left out: the card keeps its value (FEAT-SITAC-CARD-CONTENT, D7)
     await control.saveCard(player.value, spawnedAt.value, {
       callsign: callsign.value || null,
-      mission: mission.value.trim() || null,
-      zone: zone.value.trim() || null,
-      ...changed.value,
+      ...(shows('mission') ? { mission: mission.value.trim() || null } : {}),
+      ...(shows('zone') ? { zone: zone.value.trim() || null } : {}),
+      ...(shows('report') ? changed.value : {}),
     })
     changed.value = {}
     if (noteToSave) await control.saveNote(player.value, spawnedAt.value, typed)
@@ -163,11 +166,11 @@ async function unset(name: keyof ByHand) {
 <template>
   <div class="mt-2 border-t pt-2 text-xs" data-testid="contact-card">
     <div class="mb-1 font-semibold text-gray-700">{{ t('card.title') }}</div>
-    <div :class="['mb-1', identing ? 'font-semibold text-amber-600' : 'text-gray-600']" data-testid="card-transponder">
+    <div v-if="shows('transponder')" :class="['mb-1', identing ? 'font-semibold text-amber-600' : 'text-gray-600']" data-testid="card-transponder">
       {{ mode3 ? t('card.transponder', { code: mode3 }) : t('card.transponderOff') }}
       <span v-if="identing" class="ml-1 rounded-sm bg-amber-100 px-1">{{ t('scope.ident') }}</span>
     </div>
-    <div class="mb-1 font-mono text-gray-700" data-testid="card-position">{{ position }}</div>
+    <div v-if="shows('position')" class="mb-1 font-mono text-gray-700" data-testid="card-position">{{ position }}</div>
 
     <p v-if="noRun" class="text-gray-500" data-testid="card-no-run">{{ t('card.noRun') }}</p>
     <template v-else>
@@ -212,7 +215,7 @@ async function unset(name: keyof ByHand) {
       <div v-if="contact.slotCallsign" class="text-gray-400">{{ t('card.slotCallsign', { callsign: contact.slotCallsign }) }}</div>
 
       <div class="mt-1 grid grid-cols-2 gap-1">
-        <label class="flex flex-col text-gray-500">
+        <label v-if="shows('mission')" class="flex flex-col text-gray-500">
           {{ t('card.mission') }}
           <input
             v-model="mission"
@@ -227,7 +230,7 @@ async function unset(name: keyof ByHand) {
             <option v-for="m in CARD_MISSIONS" :key="m" :value="m"></option>
           </datalist>
         </label>
-        <label class="flex flex-col text-gray-500">
+        <label v-if="shows('zone')" class="flex flex-col text-gray-500">
           {{ t('card.zone') }}
           <input
             v-model="zone"
@@ -242,7 +245,7 @@ async function unset(name: keyof ByHand) {
             <option v-for="z in control.zones.value" :key="z.id" :value="z.name"></option>
           </datalist>
         </label>
-        <div class="flex flex-col justify-end">
+        <div v-if="shows('report')" class="flex flex-col justify-end">
           <label class="flex flex-col text-gray-500">
             {{ t('card.reportDistance') }}
             <input
@@ -260,7 +263,7 @@ async function unset(name: keyof ByHand) {
           </label>
           <CardSettingSource :from="settings.reportDistance.from" name="distance" @unset="unset('report_distance')" />
         </div>
-        <div class="flex flex-col justify-end">
+        <div v-if="shows('report')" class="flex flex-col justify-end">
           <label class="flex flex-col text-gray-500">
             {{ t('card.coordFormat') }}
             <select
@@ -277,7 +280,7 @@ async function unset(name: keyof ByHand) {
           <CardSettingSource :from="settings.coordFormat.from" name="format" @unset="unset('coord_format')" />
         </div>
       </div>
-      <div class="mt-1 flex items-center justify-between gap-1">
+      <div v-if="shows('report')" class="mt-1 flex items-center justify-between gap-1">
         <label class="flex items-center gap-1">
           <input
             type="checkbox"
@@ -291,16 +294,18 @@ async function unset(name: keyof ByHand) {
         </label>
         <CardSettingSource :from="settings.showCircle.from" name="circle" @unset="unset('show_circle')" />
       </div>
-      <label class="mt-1 block text-gray-500">{{ t('card.notes') }}</label>
-      <textarea
-        v-model="notes"
-        class="input w-full py-0.5 text-xs"
-        rows="2"
-        maxlength="4000"
-        autocomplete="off"
-        data-1p-ignore
-        data-testid="card-notes"
-      ></textarea>
+      <template v-if="shows('notes')">
+        <label class="mt-1 block text-gray-500">{{ t('card.notes') }}</label>
+        <textarea
+          v-model="notes"
+          class="input w-full py-0.5 text-xs"
+          rows="2"
+          maxlength="4000"
+          autocomplete="off"
+          data-1p-ignore
+          data-testid="card-notes"
+        ></textarea>
+      </template>
       <button class="btn-primary mt-1 px-2 py-0.5 text-xs" :disabled="saving" data-testid="card-save" @click="save">
         {{ t('card.save') }}
       </button>

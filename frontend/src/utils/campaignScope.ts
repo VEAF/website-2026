@@ -200,6 +200,33 @@ export function blockFields(global: BlockChoice, own: ContactBlock | undefined, 
   return BLOCK_FIELDS.filter((f) => choice[level].includes(f))
 }
 
+// --- the sheet that opens on a click (VMCT FEAT-SITAC-CARD-CONTENT)
+
+// What a user may hide on a sheet: the lines under the speed, the BRAA list, and the contact card's fields. The name,
+// the callsign, the type and side, altitude, speed and heading, « non détecté », the buttons, the label's choice and
+// the respawn question always stay.
+export const SHEET_FIELDS = [
+  'group',
+  'fuel',
+  'weapons',
+  'bullseye',
+  'braa',
+  'transponder',
+  'position',
+  'mission',
+  'zone',
+  'report',
+  'notes',
+] as const
+export type SheetField = (typeof SHEET_FIELDS)[number]
+// those of a sheet without a contact card: what a pilot, or the public, can see
+export const PLAIN_SHEET_FIELDS: readonly SheetField[] = ['group', 'fuel', 'weapons', 'bullseye', 'braa']
+
+/** The fields among `fields` that `hidden` takes off a sheet. */
+export function hiddenOn(hidden: readonly SheetField[], fields: readonly SheetField[]): SheetField[] {
+  return fields.filter((f) => hidden.includes(f))
+}
+
 /** A BRAA's altitude in the settings' unit, as it is read on the radio: feet with nautical miles, metres with
  * kilometres; to 100 ft or 10 m. */
 export function formatAltitude(meters: number, unit: DistanceUnit): string {

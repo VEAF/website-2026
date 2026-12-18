@@ -4,7 +4,7 @@
 // of a site page (`wide` false), or the whole page under the site header (`wide`, route `campaign-fullscreen`); a
 // button of the bar switches between them in the same tab.
 // The tools (ruler, markpoints, settings) and their settings live here; the map only draws them.
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import ActionMenu from './ActionMenu.vue'
 import CampaignMap from './CampaignMap.vue'
 import FreshnessWidget from './FreshnessWidget.vue'
@@ -227,6 +227,22 @@ const commands = computed(() =>
 // the tactical notes of a server's map (VMCT FEAT-SITAC-LIVE-FEEDBACK)
 const control = useCampaignControl()
 const writesNotes = computed(() => liveOnly.value && control.binding.value?.controller === true)
+// a sheet's « some fields are hidden » line (FEAT-SITAC-CARD-CONTENT): the Radar panel, which opens on its « Fiches »
+// tab, for who has the tab; « Réglages » for the others
+watch(
+  () => scope.sheetSettingsRequest.value,
+  (asked) => {
+    if (!asked) return
+    if (control.binding.value?.controller && panels.value.includes('scope')) {
+      settingsOpen.value = false
+      highlightedMission.value = null
+      open.value = 'scope'
+    } else {
+      settingsOpen.value = true
+      scope.sheetSettingsRequest.value = false
+    }
+  },
+)
 const highlightedNote = ref<number | null>(null)
 function onNoteClick(id: number) {
   highlightedNote.value = id

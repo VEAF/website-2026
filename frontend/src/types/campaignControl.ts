@@ -97,10 +97,11 @@ export interface ContactCard {
 }
 
 /** The three settings: null for « not set by hand », left out to keep the card's. */
+// a field left out keeps the card's (FEAT-SITAC-CARD-CONTENT: a field hidden on the sheet is not written)
 export interface ContactCardIn extends ContactCardKey {
   callsign: string | null
-  mission: string | null
-  zone: string | null
+  mission?: string | null
+  zone?: string | null
   report_distance?: number | null
   coord_format?: CoordFormat | null
   show_circle?: boolean | null

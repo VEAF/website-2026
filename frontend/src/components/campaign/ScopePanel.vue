@@ -2,7 +2,7 @@
 // The radar's panel (FEAT-CAMPAIGN-SITAC-CONTROLLER): the track list of the live table's aircraft (sorted,
 // searched, a click selects the contact on the map), the filters, the open BRAA lines and, for who has the contact cards,
 // the setting common to all of them.
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { CampaignSitac } from '@/types/campaign'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import { useCampaignControl } from '@/composables/useCampaignControl'
@@ -27,6 +27,9 @@ import {
 import type { DistanceUnit } from '@/utils/mapTools'
 import { MAX_REPORT_DISTANCE, NO_COMMON_SETTINGS, type CommonCardSettings } from '@/utils/campaignControl'
 import { COORD_FORMATS, type CoordFormat } from '@/types/campaignControl'
+import { SHEET_FIELDS } from '@/utils/campaignScope'
+import ScopeBlockFields from './ScopeBlockFields.vue'
+import ScopeSheetFields from './ScopeSheetFields.vue'
 
 const props = defineProps<{ sitac: CampaignSitac; unit: DistanceUnit }>()
 const { t } = useCampaignMessages()
@@ -38,6 +41,16 @@ const tabs = computed<Tab[]>(() => ['contacts', 'filters', 'braa', ...(control.b
 const picked = ref<Tab>('contacts')
 // the cards go with the controller's profiles: their tab does not stay open under another
 const tab = computed<Tab>({ get: () => (tabs.value.includes(picked.value) ? picked.value : 'contacts'), set: (name) => (picked.value = name) })
+// a sheet's « some fields are hidden » line, or « Réglages », asks for the fields of the sheet: the « Fiches » tab
+watch(
+  () => scope.sheetSettingsRequest.value,
+  (asked) => {
+    if (!asked || !tabs.value.includes('cards')) return
+    picked.value = 'cards'
+    scope.sheetSettingsRequest.value = false
+  },
+  { immediate: true },
+)
 const query = ref('')
 const column = ref<ContactColumn>('name')
 const ascending = ref(true)
@@ -203,6 +216,16 @@ function refName(line: BraaLine, end: 'from' | 'to'): string {
       </div>
 
       <div v-else-if="tab === 'cards'" class="space-y-3 text-xs" data-testid="scope-cards">
+        <section>
+          <h3 class="mb-1 font-semibold text-gray-700">{{ t('scope.part.label') }}</h3>
+          <ScopeBlockFields />
+        </section>
+        <section>
+          <h3 class="mb-1 font-semibold text-gray-700">{{ t('scope.part.sheet') }}</h3>
+          <p class="mb-1 text-gray-500">{{ t('scope.part.sheetHint') }}</p>
+          <ScopeSheetFields :fields="SHEET_FIELDS" />
+        </section>
+        <h3 class="font-semibold text-gray-700">{{ t('scope.part.report') }}</h3>
         <p class="text-gray-500">{{ t('common.hint') }}</p>
         <label class="block font-semibold text-gray-500">
           {{ t('card.reportDistance') }}

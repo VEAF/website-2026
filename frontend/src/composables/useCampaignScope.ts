@@ -33,6 +33,9 @@ function createState() {
   const braaLines = ref<BraaLine[]>([])
   // a request of the panel for the map: centre on this contact once (the map clears it)
   const focusRequest = ref<string | null>(null)
+  // a request of a sheet's « some fields are hidden » line: open where its fields are set (the workspace, then the
+  // Radar panel when it opens on its « Fiches » tab, clear it)
+  const sheetSettingsRequest = ref(false)
   let nextLine = 1
   return {
     available,
@@ -46,6 +49,7 @@ function createState() {
     ringsOn,
     braaLines,
     focusRequest,
+    sheetSettingsRequest,
     controller,
     radar,
     on: computed(() => available.value && radar.value),
