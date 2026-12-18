@@ -10,6 +10,7 @@ import { MARKPOINTS_KEY, PREFS_KEY } from '@/utils/campaignPrefs'
 import type { CampaignData, CampaignSitac, LatLon } from '@/types/campaign'
 import realFull from '@/utils/fixtures/northern-syria-full.json'
 import { getDcsBotServer } from '@/api/servers'
+import { useCampaignScope } from '@/composables/useCampaignScope'
 
 // the radio tool shows for the users the radio is open to: none here
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canSendRadio: false }) }))
@@ -286,6 +287,20 @@ describe('CampaignWorkspace', () => {
     await wrapper.findAll('[data-testid="markpoint-remove"]')[0].trigger('click')
     expect(wrapper.findAll('[data-testid="markpoint-item"]')).toHaveLength(1)
     expect(wrapper.findAll('[data-testid="markpoint-item"]')[0].classes()).not.toContain('border-purple-400')
+  })
+
+  it('opens « Réglages » for a sheet that asks for its hidden fields, to whom has no « Fiches » tab', async () => {
+    // GIVEN no controller's profile
+    wrapper = await mountWorkspace()
+    expect(wrapper.find('[data-testid="map-settings"]').exists()).toBe(false)
+
+    // WHEN a sheet's « some fields are hidden » line is clicked
+    useCampaignScope().sheetSettingsRequest.value = true
+    await flushPromises()
+
+    // THEN
+    expect(wrapper.find('[data-testid="map-settings"]').exists()).toBe(true)
+    expect(useCampaignScope().sheetSettingsRequest.value).toBe(false)
   })
 
   it('keeps the settings in the browser and hands the format and unit to the map', async () => {

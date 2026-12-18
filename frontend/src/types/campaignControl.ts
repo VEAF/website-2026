@@ -96,8 +96,8 @@ export interface ContactCard {
   note?: string | null
 }
 
-/** The three settings: null for « not set by hand », left out to keep the card's. */
-// a field left out keeps the card's (FEAT-SITAC-CARD-CONTENT: a field hidden on the sheet is not written)
+/** A field left out keeps the card's (FEAT-SITAC-CARD-CONTENT: a field hidden on the sheet is not written); the
+ * three settings are null for « not set by hand ». */
 export interface ContactCardIn extends ContactCardKey {
   callsign: string | null
   mission?: string | null
