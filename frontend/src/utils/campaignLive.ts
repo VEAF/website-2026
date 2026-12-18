@@ -18,6 +18,11 @@ export function mergeLive(sitac: CampaignSitac, live: CampaignLive | null): Camp
   if (Array.isArray(live.airfields)) out.airfields = live.airfields
   // a campaign's block has its own bullseyes (VMCT FEAT-SITAC-LIVE-GAPS)
   if (!sitac.bullseye && live.bullseye) out.bullseye = live.bullseye
+  // the weather of a server's live map (VMCT FEAT-SITAC-LIVE-WEATHER); a campaign's is in its save
+  if (sitac.live_only) {
+    if (live.weather) out.weather = live.weather
+    if (Array.isArray(live.airfields_weather)) out.airfields_weather = live.airfields_weather
+  }
   if (live.players_age_seconds !== null) out.players = live.players
   // the weapons in flight travel with the players (VMCT FEAT-CAMPAIGN-SITAC-WEAPONS); a bot that does not send them
   // leaves none

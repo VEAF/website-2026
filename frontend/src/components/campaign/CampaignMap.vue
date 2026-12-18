@@ -751,8 +751,15 @@ function redrawAirspaces() {
   credits?.addAttribution(airspacesCredit)
 }
 
+/** An airfield's card; on a server's live map, its weather first, as a campaign zone's popup gives it (VMCT
+ * FEAT-SITAC-LIVE-WEATHER). */
 function airfieldPopupHtml(airfield: Airfield): string {
-  return [`<b>${escapeHtml(airfield.name)}</b>`, ...airfieldCardLines(airfield, t).map(escapeHtml)].join('<br>')
+  const weather = props.sitac.live_only ? props.sitac.airfields_weather?.find((w) => w?.id === airfield.id)?.weather : undefined
+  return [
+    `<b>${escapeHtml(airfield.name)}</b>`,
+    ...(weather ? airfieldWeatherLines(weather, props.unit, t).map(escapeHtml) : []),
+    ...airfieldCardLines(airfield, t).map(escapeHtml),
+  ].join('<br>')
 }
 
 function redrawAirfields() {

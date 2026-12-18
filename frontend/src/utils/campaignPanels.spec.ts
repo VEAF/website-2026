@@ -74,10 +74,11 @@ describe('awards (the success board)', () => {
 describe('panelsFor', () => {
   const supply = { supply: { blue: { stock: 1 } } } as CampaignSitac
 
-  it("gives a server's live map the pilots, the tactical notes, the markpoints and the radar alone", () => {
+  it("gives a server's live map the pilots, the tactical notes, the markpoints, the weather and the radar alone", () => {
     const live = { live_only: true, zones: [] } as CampaignSitac
-    expect(panelsFor('full', live)).toEqual(['pilots', 'notes', 'markpoints'])
-    expect(panelsFor('advanced', live, true)).toEqual(['pilots', 'notes', 'markpoints', 'scope'])
+    expect(panelsFor('full', live)).toEqual(['pilots', 'notes', 'markpoints', 'weather'])
+    expect(panelsFor('advanced', live, true)).toEqual(['pilots', 'notes', 'markpoints', 'weather', 'scope'])
+    // a visitor has no real time, so no weather (VMCT FEAT-SITAC-LIVE-WEATHER)
     expect(panelsFor('public', live)).toEqual(['pilots', 'markpoints'])
   })
 

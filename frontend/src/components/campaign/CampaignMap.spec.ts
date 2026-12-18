@@ -1811,6 +1811,50 @@ describe('CampaignMap own side airfields and airspaces', () => {
       wrapper.unmount()
     })
 
+    describe("an airfield's card (VMCT FEAT-SITAC-LIVE-WEATHER)", () => {
+      const BATUMI_WEATHER = {
+        qnh_hpa: 1016,
+        qnh_inhg: 30,
+        qfe_hpa: 1015,
+        qfe_inhg: 29.97,
+        temperature_c: 12,
+        wind_from_true: 90,
+        wind_from_mag: 85,
+        wind_kt: 15,
+        wind_mps: 8,
+        calm: false,
+        runway: '13',
+        clouds: { coverage: 'BKN', base_ft: 3000 },
+      }
+      const card = async (sitac: object) => {
+        const wrapper = await mountWith({ sitac })
+        const label = [...wrapper.element.querySelectorAll('.campaign-airfield-label')].find((l) => l.textContent?.includes(BATUMI.name))
+        label!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+        await wrapper.vm.$nextTick()
+        return { wrapper, text: wrapper.element.querySelector('.leaflet-popup-content')?.innerHTML ?? '' }
+      }
+
+      it('gives its weather, whatever its side, before its runways', async () => {
+        const { wrapper, text } = await card({
+          ...server([{ id: BATUMI.id, side: 'red' }]),
+          airfields_weather: [{ id: BATUMI.id, weather: BATUMI_WEATHER }],
+        })
+        expect(text).toContain('Vent 085°M / 15 kt (8 m/s)')
+        expect(text).toContain('QFE 1015 hPa / 29.97 inHg')
+        expect(text).toContain('Piste en service : 13')
+        expect(text).toContain('Nuages : BKN 3000 ft AGL')
+        expect(text.indexOf('QNH')).toBeLessThan(text.indexOf('Piste 13/31'))
+        wrapper.unmount()
+      })
+
+      it('gives no weather while the mission sent none', async () => {
+        const { wrapper, text } = await card(server([{ id: BATUMI.id, side: 'red' }]))
+        expect(text).toContain('Piste 13/31')
+        expect(text).not.toContain('QNH')
+        wrapper.unmount()
+      })
+    })
+
     it('keeps the layer off for the user who unticked it', async () => {
       writePrefs({ airfields: false })
       const wrapper = await mountWith({ sitac: server() })

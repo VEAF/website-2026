@@ -318,6 +318,9 @@ export interface CampaignSitac {
   live_only?: boolean
   // the side of each airfield, from the live table (`mergeLive`)
   airfields?: LiveAirfield[]
+  // each airfield's weather on a server's live map, from the live table (`mergeLive`, VMCT FEAT-SITAC-LIVE-WEATHER); a
+  // campaign's is in its zones
+  airfields_weather?: LiveAirfieldWeather[]
   zones?: CampaignZone[]
   weather?: CampaignMissionWeather // the mission's weather, the ATIS at sea level (VMCT): the weather panel's one source
   connections?: [string, string][]
@@ -402,6 +405,15 @@ export interface CampaignLive {
   // each side's bullseye, from a mission outside a campaign (VMCT FEAT-SITAC-LIVE-GAPS): both for the game master, else
   // the reader's side's; absent from a campaign's, whose save has them, and from scripts or a bot that do not send it
   bullseye?: Record<string, CampaignBullseye>
+  // the mission's weather and each airfield's, from a mission outside a campaign (VMCT FEAT-SITAC-LIVE-WEATHER), every
+  // airfield's whatever its side; null until the mission sends them, and from scripts or a bot that do not
+  weather?: CampaignMissionWeather | null
+  airfields_weather?: LiveAirfieldWeather[] | null
+}
+
+export interface LiveAirfieldWeather {
+  id: number // DCS's airdrome id, the same as in the airfield files
+  weather: CampaignZoneWeather
 }
 
 export interface LiveAirfield {

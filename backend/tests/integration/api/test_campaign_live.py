@@ -375,3 +375,44 @@ async def test_the_controller_reads_his_sides_bullseye_alone(
     # THEN
     assert resp.status_code == 200
     assert resp.json().get("bullseye") == kept
+
+
+WEATHER = {"qnh_hpa": 1013, "qnh_inhg": 29.92, "clouds": {"coverage": "BKN", "base_ft": 7500}}
+AIRFIELDS_WEATHER = [{"id": 22, "weather": {"qnh_hpa": 1013, "runway": "31"}}, {"id": 18, "weather": {"qnh_hpa": 1012}}]
+
+
+@pytest.mark.parametrize(
+    "roles, view",
+    [("ROLE_USER,ROLE_CAMPAIGN_GAMEMASTER", "full"), ("ROLE_USER,ROLE_CAMPAIGN_CONTROLLER", "advanced")],
+)
+async def test_the_weather_of_a_server_reaches_every_reader(
+    client: AsyncClient, db_session: AsyncSession, bot, roles, view
+):
+    # GIVEN a mission outside a campaign that sent its weather and each airfield's (VMCT FEAT-SITAC-LIVE-WEATHER)
+    user = await _user(db_session, roles)
+    bot.answers[("GET", "/serverapi/campaign/live")] = (
+        200,
+        {**LIVE, "view": view, "side": "blue", "weather": WEATHER, "airfields_weather": AIRFIELDS_WEATHER},
+    )
+
+    # WHEN
+    resp = await client.get(f"/api/dcsbot/campaigns/{KEY}/live", headers=_auth(user))
+
+    # THEN every airfield's weather goes through, whatever its side
+    assert resp.status_code == 200
+    assert resp.json()["weather"] == WEATHER
+    assert resp.json()["airfields_weather"] == AIRFIELDS_WEATHER
+
+
+async def test_a_mission_without_weather_answers_null(client: AsyncClient, db_session: AsyncSession, bot):
+    # GIVEN a mission built before the weather, or a bot that does not send it yet
+    user = await _user(db_session, "ROLE_USER,ROLE_CAMPAIGN_CONTROLLER")
+    bot.answers[("GET", "/serverapi/campaign/live")] = (200, {**LIVE, "view": "advanced", "weather": None})
+
+    # WHEN
+    resp = await client.get(f"/api/dcsbot/campaigns/{KEY}/live", headers=_auth(user))
+
+    # THEN
+    assert resp.status_code == 200
+    assert resp.json()["weather"] is None
+    assert resp.json().get("airfields_weather") is None

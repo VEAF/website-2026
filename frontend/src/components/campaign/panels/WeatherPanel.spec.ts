@@ -23,6 +23,18 @@ const WEATHER: CampaignMissionWeather = {
 }
 
 describe('WeatherPanel', () => {
+  it("sends a server's live map to an airfield's card, a campaign's to its zone's popup (VMCT FEAT-SITAC-LIVE-WEATHER)", () => {
+    const live = mount(WeatherPanel, { props: { weather: WEATHER, unit: 'nm', liveOnly: true } })
+    expect(live.find('[data-testid="weather-source"]').text()).toContain('est dans sa fiche')
+    const campaign = mount(WeatherPanel, { props: { weather: WEATHER, unit: 'nm' } })
+    expect(campaign.find('[data-testid="weather-source"]').text()).toContain('dans la bulle de sa zone')
+  })
+
+  it("says a server's mission gives no weather yet when the live table has none", () => {
+    const wrapper = mount(WeatherPanel, { props: { weather: null, unit: 'nm', liveOnly: true } })
+    expect(wrapper.find('[data-testid="weather-unavailable"]').text()).toBe('La mission ne donne pas encore sa météo.')
+  })
+
   it("shows the sitac's mission weather, and asks the bot nothing", () => {
     // GIVEN the sitac carries the mission's weather
     // WHEN the panel opens

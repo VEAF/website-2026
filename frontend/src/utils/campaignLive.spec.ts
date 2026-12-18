@@ -54,6 +54,32 @@ describe('mergeLive', () => {
     expect(SITAC.players?.[0].playerName).toBe('Saved')
   })
 
+  describe('the weather (VMCT FEAT-SITAC-LIVE-WEATHER)', () => {
+    const WEATHER = { qnh_hpa: 1013, qnh_inhg: 29.92, clouds: { coverage: 'BKN', base_ft: 7500 } }
+    const FIELDS = [{ id: 22, weather: { qnh_hpa: 1013, runway: '31' } }]
+    const SERVER = { ...SITAC, live_only: true } as CampaignSitac
+
+    it("puts the live weather in a server's live map", () => {
+      const out = mergeLive(SERVER, live({ weather: WEATHER, airfields_weather: FIELDS }))
+      expect(out.weather).toEqual(WEATHER)
+      expect(out.airfields_weather).toEqual(FIELDS)
+    })
+
+    it("leaves a server's live map without weather while the mission sent none", () => {
+      const out = mergeLive(SERVER, live({ weather: null, airfields_weather: null }))
+      expect(out.weather).toBeUndefined()
+      expect(out.airfields_weather).toBeUndefined()
+      expect(mergeLive(SERVER, live()).weather).toBeUndefined()
+    })
+
+    it("leaves a campaign's weather as its save gives it", () => {
+      const saved = { ...SITAC, weather: { qnh_hpa: 1020 } } as CampaignSitac
+      const out = mergeLive(saved, live({ weather: WEATHER, airfields_weather: FIELDS }))
+      expect(out.weather).toEqual({ qnh_hpa: 1020 })
+      expect(out.airfields_weather).toBeUndefined()
+    })
+  })
+
   it('returns the block itself without live data', () => {
     expect(mergeLive(SITAC, null)).toBe(SITAC)
   })
