@@ -8,8 +8,8 @@ import type { CampaignSitac, CampaignView } from '@/types/campaign'
 export const PANELS = ['objectives', 'missions', 'campaign', 'pilots', 'ejected', 'supply', 'notes', 'markpoints', 'weather', 'tables', 'scope'] as const
 export type PanelId = (typeof PANELS)[number]
 // the panels of a server's live map: the pilots in flight, the side's tactical notes (VMCT FEAT-SITAC-LIVE-FEEDBACK),
-// the user's markpoints and the radar
-const LIVE_ONLY_PANELS: PanelId[] = ['pilots', 'notes', 'markpoints', 'scope']
+// the user's markpoints, the mission's weather (VMCT FEAT-SITAC-LIVE-WEATHER) and the radar
+const LIVE_ONLY_PANELS: PanelId[] = ['pilots', 'notes', 'markpoints', 'weather', 'scope']
 
 export const PANEL_ICONS: Record<PanelId, string> = {
   objectives: 'fa-flag',
@@ -42,9 +42,12 @@ export function panelsFor(
   // the campaign menu needs its `shop`, which the backend drops from the public view
   const shop = sitac?.shop
   const hasShop = view !== 'public' && !!shop && typeof shop === 'object' && !Array.isArray(shop)
-  // a server's live map (VMCT FEAT-SITAC-LIVE-ANY-MISSION) has no zone, mission, supply nor saved weather to show
+  // a server's live map (VMCT FEAT-SITAC-LIVE-ANY-MISSION) has no zone, mission nor supply to show; its weather comes
+  // with real time, which a visitor does not get
   if (sitac?.live_only)
-    return PANELS.filter((p) => LIVE_ONLY_PANELS.includes(p) && (p !== 'scope' || scopeOn) && (p !== 'notes' || view !== 'public'))
+    return PANELS.filter(
+      (p) => LIVE_ONLY_PANELS.includes(p) && (p !== 'scope' || scopeOn) && ((p !== 'notes' && p !== 'weather') || view !== 'public'),
+    )
   return PANELS.filter((p) => p !== 'notes' && (p !== 'supply' || hasSupply) && (p !== 'campaign' || hasShop) && (p !== 'scope' || scopeOn))
 }
 

@@ -11,6 +11,8 @@ import type { CampaignMissionWeather } from '@/types/campaign'
 const props = defineProps<{
   weather?: CampaignMissionWeather | null
   unit: DistanceUnit
+  // a server's live map: an airfield's weather is in its card, there is no zone (VMCT FEAT-SITAC-LIVE-WEATHER)
+  liveOnly?: boolean
 }>()
 const { t } = useCampaignMessages()
 
@@ -31,7 +33,7 @@ const rows = computed(() => (props.weather ? missionWeatherRows(props.weather, p
           </tr>
         </tbody>
       </table>
-      <p class="mt-3 text-xs text-gray-500">{{ t('weather.source') }}</p>
+      <p class="mt-3 text-xs text-gray-500" data-testid="weather-source">{{ t(liveOnly ? 'weather.sourceLive' : 'weather.source') }}</p>
     </template>
   </div>
 </template>
