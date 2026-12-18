@@ -24,6 +24,7 @@ const live = {
   channels: ref([]),
   radios: reactive([{ speaking: null as string | null, speakingGuard: false }, { speaking: null as string | null, speakingGuard: false }]),
   pilots: ref([]),
+  radioColours: ref(['green', 'purple']),
   follow: vi.fn(),
   setRadio: vi.fn((): string | null => null),
 }
@@ -138,10 +139,10 @@ describe('CampaignWorkspace pilot who talks (#270)', () => {
     live.radios[1].speakingGuard = true
     await flushPromises()
 
-    // THEN the map is told, guard included
+    // THEN the map is told, guard included, with each radio's colour
     expect(speakers()).toEqual([
-      { name: 'Zip', guard: false },
-      { name: 'Rico', guard: true },
+      { name: 'Zip', guard: false, colour: 'green' },
+      { name: 'Rico', guard: true, colour: 'purple' },
     ])
 
     // WHEN the live radio clears them (SPEAKING_MS after the last frame)

@@ -41,6 +41,8 @@ const live = {
   pttCapture: ref(false),
   radioPttKeys: ref<(string | null)[]>([]),
   pttCaptureRadio: ref<number | null>(null),
+  radioColours: ref<string[]>(['green', 'orange']),
+  setRadioColour: vi.fn(),
   setRadioPttKey: vi.fn((): string | null => null),
   setPttKey: vi.fn((code: string): string | null => {
     live.pttKey.value = code
@@ -132,6 +134,8 @@ describe('RadioLive while live', () => {
     live.pttCaptureRadio.value = null
     live.setRadioPttKey.mockReset()
     live.setRadioPttKey.mockImplementation(() => null)
+    live.radioColours.value = ['green', 'orange']
+    live.setRadioColour.mockClear()
     live.txRadio.value = null
     live.pilots.value = []
     live.following.value = null
@@ -558,5 +562,37 @@ describe('RadioLive while live', () => {
     await wrapper.vm.$nextTick()
     expect(wrapper.find('[data-test="no-channels"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="channels-error"]').text()).toContain('indisponibles')
+  })
+
+  // FEAT-SITAC-CARD-CONTENT 03: one colour per radio
+  it("shows each radio's colour beside its name, and changes it from the palette", async () => {
+    const wrapper = livePage()
+    await wrapper.vm.$nextTick()
+    expect((wrapper.find('[data-test="radio-colour-1"]').element as HTMLElement).style.backgroundColor).toBe('#f97316')
+    expect(wrapper.find('[data-test="radio-colours-1"]').exists()).toBe(false)
+
+    await wrapper.find('[data-test="radio-colour-1"]').trigger('click')
+    expect(wrapper.findAll('[data-test="radio-colours-1"] [data-colour]')).toHaveLength(10)
+    await wrapper.find('[data-test="radio-colours-1"] [data-colour="pink"]').trigger('click')
+
+    expect(live.setRadioColour).toHaveBeenCalledWith(1, 'pink')
+    expect(wrapper.find('[data-test="radio-colours-1"]').exists()).toBe(false)
+  })
+
+  it('frames a radio that receives in its colour, and in red on the guard', async () => {
+    const wrapper = livePage()
+    const receiving = live.radios[1] as { speaking: string | null; speakingGuard: boolean }
+    receiving.speaking = 'Zip'
+    await wrapper.vm.$nextTick()
+    const frame = () => wrapper.findAll('[data-test="live-radio"]')[1].element as HTMLElement
+    expect(frame().style.borderColor).toBe('#f97316')
+    expect(frame().className).not.toContain('border-green-500')
+
+    receiving.speakingGuard = true
+    await wrapper.vm.$nextTick()
+    expect(frame().style.borderColor).toBe('')
+    expect(frame().className).toContain('border-red-500')
+    receiving.speaking = null
+    receiving.speakingGuard = false
   })
 })

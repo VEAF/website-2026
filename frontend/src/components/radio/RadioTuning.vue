@@ -10,6 +10,7 @@ import { NOT_APPLIED, talkProblem } from '@/composables/useRadioHotkeys'
 import type { LiveRadio } from '@/composables/useSharedLiveRadio'
 import type { Modulation, RadioPilot, RadioVoice } from '@/types/radio'
 import { channelAt, channelsFor, groupChannels } from '@/utils/radioChannels'
+import { RADIO_COLOURS, radioColour } from '@/utils/radioColours'
 
 const props = withDefaults(
   defineProps<{
@@ -48,6 +49,7 @@ const {
   pttCapture,
   radioPttKeys,
   pttCaptureRadio,
+  radioColours,
   pilots,
   following,
   followLost,
@@ -58,6 +60,24 @@ const {
 } = live
 
 const isLive = computed(() => state.value === 'live')
+
+// --- one colour per radio (FEAT-SITAC-CARD-CONTENT 03): the palette opens under the radio whose swatch was clicked
+const colourOpen = ref<number | null>(null)
+const colourOf = (i: number) => radioColour(radioColours.value[i])
+function pickColour(i: number, id: string) {
+  live.setRadioColour(i, id)
+  colourOpen.value = null
+}
+// a receiving radio's frame and speaker line, in its colour (red on the guard, by the classes)
+function receivingStyle(i: number) {
+  const r = radios[i]
+  if (!r.speaking || r.speakingGuard) return {}
+  const hex = colourOf(i).hex
+  return { borderColor: hex, backgroundColor: `color-mix(in srgb, ${hex} 10%, white)` }
+}
+function speakerStyle(i: number) {
+  return radios[i].speakingGuard ? {} : { color: `color-mix(in srgb, ${colourOf(i).hex} 70%, black)` }
+}
 const ptt = computed(() => keyLabel(pttKey.value))
 // a radio's own push-to-talk key (FEAT-WEB-RADIO-PTT-PER-RADIO), by name; null when it has none
 function radioKey(i: number): string | null {
@@ -108,6 +128,7 @@ function removeRadio(i: number) {
   if (radios.length === before) return
   if (ttsOpen.value === i) ttsOpen.value = null
   else if (ttsOpen.value !== null && ttsOpen.value > i) ttsOpen.value -= 1
+  colourOpen.value = null
 }
 watch(state, (s) => {
   if (s !== 'live') ttsOpen.value = null
@@ -277,11 +298,12 @@ function pickChannel(i: number, event: Event) {
             r.speaking
               ? r.speakingGuard
                 ? 'border-red-500 bg-red-50'
-                : 'border-green-500 bg-green-50'
+                : ''
               : selected === i
                 ? 'border-veaf-400'
                 : 'border-gray-200'
           "
+          :style="receivingStyle(i)"
           data-test="live-radio"
         >
           <div class="flex items-center gap-2">
@@ -292,6 +314,15 @@ function pickChannel(i: number, event: Event) {
               <input data-1p-ignore autocomplete="off" v-model="selected" type="radio" name="live-selected" :value="i" :data-test="`select-${i}`" />
               Radio {{ i + 1 }}
             </label>
+            <button
+              type="button"
+              class="h-3.5 w-3.5 shrink-0 rounded-full border border-white ring-1 ring-gray-300"
+              :style="{ backgroundColor: colourOf(i).hex }"
+              :title="`Couleur de la radio ${i + 1} : ${colourOf(i).name} (sur la carte, le pilote qui parle la prend) ; cliquer pour la changer`"
+              :aria-label="`Couleur de la radio ${i + 1} : ${colourOf(i).name}`"
+              :data-test="`radio-colour-${i}`"
+              @click="colourOpen = colourOpen === i ? null : i"
+            ></button>
             <span v-if="mayTransmit" class="inline-flex shrink-0 items-center gap-0.5" :data-test="`radio-ptt-${i}`">
               <button
                 type="button"
@@ -334,6 +365,20 @@ function pickChannel(i: number, event: Event) {
             >
               <i class="fa-solid fa-trash"></i>
             </button>
+          </div>
+          <div v-if="colourOpen === i" class="flex flex-wrap gap-1" :data-test="`radio-colours-${i}`">
+            <button
+              v-for="c in RADIO_COLOURS"
+              :key="c.id"
+              type="button"
+              class="h-5 w-5 rounded-full border-2"
+              :class="c.id === colourOf(i).id ? 'border-gray-800' : 'border-white'"
+              :style="{ backgroundColor: c.hex }"
+              :title="c.name"
+              :aria-label="c.name"
+              :data-colour="c.id"
+              @click="pickColour(i, c.id)"
+            ></button>
           </div>
           <div class="flex items-center gap-1">
             <input data-1p-ignore autocomplete="off"
@@ -478,7 +523,8 @@ function pickChannel(i: number, event: Event) {
           <div
             v-if="r.speaking"
             class="truncate text-xs font-medium"
-            :class="r.speakingGuard ? 'text-red-700' : 'text-green-700'"
+            :class="{ 'text-red-700': r.speakingGuard }"
+            :style="speakerStyle(i)"
             :data-test="`speaking-${i}`"
           >
             <i class="fa-solid fa-volume-high mr-1"></i>{{ r.speaking

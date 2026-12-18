@@ -591,6 +591,22 @@ describe('CampaignMap pilot who talks on the radio (#270)', () => {
     wrapper.unmount()
   })
 
+  it('lights the pilot in the colour of the radio that hears him, two rings for two radios, red on the guard', async () => {
+    const wrapper = mount(CampaignMap, { props: { sitac: PLAYERS, speakers: [{ name: 'Zip', guard: false, colour: 'purple' }] }, attachTo: document.body })
+    await wrapper.vm.$nextTick()
+    const halo = () => [0, 1].map((n) => (pilotIcon(wrapper, 'Zip').element as HTMLElement).style.getPropertyValue(n ? '--speaking-2' : '--speaking'))
+    expect(halo()).toEqual(['168, 85, 247', '168, 85, 247'])
+
+    // WHEN a second radio hears him too
+    await wrapper.setProps({ speakers: [{ name: 'Zip', guard: false, colour: 'purple' }, { name: 'Zip', guard: false, colour: 'orange' }] })
+    expect(halo()).toEqual(['168, 85, 247', '249, 115, 22'])
+
+    // WHEN the second one is on the guard
+    await wrapper.setProps({ speakers: [{ name: 'Zip', guard: false, colour: 'purple' }, { name: 'Zip', guard: true, colour: 'orange' }] })
+    expect(halo()).toEqual(['220, 38, 38', '220, 38, 38'])
+    wrapper.unmount()
+  })
+
   it('keeps the highlight when the data refreshes, and ignores a speaker who is not on the map', async () => {
     const wrapper = mount(CampaignMap, {
       props: { sitac: PLAYERS, speakers: [{ name: 'Zip', guard: false }, { name: 'Controller', guard: false }] },

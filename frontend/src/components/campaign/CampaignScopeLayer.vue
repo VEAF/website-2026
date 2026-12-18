@@ -56,7 +56,7 @@ import {
 } from '@/utils/campaignScope'
 import type { DistanceUnit } from '@/utils/mapTools'
 import type { MapRadioTarget } from '@/utils/radioShortcut'
-import { speakingPlayers, type Speaker } from '@/utils/campaignSpeaking'
+import { applyHalo, speakingPlayers, type Speaker } from '@/utils/campaignSpeaking'
 import { KeyedLayer, keepOnTop } from '@/utils/keyedLayer'
 
 // `speakers` and `radioReady`: what the map does for its own pilot markers, which the radar replaces (#270, #261)
@@ -233,8 +233,7 @@ function applySpeaking() {
   for (const c of pilots) {
     const el = entries.get(c.id)?.icon.getElement()
     if (!el) continue
-    el.classList.toggle('campaign-speaking', talking.has(c.name))
-    el.classList.toggle('campaign-speaking-guard', talking.get(c.name) === true)
+    applyHalo(el, talking.get(c.name))
   }
 }
 

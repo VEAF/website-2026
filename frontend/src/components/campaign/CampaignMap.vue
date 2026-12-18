@@ -42,7 +42,7 @@ import { KeyedLayer, settleOrder, type IconSpec } from '@/utils/keyedLayer'
 import { followTrails } from '@/utils/campaignLive'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import type { MapRadioTarget } from '@/utils/radioShortcut'
-import { speakingPlayers, type Speaker } from '@/utils/campaignSpeaking'
+import { applyHalo, speakingPlayers, type Speaker } from '@/utils/campaignSpeaking'
 import { airfieldWeatherLines } from '@/utils/campaignWeather'
 import { useCampaignScope } from '@/composables/useCampaignScope'
 import { filterVerdict, formatHeading, formatSpeed, ownBullseye, threatCircles, type ScopePlace } from '@/utils/campaignScope'
@@ -661,9 +661,7 @@ function applySpeaking() {
   const talking = speakingPlayers([...playerMarkers.keys()], props.speakers)
   playerMarkers.forEach((marker, name) => {
     const el = marker.getElement()
-    if (!el) return
-    el.classList.toggle('campaign-speaking', talking.has(name))
-    el.classList.toggle('campaign-speaking-guard', talking.get(name) === true)
+    if (el) applyHalo(el, talking.get(name))
   })
 }
 
@@ -2136,28 +2134,29 @@ onBeforeUnmount(() => {
 }
 .campaign-speaking .campaign-mic-badge {
   display: block;
+  background: rgb(var(--speaking));
 }
-.campaign-speaking.campaign-speaking-guard .campaign-mic-badge {
-  background: #dc2626;
-}
-/* a green halo while the pilot talks on the radio, red on the guard (the colours of the radio panel) */
+/* a halo while the pilot talks on the radio, in the colour of the radio that hears him, red on the guard
+   (FEAT-SITAC-CARD-CONTENT 03): `--speaking` and `--speaking-2` are set on the marker, the same twice for one radio,
+   two rings one inside the other for two */
 .campaign-speaking > i,
 .campaign-speaking > span:first-child {
   border-radius: 9999px;
   animation: campaign-speaking-pulse 0.8s ease-in-out infinite;
-  --speaking: 34, 197, 94;
-}
-.campaign-speaking-guard > i,
-.campaign-speaking-guard > span:first-child {
-  --speaking: 220, 38, 38;
 }
 @keyframes campaign-speaking-pulse {
   0%,
   100% {
-    box-shadow: 0 0 0 2px rgba(var(--speaking), 0.9), 0 0 6px 4px rgba(var(--speaking), 0.5);
+    box-shadow:
+      0 0 0 2px rgba(var(--speaking, 34, 197, 94), 0.9),
+      0 0 0 4px rgba(var(--speaking-2, 34, 197, 94), 0.9),
+      0 0 8px 5px rgba(var(--speaking-2, 34, 197, 94), 0.45);
   }
   50% {
-    box-shadow: 0 0 0 4px rgba(var(--speaking), 0.6), 0 0 12px 8px rgba(var(--speaking), 0.3);
+    box-shadow:
+      0 0 0 3px rgba(var(--speaking, 34, 197, 94), 0.7),
+      0 0 0 6px rgba(var(--speaking-2, 34, 197, 94), 0.6),
+      0 0 14px 9px rgba(var(--speaking-2, 34, 197, 94), 0.25);
   }
 }
 .campaign-icon .campaign-label {
