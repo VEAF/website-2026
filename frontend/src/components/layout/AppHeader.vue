@@ -3,7 +3,7 @@ import { ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useMenuStore } from '@/stores/menu'
-import apiClient from '@/api/client'
+import { getSiteInfo } from '@/api/siteInfo'
 import { useDiscordSupport } from '@/composables/useDiscordSupport'
 import { useToast } from '@/composables/useToast'
 import NavMenu from './NavMenu.vue'
@@ -16,14 +16,11 @@ const { discordUrl, setUrl: setDiscordUrl, open: openDiscordSupport } = useDisco
 const toast = useToast()
 
 async function fetchBackendVersion() {
-  try {
-    const { data } = await apiClient.get('/')
-    backendVersion.value = data.version
-    if (data.discord_support_url) {
-      setDiscordUrl(data.discord_support_url)
-    }
-  } catch {
-    // silently ignore
+  // never fails: an unreachable API gives an empty answer
+  const data = await getSiteInfo()
+  backendVersion.value = data.version ?? ''
+  if (data.discord_support_url) {
+    setDiscordUrl(data.discord_support_url)
   }
 }
 const router = useRouter()

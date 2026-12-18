@@ -81,4 +81,6 @@ async def api_info():
         "version": app.version,
         "description": app.description,
         "discord_support_url": settings.DISCORD_SUPPORT_URL or None,
+        # the Esri key of the « Satellite » base map: the browser sends it with each tile, so it is public anyway
+        "esri_api_key": settings.ESRI_API_KEY.get_secret_value() or None,
     }

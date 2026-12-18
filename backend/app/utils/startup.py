@@ -70,6 +70,7 @@ def log_startup_banner() -> None:
         f"{BOLD}{CYAN}🔗 External APIs{RESET}",
         f"   DCSSERVERBOT_URL     {_val(settings.API_DCSSERVERBOT_URL)}",
         f"   DCSSERVERBOT_KEY     {_val(_dcsbot_key_status())}",
+        f"   ESRI_API_KEY         {_val('set' if settings.ESRI_API_KEY.get_secret_value() else '')}",
         "",
         f"{BOLD}{CYAN}🤖 Discord{RESET}",
         f"   SUPPORT_URL          {_val(settings.DISCORD_SUPPORT_URL)}",

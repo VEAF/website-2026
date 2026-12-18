@@ -23,6 +23,16 @@ vi.stubGlobal('localStorage', {
   removeItem: (k: string) => void store.delete(k),
   clear: () => store.clear(),
 })
+// GET /api, the server's Esri key: none unless a test gives one
+const siteInfo = vi.hoisted(() => ({
+  known: null as { esri_api_key?: string | null } | null,
+  answer: Promise.resolve({}) as Promise<{ esri_api_key?: string | null }>,
+}))
+vi.mock('@/api/siteInfo', () => ({
+  knownSiteInfo: () => siteInfo.known,
+  getSiteInfo: () => siteInfo.answer,
+}))
+
 // no airfield file unless a test gives one: the map asks for its theatre's (VMCT FEAT-SITAC-AIRFIELD-DIAGRAMS)
 vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }))
 
@@ -60,6 +70,69 @@ describe('CampaignMap keeps the Leaflet classes on its container', () => {
     expect(outer.classes()).toContain('campaign-map-tool')
     expect(container().classes()).toContain('leaflet-container')
     expect(container().classes()).toContain('campaign-map')
+    wrapper.unmount()
+  })
+})
+
+describe('CampaignMap Satellite base map (Esri)', () => {
+  afterEach(() => {
+    siteInfo.known = null
+    siteInfo.answer = Promise.resolve({})
+  })
+  const imageryOf = (tileLayer: ReturnType<typeof vi.spyOn>) =>
+    tileLayer.mock.results.find((_r, i) => String(tileLayer.mock.calls[i][0]).includes('World_Imagery'))!
+      .value as L.TileLayer
+
+  it('reads its tiles with the server key, and says Powered by Esri with the data providers', () => {
+    // GIVEN the key already known (the header asked GET /api at page load)
+    siteInfo.known = { esri_api_key: 'test-key' }
+    const tileLayer = vi.spyOn(L, 'tileLayer')
+
+    // WHEN
+    const wrapper = mount(CampaignMap, { props: { sitac: SITAC }, attachTo: document.body })
+
+    // THEN
+    const imagery = imageryOf(tileLayer)
+    expect((imagery as unknown as { _url: string })._url).toBe(
+      'https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?token=test-key',
+    )
+    expect(imagery.getAttribution!()).toMatch(/^Powered by <a href="https:\/\/www\.esri\.com"/)
+    tileLayer.mockRestore()
+    wrapper.unmount()
+  })
+
+  it('takes the key when GET /api answers after the map opened', async () => {
+    // GIVEN no answer yet
+    let answer: (info: { esri_api_key: string }) => void = () => {}
+    siteInfo.answer = new Promise((resolve) => (answer = resolve))
+    const tileLayer = vi.spyOn(L, 'tileLayer')
+    const wrapper = mount(CampaignMap, { props: { sitac: SITAC }, attachTo: document.body })
+    const imagery = imageryOf(tileLayer)
+    expect((imagery as unknown as { _url: string })._url).toContain('server.arcgisonline.com')
+
+    // WHEN the key comes
+    answer({ esri_api_key: 'late-key' })
+    await flushPromises()
+
+    // THEN the layer reads its tiles with it
+    expect((imagery as unknown as { _url: string })._url).toContain('ibasemaps-api.arcgis.com')
+    expect((imagery as unknown as { _url: string })._url).toContain('token=late-key')
+    tileLayer.mockRestore()
+    wrapper.unmount()
+  })
+
+  it('keeps the keyless tiles when the server has no key', async () => {
+    // GIVEN / WHEN
+    siteInfo.answer = Promise.resolve({ esri_api_key: null })
+    const tileLayer = vi.spyOn(L, 'tileLayer')
+    const wrapper = mount(CampaignMap, { props: { sitac: SITAC }, attachTo: document.body })
+    await flushPromises()
+
+    // THEN
+    expect((imageryOf(tileLayer) as unknown as { _url: string })._url).toBe(
+      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    )
+    tileLayer.mockRestore()
     wrapper.unmount()
   })
 })

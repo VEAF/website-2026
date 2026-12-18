@@ -27,6 +27,8 @@ import {
 } from '@/utils/campaign'
 import { mgrsAsWritten } from '@/utils/coordinates'
 import { TilePreloader, type PreloadSource } from '@/utils/tilePreload'
+import { ESRI_IMAGERY_ATTRIBUTION, esriImageryUrl } from '@/utils/esriImagery'
+import { getSiteInfo, knownSiteInfo } from '@/api/siteInfo'
 import {
   distanceMeters,
   formatCoordinates,
@@ -1606,11 +1608,21 @@ onMounted(() => {
     resizeObserver.observe(container.value)
   }
   // OpenStreetMap and OpenTopoMap go through the site's tile cache (deploy/nginx-tiles.conf); Esri stays direct, its
-  // terms grant no caching or proxying of its tiles
-  const imagery = L.tileLayer(
-    'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    { maxZoom: 18, updateInterval: TILE_UPDATE_MS, attribution: 'Tiles &copy; Esri' },
-  )
+  // terms grant no caching or proxying of its tiles (utils/esriImagery.ts)
+  const siteInfo = knownSiteInfo()
+  const imageryUrl = esriImageryUrl(siteInfo?.esri_api_key)
+  const imagery = L.tileLayer(imageryUrl, {
+    maxZoom: 18,
+    updateInterval: TILE_UPDATE_MS,
+    attribution: ESRI_IMAGERY_ATTRIBUTION,
+  })
+  // the server's Esri key, when GET /api (asked by the header at page load) has not answered yet
+  if (!siteInfo) {
+    void getSiteInfo().then((info) => {
+      const url = esriImageryUrl(info.esri_api_key)
+      if (map && url !== imageryUrl) imagery.setUrl(url)
+    })
+  }
   const streets = L.tileLayer('/tiles/osm/{z}/{x}/{y}.png', {
     maxZoom: 19,
     updateInterval: TILE_UPDATE_MS,
