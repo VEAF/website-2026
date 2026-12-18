@@ -126,6 +126,18 @@ The roles are read by the Discord bot above (`DISCORD_BOT_TOKEN`, `DISCORD_GUILD
 The bot only needs to be on the VEAF server: reading one member and the role list needs no intent and no permission (the Server Members Intent only gates member lists).
 If the bot is not configured or Discord does not answer, the pages restricted to Discord roles are refused (and hidden from the menu), and the backend logs `Discord role lookup failed`.
 
+### Esri key (Satellite base map)
+
+The campaign map's Satellite base map reads Esri World Imagery with the API key of the VEAF ArcGIS Location Platform account.
+The key is public by nature: the browser sends it with each tile.
+It is restricted to `https://www.veaf.org` and `https://veaf.org` in the ArcGIS account, with the privileges Location services > Basemaps and > Basemaps > Static basemap tiles.
+
+1. Set it in `backend.env`: `ESRI_API_KEY=<the key>`. Never commit it, never paste it in an issue or a log.
+2. Restart the backend: `./update.sh` (or `docker compose up -d backend`). The startup banner shows `ESRI_API_KEY set`, never the key.
+3. Check: `curl -s https://www.veaf.org/api` gives `esri_api_key`, and the Satellite tiles of the map come from `ibasemaps-api.arcgis.com`.
+
+Left empty, the map reads Esri's keyless tiles. Esri's tiles never go through the tile cache below, and are never preloaded: Esri's terms grant no caching or storing of its tiles.
+
 ### Radio messages (SRS gateway)
 
 The "Message radio" page sends typed messages to the VEAF SRS gateway, which speaks them on SRS (channel `web`).
