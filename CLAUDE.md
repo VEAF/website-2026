@@ -125,7 +125,7 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 │       ├── types/                    # TypeScript interfaces
 │       │   ├── api.ts, user.ts, calendar.ts, module.ts
 │       ├── constants/                # Shared constants (modules.ts)
-│       ├── utils/                    # Utilities (format.ts, keyedLayer.ts: the campaign map's symbols updated in place; esriImagery.ts: the Satellite base map)
+│       ├── utils/                    # Utilities (format.ts, keyedLayer.ts: the campaign map's symbols updated in place; esriImagery.ts: the Satellite base map, radioColours.ts: one colour per radio of the live radio)
 │       └── assets/css/               # Tailwind layers + custom components
 ├── nginx/
 │   └── default.conf                  # Dev reverse proxy config

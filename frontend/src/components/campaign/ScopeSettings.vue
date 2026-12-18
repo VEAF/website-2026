@@ -1,19 +1,21 @@
 <script setup lang="ts">
 // The radar's settings, in the map's settings panel while real time is on (FEAT-CAMPAIGN-SITAC-CONTROLLER): the speed
-// vector, the trail, the data block's fields at rest and on hover, magnetic bearings, the low fuel threshold.
+// vector, the trail, magnetic bearings, the low fuel threshold. The fields of the label and of the sheet are in the
+// Radar panel's « Fiches » tab for who has it, here for the others (FEAT-SITAC-CARD-CONTENT): never in both.
+import { computed } from 'vue'
+import { useCampaignControl } from '@/composables/useCampaignControl'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import { useCampaignScope } from '@/composables/useCampaignScope'
-import { BLOCK_FIELDS, type BlockField, type BlockLevel } from '@/utils/campaignScope'
+import { PLAIN_SHEET_FIELDS } from '@/utils/campaignScope'
 import { TRAIL_INTERVALS, TRAIL_SECONDS, VECTOR_SECONDS } from '@/utils/campaignScopePrefs'
+import ScopeBlockFields from './ScopeBlockFields.vue'
+import ScopeSheetFields from './ScopeSheetFields.vue'
 
 const { t } = useCampaignMessages()
 const scope = useCampaignScope()
-
-function toggleField(level: BlockLevel, field: BlockField) {
-  const block = scope.settings.value.block
-  const list = block[level].includes(field) ? block[level].filter((f) => f !== field) : [...block[level], field]
-  scope.change({ block: { ...block, [level]: list } })
-}
+const control = useCampaignControl()
+// the « Fiches » tab goes with the controller's profiles, as in the Radar panel
+const inCards = computed(() => !!control.binding.value?.controller)
 
 function fuel(event: Event) {
   const value = Number((event.target as HTMLInputElement).value)
@@ -58,13 +60,17 @@ const number = (event: Event) => Number((event.target as HTMLSelectElement).valu
       <input type="checkbox" autocomplete="off" data-1p-ignore :checked="scope.settings.value.magnetic" data-testid="scope-magnetic" @change="scope.change({ magnetic: !scope.settings.value.magnetic })" />
       {{ t('scope.magnetic') }}
     </label>
-    <div class="mt-2 grid grid-cols-[1fr_auto_auto] gap-x-3 text-xs" data-testid="scope-block-fields">
-      <span></span><span class="text-gray-500">{{ t('scope.blockShort') }}</span><span class="text-gray-500">{{ t('scope.blockFull') }}</span>
-      <template v-for="f in BLOCK_FIELDS" :key="f">
-        <span>{{ t(`scope.field.${f}`) }}</span>
-        <input type="checkbox" class="justify-self-center" autocomplete="off" data-1p-ignore :checked="scope.settings.value.block.short.includes(f)" :data-field="`short-${f}`" @change="toggleField('short', f)" />
-        <input type="checkbox" class="justify-self-center" autocomplete="off" data-1p-ignore :checked="scope.settings.value.block.full.includes(f)" :data-field="`full-${f}`" @change="toggleField('full', f)" />
-      </template>
-    </div>
+    <p v-if="inCards" class="mt-2 text-xs text-gray-500" data-testid="scope-fields-in-cards">
+      {{ t('scope.sheet.inCards') }}
+      <button class="ml-1 text-veaf-600 hover:underline" data-testid="scope-open-cards" @click="scope.sheetSettingsRequest.value = true">
+        {{ t('scope.sheet.openCards') }}
+      </button>
+    </p>
+    <template v-else>
+      <div class="mb-1 mt-3 text-xs font-semibold text-gray-500">{{ t('scope.part.label') }}</div>
+      <ScopeBlockFields />
+      <div class="mb-1 mt-3 text-xs font-semibold text-gray-500">{{ t('scope.part.sheet') }}</div>
+      <ScopeSheetFields :fields="PLAIN_SHEET_FIELDS" />
+    </template>
   </fieldset>
 </template>

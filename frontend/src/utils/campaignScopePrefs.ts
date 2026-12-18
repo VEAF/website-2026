@@ -5,10 +5,12 @@ import {
   BLOCK_FIELDS,
   DEFAULT_BLOCK,
   DEFAULT_FILTERS,
+  SHEET_FIELDS,
   type BlockChoice,
   type BlockField,
   type ContactBlock,
   type ScopeFilters,
+  type SheetField,
 } from '@/utils/campaignScope'
 import { MAX_REPORT_DISTANCE, NO_COMMON_SETTINGS, type CommonCardSettings } from '@/utils/campaignControl'
 import { COORD_FORMATS } from '@/types/campaignControl'
@@ -32,6 +34,8 @@ export interface ScopeSettings {
   rings: boolean // range rings around a selected contact
   filters: ScopeFilters
   cards: CommonCardSettings // a controller's, for all the contact cards he opens
+  // the fields taken off the sheets (FEAT-SITAC-CARD-CONTENT): kept as those hidden, so that a field added later shows
+  sheetHidden: SheetField[]
 }
 
 export const DEFAULT_SCOPE: ScopeSettings = {
@@ -46,6 +50,7 @@ export const DEFAULT_SCOPE: ScopeSettings = {
   rings: false,
   filters: DEFAULT_FILTERS,
   cards: NO_COMMON_SETTINGS,
+  sheetHidden: [],
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -66,6 +71,10 @@ function readJson(key: string): unknown {
 
 function fields(value: unknown, fallback: BlockField[]): BlockField[] {
   return Array.isArray(value) ? BLOCK_FIELDS.filter((f) => value.includes(f)) : fallback
+}
+
+function readSheetHidden(value: unknown): SheetField[] {
+  return Array.isArray(value) ? SHEET_FIELDS.filter((f) => value.includes(f)) : []
 }
 
 function readBlock(value: unknown, fallback: BlockChoice): BlockChoice {
@@ -120,6 +129,7 @@ export function readScopeSettings(): ScopeSettings {
     rings: bool(r.rings, DEFAULT_SCOPE.rings),
     filters: readFilters(r.filters),
     cards: readCards(r.cards),
+    sheetHidden: readSheetHidden(r.sheetHidden),
   }
 }
 

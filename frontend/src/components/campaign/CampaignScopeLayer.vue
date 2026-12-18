@@ -30,16 +30,19 @@ import {
   formatSpeed,
   formatWeapons,
   fuelLow,
+  hiddenOn,
   magneticVariation,
   minuteMarks,
   nearestRef,
   NAUTICAL_MILE,
   ownBullseye,
+  PLAIN_SHEET_FIELDS,
   RANGE_RINGS_NM,
   refLabel,
   resolveRef,
   sameRef,
   scopeContacts,
+  SHEET_FIELDS,
   updateTrails,
   vectorEnd,
   winchester,
@@ -48,11 +51,12 @@ import {
   type BlockLevel,
   type ScopeContact,
   type ScopeRef,
+  type SheetField,
   type TrailPoint,
 } from '@/utils/campaignScope'
 import type { DistanceUnit } from '@/utils/mapTools'
 import type { MapRadioTarget } from '@/utils/radioShortcut'
-import { speakingPlayers, type Speaker } from '@/utils/campaignSpeaking'
+import { applyHalo, speakingPlayers, type Speaker } from '@/utils/campaignSpeaking'
 import { KeyedLayer, keepOnTop } from '@/utils/keyedLayer'
 
 // `speakers` and `radioReady`: what the map does for its own pilot markers, which the radar replaces (#270, #261)
@@ -229,8 +233,7 @@ function applySpeaking() {
   for (const c of pilots) {
     const el = entries.get(c.id)?.icon.getElement()
     if (!el) continue
-    el.classList.toggle('campaign-speaking', talking.has(c.name))
-    el.classList.toggle('campaign-speaking-guard', talking.get(c.name) === true)
+    applyHalo(el, talking.get(c.name))
   }
 }
 
@@ -734,8 +737,18 @@ const sheets = computed(() => {
   return ids.map(byId).filter((c): c is ScopeContact => !!c)
 })
 
+// the fields the user took off the sheets (FEAT-SITAC-CARD-CONTENT)
+const sheetHidden = computed(() => new Set(scope.settings.value.sheetHidden))
+const showsOnSheet = (field: SheetField) => !sheetHidden.value.has(field)
+
+/** Whether some field this sheet would show is hidden: a line on the sheet says so. */
+function hidesOnSheet(c: ScopeContact): boolean {
+  return hiddenOn(scope.settings.value.sheetHidden, hasCard(c) ? SHEET_FIELDS : PLAIN_SHEET_FIELDS).length > 0
+}
+
 function sheetLines(c: ScopeContact): string[] {
   const bull = ownBullseye(props.sitac)
+  const shows = showsOnSheet
   return [
     [c.type, t(`side.${c.side}`, {}, c.side)].filter(Boolean).join(' · '),
     [
@@ -745,16 +758,17 @@ function sheetLines(c: ScopeContact): string[] {
     ]
       .filter(Boolean)
       .join(' · '),
-    c.group ? t('unitGroup', { name: c.group }) : '',
+    c.group && shows('group') ? t('unitGroup', { name: c.group }) : '',
     c.detected === false ? t('unitDetected') : '',
-    c.fuel != null ? `${t('scope.field.fuel')} ${formatFuel(c.fuel)}` : '',
-    c.weapons ? `${t('scope.field.weapons')} ${formatWeapons(c.weapons)}` : '',
-    bullseyeReadout(bull, c.pos, props.unit, variation.value, scope.settings.value.magnetic) ?? '',
+    c.fuel != null && shows('fuel') ? `${t('scope.field.fuel')} ${formatFuel(c.fuel)}` : '',
+    c.weapons && shows('weapons') ? `${t('scope.field.weapons')} ${formatWeapons(c.weapons)}` : '',
+    shows('bullseye') ? (bullseyeReadout(bull, c.pos, props.unit, variation.value, scope.settings.value.magnetic) ?? '') : '',
   ].filter(Boolean)
 }
 
 /** The BRAA lines of a contact, for its sheet: the other end, the line's reading, whether its contact was lost. */
 function sheetBraa(c: ScopeContact) {
+  if (!showsOnSheet('braa')) return []
   return braaLinesOf(scope.braaLines.value, c.id).map(({ line, other, outbound }) => ({
     id: line.id,
     other: refName(other, line.names?.[outbound ? 'to' : 'from']),
@@ -885,7 +899,16 @@ function toggleOwn(id: string, level: BlockLevel, field: BlockField) {
           <option v-for="m in ['global', 'hidden', 'own']" :key="m" :value="m">{{ t(`scope.blockMode.${m}`) }}</option>
         </select>
       </label>
-      <ContactCardForm v-if="hasCard(c)" :contact="c" :identing="identNow.has(c.id)" />
+      <ContactCardForm v-if="hasCard(c)" :contact="c" :identing="identNow.has(c.id)" :hidden="sheetHidden" />
+      <button
+        v-if="hidesOnSheet(c)"
+        class="mt-1 text-[11px] text-gray-400 hover:text-veaf-600"
+        :title="t('scope.sheet.someHiddenHint')"
+        data-testid="scope-sheet-hidden"
+        @click="scope.sheetSettingsRequest.value = true"
+      >
+        <i class="fa-solid fa-eye-slash mr-1"></i>{{ t('scope.sheet.someHidden') }}
+      </button>
       <div v-if="blockMode(c.id) === 'own'" class="mt-1 grid grid-cols-[auto_1fr_1fr] gap-x-2 text-xs">
         <span></span><span class="text-gray-500">{{ t('scope.blockShort') }}</span><span class="text-gray-500">{{ t('scope.blockFull') }}</span>
         <template v-for="f in BLOCK_FIELDS" :key="f">

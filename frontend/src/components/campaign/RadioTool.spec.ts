@@ -40,6 +40,8 @@ const live = {
   pttCapture: ref(false),
   radioPttKeys: ref<(string | null)[]>([]),
   pttCaptureRadio: ref<number | null>(null),
+  radioColours: ref<string[]>(['green', 'orange']),
+  setRadioColour: vi.fn(),
   setRadioPttKey: vi.fn((): string | null => null),
   setPttKey: vi.fn(() => null),
   pilots: ref([]),

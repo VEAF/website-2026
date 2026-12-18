@@ -60,9 +60,8 @@ router = APIRouter(prefix="/campaign-control", tags=["campaign-control"])
 # The fields a controller sets and every controller shares; the callsign is read by everyone
 SHARED_FIELDS = ("callsign", "mission", "zone", "report_distance", "coord_format", "show_circle")
 
-# Those of them a save may leave out: kept as they are, for what another controller just set by hand
-# (VMCT FEAT-SITAC-CARD-COMMON-SETTINGS)
-SETTINGS = ("report_distance", "coord_format", "show_circle")
+# A save may leave any of them out: it stays as it is, for what another controller just set by hand (VMCT
+# FEAT-SITAC-CARD-COMMON-SETTINGS), or for a field the saving controller hides on his sheet (FEAT-SITAC-CARD-CONTENT)
 
 
 def is_controller(user: User | None) -> bool:
@@ -415,7 +414,7 @@ async def list_cards(
 async def save_card(
     data: ContactCardIn, user: User | None = Depends(get_user_if_token), db: AsyncSession = Depends(get_db)
 ):
-    """Create or replace the shared fields of a card; a setting the body does not name stays as it is."""
+    """Create or replace the shared fields of a card; a field the body does not name stays as it is."""
     author = _require_controller(user)
     await _forget_earlier_runs(db, data.key, data.started)
     card = await _card(db, data)
@@ -423,7 +422,7 @@ async def save_card(
         card = _new_card(data, author)
         db.add(card)
     for field in SHARED_FIELDS:
-        if field not in SETTINGS or field in data.model_fields_set:
+        if field in data.model_fields_set:
             setattr(card, field, getattr(data, field))
     card.updated_by_nickname, card.updated_at = author.nickname, datetime.now(UTC)
     await db.commit()
