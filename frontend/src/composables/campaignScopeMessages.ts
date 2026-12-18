@@ -169,7 +169,7 @@ export const scopeEn: Record<keyof typeof scopeFr, string> = {
   'panelShort.scope': 'Radar',
   unitSpeed: 'Ground speed {v}',
   unitHeading: 'Heading {h}',
-  'scope.part.label': 'Label on the map',
+  'scope.part.label': 'Data block on the map',
   'scope.part.sheet': 'Aircraft sheet',
   'scope.part.report': 'Reports',
   'scope.part.sheetHint': 'What shows when you click an aircraft. Hiding a field does not erase it.',
@@ -186,6 +186,6 @@ export const scopeEn: Record<keyof typeof scopeFr, string> = {
   'scope.sheet.notes': 'My notes',
   'scope.sheet.someHidden': 'Some fields are hidden',
   'scope.sheet.someHiddenHint': 'Open the setting of the sheet’s fields',
-  'scope.sheet.inCards': 'The label and the sheet are set in the « Cards » tab of the Radar panel.',
+  'scope.sheet.inCards': 'The data block and the sheet are set in the « Cards » tab of the Radar panel.',
   'scope.sheet.openCards': 'Open the Cards tab',
 }
