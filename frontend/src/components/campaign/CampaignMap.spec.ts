@@ -79,9 +79,10 @@ describe('CampaignMap Satellite base map (Esri)', () => {
     siteInfo.known = null
     siteInfo.answer = Promise.resolve({})
   })
-  const imageryOf = (tileLayer: ReturnType<typeof vi.spyOn>) =>
-    tileLayer.mock.results.find((_r, i) => String(tileLayer.mock.calls[i][0]).includes('World_Imagery'))!
-      .value as L.TileLayer
+  const imageryOf = (tileLayer: { mock: { calls: unknown[][]; results: { value: unknown }[] } }) => {
+    const i = tileLayer.mock.calls.findIndex(([url]) => String(url).includes('World_Imagery'))
+    return tileLayer.mock.results[i].value as L.TileLayer
+  }
 
   it('reads its tiles with the server key, and says Powered by Esri with the data providers', () => {
     // GIVEN the key already known (the header asked GET /api at page load)
