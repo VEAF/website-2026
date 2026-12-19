@@ -1,17 +1,21 @@
 """Integration tests for the Tacview replays page (/api/replays), relayed from the bot's /api/v1/replays."""
 
+import io
+import zipfile
 from unittest.mock import AsyncMock, patch
 from urllib.parse import parse_qs, urlparse
 
 import httpx
 import pytest
 from httpx import AsyncClient
+from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.jwt import create_access_token
 from app.config import settings
 from app.models.user import User
 from app.services import dcsbot as dcsbot_service
+from app.services import srs_gateway
 from tests.factories import PlayerFactory, UserFactory
 
 BOT_ROW = {
@@ -236,6 +240,7 @@ async def test_a_member_lists_only_the_recordings_of_their_ucid(
         "date_to": "2026-12-18",
         "offset": "25",
         "limit": "25",
+        "hide_empty": "true",
     }
     assert response.json()["rows"] == [
         {
@@ -296,6 +301,23 @@ async def test_replays_all_lists_every_recording_and_filters_on_a_pilot(
     assert "ucid" not in bot.requests[0].url.params and "pilot" not in bot.requests[0].url.params
     assert bot.requests[1].url.params["pilot"] == "Viper" and "ucid" not in bot.requests[1].url.params
     assert bot.requests[2].url.params["ucid"] == ZIP_UCID and "pilot" not in bot.requests[2].url.params
+
+
+@pytest.mark.asyncio
+async def test_empty_recordings_are_hidden_and_only_replays_all_may_show_them(
+    client: AsyncClient, db_session: AsyncSession, bot: FakeBot
+):
+    # GIVEN: a mission restart leaves a short recording nobody flew in, every morning
+    everything, pilot = await _all(db_session, ucid="ucid-other"), await _pilot(db_session)
+
+    # WHEN
+    hidden = await client.get("/api/replays", headers=everything)
+    shown = await client.get("/api/replays", params={"show_empty": "true"}, headers=everything)
+    member = await client.get("/api/replays", params={"show_empty": "true"}, headers=pilot)
+
+    # THEN: the bot filters, so the paging and the total follow; a member never gets them
+    assert [hidden.status_code, shown.status_code, member.status_code] == [200, 200, 200]
+    assert [r.url.params.get("hide_empty") for r in bot.requests] == ["true", None, "true"]
 
 
 @pytest.mark.asyncio
@@ -546,3 +568,238 @@ async def test_download_refused_by_the_bot_keeps_its_status(
 
     # THEN
     assert response.status_code == 404
+
+
+# --- The recorded radio (the SRS gateway) ---
+
+
+class FakeGateway:
+    """The gateway's /recordings and /recordings/mix in memory; records the requests it gets."""
+
+    def __init__(self):
+        self.requests: list[httpx.Request] = []
+        self.recording = True
+        self.transmissions = [{"id": 1, "coalition": 2}, {"id": 2, "coalition": 0}, {"id": 3, "coalition": 1}]
+        self.mix_status = 200
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        if request.url.path == "/recordings":
+            return httpx.Response(
+                200, json={"srs_port": 5102, "recording": self.recording, "transmissions": self.transmissions}
+            )
+        if request.url.path == "/recordings/mix":
+            if self.mix_status != 200:
+                return httpx.Response(self.mix_status, json={"detail": "non"})
+            side = request.url.params.get_list("coalitions")[0]
+            return httpx.Response(200, headers={"content-type": "audio/ogg"}, content=f"OggS-{side}".encode())
+        return httpx.Response(404, json={"detail": "inconnu"})
+
+    def mixes(self) -> list[httpx.Request]:
+        return [r for r in self.requests if r.url.path == "/recordings/mix"]
+
+
+@pytest.fixture
+def gateway(monkeypatch: pytest.MonkeyPatch):
+    fake = FakeGateway()
+    monkeypatch.setattr(settings, "SRS_GATEWAY_URL", "http://srs-gateway:8080/")
+    monkeypatch.setattr(settings, "SRS_GATEWAY_KEY", SecretStr("gateway-key"))
+
+    async def servers():
+        return [{"name": "VEAF - Public 1", "srs_port": 5102, "private": False}]
+
+    monkeypatch.setattr(srs_gateway, "srs_servers", servers)
+    with patch.object(srs_gateway, "_client", lambda: httpx.AsyncClient(transport=httpx.MockTransport(fake.handler))):
+        yield fake
+
+
+@pytest.mark.asyncio
+async def test_replays_all_downloads_the_whole_file_with_its_radio_in_a_zip(
+    client: AsyncClient, db_session: AsyncSession, bot: FakeBot, gateway: FakeGateway
+):
+    # GIVEN
+    headers = await _all(db_session)
+    url = (await _link(client, headers)).json()["url"]
+
+    # WHEN
+    response = await client.get(url)
+
+    # THEN
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/zip"
+    assert response.headers["content-disposition"] == 'attachment; filename="Tacview-46.zip"'
+    archive = zipfile.ZipFile(io.BytesIO(response.content))
+    # ReferenceTime 2026-06-01T12:00:00: the tracks are named on the mission clock, Tacview's own
+    assert archive.namelist() == [
+        "Tacview-46.acmi",
+        "Radio bleus 20260601T120000Z.ogg",
+        "Radio rouges 20260601T120000Z.ogg",
+        "LISEZ-MOI.txt",
+    ]
+    assert archive.read("Tacview-46.acmi") == b"".join(bot.chunks)
+    assert archive.read("Radio bleus 20260601T120000Z.ogg") == b"OggS-2"
+    # the period is the file's, on the real clock (RecordingTime 2026-12-18T20:30:00, 5400.5 s)
+    blue, red = gateway.mixes()
+    assert blue.url.params["srs_port"] == "5102"
+    assert blue.url.params["since"] == "2026-12-18T20:30:00.000000Z"
+    assert blue.url.params["until"] == "2026-12-18T22:00:00.500000Z"
+    assert blue.url.params.get_list("coalitions") == ["2", "0"]
+    assert red.url.params.get_list("coalitions") == ["1", "0"]
+    assert blue.headers["X-API-Key"] == "gateway-key"
+
+
+@pytest.mark.asyncio
+async def test_a_members_flight_carries_the_radio_of_its_period_every_side(
+    client: AsyncClient, db_session: AsyncSession, bot: FakeBot, gateway: FakeGateway
+):
+    # GIVEN: flight 2049 appears at 20 s and disappears at 4000 s
+    headers = await _pilot(db_session)
+    radio = await client.get("/api/replays/46/radio", params={"flight": 2049}, headers=headers)
+    url = (await _link(client, headers, flight=2049)).json()["url"]
+
+    # WHEN
+    response = await client.get(url)
+
+    # THEN
+    assert radio.status_code == 200
+    assert radio.json() == {
+        "tracks": [{"side": "blue", "transmissions": 2}, {"side": "red", "transmissions": 2}],
+        "reason": None,
+    }
+    archive = zipfile.ZipFile(io.BytesIO(response.content))
+    assert "Radio rouges 20260601T120010Z.ogg" in archive.namelist()
+    assert {r.url.params["since"] for r in gateway.mixes()} == {"2026-12-18T20:30:10.000000Z"}
+    assert {r.url.params["until"] for r in gateway.mixes()} == {"2026-12-18T21:36:50.000000Z"}
+
+
+@pytest.mark.asyncio
+async def test_the_radio_follows_the_rights_of_the_download(
+    client: AsyncClient, db_session: AsyncSession, bot: FakeBot, gateway: FakeGateway
+):
+    # GIVEN
+    headers = await _pilot(db_session)
+
+    # WHEN
+    responses = [
+        await client.get("/api/replays/46/radio", headers=headers),
+        await client.get("/api/replays/46/radio", params={"flight": 1025}, headers=headers),
+    ]
+
+    # THEN
+    assert [r.status_code for r in responses] == [403, 403]
+    assert gateway.requests == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("setup", "reason"),
+    [
+        (lambda g: setattr(g, "recording", False), "n'est pas enregistrée"),
+        (lambda g: setattr(g, "transmissions", []), "Aucune émission radio"),
+    ],
+)
+async def test_without_radio_the_download_stays_the_plain_acmi_and_says_why(
+    client: AsyncClient, db_session: AsyncSession, bot: FakeBot, gateway: FakeGateway, setup, reason
+):
+    # GIVEN
+    setup(gateway)
+    headers = await _all(db_session)
+
+    # WHEN
+    radio = await client.get("/api/replays/46/radio", headers=headers)
+    response = await client.get((await _link(client, headers)).json()["url"])
+
+    # THEN
+    assert radio.json()["tracks"] == [] and reason in radio.json()["reason"]
+    assert response.content == b"".join(bot.chunks)
+    assert response.headers["content-disposition"] == 'attachment; filename="Tacview-46.acmi"'
+    assert gateway.mixes() == []
+
+
+@pytest.mark.asyncio
+async def test_a_guest_given_replays_all_gets_no_radio_of_a_private_server(
+    client: AsyncClient, db_session: AsyncSession, bot: FakeBot, gateway: FakeGateway, monkeypatch
+):
+    # GIVEN: the guest could not hear this server live either (can_listen_radio)
+    async def servers():
+        return [{"name": "VEAF - Public 1", "srs_port": 5102, "private": True}]
+
+    monkeypatch.setattr(srs_gateway, "srs_servers", servers)
+    headers = await _all(db_session, status=User.STATUS_GUEST)
+
+    # WHEN
+    radio = await client.get("/api/replays/46/radio", headers=headers)
+    response = await client.get((await _link(client, headers)).json()["url"])
+
+    # THEN
+    assert "pas le droit d'écouter" in radio.json()["reason"]
+    assert response.content == b"".join(bot.chunks)
+    assert gateway.requests == []
+
+
+@pytest.mark.asyncio
+async def test_a_bot_that_cannot_give_the_details_still_gives_the_file(
+    client: AsyncClient, db_session: AsyncSession, bot: FakeBot, gateway: FakeGateway
+):
+    # GIVEN: the details answer 503, the file itself is there
+    headers = await _all(db_session)
+    url = (await _link(client, headers)).json()["url"]
+    handler = bot.handler
+    bot.handler = lambda r: httpx.Response(503, text="busy") if r.url.path == "/api/v1/replays/46" else handler(r)
+
+    # WHEN
+    response = await client.get(url)
+
+    # THEN
+    assert response.status_code == 200
+    assert response.content == b"".join(bot.chunks)
+
+
+@pytest.mark.asyncio
+async def test_a_stopped_server_has_no_known_srs_port(
+    client: AsyncClient, db_session: AsyncSession, bot: FakeBot, gateway: FakeGateway, monkeypatch
+):
+    # GIVEN
+    async def servers():
+        return []
+
+    monkeypatch.setattr(srs_gateway, "srs_servers", servers)
+    headers = await _all(db_session)
+
+    # WHEN
+    radio = await client.get("/api/replays/46/radio", headers=headers)
+
+    # THEN
+    assert "arrêté" in radio.json()["reason"]
+    assert gateway.requests == []
+
+
+@pytest.mark.asyncio
+async def test_without_a_gateway_the_page_says_the_radio_is_not_offered(
+    client: AsyncClient, db_session: AsyncSession, bot: FakeBot
+):
+    # GIVEN: no SRS_GATEWAY_URL in the test settings
+    headers = await _all(db_session)
+
+    # WHEN
+    radio = await client.get("/api/replays/46/radio", headers=headers)
+
+    # THEN
+    assert radio.json() == {"tracks": [], "reason": "La radio enregistrée n'est pas disponible sur ce site."}
+
+
+@pytest.mark.asyncio
+async def test_a_gateway_that_refuses_the_mix_leaves_the_track_out_and_the_readme_says_why(
+    client: AsyncClient, db_session: AsyncSession, bot: FakeBot, gateway: FakeGateway
+):
+    # GIVEN
+    gateway.mix_status = 500
+    headers = await _all(db_session)
+
+    # WHEN
+    response = await client.get((await _link(client, headers)).json()["url"])
+
+    # THEN
+    archive = zipfile.ZipFile(io.BytesIO(response.content))
+    assert archive.namelist() == ["Tacview-46.acmi", "LISEZ-MOI.txt"]
+    assert "HTTP 500" in archive.read("LISEZ-MOI.txt").decode()

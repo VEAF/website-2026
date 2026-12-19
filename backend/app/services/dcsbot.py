@@ -797,14 +797,19 @@ async def get_replays(
     date_to: str | None = None,
     offset: int = 0,
     limit: int = 25,
+    hide_empty: bool = False,
 ) -> dict:
     """One page of the replay index, newest first: `{rows, total, offset, limit, indexed}`.
 
     *ucid* keeps the recordings where an aircraft resolved to that DCS player (exact, bot fork VEAF/DCSServerBot);
     *pilot* is a contains match on the pilot names of the aircraft;
-    *date_from* / *date_to* are inclusive UTC days, `YYYY-MM-DD`. Raises ReplayBotError.
+    *date_from* / *date_to* are inclusive UTC days, `YYYY-MM-DD`;
+    *hide_empty* leaves out the recordings nobody flew in: under 120 s, or no aircraft resolved to a player (bot fork
+    VEAF/DCSServerBot#38; an older bot ignores it and lists them all). Raises ReplayBotError.
     """
     params: dict[str, str | int] = {"offset": offset, "limit": limit}
+    if hide_empty:
+        params["hide_empty"] = "true"
     for key, value in (
         ("ucid", ucid),
         ("pilot", pilot),

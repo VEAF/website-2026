@@ -4,8 +4,10 @@ The site speaks on the gateway's `web` channel. The SRS server is named by its p
 DCSServerBot: each running server lists its SRS extension as `host:port`.
 """
 
+import asyncio
 import logging
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from urllib.parse import urlparse
 
 import httpx
@@ -184,3 +186,105 @@ async def live_kick(user_id: int) -> int | None:
         logger.warning("SRS gateway refused to close the live radio of user %s: %s", user_id, resp.status_code)
         return None
     return closed
+
+
+# --------------------------------------------------------------------------- recorded radio (Tacview replays)
+#
+# The gateway records every transmission of the servers marked `record = true` (docs/API.md, « enregistrement »,
+# kept 30 days). Only the clients in its `[recording].clients` read them: the site is one (key `site`).
+
+#: the gateway mixes at most this long a period (its `max_mix_s`)
+MAX_MIX_S = 6 * 3600
+#: the gateway computes a mix whole before it answers: about 25 s of CPU for 3 h of a busy evening on docker2
+MIX_TIMEOUT = httpx.Timeout(10.0, read=180.0)
+#: the gateway mixes one period at a time and answers 429 meanwhile: wait for the other one, a little
+MIX_BUSY_TRIES = 6
+MIX_BUSY_WAIT_S = 5.0
+
+
+class RecordingError(Exception):
+    """The gateway could not give the recorded radio; `reason` is said to the visitor as it is."""
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
+
+
+def _iso(moment: datetime) -> str:
+    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def _recording_params(srs_port: int, since: datetime, until: datetime, coalitions: tuple[int, ...]) -> list:
+    params: list[tuple[str, str | int]] = [("srs_port", srs_port), ("since", _iso(since)), ("until", _iso(until))]
+    params += [("coalitions", c) for c in coalitions]
+    return params
+
+
+async def recorded_transmissions(srs_port: int, since: datetime, until: datetime) -> list[dict] | None:
+    """The transmissions recorded on a server over a period (`GET /recordings`); None when the server is not recorded.
+
+    Raises RecordingError when the gateway cannot answer.
+    """
+    url = f"{settings.SRS_GATEWAY_URL.rstrip('/')}/recordings"
+    headers = {"X-API-Key": settings.SRS_GATEWAY_KEY.get_secret_value()}
+    try:
+        async with _client() as client:
+            resp = await client.get(url, params=_recording_params(srs_port, since, until, ()), headers=headers)
+        body = resp.json() if resp.status_code == 200 else None
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning("SRS gateway recordings of %s unreadable: %r", srs_port, exc)
+        raise RecordingError("La passerelle SRS ne répond pas.") from exc
+    if resp.status_code == 404:
+        raise RecordingError("La passerelle SRS ne connaît pas le serveur SRS de ce serveur.")
+    if not isinstance(body, dict) or not isinstance(body.get("transmissions"), list):
+        logger.warning("SRS gateway refused the recordings of %s: %s", srs_port, resp.status_code)
+        raise RecordingError("La passerelle SRS refuse de donner la radio enregistrée.")
+    if body.get("recording") is False:
+        return None
+    return [t for t in body["transmissions"] if isinstance(t, dict)]
+
+
+class MixDownload:
+    """A mixed track being read from the gateway, piece by piece."""
+
+    def __init__(self, client: httpx.AsyncClient, resp: httpx.Response):
+        self._client = client
+        self._resp = resp
+
+    async def body(self):
+        async for chunk in self._resp.aiter_bytes():
+            yield chunk
+
+    async def aclose(self) -> None:
+        await self._resp.aclose()
+        await self._client.aclose()
+
+
+async def open_mix(srs_port: int, since: datetime, until: datetime, coalitions: tuple[int, ...]) -> MixDownload:
+    """Start reading the mix of a period (`GET /recordings/mix`), one Ogg Opus track: second n is `since` + n.
+
+    Waits while another mix runs (429), MIX_BUSY_TRIES times. Raises RecordingError.
+    """
+    url = f"{settings.SRS_GATEWAY_URL.rstrip('/')}/recordings/mix"
+    headers = {"X-API-Key": settings.SRS_GATEWAY_KEY.get_secret_value()}
+    params = _recording_params(srs_port, since, until, coalitions)
+    for attempt in range(MIX_BUSY_TRIES):
+        client = _client()
+        try:
+            resp = await client.send(
+                client.build_request("GET", url, params=params, headers=headers, timeout=MIX_TIMEOUT), stream=True
+            )
+        except httpx.HTTPError as exc:
+            await client.aclose()
+            logger.warning("SRS gateway mix of %s failed: %r", srs_port, exc)
+            raise RecordingError("La passerelle SRS n'a pas fini de préparer la piste à temps.") from exc
+        if resp.status_code == 200:
+            return MixDownload(client, resp)
+        await resp.aclose()
+        await client.aclose()
+        if resp.status_code != 429:
+            logger.warning("SRS gateway refused the mix of %s: %s", srs_port, resp.status_code)
+            raise RecordingError(f"La passerelle SRS refuse de préparer la piste (HTTP {resp.status_code}).")
+        if attempt + 1 < MIX_BUSY_TRIES:
+            await asyncio.sleep(MIX_BUSY_WAIT_S)
+    raise RecordingError("La passerelle SRS prépare déjà une autre piste : réessaie dans quelques minutes.")

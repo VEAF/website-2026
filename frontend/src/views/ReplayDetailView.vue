@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { downloadReplay, getReplay } from '@/api/replays'
-import type { ReplayDetail } from '@/types/replays'
+import { downloadReplay, getReplay, getReplayRadio } from '@/api/replays'
+import type { ReplayAircraft, ReplayDetail, ReplayRadio } from '@/types/replays'
 import { aircraftLabel, formatBotDateTime, formatDuration } from '@/utils/dcsStats'
 import { formatFileSize, formatOffset } from '@/utils/replays'
 import { useToast } from '@/composables/useToast'
@@ -26,6 +26,7 @@ async function load() {
   error.value = null
   try {
     data.value = await getReplay(Number(props.id))
+    loadRadio()
   } catch (e: unknown) {
     const status = (e as { response?: { status?: number } }).response?.status
     error.value =
@@ -40,6 +41,51 @@ async function load() {
 watch(() => props.id, load, { immediate: true })
 
 const myFlights = computed(() => data.value?.aircraft.filter((a) => a.mine) ?? [])
+
+// the recorded SRS radio each offered download carries ('all', or a flight's object id); null: being checked or
+// unknown. With radio, the download is a zip (the .acmi, one track per side, a LISEZ-MOI).
+const radio = ref<Record<string, ReplayRadio | null>>({})
+const SIDE_LABELS: Record<string, string> = { blue: 'bleus', red: 'rouges' }
+
+async function loadRadio() {
+  const recording = data.value?.recording.id
+  if (recording === undefined) return
+  const keys: ('all' | number)[] = [
+    ...(seeAll.value ? ['all' as const] : []),
+    ...myFlights.value.map((a) => a.object_id),
+  ]
+  radio.value = Object.fromEntries(keys.map((k) => [String(k), null]))
+  await Promise.all(
+    keys.map(async (key) => {
+      try {
+        radio.value[String(key)] = await getReplayRadio(recording, key === 'all' ? undefined : key)
+      } catch {
+        radio.value[String(key)] = {
+          tracks: [],
+          reason: 'Impossible de savoir si la radio est disponible.',
+        }
+      }
+    }),
+  )
+}
+
+const radioLines = computed(() =>
+  Object.entries(radio.value).map(([key, value]) => {
+    const flight: ReplayAircraft | undefined = myFlights.value.find((a) => String(a.object_id) === key)
+    let label = 'Tout le fichier'
+    if (flight)
+      label = myFlights.value.length > 1 ? `Ton vol de ${formatOffset(flight.created_offset)}` : 'Mon vol seul'
+    let text = 'vérification…'
+    if (value && value.tracks.length > 0) {
+      const tracks = value.tracks.map((t) => `${SIDE_LABELS[t.side] ?? t.side} (${t.transmissions} émissions)`)
+      text = `avec la radio, une piste par camp : ${tracks.join(', ')}. Le téléchargement est un zip.`
+    } else if (value) {
+      text = `sans radio. ${value.reason ?? ''}`.trim()
+    }
+    return { key, label, text, available: !!value && value.tracks.length > 0 }
+  }),
+)
+const anyRadio = computed(() => radioLines.value.some((line) => line.available))
 
 async function download(flight?: number) {
   if (!data.value || preparing.value !== null) return
@@ -109,6 +155,24 @@ async function download(flight?: number) {
           <i class="fa-solid fa-circle-info mr-1"></i>Tu as plusieurs vols dans cet enregistrement : choisis-le dans la
           liste.
         </p>
+        <div v-if="radioLines.length" class="text-sm mt-3" data-test="radio">
+          <p v-for="line in radioLines" :key="line.key" :data-test="`radio-${line.key}`">
+            <i
+              :class="
+                line.available ? 'fa-solid fa-tower-broadcast text-veaf-600' : 'fa-solid fa-volume-xmark text-gray-400'
+              "
+              class="mr-1"
+            ></i
+            ><span class="font-semibold">{{ line.label }}</span> :
+            {{ line.text }}
+          </p>
+          <p v-if="anyRadio" class="text-gray-500 mt-1" data-test="radio-help">
+            Dans Tacview (Standard ou plus) : décompresse le zip et ouvre le .acmi, puis menu Analysis, Media 1, et
+            ouvre une piste .ogg (Media 2 pour l'autre camp). Elle se cale toute seule sur l'heure écrite dans son nom.
+            Sinon, cale à la main 0:00 de la piste sur le tout début du fichier. Le zip contient un LISEZ-MOI qui redit
+            tout ça.
+          </p>
+        </div>
         <p class="text-sm text-gray-500 mt-2">
           « Mon vol seul » garde la période de ton vol, de ton apparition à ta disparition (10 secondes de marge) : le
           fichier pèse moins lourd, et sa préparation peut prendre quelques secondes. Il contient tout ce qui vole pendant

@@ -55,6 +55,20 @@ export interface ReplayFilters {
   date_to?: string
   pilot?: string
   mine?: boolean
+  /** ROLE_REPLAYS_ALL only: also the recordings nobody flew in (under 2 min, or no player) */
+  show_empty?: boolean
   offset?: number
   limit?: number
+}
+
+/** One radio track of a download: every frequency of one side, mixed. */
+export interface ReplayRadioTrack {
+  side: 'blue' | 'red'
+  transmissions: number
+}
+
+/** The recorded SRS radio a download carries: with tracks, the download is a zip; without, `reason` says why. */
+export interface ReplayRadio {
+  tracks: ReplayRadioTrack[]
+  reason: string | null
 }

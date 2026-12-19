@@ -166,6 +166,22 @@ The "Radio en direct" block of the radio page needs, on top of the radio message
 nginx resolves `srs-gateway` at request time (Docker DNS `127.0.0.11`), so it starts even when the gateway is down; the live radio then fails to connect and the rest of the site is unaffected.
 The number of simultaneous listeners is limited on the gateway (`[web] max_sessions`, 20 by default); beyond, users see "Trop d'auditeurs sur la radio en direct".
 
+### Recorded radio in the Tacview replays
+
+On the Replays page, a download carries the radio the SRS gateway recorded over its period: the file becomes a zip with the `.acmi`, one Ogg Opus track per side (every frequency mixed, neutral transmissions in both) and a `LISEZ-MOI.txt`. The page says, for each download offered, whether it carries the radio, and if not, why.
+
+It needs, on top of the radio messages setup above:
+
+1. A gateway with the `coalitions` filter on `/recordings` and `/recordings/mix` (VEAF/VEAF-SRS-Gateway#13, 2026-12-19), with `record = true` on the servers to record. Without that filter, the gateway ignores the parameter and both tracks hold every side.
+2. The site's key named in the gateway's `[recording].clients` (default `["site"]`): `SRS_GATEWAY_KEY` must be that key, or the page says the gateway refuses to give the radio.
+3. `nginx.conf`: the download's `proxy_read_timeout` is 300 s, because the zip waits after the `.acmi` while the gateway mixes each track (up to 3 minutes, plus 30 s when another mix is running).
+
+The SRS server of a recording is found from its bot server name, the way the radio page finds it: only a running server lists its SRS port, so the radio of a stopped server is not offered until it runs again.
+A file longer than 6 hours (the gateway's `max_mix_s`) gets no radio: its flights alone do.
+Who may download the file gets its radio, of every side, except a guest given `ROLE_REPLAYS_ALL`, who gets the radio of a private server only with a role that lets them listen to it live (`ROLE_RADIO_LISTEN`, `ROLE_RADIO`).
+
+How the tracks line up in Tacview, and what is assumed, is written at the top of `backend/app/services/replay_radio.py`.
+
 ### Campaign save history
 
 The bot copies each campaign save to a Storage Box folder outside the public CDN (`cdn/campaign-saves`); the page `/campaign/<key>/history` lists them and asks the bot to restore one.
