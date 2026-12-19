@@ -75,6 +75,7 @@ describe('ReplaysView', () => {
       date_to: '2026-12-18',
       pilot: 'Viper',
       mine: false,
+      show_empty: false,
       offset: 25,
       limit: 25,
     })
@@ -139,6 +140,24 @@ describe('ReplaysView', () => {
     expect(wrapper.find('[data-test="own-only"]').exists()).toBe(true)
     // a pilot name left in the address is not sent: the backend would refuse it
     expect(lastCall()).toMatchObject({ server_name: 'VEAF - Public 1', pilot: undefined, mine: false })
+  })
+
+  it('« Afficher les enregistrements vides » asks for them, for ROLE_REPLAYS_ALL only', async () => {
+    const { wrapper, router } = await mountAt()
+
+    expect(lastCall()).toMatchObject({ show_empty: false })
+    await wrapper.find('[data-test="filter-empty"] input').setValue(true)
+    await flushPromises()
+
+    expect(router.currentRoute.value.query).toMatchObject({ empty: '1' })
+    expect(lastCall()).toMatchObject({ show_empty: true, offset: 0 })
+  })
+
+  it('a member never asks for the empty recordings', async () => {
+    const { wrapper } = await mountAt({ empty: '1' }, { can_see_all: false })
+
+    expect(wrapper.find('[data-test="filter-empty"]').exists()).toBe(false)
+    expect(lastCall()).toMatchObject({ show_empty: false })
   })
 
   it('a member without a linked DCS player is told how to link it, and nothing is asked', async () => {

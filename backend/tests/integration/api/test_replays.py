@@ -240,6 +240,7 @@ async def test_a_member_lists_only_the_recordings_of_their_ucid(
         "date_to": "2026-12-18",
         "offset": "25",
         "limit": "25",
+        "hide_empty": "true",
     }
     assert response.json()["rows"] == [
         {
@@ -300,6 +301,23 @@ async def test_replays_all_lists_every_recording_and_filters_on_a_pilot(
     assert "ucid" not in bot.requests[0].url.params and "pilot" not in bot.requests[0].url.params
     assert bot.requests[1].url.params["pilot"] == "Viper" and "ucid" not in bot.requests[1].url.params
     assert bot.requests[2].url.params["ucid"] == ZIP_UCID and "pilot" not in bot.requests[2].url.params
+
+
+@pytest.mark.asyncio
+async def test_empty_recordings_are_hidden_and_only_replays_all_may_show_them(
+    client: AsyncClient, db_session: AsyncSession, bot: FakeBot
+):
+    # GIVEN: a mission restart leaves a short recording nobody flew in, every morning
+    everything, pilot = await _all(db_session, ucid="ucid-other"), await _pilot(db_session)
+
+    # WHEN
+    hidden = await client.get("/api/replays", headers=everything)
+    shown = await client.get("/api/replays", params={"show_empty": "true"}, headers=everything)
+    member = await client.get("/api/replays", params={"show_empty": "true"}, headers=pilot)
+
+    # THEN: the bot filters, so the paging and the total follow; a member never gets them
+    assert [hidden.status_code, shown.status_code, member.status_code] == [200, 200, 200]
+    assert [r.url.params.get("hide_empty") for r in bot.requests] == ["true", None, "true"]
 
 
 @pytest.mark.asyncio

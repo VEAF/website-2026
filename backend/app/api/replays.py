@@ -124,13 +124,18 @@ async def list_replays(
     date_from: date | None = None,
     date_to: date | None = None,
     mine: bool = False,
+    show_empty: bool = False,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=PAGE_SIZE_MAX)] = 25,
     user: User = Depends(require_replays),
     db: AsyncSession = Depends(get_db),
 ):
     """One page of the recordings, newest first. A member gets only those they flew in; `mine` asks the same of
-    ROLE_REPLAYS_ALL. `pilot` (a name) is for ROLE_REPLAYS_ALL only."""
+    ROLE_REPLAYS_ALL. `pilot` (a name) is for ROLE_REPLAYS_ALL only.
+
+    The recordings nobody flew in (a mission restart leaves one every morning) are left out by the bot, paging and
+    total included; `show_empty` brings them back for ROLE_REPLAYS_ALL only (a member has no flight in them).
+    """
     see_all = can_see_all_replays(user)
     if pilot and not see_all:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Filtre par pilote non autorisé")
@@ -149,6 +154,7 @@ async def list_replays(
             date_to=date_to.isoformat() if date_to else None,
             offset=offset,
             limit=limit,
+            hide_empty=not (show_empty and see_all),
         )
     except ReplayBotError as exc:
         raise _http_error(exc) from exc

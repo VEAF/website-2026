@@ -55,6 +55,8 @@ export interface ReplayFilters {
   date_to?: string
   pilot?: string
   mine?: boolean
+  /** ROLE_REPLAYS_ALL only: also the recordings nobody flew in (under 2 min, or no player) */
+  show_empty?: boolean
   offset?: number
   limit?: number
 }

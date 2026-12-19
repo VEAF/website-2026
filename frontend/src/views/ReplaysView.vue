@@ -24,6 +24,8 @@ const dateFrom = computed(() => text(route.query.from))
 const dateTo = computed(() => text(route.query.to))
 const pilot = computed(() => text(route.query.pilot))
 const mine = computed(() => route.query.mine === '1')
+// the recordings nobody flew in (a mission restart leaves one every morning) are hidden; ROLE_REPLAYS_ALL may show them
+const showEmpty = computed(() => route.query.empty === '1')
 const page = computed(() => Math.max(Number.parseInt(text(route.query.page) || '1', 10) || 1, 1))
 
 const context = ref<ReplayContext | null>(null)
@@ -44,6 +46,7 @@ async function load() {
       date_to: dateTo.value,
       pilot: seeAll.value && !mine.value ? pilot.value : undefined,
       mine: seeAll.value && mine.value,
+      show_empty: seeAll.value && showEmpty.value,
       offset: (page.value - 1) * PAGE_SIZE,
       limit: PAGE_SIZE,
     })
@@ -73,7 +76,7 @@ onMounted(async () => {
 })
 
 // the list waits for the context: what it asks depends on what the visitor may see
-watch([context, server, dateFrom, dateTo, pilot, mine, page], () => {
+watch([context, server, dateFrom, dateTo, pilot, mine, showEmpty, page], () => {
   if (context.value && !unlinked.value) load()
 })
 
@@ -194,6 +197,15 @@ const mineTitle = computed(() =>
         >
           <i class="fa-solid fa-plane-up mr-1"></i>Mes vols
         </button>
+        <label v-if="seeAll" class="flex items-center gap-1 text-sm text-gray-600 self-center" data-test="filter-empty">
+          <input
+            type="checkbox"
+            :checked="showEmpty"
+            title="Moins de 2 minutes, ou aucun pilote reconnu : un redémarrage de mission en laisse un chaque matin"
+            @change="setQuery({ empty: ($event.target as HTMLInputElement).checked ? '1' : undefined })"
+          />
+          Afficher les enregistrements vides
+        </label>
         <button
           v-if="hasFilters"
           type="button"
