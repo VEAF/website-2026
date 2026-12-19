@@ -144,7 +144,8 @@ async function download(flight?: number) {
                 <td class="py-2 pr-3">
                   <i v-if="a.mine" class="fa-solid fa-user mr-1 text-veaf-600" title="Ton vol"></i>{{ a.pilot || '-' }}
                 </td>
-                <td class="py-2 pr-3">{{ aircraftLabel(a.type) }}</td>
+                <!-- the model is the Tacview Name ("FA-18C_hornet"); the type is its class ("Air+FixedWing") -->
+                <td class="py-2 pr-3" :title="a.type" data-test="aircraft-model">{{ aircraftLabel(a.name || a.type) }}</td>
                 <td class="py-2 pr-3">{{ a.group_name || '-' }}</td>
                 <td class="py-2 pr-3 text-right">{{ formatOffset(a.created_offset) }}</td>
                 <td class="py-2 pr-3 text-right">{{ formatOffset(a.deleted_offset) }}</td>

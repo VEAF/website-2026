@@ -14,7 +14,8 @@ import { downloadReplay, getReplay } from '@/api/replays'
 
 const aircraft = (object_id: number, pilot: string, mine: boolean): ReplayAircraft => ({
   object_id,
-  type: 'F-16C_50',
+  // as the bot answers it: the Tacview class in `type`, the model in `name`
+  type: 'Air+FixedWing',
   name: 'F-16C_50',
   pilot,
   group_name: 'Uzi',
@@ -66,7 +67,9 @@ describe('ReplayDetailView', () => {
     const rows = wrapper.findAll('[data-test="aircraft-row"]')
     expect(rows).toHaveLength(2)
     expect(rows[1].classes()).toContain('font-semibold')
-    expect(rows[0].text()).toContain('F-16C 50')
+    const model = rows[0].find('[data-test="aircraft-model"]')
+    expect(model.text()).toBe('F-16C 50')
+    expect(model.attributes('title')).toBe('Air+FixedWing')
     expect(rows[0].text()).toContain('0:10')
     expect(rows[0].text()).toContain('1:01:40')
   })
