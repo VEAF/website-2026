@@ -64,7 +64,16 @@ export interface ReplayInfo {
   radio: string | null
   radio_note: string | null
   can_save: boolean
+  // ticket 07: the marks dropped on the timeline, in time order (absent from an older backend)
+  marks?: ReplayMark[]
   window_s: number
+}
+
+/** A mark of the timeline (ticket 07): when (ISO), what, and who dropped it. */
+export interface ReplayMark {
+  t: string
+  text: string
+  by: string | null
 }
 
 export interface ReplayObjects {
@@ -92,6 +101,7 @@ export interface ReplayLine {
   since?: number
   name?: string | null
   theatre?: string | null
+  text?: string
 }
 
 /** A period of a recording for one view: the state at `since`, then its lines up to `until` (epoch seconds). */

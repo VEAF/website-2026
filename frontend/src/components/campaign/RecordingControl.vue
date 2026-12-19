@@ -3,12 +3,15 @@
 // Everyone sees the red dot while the recorder or a schedule records. ROLE_SITAC_RECORDER opens the panel: the master
 // switch (D3), keep all the memory of the last two hours of flight or the part picked on its timeline (D2, D4), the
 // recorder, which may begin at the start of that part (D5), the schedules (D6). ROLE_SITAC_BUFFER sees the timeline.
+// While a player is on the server, ROLE_SITAC_RECORDER drops a mark on the timeline (« Marquer », ticket 07). The
+// status read here is given to the map (`status`): its timeshift (ticket 08) follows it.
 // The backend checks every role again.
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import axios from 'axios'
 import {
   addRecordingSchedule,
   deleteRecordingSchedule,
+  dropMark,
   getRecordingStatus,
   saveRecordingBuffer,
   setRecordingOff,
@@ -23,6 +26,7 @@ import { lengthLabel, offsetOf, spansOf } from '@/utils/bufferTimeline'
 import RecordingTimeline from './RecordingTimeline.vue'
 
 const props = defineProps<{ campaignKey: string }>()
+const emit = defineEmits<{ status: [RecordingStatus | null]; marked: [] }>()
 
 const REFRESH_MS = 15_000
 
@@ -49,6 +53,7 @@ const dayLetters = computed(() => t('rec.days').split(','))
 async function load() {
   try {
     status.value = await getRecordingStatus(props.campaignKey)
+    emit('status', status.value)
   } catch {
     // the map works without it: the next read says it again
   }
@@ -130,6 +135,33 @@ function start() {
   act(() => startRecorder(props.campaignKey, since), 'rec.started')
 }
 
+// --- a mark (ticket 07): its text typed in a small form under the button
+const MARK_MAX = 80
+const markOpen = ref(false)
+const markText = ref('')
+const marking = ref(false)
+const markInput = ref<HTMLInputElement | null>(null)
+watch(markOpen, (on) => {
+  if (on) void nextTick(() => markInput.value?.focus())
+})
+const canMark = computed(() => !!status.value?.can_record && !status.value.off && !!status.value.buffering)
+async function sendMark() {
+  const text = markText.value.trim()
+  if (!text || marking.value) return
+  marking.value = true
+  try {
+    await dropMark(props.campaignKey, text)
+    toast.success(t('mark.done'))
+    markText.value = ''
+    markOpen.value = false
+    emit('marked')
+  } catch (e) {
+    toast.error(reasonOf(e))
+  } finally {
+    marking.value = false
+  }
+}
+
 function days(list: number[]): string {
   return list.map((d) => dayLetters.value[d]).join(' ')
 }
@@ -172,7 +204,10 @@ watch(
   () => props.campaignKey,
   () => {
     status.value = null
+    emit('status', null)
     open.value = false
+    markOpen.value = false
+    markText.value = ''
     pickSince.value = null
     pickUntil.value = null
     withHead.value = false
@@ -182,7 +217,7 @@ watch(
 </script>
 
 <template>
-  <div v-if="status?.available && (status.recording || hasPanel)" class="relative ml-2" data-testid="recording-control">
+  <div v-if="status?.available && (status.recording || hasPanel)" class="relative ml-2 flex items-center" data-testid="recording-control">
     <button
       v-if="hasPanel"
       :class="[
@@ -212,6 +247,44 @@ watch(
       <i class="fa-solid fa-circle animate-pulse text-red-600"></i>
       <span class="bar-label">{{ t('rec.recording') }}</span>
     </span>
+
+    <!-- « Marquer » (ticket 07): only while a player is on the server, the buffer recording -->
+    <button
+      v-if="canMark"
+      :class="[
+        'ml-1 flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-sm',
+        markOpen ? 'bg-white text-veaf-900' : 'bg-black/20 text-white/80 hover:bg-white/15 hover:text-white',
+      ]"
+      :title="t('mark.hint')"
+      :aria-label="t('mark.button')"
+      :aria-expanded="markOpen"
+      data-testid="mark-toggle"
+      @click="markOpen = !markOpen"
+    >
+      <i class="fa-solid fa-bookmark"></i>
+      <span class="bar-label">{{ t('mark.button') }}</span>
+    </button>
+    <form
+      v-if="markOpen && canMark"
+      class="absolute right-0 top-9 z-[1100] flex w-80 gap-2 rounded-md bg-white p-2 text-sm text-gray-800 shadow-lg"
+      data-testid="mark-form"
+      @submit.prevent="sendMark"
+    >
+      <input
+        ref="markInput"
+        v-model="markText"
+        class="input min-w-0 flex-1 py-1 text-sm"
+        :maxlength="MARK_MAX"
+        :placeholder="t('mark.placeholder')"
+        :aria-label="t('mark.placeholder')"
+        autocomplete="off"
+        data-1p-ignore
+        data-testid="mark-text"
+      />
+      <button type="submit" class="btn-primary btn-sm" :disabled="marking || !markText.trim()" data-testid="mark-send">
+        {{ t('mark.send') }}
+      </button>
+    </form>
 
     <div
       v-if="open && hasPanel"

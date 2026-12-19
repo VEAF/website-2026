@@ -48,3 +48,9 @@ export async function addRecordingSchedule(
 export async function deleteRecordingSchedule(key: string, id: number): Promise<void> {
   await apiClient.delete(`/sitac-recording/schedules/${id}`, { params: { key } })
 }
+
+/** Ticket 07: a mark on the timeline, now, in the buffer and in the recordings being made. */
+export async function dropMark(key: string, text: string): Promise<{ t: string; text: string; by: string | null }> {
+  const { data } = await apiClient.post('/sitac-recording/mark', { key, text })
+  return data
+}
