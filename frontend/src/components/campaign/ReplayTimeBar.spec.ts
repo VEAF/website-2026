@@ -1,0 +1,61 @@
+// @vitest-environment happy-dom
+import { describe, expect, it } from 'vitest'
+import { mount } from '@vue/test-utils'
+import ReplayTimeBar from '@/components/campaign/ReplayTimeBar.vue'
+
+const MIN = 60_000
+const T0 = Date.parse('2026-12-19T12:00:00Z')
+// 10 min of flight, a pause, 5 min more
+const spans = [
+  { since: T0, until: T0 + 10 * MIN },
+  { since: T0 + 30 * MIN, until: T0 + 35 * MIN },
+]
+
+function bar(extra: Record<string, unknown> = {}) {
+  return mount(ReplayTimeBar, {
+    props: { spans, time: T0 + 5 * MIN, offset: 5 * MIN, total: 15 * MIN, playing: false, speed: 1, ...extra },
+  })
+}
+
+describe('ReplayTimeBar', () => {
+  it('draws one bar per stretch of flight, as wide as it lasted', () => {
+    const segments = bar().findAll('[data-testid="replay-segment"]')
+    expect(segments).toHaveLength(2)
+    expect(segments[0].attributes('style')).toContain(`flex-grow: ${10 * MIN}`)
+    expect(segments[1].attributes('style')).toContain(`flex-grow: ${5 * MIN}`)
+  })
+
+  it('goes to the moment under the pointer on a stretch', async () => {
+    const wrapper = bar()
+    const second = wrapper.findAll('[data-testid="replay-segment"]')[1]
+    second.element.getBoundingClientRect = () => ({ left: 100, width: 200, top: 0, height: 10 }) as DOMRect
+    await second.trigger('click', { clientX: 150 })
+    expect(wrapper.emitted('seek')?.[0]).toEqual([T0 + 30 * MIN + 1.25 * MIN])
+  })
+
+  it('plays, jumps 30 s, changes speed and moves along the slider', async () => {
+    const wrapper = bar()
+    await wrapper.get('[data-testid="replay-toggle"]').trigger('click')
+    await wrapper.get('[data-testid="replay-back"]').trigger('click')
+    await wrapper.get('[data-testid="replay-forward"]').trigger('click')
+    await wrapper.get('[data-testid="replay-speed-4"]').trigger('click')
+    await wrapper.get('[data-testid="replay-slider"]').setValue(String(12 * MIN))
+    expect(wrapper.emitted('toggle')).toHaveLength(1)
+    expect(wrapper.emitted('jump')).toEqual([[-30], [30]])
+    expect(wrapper.emitted('speed')).toEqual([[4]])
+    expect(wrapper.emitted('seekOffset')).toEqual([[12 * MIN]])
+  })
+
+  it('offers the next stretch until the last one is reached', async () => {
+    const wrapper = bar()
+    await wrapper.get('[data-testid="replay-next"]').trigger('click')
+    expect(wrapper.emitted('next')).toHaveLength(1)
+    await wrapper.setProps({ time: T0 + 31 * MIN })
+    expect(wrapper.get('[data-testid="replay-next"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('shows the selection of the buffer on the stretches it covers', () => {
+    const wrapper = bar({ marks: { since: T0 + 8 * MIN, until: T0 + 32 * MIN } })
+    expect(wrapper.findAll('[data-testid="replay-selection"]')).toHaveLength(2)
+  })
+})

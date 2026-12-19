@@ -37,14 +37,14 @@ export interface ReplayMoment {
   at: number
 }
 
+/** A millisecond: how far ahead of the clock a line is still laid (see ReplayCursor.at). */
+const SLACK_S = 0.001
+
 /**
  * The moments of one window, laid in order and cached: asked for a time, it lays the lines up to it, from where it was
  * when the time goes forward, from the window's start when it goes back. The same moment is the same object, so the
  * map is not drawn again while no line passes.
  */
-/** A millisecond: how far ahead of the clock a line is still laid (see ReplayCursor.at). */
-const SLACK_S = 0.001
-
 export class ReplayCursor {
   readonly window: ReplayWindow
   private index = 0 // the lines laid: 0..index-1
