@@ -1,0 +1,163 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { downloadReplay, getReplay } from '@/api/replays'
+import type { ReplayDetail } from '@/types/replays'
+import { aircraftLabel, formatBotDateTime, formatDuration } from '@/utils/dcsStats'
+import { formatFileSize, formatOffset } from '@/utils/replays'
+import { useToast } from '@/composables/useToast'
+import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
+
+const props = defineProps<{ id: string }>()
+const toast = useToast()
+
+const data = ref<ReplayDetail | null>(null)
+const loading = ref(true)
+const error = ref<string | null>(null)
+// the download being prepared: 'all', or the object id of a flight
+const preparing = ref<'all' | number | null>(null)
+
+async function load() {
+  loading.value = true
+  error.value = null
+  try {
+    data.value = await getReplay(Number(props.id))
+  } catch (e: unknown) {
+    const status = (e as { response?: { status?: number } }).response?.status
+    error.value =
+      status === 404
+        ? "Cet enregistrement n'existe plus : les fichiers sont gardés 14 jours."
+        : 'Impossible de charger cet enregistrement.'
+  } finally {
+    loading.value = false
+  }
+}
+
+watch(() => props.id, load, { immediate: true })
+
+const myFlights = computed(() => data.value?.aircraft.filter((a) => a.mine) ?? [])
+
+async function download(flight?: number) {
+  if (!data.value || preparing.value !== null) return
+  preparing.value = flight ?? 'all'
+  try {
+    await downloadReplay(data.value.recording.id, flight)
+  } catch {
+    toast.error('Le téléchargement ne démarre pas. Réessaie dans un moment.')
+  } finally {
+    preparing.value = null
+  }
+}
+</script>
+
+<template>
+  <div>
+    <AppBreadcrumb :show-title="false" />
+
+    <div v-if="loading" class="card text-center py-8 text-gray-500">
+      <i class="fa-solid fa-spinner fa-spin mr-2"></i>Chargement…
+    </div>
+    <div v-else-if="error" class="card text-center py-8 text-red-600" data-test="error">
+      <i class="fa-solid fa-triangle-exclamation mr-2"></i>{{ error }}
+      <div class="mt-4">
+        <router-link :to="{ name: 'replays' }" class="btn-secondary">
+          <i class="fa-solid fa-arrow-left mr-1"></i>Tous les replays
+        </router-link>
+      </div>
+    </div>
+    <template v-else-if="data">
+      <div class="card mb-6">
+        <h1 class="text-2xl font-bold mb-1">
+          <i class="fa-solid fa-film mr-2"></i>{{ data.recording.title || 'Enregistrement Tacview' }}
+        </h1>
+        <p class="text-gray-600 mb-4">
+          {{ data.recording.server_name ?? 'Serveur inconnu' }} · {{ formatBotDateTime(data.recording.recorded_at) }} ·
+          {{ formatDuration(data.recording.duration) }} · {{ formatFileSize(data.recording.size) }}
+        </p>
+        <div class="flex flex-wrap gap-2">
+          <button
+            type="button"
+            class="btn-primary"
+            :disabled="preparing !== null"
+            data-test="download-all"
+            @click="download()"
+          >
+            <i :class="preparing === 'all' ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-download'" class="mr-1"></i>Tout le
+            fichier
+          </button>
+          <button
+            v-if="myFlights.length === 1"
+            type="button"
+            class="btn-secondary"
+            :disabled="preparing !== null"
+            data-test="download-mine"
+            @click="download(myFlights[0].object_id)"
+          >
+            <i
+              :class="preparing === myFlights[0].object_id ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-plane-up'"
+              class="mr-1"
+            ></i
+            >Mon vol seul
+          </button>
+        </div>
+        <p v-if="myFlights.length > 1" class="text-sm text-gray-500 mt-2">
+          <i class="fa-solid fa-circle-info mr-1"></i>Tu as plusieurs vols dans cet enregistrement : choisis-le dans la
+          liste.
+        </p>
+        <p class="text-sm text-gray-500 mt-2">
+          « Mon vol seul » découpe le fichier autour de ton vol : il pèse moins lourd, mais sa préparation peut prendre
+          quelques secondes.
+        </p>
+      </div>
+
+      <div class="card">
+        <h2 class="text-lg font-semibold mb-3">
+          <i class="fa-solid fa-jet-fighter mr-2"></i>Avions ({{ data.aircraft.length }})
+        </h2>
+        <p v-if="data.aircraft.length === 0" class="text-gray-500">Aucun avion dans cet enregistrement.</p>
+        <div v-else class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead>
+              <tr class="text-left border-b border-gray-200">
+                <th class="py-2 pr-3">Pilote</th>
+                <th class="py-2 pr-3">Avion</th>
+                <th class="py-2 pr-3">Groupe</th>
+                <th class="py-2 pr-3 text-right">Apparu à</th>
+                <th class="py-2 pr-3 text-right">Disparu à</th>
+                <th class="py-2"></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="a in data.aircraft"
+                :key="a.object_id"
+                class="border-b border-gray-100"
+                :class="a.mine ? 'bg-veaf-50 font-semibold' : ''"
+                data-test="aircraft-row"
+              >
+                <td class="py-2 pr-3">
+                  <i v-if="a.mine" class="fa-solid fa-user mr-1 text-veaf-600" title="Ton vol"></i>{{ a.pilot || '-' }}
+                </td>
+                <td class="py-2 pr-3">{{ aircraftLabel(a.type) }}</td>
+                <td class="py-2 pr-3">{{ a.group_name || '-' }}</td>
+                <td class="py-2 pr-3 text-right">{{ formatOffset(a.created_offset) }}</td>
+                <td class="py-2 pr-3 text-right">{{ formatOffset(a.deleted_offset) }}</td>
+                <td class="py-2 text-right">
+                  <button
+                    v-if="a.mine && myFlights.length > 1"
+                    type="button"
+                    class="btn-secondary text-xs"
+                    :disabled="preparing !== null"
+                    data-test="download-flight"
+                    @click="download(a.object_id)"
+                  >
+                    <i class="fa-solid fa-plane-up mr-1"></i>Mon vol seul
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </template>
+  </div>
+</template>
