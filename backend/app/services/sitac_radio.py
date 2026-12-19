@@ -53,7 +53,12 @@ async def copy(recorder: "Recorder", recording_id: int) -> None:
         since, until = _aware(row.started_at), _aware(row.ended_at)
         manifest = sitac_store.read_manifest(folder) or {}
         bot_name = (manifest.get("server") or {}).get("dcsbot_name")
-        status, note, tracks = await _fetch(folder, bot_name, since, until)
+        try:
+            status, note, tracks = await _fetch(folder, bot_name, since, until)
+        except Exception:
+            # a stream cut, the bot down: the row says so, and a restart does not try again forever
+            logger.exception("SITAC recording %s: the radio copy failed", recording_id)
+            status, note, tracks = "failed", "La copie de la radio a échoué.", []
         row.radio_status, row.radio_note = status, note
         row.size_bytes = await asyncio.to_thread(sitac_store.folder_size, folder)
         await db.commit()
@@ -93,6 +98,10 @@ async def _fetch(folder, bot_name: str | None, since: datetime, until: datetime)
                     async for chunk in mix.body():
                         # in a thread: a slow disk never holds the event loop, nor a viewer
                         await asyncio.to_thread(out.write, chunk)
+            except BaseException:
+                # no half track left in the folder
+                (folder / name).unlink(missing_ok=True)
+                raise
             finally:
                 await mix.aclose()
             tracks.append({"side": side, "file": name, "since": sitac_store.iso(start), "until": sitac_store.iso(end)})

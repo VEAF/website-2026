@@ -192,12 +192,12 @@ async def _bot_server(bot_name: str) -> dict | None:
     return next((s for s in servers if isinstance(s, dict) and s.get("name") == bot_name), {})
 
 
-async def _campaign_keys() -> dict[str, str]:
-    """Campaign key -> the bot server name it runs on; empty when the bot does not answer."""
+async def _campaign_keys() -> dict[str, str] | None:
+    """Campaign key -> the bot server name it runs on; None when the bot does not answer."""
     try:
         campaigns = await dcsbot.get_campaign_list()
     except dcsbot.CampaignBotError:
-        return {}
+        return None
     return {
         c["key"]: c["server_name"]
         for c in campaigns
@@ -218,7 +218,7 @@ class Recorder:
         read_live: Callable[[str, str, str | None], Awaitable[dict]] = _bot_live,
         open_lease: Callable[[str], Awaitable[None]] = _bot_lease,
         read_server: Callable[[str], Awaitable[dict | None]] = _bot_server,
-        read_campaigns: Callable[[], Awaitable[dict[str, str]]] = _campaign_keys,
+        read_campaigns: Callable[[], Awaitable[dict[str, str] | None]] = _campaign_keys,
         copy_radio: Callable[[int], Awaitable[None]] | None = None,
     ):
         self.root = root
@@ -253,6 +253,10 @@ class Recorder:
     def _writer(self, folder: Path) -> TrackWriter:
         return TrackWriter(folder, chunk_seconds=self.chunk_seconds, slow_seconds=self.slow_seconds, guard=self.guard)
 
+    async def _new_writer(self, folder: Path) -> TrackWriter:
+        # in a thread: on a folder written before, the writer reads its last chunk, which can weigh a few MB
+        return await asyncio.to_thread(self._writer, folder)
+
     # --- the loop ----------------------------------------------------------------------------------------------------
 
     async def run_forever(self) -> None:
@@ -272,12 +276,14 @@ class Recorder:
             if self._last_refresh is None or now - self._last_refresh >= REFRESH_SECONDS:
                 await self.refresh()
             for state in list(self.servers.values()):
-                await self._step(state, now)
+                # each server its own time: the reads of the servers before took some
+                await self._step(state, self.clock())
 
     async def refresh(self) -> None:
         """Read the servers, their schedules and the recordings left `recording` (a restart) from the database, and the
         objects of the servers being recorded; save what the runs measured so far."""
         now = self.clock()
+        first = self._last_refresh is None
         self._last_refresh = now
         campaigns = await self.read_campaigns()
         async with self.session_factory() as db:
@@ -305,22 +311,31 @@ class Recorder:
                 skip = server.sitac_schedule_skip_until
                 state.skip_until = _ts(skip) if skip is not None else None
                 state.schedules = by_server.get(server.id, [])
-                state.keys = [state.key] + sorted(k for k, name in campaigns.items() if name == state.bot_name)
+                if campaigns is not None:
+                    state.keys = [state.key] + sorted(k for k, name in campaigns.items() if name == state.bot_name)
+                elif not state.keys:
+                    # the bot did not answer: the campaigns read last time stay, their objects with them
+                    state.keys = [state.key]
+            finished: set[int] = set()
             for server_id in [i for i in self.servers if i not in seen]:
                 # deleted, or without its bot name: what it recorded is saved
                 state = self.servers[server_id]
                 for run in state.runs():
+                    finished.add(run.recording_id)
                     await self._finish(state, run, "disabled")
                 await self._flush_buffer(state)
                 del self.servers[server_id]
             for row in open_rows:
+                if row.id in finished:
+                    # saved just above, in its own session: this copy of the row is out of date
+                    continue
                 state = self.servers.get(row.server_id) if row.server_id is not None else None
                 if state is None:
                     row.status, row.ended_at, row.stop_reason = "saved", row.ended_at or row.started_at, "disabled"
                     continue
                 slot = "hand" if row.origin == "recorder" else "scheduled"
                 if getattr(state, slot) is None:
-                    setattr(state, slot, self._resume(row))
+                    setattr(state, slot, await self._resume(row))
             for state in self.servers.values():
                 for run in state.runs():
                     row = await db.get(SitacRecording, run.recording_id)
@@ -329,8 +344,17 @@ class Recorder:
                 if state.enabled and not state.off:
                     state.objects = await load_objects(db, state.keys)
             await db.commit()
+            if first:
+                # copies a restart cut short: the gateway keeps the radio long enough to copy it now
+                pending = await db.execute(
+                    select(SitacRecording.id).where(
+                        SitacRecording.status == "saved", SitacRecording.radio_status == "pending"
+                    )
+                )
+                for recording_id in pending.scalars().all():
+                    self._spawn_radio(recording_id)
 
-    def _resume(self, row: SitacRecording) -> Run:
+    async def _resume(self, row: SitacRecording) -> Run:
         """A recording a restart cut: its folder is written on, after a `gap` line."""
         folder = self.recording_folder(row.folder)
         stats = WriterStats()
@@ -344,7 +368,7 @@ class Recorder:
             recording_id=row.id,
             folder=folder,
             origin=row.origin,
-            writer=self._writer(folder),
+            writer=await self._new_writer(folder),
             started_at=_ts(row.started_at),
             nickname=row.user_nickname,
             starter_ucid=row.starter_ucid,
@@ -384,7 +408,7 @@ class Recorder:
             state.theatre = mission.get("theatre") if isinstance(mission.get("theatre"), str) else state.theatre
 
         if state.present and state.buffer is None:
-            state.buffer = self._writer(self.buffer_folder(state.id))
+            state.buffer = await self._new_writer(self.buffer_folder(state.id))
             state.buffer_stats_at = now
         if not state.present and state.buffer is not None and state.buffer.has_pending():
             await self._flush_buffer(state)
@@ -392,6 +416,8 @@ class Recorder:
         writers = state.writers()
         if writers:
             frames = await self._read_frames(state)
+            # the frames are stamped when read, after the bot answered: the radio is synced on this clock
+            now = self.clock()
             for writer in writers:
                 if writer.needs_keyframe(now):
                     writer.open_chunk(now, state.objects, sorted(state.ucids))
@@ -531,7 +557,7 @@ class Recorder:
             recording_id=0,
             folder=folder,
             origin=origin,
-            writer=self._writer(folder),
+            writer=await self._new_writer(folder),
             started_at=now,
             nickname=user.nickname if user else None,
             starter_ucid=starter_ucid,

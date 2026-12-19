@@ -2,6 +2,7 @@
 with and without a head, its automatic stop, the schedules, the master switch, a restart in the middle, the free-space
 floor, the retention."""
 
+import asyncio
 import gzip
 import json
 from datetime import UTC, datetime, timedelta
@@ -167,6 +168,32 @@ async def test_an_object_change_goes_in_the_buffer_with_who_made_it(harness, ser
             "by": "GCI",
         }
     ]
+
+
+async def test_a_bot_that_does_not_answer_keeps_the_campaign_objects(harness, server, db_session):
+    # GIVEN a campaign run on the server, with a zone, and the buffer running
+    harness.bot.campaigns = {"camp-1": server.dcsbot_name}
+    db_session.add(
+        CampaignZone(
+            campaign_key="camp-1", side="blue", name="CAP Sud", shape="circle", geometry={}, created_by_nickname="GCI"
+        )
+    )
+    await db_session.commit()
+    harness.bot.join("Zip", "ucid-zip")
+    await harness.run(1 * MIN, step=10)
+
+    # WHEN the bot stops answering /campaign/list, and a change is made on the campaign
+    harness.bot.campaigns = None
+    await harness.recorder.reload()
+    harness.recorder.object_changed("camp-1", "note", "create", 4, {"id": 4, "text": "Bingo"}, "GCI")
+    await harness.run(6 * MIN, step=10)
+
+    # THEN the change is recorded, and the next chunk's keyframe still holds the campaign zone
+    lines = harness.lines(harness.recorder.buffer_folder(server.id))
+    assert [line["by"] for line in lines if line["type"] == "change"] == ["GCI"]
+    keyframes = [line for line in lines if line["type"] == "objects"]
+    assert len(keyframes) >= 2
+    assert ["CAP Sud"] == [zone["name"] for zone in keyframes[-1]["data"]["zones"]]
 
 
 # --- the recorder (D5) -------------------------------------------------------------------------------------------------
@@ -474,3 +501,44 @@ def test_a_cut_in_the_middle_of_a_chunk_rebuilds_its_keyframe(tmp_path):
         },
     ]
     assert stats.frames == {"blue": 1}
+
+
+# --- the radio (D14) ---------------------------------------------------------------------------------------------------
+
+
+async def test_a_radio_copy_cut_by_a_restart_is_done_at_the_next_start(harness, server, member, db_session):
+    # GIVEN a recording saved, its radio copy not done when the backend stopped
+    recording_id = await harness.recorder.start_recorder(server.id, member, None, None)
+    await harness.run(2 * MIN, step=10)
+    await harness.recorder.stop(server.id, member, "recorder")
+    row = await _row(db_session, recording_id)
+    assert row.radio_status == "pending"
+    harness.radio.clear()
+
+    # WHEN the backend starts again
+    harness.recorder = harness.make_recorder()
+    await harness.run(10, step=10)
+    await asyncio.sleep(0)
+
+    # THEN the copy is started again
+    assert harness.radio == [recording_id]
+
+
+async def test_a_radio_copy_that_breaks_says_so(harness, server, member, db_session, monkeypatch):
+    # GIVEN a recording saved, and a gateway whose stream breaks
+    from app.services import sitac_radio
+
+    async def broken(*_args):
+        raise OSError("connection reset")
+
+    monkeypatch.setattr(sitac_radio, "_fetch", broken)
+    recording_id = await harness.recorder.start_recorder(server.id, member, None, None)
+    await harness.run(2 * MIN, step=10)
+    await harness.recorder.stop(server.id, member, "recorder")
+
+    # WHEN the real copy runs
+    await sitac_radio.copy(harness.recorder, recording_id)
+
+    # THEN the row says it failed, instead of staying pending
+    row = await _row(db_session, recording_id)
+    assert (row.radio_status, row.radio_note) == ("failed", "La copie de la radio a échoué.")
