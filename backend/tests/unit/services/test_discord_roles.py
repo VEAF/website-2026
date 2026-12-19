@@ -94,7 +94,7 @@ async def test_role_name_carried_by_several_roles_is_ignored(bot):
 # --- The guild's roles, for the admin dropdown ---
 
 
-async def test_guild_roles_leave_out_everyone_and_managed_roles_and_follow_discord_order(bot):
+async def test_guild_roles_leave_out_everyone_flag_managed_roles_and_follow_discord_order(bot):
     # GIVEN ＠everyone (id = the guild's), a bot's managed role, and three roles out of order
     responses, _ = bot
     responses["/guilds/999/roles"] = httpx.Response(
@@ -113,9 +113,10 @@ async def test_guild_roles_leave_out_everyone_and_managed_roles_and_follow_disco
 
     # THEN highest position first, ties by id, as Discord shows them
     assert roles == [
-        {"id": "10", "name": "Admin serveurs", "color": 0xE74C3C, "position": 4},
-        {"id": "11", "name": "Cadet", "color": 0, "position": 2},
-        {"id": "20", "name": "Pilote", "color": 0x3498DB, "position": 2},
+        {"id": "30", "name": "DCSServerBot", "color": 0, "position": 5, "managed": True},
+        {"id": "10", "name": "Admin serveurs", "color": 0xE74C3C, "position": 4, "managed": False},
+        {"id": "11", "name": "Cadet", "color": 0, "position": 2, "managed": False},
+        {"id": "20", "name": "Pilote", "color": 0x3498DB, "position": 2, "managed": False},
     ]
 
 

@@ -45,6 +45,9 @@ const form = ref({ discord_role_id: '', label: '', role: 'ROLE_CAMPAIGN_CONTROLL
 const guildRoles = ref<DiscordGuildRole[] | null>(null)
 const guildUnavailable = ref(false)
 const guildRoleById = computed(() => new Map((guildRoles.value ?? []).map((r) => [r.id, r])))
+// Discord hands the managed roles out by itself (a bot's role, « Server Booster »): not offered, but still named in
+// the table, where a mapping may point at one
+const pickableGuildRoles = computed(() => (guildRoles.value ?? []).filter((r) => !r.managed))
 
 // Discord's grey for a role with no colour
 function roleColour(role: DiscordGuildRole): string {
@@ -150,7 +153,7 @@ onMounted(() => Promise.all([load(), loadGuildRoles()]))
               @change="pickGuildRole"
             >
               <option value="" disabled>Choisir un rôle…</option>
-              <option v-for="r in guildRoles" :key="r.id" :value="r.id" :style="{ color: roleColour(r) }">
+              <option v-for="r in pickableGuildRoles" :key="r.id" :value="r.id" :style="{ color: roleColour(r) }">
                 ● {{ r.name }}
               </option>
             </select>

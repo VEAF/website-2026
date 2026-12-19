@@ -1221,7 +1221,7 @@ async def test_admin_lists_the_discord_server_roles(client: AsyncClient, db_sess
     # GIVEN
     admin = AdminFactory.build()
     await _save(db_session, admin)
-    roles = [{"id": ROLE_ID, "name": "Pilote", "color": 0x3498DB, "position": 3}]
+    roles = [{"id": ROLE_ID, "name": "Pilote", "color": 0x3498DB, "position": 3, "managed": False}]
 
     async def fake_roles():
         return roles

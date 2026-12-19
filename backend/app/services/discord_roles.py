@@ -62,10 +62,12 @@ async def _guild_roles(client: httpx.AsyncClient) -> dict[str, str]:
 
 
 async def get_guild_roles() -> list[dict]:
-    """The roles of the VEAF Discord server an admin may map, in Discord's order (top of the list first).
+    """The roles of the VEAF Discord server, in Discord's order (top of the list first), without ＠everyone (its id
+    is the guild's).
 
-    Leaves out ＠everyone (its id is the guild's) and the managed roles (a bot's or a booster's own role, which
-    Discord hands out by itself). Each role: id, name, color (0xRRGGBB, 0 = no colour), position.
+    Each role: id, name, color (0xRRGGBB, 0 = no colour), position, managed. A managed role is one Discord hands out by
+    itself (a bot's own role, « Server Booster »): the admin dropdown leaves it out, but the table of mappings still
+    names it, as a mapping may already point at it.
     Raises DiscordUnavailableError when Discord cannot answer.
     """
     if not settings.DISCORD_BOT_TOKEN or not settings.DISCORD_GUILD_ID:
@@ -78,9 +80,10 @@ async def get_guild_roles() -> list[dict]:
             "name": r["name"],
             "color": int(r.get("color") or 0),
             "position": int(r.get("position") or 0),
+            "managed": bool(r.get("managed")),
         }
         for r in raw
-        if str(r["id"]) != str(settings.DISCORD_GUILD_ID) and not r.get("managed")
+        if str(r["id"]) != str(settings.DISCORD_GUILD_ID)
     ]
     # Discord lists the highest position first; equal positions fall back to the id, as Discord does
     roles.sort(key=lambda r: (-r["position"], int(r["id"]) if r["id"].isdigit() else 0))

@@ -105,8 +105,9 @@ describe('DiscordRolesView form default', () => {
 
 // The Discord server's roles in a dropdown, instead of an id copied from Discord in developer mode
 const GUILD_ROLES = [
-  { id: '333333333333333333', name: 'Contrôleur SITAC', color: 0xe74c3c, position: 5 },
-  { id: '111111111111111111', name: 'Pilote', color: 0, position: 2 },
+  { id: '444444444444444444', name: 'Server Booster', color: 0xf47fff, position: 6, managed: true },
+  { id: '333333333333333333', name: 'Contrôleur SITAC', color: 0xe74c3c, position: 5, managed: false },
+  { id: '111111111111111111', name: 'Pilote', color: 0, position: 2, managed: false },
 ]
 
 describe('DiscordRolesView Discord server roles', () => {
@@ -163,6 +164,7 @@ describe('DiscordRolesView Discord server roles', () => {
     vi.mocked(getDiscordRoleMappings).mockResolvedValue([
       { id: 1, discord_role_id: '111111111111111111', label: 'Pilote', role: 'ROLE_RADIO' },
       { id: 2, discord_role_id: '999999999999999999', label: 'Ancien rôle', role: 'ROLE_RADIO' },
+      { id: 3, discord_role_id: '444444444444444444', label: 'Boosters', role: 'ROLE_RADIO' },
     ])
     vi.mocked(getDiscordGuildRoles).mockResolvedValue(GUILD_ROLES)
 
@@ -170,12 +172,15 @@ describe('DiscordRolesView Discord server roles', () => {
     const wrapper = await mountView()
 
     // THEN
-    const [known, gone] = wrapper.findAll('[data-test="mapping-discord-role"]')
+    const [known, gone, managed] = wrapper.findAll('[data-test="mapping-discord-role"]')
     expect(known.text()).toContain('Pilote')
     expect(known.text()).toContain('111111111111111111')
     expect(known.find('[data-test="mapping-role-missing"]').exists()).toBe(false)
     expect(gone.find('[data-test="mapping-role-missing"]').text()).toContain('absent du Discord')
     expect(gone.text()).toContain('999999999999999999')
+    // a role Discord hands out itself is not offered in the list, but it exists: named, not flagged
+    expect(managed.text()).toContain('Server Booster')
+    expect(managed.find('[data-test="mapping-role-missing"]').exists()).toBe(false)
   })
 
   it('falls back to typing the id when Discord does not answer', async () => {

@@ -100,3 +100,4 @@ class DiscordGuildRoleOut(BaseModel):
     name: str
     color: int  # 0xRRGGBB, 0 = no colour
     position: int
+    managed: bool  # handed out by Discord itself (a bot's role, « Server Booster »): not offered in the dropdown
