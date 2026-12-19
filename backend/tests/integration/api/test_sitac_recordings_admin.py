@@ -44,6 +44,7 @@ async def _export(client: AsyncClient, user, recording_id: int) -> bytes:
     assert resp.status_code == 200, resp.text
     assert resp.headers["content-type"] == "application/zip"
     assert resp.headers["content-disposition"].startswith('attachment; filename="sitac-')
+    assert resp.headers["content-disposition"].isascii()
     return resp.content
 
 

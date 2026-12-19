@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import time
+import unicodedata
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -117,7 +118,8 @@ async def export_link(recording_id: int, user: User = Depends(get_current_user),
 
 def export_filename(row: SitacRecording) -> str:
     """`sitac-<server>-<start, UTC>.zip`, ASCII only: the name the browser gives the file."""
-    server = re.sub(r"[^A-Za-z0-9]+", "-", row.server_name).strip("-").lower() or "serveur"
+    ascii_name = unicodedata.normalize("NFKD", row.server_name).encode("ascii", "ignore").decode()
+    server = re.sub(r"[^A-Za-z0-9]+", "-", ascii_name).strip("-").lower() or "serveur"
     return f"sitac-{server[:40]}-{_aware(row.started_at).strftime('%Y%m%d-%H%M')}.zip"
 
 
