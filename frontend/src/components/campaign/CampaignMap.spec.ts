@@ -14,6 +14,8 @@ import { clearUnitNameCache } from '@/utils/unitNames'
 import { AIRSPACES } from '@/utils/fixtures/airspaces'
 import { BATUMI } from '@/utils/fixtures/airfields'
 import { setCampaignLocale } from '@/composables/useCampaignMessages'
+import { useCampaignControl } from '@/composables/useCampaignControl'
+import type { MapNote } from '@/types/campaignControl'
 
 // Node's own (empty) `localStorage` global shadows the DOM one here: a plain in-memory one instead
 const store = new Map<string, string>()
@@ -2016,5 +2018,43 @@ describe('CampaignMap updates in place', () => {
     expect(panes(lived)).toEqual(panes(fresh))
     lived.unmount()
     fresh.unmount()
+  })
+})
+
+// A replay opened from a file, or an imported recording, hands the map objects nobody vouches for (VMCT
+// FEAT-SITAC-FLIGHT-RECORDING 04): what goes into a marker's HTML is escaped or checked
+describe('CampaignMap with a recorded note nobody vouches for', () => {
+  it('writes its id and kind into the marker as text, never as HTML', async () => {
+    // GIVEN a note as a crafted file could carry it
+    const control = useCampaignControl()
+    control.showRecorded(
+      { key: 'replay', started: null, controller: false, advanced: true, side: null, theatre: null },
+      {
+        zones: [],
+        cards: [],
+        notes: [
+          {
+            id: '"><img id="pwned" src="x">' as unknown as number,
+            kind: 'constructor' as unknown as 'info',
+            text: 'Hello',
+            lat: 36.5,
+            lon: 36.9,
+          } as unknown as MapNote,
+        ],
+      },
+    )
+
+    // WHEN the map draws it
+    const wrapper = mount(CampaignMap, { props: { sitac: SITAC }, attachTo: document.body })
+    await wrapper.vm.$nextTick()
+
+    // THEN the marker is there, and nothing was injected
+    const marker = document.querySelector('.campaign-note i') as HTMLElement
+    expect(marker).not.toBeNull()
+    expect(marker.dataset.note).toBe('"><img id="pwned" src="x">')
+    expect(marker.className).toBe('fa-solid fa-scroll')
+    expect(document.getElementById('pwned')).toBeNull()
+    wrapper.unmount()
+    control.bind(null)
   })
 })

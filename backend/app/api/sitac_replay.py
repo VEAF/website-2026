@@ -5,7 +5,8 @@ Who reads what, enforced here on every route (the pages only hide what is refuse
 
 * a saved recording follows the rule of the Replays page (D10): a member sees only the recordings where one of their
   aircraft flew, matched by the UCID of their linked DCS player, never by name; ROLE_REPLAYS_ALL and ROLE_ADMIN see
-  them all. A recording someone may not read is answered 404, as one that does not exist;
+  them all, and so does ROLE_SITAC_RECORDINGS_ADMIN, who exports, imports and deletes them (ticket 04,
+  `sitac_recordings_admin.py`). A recording someone may not read is answered 404, as one that does not exist;
 * the rolling buffer of a server is ROLE_SITAC_BUFFER's (or an admin's), D8;
 * every view (blue, red, game master) to whoever may read the recording, during the mission too (D9).
 
@@ -34,7 +35,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
 
 from app.auth.dependencies import get_current_user
-from app.auth.permissions import can_open_replays, can_record_sitac, can_see_all_replays, can_watch_sitac_buffer
+from app.auth.permissions import (
+    can_admin_sitac_recordings,
+    can_open_replays,
+    can_record_sitac,
+    can_see_all_replays,
+    can_watch_sitac_buffer,
+)
 from app.config import settings
 from app.database import get_db
 from app.models.dcs import Player, Server
@@ -82,9 +89,14 @@ async def _own_ucid(db: AsyncSession, user: User) -> str | None:
     return player.ucid if player is not None and player.ucid else None
 
 
+def _sees_all(user: User) -> bool:
+    return can_see_all_replays(user) or can_admin_sitac_recordings(user)
+
+
 def _may_read(row: SitacRecording, user: User, ucid: str | None) -> bool:
-    """D10: ROLE_REPLAYS_ALL (or an admin) reads them all; a member, those where their DCS player held a slot."""
-    if can_see_all_replays(user):
+    """D10: ROLE_REPLAYS_ALL (or an admin) reads them all, and the recordings admin (D8) who manages them; a member,
+    those where their DCS player held a slot."""
+    if _sees_all(user):
         return True
     return can_open_replays(user) and ucid is not None and ucid in (row.ucids or [])
 
@@ -129,6 +141,7 @@ def _item(row: SitacRecording) -> RecordingItemOut:
         by=row.user_nickname,
         radio_status=row.radio_status,
         size_bytes=row.size_bytes or 0,
+        keep=bool(row.keep),
     )
 
 
@@ -171,12 +184,15 @@ async def list_replays(
     db: AsyncSession = Depends(get_db),
 ):
     """The saved recordings the visitor may read (D10), newest first; the buffers for ROLE_SITAC_BUFFER."""
-    readers = can_open_replays(user)
+    manager = can_admin_sitac_recordings(user)
+    readers = can_open_replays(user) or manager
     watcher = can_watch_sitac_buffer(user)
     if not readers and not watcher:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Réservé aux membres")
     ucid = await _own_ucid(db, user)
-    out = ReplayListOut(see_all=can_see_all_replays(user), has_player=ucid is not None, can_watch_buffer=watcher)
+    out = ReplayListOut(
+        see_all=_sees_all(user), has_player=ucid is not None, can_watch_buffer=watcher, can_manage=manager
+    )
     if readers:
         query = select(SitacRecording).order_by(SitacRecording.started_at.desc(), SitacRecording.id.desc())
         if server:
@@ -209,6 +225,11 @@ def _scan(folder: Path) -> dict:
         _scans.pop(next(iter(_scans)))
     _scans[str(folder)] = (signature, found)
     return found
+
+
+def forget_scan(folder: Path) -> None:
+    """A recording deleted: its scan goes too."""
+    _scans.pop(str(folder), None)
 
 
 def _folder(row: SitacRecording) -> Path:

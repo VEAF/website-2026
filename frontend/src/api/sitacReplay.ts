@@ -64,3 +64,30 @@ export async function getBufferAudio(serverId: number, transmissionId: number): 
   })
   return data
 }
+
+// --- the recordings managed (ticket 04), ROLE_SITAC_RECORDINGS_ADMIN
+
+/** A link that downloads the recording's zip, signed for a few minutes: the browser saves it straight to the disk. */
+export async function getRecordingExportLink(id: number): Promise<string> {
+  const { data } = await apiClient.post<{ url: string }>(`/sitac-replay/recordings/${id}/export-link`)
+  return data.url
+}
+
+/** Import an exported recording (its zip, as it is); returns the new recording's id. */
+export async function importRecording(file: File, onProgress?: (done: number) => void): Promise<number> {
+  const { data } = await apiClient.post<{ id: number }>('/sitac-replay/recordings/import', file, {
+    headers: { 'Content-Type': 'application/zip' },
+    onUploadProgress: (event) => onProgress?.(event.total ? event.loaded / event.total : 0),
+    timeout: 0,
+  })
+  return data.id
+}
+
+export async function deleteRecording(id: number): Promise<void> {
+  await apiClient.delete(`/sitac-replay/recordings/${id}`)
+}
+
+/** Keep a recording past the retention of 30 days, or let it go with it again. */
+export async function setRecordingKeep(id: number, keep: boolean): Promise<void> {
+  await apiClient.patch(`/sitac-replay/recordings/${id}`, { keep })
+}

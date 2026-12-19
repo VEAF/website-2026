@@ -39,6 +39,7 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 │   │   │   ├── replays.py             # Tacview replays: a member sees only their own flights (UCID), ROLE_REPLAYS_ALL everything; signed link, streamed file
 │   │   │   ├── sitac_bot.py           # The SITAC's recording from Discord and the DCS chat: the bot's sitac plugin, its own key (SITAC_BOT_KEY)
 │   │   │   ├── sitac_replay.py        # The SITAC's player: list of the recordings (D10 read rule), windows of a recording or a buffer, its radio
+│   │   │   ├── sitac_recordings_admin.py # ROLE_SITAC_RECORDINGS_ADMIN: export (signed link, streamed zip), import (checked), delete, keep
 │   │   │   ├── admin_users.py, admin_events.py, admin_modules.py, ...
 │   │   │   └── admin/                 # (sub-package, currently empty)
 │   │   ├── auth/                      # Auth layer
@@ -68,6 +69,7 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 │   │   │   ├── campaign_history.py   # Campaign save history read from the bot's folder (CAMPAIGN_SAVES_DIR, read-only)
 │   │   │   ├── sitac_recorder.py     # The SITAC's recorder: buffer of the last 2 h of flight (paused when nobody is on), recorder by hand, schedules, master switch (FEAT-SITAC-FLIGHT-RECORDING)
 │   │   │   ├── sitac_store.py        # The files of a recording = the export format: manifest, gzip JSON-lines chunks, radio
+│   │   │   ├── sitac_archive.py      # A recording's zip: written as a stream (export), checked then unpacked (import, D18)
 │   │   │   ├── sitac_objects.py      # The SITAC's objects (zones, notes, cards) as recorded, and the hook the routes call on a change
 │   │   │   ├── sitac_radio.py        # The SRS radio of a saved recording, copied from the gateway
 │   │   │   ├── sitac_demo.py         # A made-up recording (three views, a pause, objects, radio) for the tests and `sitac demo`
@@ -137,7 +139,7 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 │       ├── types/                    # TypeScript interfaces
 │       │   ├── api.ts, user.ts, calendar.ts, module.ts
 │       ├── constants/                # Shared constants (modules.ts)
-│       ├── utils/                    # Utilities (format.ts, keyedLayer.ts: the campaign map's symbols updated in place; esriImagery.ts: the Satellite base map, radioColours.ts: one colour per radio of the live radio)
+│       ├── utils/                    # Utilities (format.ts, keyedLayer.ts: the campaign map's symbols updated in place; esriImagery.ts: the Satellite base map, radioColours.ts: one colour per radio of the live radio, sitacLocal.ts: a SITAC recording's zip read in the browser, D19)
 │       └── assets/css/               # Tailwind layers + custom components
 ├── nginx/
 │   └── default.conf                  # Dev reverse proxy config
