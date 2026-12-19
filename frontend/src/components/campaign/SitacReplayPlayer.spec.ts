@@ -202,6 +202,26 @@ describe('SitacReplayPlayer', () => {
     expect(shownLon()).toBeCloseTo(lonAt(T0 + 200), 6)
   })
 
+  it('paused, a jump ahead then quickly back to the start keeps the units at the start (David, 2026-12-19)', async () => {
+    // GIVEN a recording paused at its start, its first window read
+    vi.mocked(getReplayInfo).mockResolvedValue(info('recording', { radio: 'none' }))
+    slowWindows()
+    const wrapper = mountPlayer('recording')
+    await flushPromises()
+    await answer(T0)
+    const slider = wrapper.get('[data-testid="replay-slider"]')
+
+    // WHEN the slider goes to 5 min and back to the start before the 5 min window comes back
+    await slider.setValue(300_000)
+    await slider.setValue(0)
+    await flushPromises()
+    await answer(T0 + 300)
+
+    // THEN the map still shows the start, and nothing more is asked
+    expect(shownLon()).toBeCloseTo(lonAt(T0), 6)
+    expect(waiting).toEqual([])
+  })
+
   it('asks one window at a time while the clock runs past a slow answer, and the aircraft only moves forward', async () => {
     // GIVEN a recording playing at ×8 from its start, its first window read
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] })
