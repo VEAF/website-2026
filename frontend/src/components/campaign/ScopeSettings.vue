@@ -1,12 +1,13 @@
 <script setup lang="ts">
 // The radar's settings, in the map's settings panel while real time is on (FEAT-CAMPAIGN-SITAC-CONTROLLER): the speed
 // vector, the trail, magnetic bearings, the low fuel threshold. The fields of the label and of the sheet are in the
-// Radar panel's « Fiches » tab for who has it, here for the others (FEAT-SITAC-CARD-CONTENT): never in both.
+// Radar panel's « Fiches » tab for who has it, here for the others (FEAT-SITAC-CARD-CONTENT): never in both. A
+// controller whose radar is off has no Radar panel, so no tab: his fields are here, all of them.
 import { computed } from 'vue'
 import { useCampaignControl } from '@/composables/useCampaignControl'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import { useCampaignScope } from '@/composables/useCampaignScope'
-import { PLAIN_SHEET_FIELDS } from '@/utils/campaignScope'
+import { PLAIN_SHEET_FIELDS, SHEET_FIELDS } from '@/utils/campaignScope'
 import { TRAIL_INTERVALS, TRAIL_SECONDS, VECTOR_SECONDS } from '@/utils/campaignScopePrefs'
 import ScopeBlockFields from './ScopeBlockFields.vue'
 import ScopeSheetFields from './ScopeSheetFields.vue'
@@ -14,8 +15,10 @@ import ScopeSheetFields from './ScopeSheetFields.vue'
 const { t } = useCampaignMessages()
 const scope = useCampaignScope()
 const control = useCampaignControl()
-// the « Fiches » tab goes with the controller's profiles, as in the Radar panel
-const inCards = computed(() => !!control.binding.value?.controller)
+// the « Fiches » tab goes with the controller's profiles, in the Radar panel, which the map offers only with the radar
+// on (`panelsFor`): with the radar off, a link to the tab would lead nowhere
+const controller = computed(() => !!control.binding.value?.controller)
+const inCards = computed(() => controller.value && scope.on.value)
 
 function fuel(event: Event) {
   const value = Number((event.target as HTMLInputElement).value)
@@ -70,7 +73,7 @@ const number = (event: Event) => Number((event.target as HTMLSelectElement).valu
       <div class="mb-1 mt-3 text-xs font-semibold text-gray-500">{{ t('scope.part.label') }}</div>
       <ScopeBlockFields />
       <div class="mb-1 mt-3 text-xs font-semibold text-gray-500">{{ t('scope.part.sheet') }}</div>
-      <ScopeSheetFields :fields="PLAIN_SHEET_FIELDS" />
+      <ScopeSheetFields :fields="controller ? SHEET_FIELDS : PLAIN_SHEET_FIELDS" />
     </template>
   </fieldset>
 </template>
