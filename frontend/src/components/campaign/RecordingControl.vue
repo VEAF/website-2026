@@ -144,6 +144,8 @@ const markInput = ref<HTMLInputElement | null>(null)
 watch(markOpen, (on) => {
   if (on) void nextTick(() => markInput.value?.focus())
 })
+// the memory runs (a player is on the server): a steady red dot, apart from the recorder's pulsing one
+const memoryRuns = computed(() => !!status.value?.buffering && !status.value.off)
 const canMark = computed(() => !!status.value?.can_record && !status.value.off && !!status.value.buffering)
 async function sendMark() {
   const text = markText.value.trim()
@@ -224,16 +226,26 @@ watch(
         'flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-sm',
         open ? 'bg-white text-veaf-900' : 'bg-black/20 text-white/80 hover:bg-white/15 hover:text-white',
       ]"
-      :title="status.recording ? t('rec.dotHint') : t('rec.button')"
+      :title="status.recording ? t('rec.dotHint') : memoryRuns ? t('rec.bufferingHint') : t('rec.button')"
       :aria-label="t('rec.button')"
       :aria-expanded="open"
       data-testid="recording-toggle"
       @click="open = !open"
     >
       <i
-        :class="['fa-solid fa-circle', status.recording ? 'animate-pulse text-red-600' : status.off ? 'text-gray-400' : 'text-white/60']"
+        :class="[
+          'fa-solid fa-circle',
+          status.recording
+            ? 'animate-pulse text-red-600'
+            : memoryRuns
+              ? 'text-red-500'
+              : status.off
+                ? 'text-gray-400'
+                : 'text-white/60',
+        ]"
         data-testid="recording-dot"
         :data-recording="status.recording"
+        :data-buffering="memoryRuns"
       ></i>
       <span class="bar-label">{{ status.recording ? t('rec.recording') : t('rec.button') }}</span>
     </button>

@@ -270,4 +270,16 @@ describe('RecordingControl', () => {
     expect((wrapper.get('[data-testid="mark-text"]').element as HTMLInputElement).value).toBe('merge')
     expect(wrapper.emitted('marked')).toBeUndefined()
   })
+  it('shows a steady red dot while the memory runs, apart from the recorder’s pulsing one', async () => {
+    // GIVEN the memory running, then not, then the recorder on
+    const running = (await mountWith(status(RECORDER))).get('[data-testid="recording-dot"]')
+    const idle = (await mountWith(status({ ...RECORDER, buffering: false }))).get('[data-testid="recording-dot"]')
+    const recorder = (await mountWith(status({ ...RECORDER, recording: true }))).get('[data-testid="recording-dot"]')
+    // THEN each reads at a glance
+    expect(running.classes()).toContain('text-red-500')
+    expect(running.classes()).not.toContain('animate-pulse')
+    expect(running.attributes('data-buffering')).toBe('true')
+    expect(idle.classes()).toContain('text-white/60')
+    expect(recorder.classes()).toContain('animate-pulse')
+  })
 })

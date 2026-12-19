@@ -54,13 +54,13 @@ const delay = computed(() => delayLabel(shift.delayMs.value))
     >
       <button
         type="button"
-        class="flex h-6 w-7 items-center justify-center rounded-md text-gray-600 hover:bg-gray-100 hover:text-gray-900"
+        class="flex h-6 shrink-0 items-center gap-1 rounded-md border border-gray-300 px-2 font-semibold text-gray-700 hover:bg-gray-100 hover:text-gray-900"
         :title="t('shift.back')"
         :aria-label="t('shift.back')"
         data-testid="timeshift-back"
         @click="shift.stepBack"
       >
-        <i class="fa-solid fa-backward"></i>
+        <i class="fa-solid fa-backward"></i>{{ t('shift.backShort') }}
       </button>
       <div class="flex h-2 min-w-24 flex-1 gap-1" :title="t('shift.bar')">
         <div
