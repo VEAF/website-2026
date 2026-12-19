@@ -851,7 +851,9 @@ async def open_replay_download(recording_id: int, flight: int | None = None) -> 
     params = {"flight": str(flight)} if flight is not None else None
     client = _client()
     try:
-        resp = await client.send(client.build_request("GET", url, params=params, timeout=REPLAY_DOWNLOAD_TIMEOUT), stream=True)
+        resp = await client.send(
+            client.build_request("GET", url, params=params, timeout=REPLAY_DOWNLOAD_TIMEOUT), stream=True
+        )
     except httpx.HTTPError as exc:
         await client.aclose()
         logger.warning("DCSServerBot replay download %s unreachable: %r", recording_id, exc)
@@ -859,9 +861,9 @@ async def open_replay_download(recording_id: int, flight: int | None = None) -> 
     if resp.status_code != 200:
         try:
             await resp.aread()
-            return_error = _replay_refusal(resp, f"{REPLAYS_PATH}/{{id}}/download")
+            error = _replay_refusal(resp, f"{REPLAYS_PATH}/{{id}}/download")
         finally:
             await resp.aclose()
             await client.aclose()
-        raise return_error
+        raise error
     return ReplayDownload(client, resp)
