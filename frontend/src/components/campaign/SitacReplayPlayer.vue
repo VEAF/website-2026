@@ -28,6 +28,7 @@ import { clockLabel, controlObjects, ReplayCursor, settle, windowFor, RADIO_MAX_
 import type { CampaignData, CampaignLive, CampaignSitac } from '@/types/campaign'
 import type { CampaignZone, ContactCard, MapNote } from '@/types/campaignControl'
 import type { ReplayInfo, ReplayRadioTrack, ReplayTransmission, ReplayView, ReplayWindow } from '@/types/sitacReplay'
+import type { ReplayMoment } from '@/utils/sitacReplay'
 import type { LocalRecording } from '@/utils/sitacLocal'
 
 const props = defineProps<{ kind: 'recording' | 'buffer' | 'file'; id?: string | number; local?: LocalRecording | null }>()
@@ -66,11 +67,21 @@ watch(view, (v) => {
 const side = computed<'blue' | 'red' | null>(() => (view.value === 'game_master' ? null : view.value))
 
 // --- the windows: the one shown, and the one after it, read ahead
+//
+// One window is read for the clock at a time, and a window shown always holds the clock. A window takes seconds to
+// come back from a busy site: asking another one at each tick meanwhile, and showing each as it lands, put on the
+// map windows that no longer held the clock, out of order, and the units jumped back and forth (2026-12-19, the
+// buffer of Privé 2: 567 windows asked in 3 minutes by one visitor, answered in any order).
 const current = shallowRef<ReplayCursor | null>(null)
 let ahead: ReplayCursor | null = null
-let asking: { since: number; generation: number } | null = null
+// the reads on their way: their period (s) and the view they were asked for
+let asking: { since: number; until: number; generation: number } | null = null
+let askingAhead: { since: number; until: number; generation: number } | null = null
 let generation = 0
 const loadingWindow = ref(false)
+
+const covers = (range: { since: number; until: number; generation: number } | null, s: number) =>
+  !!range && range.generation === generation && s >= range.since && s <= range.until
 
 async function read(since: number, until: number, gen: number): Promise<ReplayCursor | null> {
   const w = await readWindow(view.value, since, until)
@@ -79,7 +90,8 @@ async function read(since: number, until: number, gen: number): Promise<ReplayCu
   return new ReplayCursor(w)
 }
 
-/** Keep a window on the clock: the one ahead becomes the one shown, a jump elsewhere reads a new one. */
+/** Keep a window on the clock: the one ahead becomes the one shown, a jump elsewhere reads a new one once the read
+ * on its way is back. */
 async function follow(time: number) {
   const s = time / 1000
   if (current.value?.holds(s)) {
@@ -92,43 +104,59 @@ async function follow(time: number) {
     readAhead()
     return
   }
+  // the window ahead, or one already asked, will hold the clock: wait for it
+  if (covers(askingAhead, s) || covers(asking, s)) return
+  // one read at a time: the clock is looked at again when it is back
+  if (asking && asking.generation === generation) return
   const range = windowFor(spans.value, time, WINDOW_MS)
-  if (asking && asking.generation === generation && Math.abs(asking.since - range.since) < 1) return
   const gen = generation
-  asking = { since: range.since, generation: gen }
+  const mine = { ...range, generation: gen }
+  asking = mine
   loadingWindow.value = true
+  let landed = false
   try {
     const cursor = await read(range.since, range.until, gen)
-    if (cursor) {
+    landed = true
+    // the clock may have gone elsewhere meanwhile (a jump, the slider): a window that no longer holds it is dropped
+    if (cursor && cursor.holds(clock.time.value / 1000)) {
       current.value = cursor
-      ahead = null
+      if (ahead && ahead.window.since < cursor.window.since) ahead = null
       error.value = null
     }
   } catch (e) {
     if (gen === generation) error.value = reason(e)
   } finally {
-    if (asking?.generation === gen && asking.since === range.since) asking = null
-    if (gen === generation) loadingWindow.value = false
+    if (asking === mine) asking = null
+    if (gen === generation) {
+      loadingWindow.value = false
+      // read for where the clock is now; after an error, at its next move
+      if (landed) void follow(clock.time.value)
+    }
   }
 }
 
-let readingAhead = false
 function readAhead() {
   const w = current.value?.window
-  if (!w || ahead || readingAhead) return
+  if (!w || ahead || (askingAhead && askingAhead.generation === generation)) return
   if (clock.time.value / 1000 < w.since + (w.until - w.since) / 2) return
   const last = spans.value[spans.value.length - 1]
   if (!last || w.until * 1000 >= last.until) return
   const start = settle(spans.value, w.until * 1000)
   const range = windowFor(spans.value, start, WINDOW_MS)
   const gen = generation
-  readingAhead = true
+  const mine = { ...range, generation: gen }
+  askingAhead = mine
   read(range.since, range.until, gen)
     .then((cursor) => {
       if (cursor && gen === generation) ahead = cursor
     })
     .catch(() => {}) // read again when the clock gets there
-    .finally(() => (readingAhead = false))
+    .finally(() => {
+      if (askingAhead === mine) askingAhead = null
+      // the clock may already be past the window shown (a fast speed, a slow site): the one ahead takes over, or,
+      // when it could not be read, the clock's own window is asked
+      if (gen === generation && !current.value?.holds(clock.time.value / 1000)) void follow(clock.time.value)
+    })
 }
 
 function restart() {
@@ -136,13 +164,22 @@ function restart() {
   current.value = null
   ahead = null
   asking = null
+  askingAhead = null
   void follow(clock.time.value)
 }
 watch(view, restart)
 watch(clock.time, (time) => void follow(time))
 
-// what the map shows now; the same object while no line passes
-const moment = computed(() => current.value?.at(clock.time.value / 1000) ?? null)
+// what the map shows now; the same object while no line passes. A jump back before the window shown keeps the map as
+// it was until the window for it is read: the window's first moment would be a later one.
+let shown: ReplayMoment | null = null
+const moment = computed(() => {
+  const cursor = current.value
+  if (!cursor) return (shown = null)
+  const s = clock.time.value / 1000
+  if (s < cursor.window.since && shown) return shown
+  return (shown = cursor.at(s))
+})
 const theatre = computed(() => moment.value?.mission?.theatre ?? info.value?.theatre ?? null)
 
 const data = computed<CampaignData | null>(() => {
