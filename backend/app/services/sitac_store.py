@@ -334,71 +334,98 @@ def apply_change(objects: dict, line: dict) -> None:
     objects[collection] = kept
 
 
-def cut(source: Path, target: Path, since: float, until: float) -> tuple[WriterStats, set[str], float | None]:
-    """Copy the lines of *source* from *since* to *until* into new chunks of *target*.
+def _lines_from(source: Path, since: float, until: float):
+    """The lines of *source* up to *until*, from the start of the chunk that holds *since*: each chunk begins with a
+    keyframe, so nothing before it is needed. One chunk in memory at a time."""
+    chunks = list_chunks(source)
+    base = 0
+    for index, (start, _path) in enumerate(chunks):
+        if start <= since:
+            base = index
+    for start, path in chunks[base:]:
+        if start > until:
+            return
+        for line in read_chunk(path):
+            t = line.get("t")
+            if isinstance(t, (int, float)) and t <= until:
+                yield line
 
-    The copy begins with a keyframe made at the first frame on or after *since*: the objects as they were then (the last
-    keyframe before, and the changes since), and each view's last whole frame, brought up to date by the moving parts
-    written after it. Returns what was written, the players seen, and the time of the first line (None when the period
-    holds nothing).
+
+def cut(source: Path, target: Path, since: float, until: float) -> tuple[WriterStats, set[str], float | None]:
+    """Copy the lines of *source* from *since* to *until* into a new chunk of *target*, read and written as a stream.
+
+    The copy begins with a keyframe made at its first instant on or after *since*: the objects as they were then (the
+    chunk's keyframe, and the changes since), and each view's last whole frame with the moving parts written after it
+    laid on it. Returns what was written, the players seen, and the time of the first line (None when the period holds
+    nothing).
     """
-    lines = read_lines(source, None, until)
     stats = WriterStats()
     ucids: set[str] = set()
     objects: dict = {"zones": [], "notes": [], "cards": []}
     frames: dict[str, dict] = {}
-    rest = [line for line in lines if line["t"] >= since]
-    for line in lines:
-        if line["t"] >= since:
-            break
-        # the state at `since`
-        kind = line.get("type")
-        if kind == "objects" and isinstance(line.get("data"), dict):
-            objects = json.loads(json.dumps(line["data"]))
-        elif kind == "change":
-            apply_change(objects, line)
-        elif kind == "frame" and isinstance(line.get("data"), dict):
-            _lay(frames, line)
-        elif kind == "presence":
-            ucids = set(line.get("ucids") or [])
-    if not rest:
-        return stats, ucids, None
-    first_t = rest[0]["t"]
-    body: list[dict] = []
-    for line in rest:
-        kind = line.get("type")
-        if kind == "frame" and line["t"] == first_t and isinstance(line.get("data"), dict):
-            _lay(frames, line)  # the keyframe's whole frame carries it
-            continue
-        if kind == "objects" and line["t"] == first_t and isinstance(line.get("data"), dict):
-            objects = line["data"]
-            continue
-        if kind == "change" and line["t"] == first_t:
-            apply_change(objects, line)
-            continue
-        if kind == "presence":
-            ucids |= set(line.get("ucids") or [])
-        body.append(line)
-    head = [
-        {"t": first_t, "type": "objects", "data": objects},
-        {"t": first_t, "type": "presence", "ucids": sorted(ucids)},
-    ]
-    head += [
-        {"t": first_t, "type": "frame", "view": view, "full": True, "data": frames[view]}
-        for view in VIEWS
-        if view in frames
-    ]
-    out = head + body
-    for line in out:
+    first_t: float | None = None
+    out = None
+    path = None
+    started = time.perf_counter()
+
+    def write(line: dict) -> None:
+        raw = _dumps(line)
+        out.write(raw)
+        stats.raw_bytes += len(raw)
         if line.get("type") == "frame":
             stats.frames[line["view"]] = stats.frames.get(line["view"], 0) + 1
-    raw = b"".join(_dumps(line) for line in out)
-    started = time.perf_counter()
-    member = gzip.compress(raw, compresslevel=6, mtime=0)
+
+    def head() -> None:
+        write({"t": first_t, "type": "objects", "data": objects})
+        write({"t": first_t, "type": "presence", "ucids": sorted(ucids)})
+        for view in VIEWS:
+            if view in frames:
+                write({"t": first_t, "type": "frame", "view": view, "full": True, "data": frames[view]})
+
+    held: list[dict] = []  # the lines of the first instant that are not part of the keyframe
+    try:
+        for line in _lines_from(source, since, until):
+            t, kind = line["t"], line.get("type")
+            if first_t is not None and t > first_t and held is not None:
+                head()
+                for kept in held:
+                    write(kept)
+                held = None
+            if t < since or (first_t is not None and t == first_t) or (first_t is None and t >= since):
+                if first_t is None and t >= since:
+                    first_t = t
+                    (target / CHUNKS).mkdir(parents=True, exist_ok=True)
+                    path = target / CHUNKS / chunk_name(first_t)
+                    out = gzip.open(path, "wb", compresslevel=6)
+                # the state at the first instant: the keyframe carries it
+                if kind == "objects" and isinstance(line.get("data"), dict):
+                    objects = line["data"]
+                elif kind == "change":
+                    apply_change(objects, line)
+                elif kind == "frame" and isinstance(line.get("data"), dict):
+                    _lay(frames, line)
+                elif kind == "presence":
+                    if t < since:
+                        ucids = set(line.get("ucids") or [])
+                    else:
+                        ucids |= set(line.get("ucids") or [])
+                elif first_t is not None and held is not None:
+                    held.append(line)  # a gap line
+                continue
+            if kind == "presence":
+                ucids |= set(line.get("ucids") or [])
+            write(line)
+        if first_t is not None and held is not None:
+            head()
+            for kept in held:
+                write(kept)
+    finally:
+        if out is not None:
+            out.close()
+    # for a cut, the time of the whole copy: reading, decompressing and compressing again
     stats.compress_ms = (time.perf_counter() - started) * 1000
-    stats.raw_bytes, stats.compressed_bytes = len(raw), len(member)
-    (target / CHUNKS).mkdir(parents=True, exist_ok=True)
-    (target / CHUNKS / chunk_name(first_t)).write_bytes(member)
+    if path is not None:
+        stats.compressed_bytes = path.stat().st_size
     return stats, ucids, first_t
 
 

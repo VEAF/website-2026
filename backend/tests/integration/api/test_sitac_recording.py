@@ -200,9 +200,7 @@ async def test_a_zone_drawn_on_the_map_goes_into_the_buffer(client: AsyncClient,
     assert resp.status_code == 201
     await harness.run(30, step=10)
 
-    changes = [
-        line for line in harness.lines(harness.recorder.buffer_folder(server.id)) if line["type"] == "change"
-    ]
+    changes = [line for line in harness.lines(harness.recorder.buffer_folder(server.id)) if line["type"] == "change"]
     assert len(changes) == 1
     assert (changes[0]["object"], changes[0]["op"], changes[0]["by"]) == ("zone", "create", controller.nickname)
     assert changes[0]["data"]["name"] == "CAP Nord"

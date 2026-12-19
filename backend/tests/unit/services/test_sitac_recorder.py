@@ -90,9 +90,7 @@ async def test_buffer_records_while_a_player_is_on_and_keeps_two_hours(harness, 
 async def test_buffer_writes_whole_frames_every_slow_seconds_and_the_moving_part_between(harness, server):
     harness.bot.join("Zip", "ucid-zip")
     await harness.run(1 * MIN, step=2)
-    lines = [
-        line for line in harness.lines(harness.recorder.buffer_folder(server.id)) if line.get("view") == "blue"
-    ]
+    lines = [line for line in harness.lines(harness.recorder.buffer_folder(server.id)) if line.get("view") == "blue"]
     full = [line for line in lines if line["full"]]
     moving = [line for line in lines if not line["full"]]
     assert len(full) == 6  # every 10 s over a minute

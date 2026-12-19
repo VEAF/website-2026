@@ -375,6 +375,9 @@ class Recorder:
         entry = await self.read_server(state.bot_name)
         if entry is not None:
             players = entry.get("players") if isinstance(entry, dict) else None
+            if not entry:
+                # the bot lists no such server (stopped, renamed): nobody is on it
+                state.ucids = set()
             state.present = bool(players) or bool(state.ucids)
             mission = entry.get("mission") if isinstance(entry.get("mission"), dict) else {}
             state.mission = mission.get("name") if isinstance(mission.get("name"), str) else state.mission
