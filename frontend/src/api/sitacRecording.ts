@@ -1,0 +1,46 @@
+import apiClient from './client'
+import type { RecordingSchedule, RecordingStatus } from '@/types/sitacRecording'
+
+// The SITAC's recording of a server (VMCT FEAT-SITAC-FLIGHT-RECORDING 02); the backend checks every role again
+
+export async function getRecordingStatus(key: string): Promise<RecordingStatus> {
+  const { data } = await apiClient.get<RecordingStatus>('/sitac-recording/status', { params: { key } })
+  return data
+}
+
+/** « Désactiver l'enregistrement » (`off`), or turn it back on. */
+export async function setRecordingOff(key: string, off: boolean): Promise<void> {
+  await apiClient.post('/sitac-recording/switch', { key, off })
+}
+
+/** Keep the last `minutes` of the buffer, all of it without. */
+export async function saveRecordingBuffer(key: string, minutes?: number | null): Promise<number> {
+  const { data } = await apiClient.post<{ id: number }>('/sitac-recording/save', { key, minutes: minutes || null })
+  return data.id
+}
+
+/** Start the recorder, with the last `headMinutes` of the buffer before it. */
+export async function startRecorder(key: string, headMinutes?: number | null): Promise<number> {
+  const { data } = await apiClient.post<{ id: number }>('/sitac-recording/start', {
+    key,
+    head_minutes: headMinutes || null,
+  })
+  return data.id
+}
+
+export async function stopRecording(key: string, origin: 'recorder' | 'schedule'): Promise<number> {
+  const { data } = await apiClient.post<{ id: number }>('/sitac-recording/stop', { key, origin })
+  return data.id
+}
+
+export async function addRecordingSchedule(
+  key: string,
+  schedule: { days: number[]; start: string; end: string; label?: string | null },
+): Promise<RecordingSchedule> {
+  const { data } = await apiClient.post<RecordingSchedule>('/sitac-recording/schedules', { key, ...schedule })
+  return data
+}
+
+export async function deleteRecordingSchedule(key: string, id: number): Promise<void> {
+  await apiClient.delete(`/sitac-recording/schedules/${id}`, { params: { key } })
+}
