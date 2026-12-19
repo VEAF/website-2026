@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import ReplayTimeBar from '@/components/campaign/ReplayTimeBar.vue'
+import { groupTransmissions } from '@/utils/radioTimeline'
 
 const MIN = 60_000
 const T0 = Date.parse('2026-12-19T12:00:00Z')
@@ -74,6 +75,30 @@ describe('ReplayTimeBar', () => {
     await marks[1].trigger('click')
     // THEN the player goes 30 s before it
     expect(wrapper.emitted('seek')?.[0]).toEqual([T0 + 32 * MIN - 30_000])
+  })
+
+  it('draws the radio traffic under the bar, apart from the marks, and a click goes 2 s before it', async () => {
+    // GIVEN a lone call in the first stretch, and two close calls in the second, by two pilots on two frequencies
+    const radioGroups = groupTransmissions([
+      { id: 1, since: T0 + 2 * MIN, until: T0 + 2 * MIN + 3000, sender: 'Zip', frequency: 251, modulation: 'AM', web: false },
+      { id: 2, since: T0 + 31 * MIN, until: T0 + 31 * MIN + 4000, sender: 'Zip', frequency: 251, modulation: 'AM', web: false },
+      { id: 3, since: T0 + 31 * MIN + 10_000, until: T0 + 31 * MIN + 12_000, sender: 'Rex', frequency: 305, modulation: 'AM', web: false },
+    ])
+    const wrapper = bar({ radioGroups, timelineMarks: [{ time: T0 + 2 * MIN, text: 'merge', by: 'Zip' }] })
+    // THEN a tick and a band, outside the bar where the marks are
+    const tick = wrapper.get('[data-testid="radio-tick"]')
+    const band = wrapper.get('[data-testid="radio-band"]')
+    expect(wrapper.get('[data-testid="replay-mark"]').element.contains(tick.element)).toBe(false)
+    expect(tick.attributes('title')).toBe('1 message radio — Zip — 251.000 MHz')
+    expect(band.attributes('title')).toBe('2 messages radio — Zip, Rex — 251.000 / 305.000 MHz')
+    // WHEN the band is clicked
+    await band.trigger('click')
+    // THEN the player goes 2 s before its start, and not where the stretch under it was clicked
+    expect(wrapper.emitted('seek')).toEqual([[T0 + 31 * MIN - 2000]])
+  })
+
+  it('draws no radio lane without radio traffic', () => {
+    expect(bar().find('[data-testid="radio-lane"]').exists()).toBe(false)
   })
 
   it('lists the marks, a pick going 30 s before', async () => {

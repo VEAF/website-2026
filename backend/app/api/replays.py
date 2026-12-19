@@ -18,6 +18,7 @@ side: the rights are those of the file it goes with.
 """
 
 import logging
+import math
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated
 
@@ -77,6 +78,15 @@ async def _own_ucid(db: AsyncSession, user: User) -> str | None:
     return player.ucid if player is not None and player.ucid else None
 
 
+def _ended_at(row: dict) -> str | None:
+    """The end of a recording: the file's last write (`mtime`, epoch seconds), as naive ISO in UTC like `recorded_at`.
+    `duration` is Tacview's flight time without the pauses, so start + duration says nothing of when the run ended."""
+    mtime = row.get("mtime")
+    if not isinstance(mtime, int | float) or isinstance(mtime, bool) or not math.isfinite(mtime) or mtime <= 0:
+        return None
+    return datetime.fromtimestamp(mtime, UTC).replace(tzinfo=None).isoformat(timespec="seconds")
+
+
 def _recording(row: dict) -> ReplayRecordingOut:
     return ReplayRecordingOut(
         id=row["id"],
@@ -85,6 +95,7 @@ def _recording(row: dict) -> ReplayRecordingOut:
         size=row.get("size") or 0,
         duration=row.get("duration") or 0,
         recorded_at=row.get("recording_time") or row.get("reference_time"),
+        ended_at=_ended_at(row),
         aircraft=row.get("aircraft") or 0,
     )
 

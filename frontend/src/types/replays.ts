@@ -4,9 +4,13 @@ export interface ReplayRecording {
   server_name: string | null
   title: string | null
   size: number
+  /** Tacview's flight time, in seconds: the pauses are left out */
   duration: number
   /** when the recording was made, naive ISO in UTC */
   recorded_at: string | null
+  /** when the file was last written, naive ISO in UTC: the end of the mission run, pauses included; null while the
+   * bot does not send it */
+  ended_at?: string | null
   aircraft: number
 }
 

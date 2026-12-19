@@ -364,6 +364,57 @@ async def test_the_buffer_radio_comes_from_the_gateway_one_transmission_at_a_tim
     assert asked[0][2].timestamp() == START + 300 + 30
 
 
+async def test_the_buffer_radio_of_the_whole_buffer_is_read_at_once(
+    client: AsyncClient, harness, server, db_session, monkeypatch
+):
+    # GIVEN the gateway, and a buffer of two hours of flight spread over five hours by its pauses
+    watcher = await _user(db_session, "ROLE_USER,ROLE_SITAC_BUFFER")
+    monkeypatch.setattr(srs_gateway, "is_enabled", lambda: True)
+    asked = []
+
+    async def srs_port(bot_name):
+        return 5002
+
+    async def recorded(port, since, until):
+        asked.append((since.timestamp(), until.timestamp()))
+        return []
+
+    async def buffer(server_id):
+        return (START - 5 * 3600, START, [(START - 5 * 3600, START - 4 * 3600), (START - 3600, START)])
+
+    monkeypatch.setattr(sitac_radio, "srs_port", srs_port)
+    monkeypatch.setattr(srs_gateway, "recorded_transmissions", recorded)
+    monkeypatch.setattr(harness.recorder, "buffer", buffer)
+
+    # WHEN the time bar asks the radio of the whole buffer (ticket 11)
+    resp = await client.get(
+        f"/api/sitac-replay/buffers/{server.id}/radio",
+        params={"since": START - 5 * 3600, "until": START + 30, "side": "blue"},
+        headers=_auth(watcher),
+    )
+
+    # THEN it is read in one go
+    assert resp.status_code == 200
+    assert asked == [(START - 5 * 3600, START + 30)]
+
+    # and a longer period is still cut to what the buffer holds (D8)
+    asked.clear()
+    await client.get(
+        f"/api/sitac-replay/buffers/{server.id}/radio",
+        params={"since": START - 48 * 3600, "until": START, "side": "blue"},
+        headers=_auth(watcher),
+    )
+    assert asked == [(START - 5 * 3600, START)]
+
+    # but a period that is not one is refused
+    nan = await client.get(
+        f"/api/sitac-replay/buffers/{server.id}/radio",
+        params={"since": "nan", "until": START, "side": "blue"},
+        headers=_auth(watcher),
+    )
+    assert nan.status_code == 422
+
+
 async def test_a_buffer_window_streams_a_gzip_member_cut_short_without_failing(tmp_path):
     # GIVEN a chunk whose last member was cut by a crash
     folder = tmp_path / "rec"

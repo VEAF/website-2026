@@ -67,6 +67,22 @@ describe('ReplaysView', () => {
     expect(wrapper.text()).toContain('Foothold')
   })
 
+  it('says when each recording ran, start and end, and that its time leaves the pauses out', async () => {
+    // GIVEN a run of 12:01 → 18:02 UTC whose flight time is 1 h 20
+    vi.mocked(getReplays).mockResolvedValueOnce({
+      ...LIST,
+      rows: [{ ...LIST.rows[0], duration: 4800, recorded_at: '2026-12-19T12:01:00', ended_at: '2026-12-19T18:02:00' }],
+    })
+    // WHEN the list opens
+    const { wrapper } = await mountAt()
+    // THEN the row gives both ends, and the column says what its time is
+    const row = wrapper.get('[data-test="replay-row"]').text()
+    expect(row).toContain('→')
+    expect(row).toContain(new Date('2026-12-19T18:02:00Z').toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }))
+    expect(wrapper.text()).toContain('Temps de vol enregistré')
+    expect(wrapper.text()).not.toContain('Durée')
+  })
+
   it('reads the filters from the address and sends them', async () => {
     await mountAt({ server: 'VEAF - Public 1', from: '2026-12-01', to: '2026-12-18', pilot: 'Viper', page: '2' })
 

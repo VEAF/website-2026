@@ -38,7 +38,7 @@ const view = ref<ReplayView>('game_master')
 const playback = useReplayPlayback({ kind: props.kind, id: () => Number(props.id), local: props.local, view })
 const { info, error, spans, marks, clock, side, radioSide, moment, theatre, data, sitac, model, loadingWindow, radio } =
   playback
-const { radioNote, hasRadio, radioFast, speakers } = playback
+const { radioNote, hasRadio, radioFast, radioGroups, speakers } = playback
 
 // --- the selection of the buffer (D4)
 const selected = ref<{ since: number | null; until: number | null }>({ since: null, until: null })
@@ -147,6 +147,7 @@ const empty = computed(() => !!info.value && spans.value.length === 0)
           :speed="clock.speed.value"
           :marks="info?.can_save ? selected : null"
           :timeline-marks="marks"
+          :radio-groups="radioGroups"
           @toggle="clock.toggle"
           @seek="clock.seek"
           @seek-offset="clock.seekOffset"

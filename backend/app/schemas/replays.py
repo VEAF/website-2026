@@ -14,6 +14,9 @@ class ReplayRecordingOut(BaseModel):
     duration: float = 0
     # the moment the recording was made (wall clock), else the recording's own time zero: what the bot sorts by
     recorded_at: str | None = None
+    # when the file was last written (the bot's `mtime`, naive ISO in UTC): the end of the mission run, pauses
+    # included; None while the bot does not send it
+    ended_at: str | None = None
     aircraft: int = 0
 
 

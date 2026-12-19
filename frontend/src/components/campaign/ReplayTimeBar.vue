@@ -3,10 +3,13 @@
 // it lasted, a small space for each pause (nobody on the server, a restart), as the buffer's timeline of the recording
 // panel. A click or the slider goes to a moment; play and pause, the speeds, a jump of 30 s, the next stretch. A
 // selection of the buffer (D4) shows on it, and the marks pilots dropped (ticket 07): a click on one, or on its line in
-// the list, goes 30 s before it, to see what led to it.
+// the list, goes 30 s before it, to see what led to it. Under the bar, the radio traffic of the side heard (ticket 11):
+// a click goes 2 s before it.
 import { computed, ref } from 'vue'
+import ReplayRadioLane from '@/components/campaign/ReplayRadioLane.vue'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import type { Span } from '@/utils/bufferTimeline'
+import type { RadioGroup } from '@/utils/radioTimeline'
 import { clockLabel, SPEEDS } from '@/utils/sitacReplay'
 
 const props = defineProps<{
@@ -20,6 +23,8 @@ const props = defineProps<{
   marks?: { since: number | null; until: number | null } | null
   // ticket 07: the marks of the timeline, `time` in ms
   timelineMarks?: { time: number; text: string; by: string | null }[]
+  // ticket 11: the radio traffic heard
+  radioGroups?: RadioGroup[]
 }>()
 const emit = defineEmits<{
   toggle: []
@@ -150,6 +155,7 @@ function when(time: number): string {
           ></button>
         </div>
       </div>
+      <ReplayRadioLane v-if="radioGroups?.length" class="mt-0.5" :spans="spans" :groups="radioGroups" @seek="emit('seek', $event)" />
       <input
         type="range"
         class="mt-1 block h-1.5 w-full accent-veaf-600"

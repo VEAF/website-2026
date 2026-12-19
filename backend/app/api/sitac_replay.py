@@ -328,10 +328,10 @@ def _period(view: str, since: float, until: float) -> None:
     _bounded(since, until)
 
 
-def _bounded(since: float, until: float) -> None:
-    """A period of WINDOW_MAX_S at most. NaN and infinity pass FastAPI's float and fail every comparison: a window from
-    `nan` would read the whole recording."""
-    if not (math.isfinite(since) and math.isfinite(until)) or until <= since or until - since > WINDOW_MAX_S + 1:
+def _bounded(since: float, until: float, longest: float = WINDOW_MAX_S) -> None:
+    """A period of `longest` seconds at most. NaN and infinity pass FastAPI's float and fail every comparison: a window
+    from `nan` would read the whole recording."""
+    if not (math.isfinite(since) and math.isfinite(until)) or until <= since or until - since > longest + 1:
         raise HTTPException(status_code=422, detail={"reason": "bad_period"})
 
 
@@ -542,8 +542,10 @@ async def buffer_radio(
 ):
     """D14a: who spoke on the server between `since` and `until` (epoch seconds), on one side's radios (the neutral
     ones with both, as in the Tacview download), straight from the SRS gateway. Only within what the buffer holds:
-    ROLE_SITAC_BUFFER is the right to the last two hours, not to the 30 days of radio the gateway keeps (D8)."""
-    _bounded(since, until)
+    ROLE_SITAC_BUFFER is the right to the last two hours, not to the 30 days of radio the gateway keeps (D8). The whole
+    buffer may be asked at once (ticket 11: the radio on the time bar), whatever its length: it holds two hours of flight,
+    and its pauses (nobody on the server) can make it much longer in real time; the period is cut to it below."""
+    _bounded(since, until, math.inf)
     server = await _buffer_server(db, user, server_id)
     if not srs_gateway.is_enabled():
         return BufferRadioOut(note="La radio enregistrée n'est pas disponible sur ce site.")

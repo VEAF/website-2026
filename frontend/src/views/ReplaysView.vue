@@ -3,8 +3,8 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getReplayContext, getReplays, searchReplayPilots } from '@/api/replays'
 import type { ReplayContext, ReplayList, ReplayPilot } from '@/types/replays'
-import { formatBotDateTime, formatDuration } from '@/utils/dcsStats'
-import { formatFileSize } from '@/utils/replays'
+import { formatDuration } from '@/utils/dcsStats'
+import { formatFileSize, formatReplayPeriod } from '@/utils/replays'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
 
 // The Tacview files the VEAF servers recorded (kept 14 days). A member sees only the recordings they flew in (matched on
@@ -254,7 +254,9 @@ const mineTitle = computed(() =>
                 <th class="py-2 pr-3">Date</th>
                 <th class="py-2 pr-3">Serveur</th>
                 <th class="py-2 pr-3">Mission</th>
-                <th class="py-2 pr-3 text-right">Durée</th>
+                <th class="py-2 pr-3 text-right" title="Le temps enregistré par Tacview, pauses de la mission exclues">
+                  Temps de vol enregistré
+                </th>
                 <th class="py-2 pr-3 text-right">Avions</th>
                 <th class="py-2 text-right">Taille</th>
               </tr>
@@ -269,7 +271,7 @@ const mineTitle = computed(() =>
               >
                 <td class="py-2 pr-3 whitespace-nowrap">
                   <router-link :to="{ name: 'replay-detail', params: { id: r.id } }" class="text-veaf-600 hover:underline">
-                    {{ formatBotDateTime(r.recorded_at) }}
+                    {{ formatReplayPeriod(r.recorded_at, r.ended_at) }}
                   </router-link>
                 </td>
                 <td class="py-2 pr-3">{{ r.server_name ?? '-' }}</td>

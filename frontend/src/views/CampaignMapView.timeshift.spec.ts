@@ -17,13 +17,13 @@ vi.mock('@/api/sitacReplay', () => ({
   getReplayWindow: vi.fn(),
   getRecordingRadio: vi.fn(),
   getBufferRadio: vi.fn(async () => ({ transmissions: [], note: null })),
-  getBufferAudio: vi.fn(),
+  getBufferAudio: vi.fn(async () => Promise.reject(new Error('no audio in the tests'))),
 }))
 const auth = vi.hoisted(() => ({ canSendRadio: false, user: null as { roles: string[] } | null }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
 import { getCampaign } from '@/api/campaign'
 import { getRecordingStatus } from '@/api/sitacRecording'
-import { getReplayInfo, getReplayWindow } from '@/api/sitacReplay'
+import { getBufferRadio, getReplayInfo, getReplayWindow } from '@/api/sitacReplay'
 
 const store = new Map<string, string>()
 vi.stubGlobal('localStorage', {
@@ -233,6 +233,31 @@ describe('CampaignMapView, timeshift', () => {
 
     // THEN the map shows 30 s before it
     expect(shownLon()).toBeCloseTo(lonAt(Date.parse('2026-12-19T12:10:00Z') / 1000 - 30), 3)
+  })
+
+  it('draws the radio traffic under the live bar, and a click on it goes 2 s before it', async () => {
+    // GIVEN a buffer with the gateway's radio, one blue call at 12:05
+    vi.mocked(getReplayInfo).mockResolvedValue({ ...INFO, radio: 'gateway' })
+    vi.mocked(getBufferRadio).mockResolvedValue({
+      transmissions: [
+        { id: 7, started_at: '2026-12-19T12:05:00Z', ended_at: '2026-12-19T12:05:03Z', coalition: 2, sender: 'Zip', unit: null, frequency_mhz: 251, kind: 'srs' },
+      ],
+      note: null,
+    })
+    const wrapper = await mountView()
+    // THEN the live bar shows it, its radio read once for the whole buffer
+    expect(getBufferRadio).toHaveBeenCalledTimes(1)
+    const tick = wrapper.find('[data-testid="radio-tick"]')
+    expect(tick.attributes('title')).toBe('1 message radio — Zip — 251.000 MHz')
+
+    // WHEN it is clicked
+    await tick.trigger('click')
+    await flushPromises()
+
+    // THEN the map shows 2 s before it
+    expect(shownLon()).toBeCloseTo(lonAt(Date.parse('2026-12-19T12:05:00Z') / 1000 - 2), 3)
+    // and the shifted bar shows it too
+    expect(wrapper.find('[data-testid="replay-timebar"] [data-testid="radio-tick"]').exists()).toBe(true)
   })
 
   it('drops the live objects the moment it shifts, though the past is not read yet', async () => {
