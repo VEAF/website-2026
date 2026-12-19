@@ -187,7 +187,7 @@ watch(
           <p v-if="status.buffering" class="text-gray-500">{{ t('rec.buffering') }}</p>
           <p v-if="status.can_watch_buffer && !status.can_record" class="text-gray-500">{{ t('rec.roleBuffer') }}</p>
           <div v-if="status.can_record && status.buffer" class="mt-1 flex items-center gap-2">
-            <select v-model.number="saveMinutes" class="input py-1 text-sm" data-testid="recording-save-minutes">
+            <select v-model.number="saveMinutes" class="input py-1 text-sm" autocomplete="off" data-1p-ignore data-testid="recording-save-minutes">
               <option v-for="m in SAVE_CHOICES" :key="m" :value="m">
                 {{ m ? t('rec.saveLast', { minutes: m }) : t('rec.saveAll') }}
               </option>
@@ -223,7 +223,7 @@ watch(
             </button>
           </template>
           <div v-else class="mt-1 flex items-center gap-2">
-            <select v-model.number="headMinutes" class="input py-1 text-sm" data-testid="recorder-head">
+            <select v-model.number="headMinutes" class="input py-1 text-sm" autocomplete="off" data-1p-ignore data-testid="recorder-head">
               <option v-for="m in HEAD_CHOICES" :key="m" :value="m">
                 {{ m ? t('rec.head', { minutes: m }) : t('rec.headNone') }}
               </option>
@@ -294,9 +294,9 @@ watch(
             </div>
             <div class="flex items-center gap-1">
               {{ t('rec.from') }}
-              <input v-model="newStart" type="time" class="input py-1 text-sm" data-testid="schedule-start" />
+              <input v-model="newStart" type="time" class="input py-1 text-sm" autocomplete="off" data-1p-ignore data-testid="schedule-start" />
               {{ t('rec.to') }}
-              <input v-model="newEnd" type="time" class="input py-1 text-sm" data-testid="schedule-end" />
+              <input v-model="newEnd" type="time" class="input py-1 text-sm" autocomplete="off" data-1p-ignore data-testid="schedule-end" />
             </div>
             <div class="flex items-center gap-1">
               <input

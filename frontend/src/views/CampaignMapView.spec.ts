@@ -9,6 +9,8 @@ import CampaignMapView from '@/views/CampaignMapView.vue'
 import type { CampaignData, CampaignLive } from '@/types/campaign'
 
 vi.mock('@/api/campaign', () => ({ getCampaign: vi.fn(), openCampaignLease: vi.fn(), getCampaignLive: vi.fn() }))
+// the recording's panel asks its own status: not recorded here
+vi.mock('@/api/sitacRecording', () => ({ getRecordingStatus: vi.fn(async () => ({ available: false })) }))
 // the radio tool shows for the users the radio is open to: none here
 const auth = vi.hoisted(() => ({ canSendRadio: false, user: null as { roles: string[] } | null }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
