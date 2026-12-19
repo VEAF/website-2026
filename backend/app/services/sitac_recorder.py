@@ -501,7 +501,9 @@ class Recorder:
 
     # --- start, stop, save -------------------------------------------------------------------------------------------
 
-    def _state(self, server_id: int) -> ServerState:
+    async def _state(self, server_id: int) -> ServerState:
+        if self._last_refresh is None:  # asked before the first pass
+            await self.refresh()
         state = self.servers.get(server_id)
         if state is None or not state.enabled:
             raise RecorderError(409, "recording_disabled")
@@ -699,7 +701,7 @@ class Recorder:
     async def start_recorder(self, server_id: int, user: User, head_minutes: float | None, ucid: str | None) -> int:
         """D5: start the recorder by hand, with the last *head_minutes* of the buffer before it when asked."""
         async with self._lock:
-            state = self._state(server_id)
+            state = await self._state(server_id)
             if state.hand is not None:
                 raise RecorderError(409, "already_recording")
             now = self.clock()
@@ -710,7 +712,7 @@ class Recorder:
     async def stop(self, server_id: int, user: User, origin: str) -> int:
         """Stop the recorder (`recorder`) or the schedules' recording (`schedule`) by hand."""
         async with self._lock:
-            state = self._state(server_id)
+            state = await self._state(server_id)
             run = state.hand if origin == "recorder" else state.scheduled
             if run is None:
                 raise RecorderError(409, "not_recording")
@@ -720,7 +722,7 @@ class Recorder:
     async def save_buffer(self, server_id: int, user: User, since: float | None, until: float | None) -> int:
         """D4: keep all or part of the buffer as a recording."""
         async with self._lock:
-            state = self._state(server_id)
+            state = await self._state(server_id)
             now = self.clock()
             low = now - self.buffer_seconds
             since = max(low, since) if since is not None else low
@@ -803,6 +805,21 @@ class Recorder:
         """A setting or a schedule changed: read them again now."""
         async with self._lock:
             await self.refresh()
+
+    async def shutdown(self) -> None:
+        """The backend stops: what is pending is written and what the runs measured is saved; the rows stay
+        `recording`, and the next start resumes them."""
+        async with self._lock:
+            for state in self.servers.values():
+                for writer in [w for w in (state.buffer, *(r.writer for r in state.runs())) if w is not None]:
+                    await asyncio.to_thread(writer.flush)
+            async with self.session_factory() as db:
+                for state in self.servers.values():
+                    for run in state.runs():
+                        row = await db.get(SitacRecording, run.recording_id)
+                        if row is not None:
+                            self._save_progress(row, run)
+                await db.commit()
 
     def status(self, server_id: int) -> dict:
         state = self.servers.get(server_id)
@@ -892,7 +909,8 @@ async def stop() -> None:
         _task = None
     if recorder is None:
         return
-    for state in recorder.servers.values():
-        for writer in [w for w in (state.buffer, *(r.writer for r in state.runs())) if w is not None]:
-            await asyncio.to_thread(writer.flush)
+    try:
+        await recorder.shutdown()
+    except Exception:
+        logger.exception("SITAC recording: the shutdown did not write everything")
     set_recorder(None)

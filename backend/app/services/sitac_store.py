@@ -347,43 +347,48 @@ def cut(source: Path, target: Path, since: float, until: float) -> tuple[WriterS
     ucids: set[str] = set()
     objects: dict = {"zones": [], "notes": [], "cards": []}
     frames: dict[str, dict] = {}
-    head: list[dict] = []
-    body: list[dict] = []
-    first_t: float | None = None
+    rest = [line for line in lines if line["t"] >= since]
     for line in lines:
-        t = line.get("t")
+        if line["t"] >= since:
+            break
+        # the state at `since`
         kind = line.get("type")
-        if t < since:
-            # the state at `since`
-            if kind == "objects" and isinstance(line.get("data"), dict):
-                objects = json.loads(json.dumps(line["data"]))
-            elif kind == "change":
-                apply_change(objects, line)
-            elif kind == "frame" and isinstance(line.get("data"), dict):
-                view = line.get("view")
-                if line.get("full"):
-                    frames[view] = dict(line["data"])
-                elif view in frames:
-                    frames[view].update(line["data"])
-            elif kind == "presence":
-                ucids = set(line.get("ucids") or [])
+        if kind == "objects" and isinstance(line.get("data"), dict):
+            objects = json.loads(json.dumps(line["data"]))
+        elif kind == "change":
+            apply_change(objects, line)
+        elif kind == "frame" and isinstance(line.get("data"), dict):
+            _lay(frames, line)
+        elif kind == "presence":
+            ucids = set(line.get("ucids") or [])
+    if not rest:
+        return stats, ucids, None
+    first_t = rest[0]["t"]
+    body: list[dict] = []
+    for line in rest:
+        kind = line.get("type")
+        if kind == "frame" and line["t"] == first_t and isinstance(line.get("data"), dict):
+            _lay(frames, line)  # the keyframe's whole frame carries it
             continue
-        if first_t is None:
-            first_t = t
-            head.append({"t": t, "type": "objects", "data": objects})
-            head.append({"t": t, "type": "presence", "ucids": sorted(ucids)})
-            for view in VIEWS:
-                if view in frames:
-                    head.append({"t": t, "type": "frame", "view": view, "full": True, "data": frames[view]})
+        if kind == "objects" and line["t"] == first_t and isinstance(line.get("data"), dict):
+            objects = line["data"]
+            continue
+        if kind == "change" and line["t"] == first_t:
+            apply_change(objects, line)
+            continue
         if kind == "presence":
             ucids |= set(line.get("ucids") or [])
         body.append(line)
-    if first_t is None:
-        return stats, ucids, None
-    # a keyframe's whole frame stands in for a moving part at that same instant, never twice
-    out = head + [
-        line for line in body if not (line["t"] == first_t and line.get("type") == "frame" and not line.get("full"))
+    head = [
+        {"t": first_t, "type": "objects", "data": objects},
+        {"t": first_t, "type": "presence", "ucids": sorted(ucids)},
     ]
+    head += [
+        {"t": first_t, "type": "frame", "view": view, "full": True, "data": frames[view]}
+        for view in VIEWS
+        if view in frames
+    ]
+    out = head + body
     for line in out:
         if line.get("type") == "frame":
             stats.frames[line["view"]] = stats.frames.get(line["view"], 0) + 1
@@ -395,6 +400,15 @@ def cut(source: Path, target: Path, since: float, until: float) -> tuple[WriterS
     (target / CHUNKS).mkdir(parents=True, exist_ok=True)
     (target / CHUNKS / chunk_name(first_t)).write_bytes(member)
     return stats, ucids, first_t
+
+
+def _lay(frames: dict[str, dict], line: dict) -> None:
+    """A frame line on a view's last whole frame: a whole one replaces it, a moving part updates it."""
+    view = line.get("view")
+    if line.get("full"):
+        frames[view] = dict(line["data"])
+    elif view in frames:
+        frames[view] = {**frames[view], **line["data"]}
 
 
 def prune_before(folder: Path, horizon: float) -> int:
