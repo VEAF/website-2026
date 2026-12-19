@@ -367,7 +367,7 @@ async def test_the_buffer_radio_comes_from_the_gateway_one_transmission_at_a_tim
 async def test_the_buffer_radio_of_the_whole_buffer_is_read_at_once(
     client: AsyncClient, harness, server, db_session, monkeypatch
 ):
-    # GIVEN the gateway, and a buffer of two hours
+    # GIVEN the gateway, and a buffer of two hours of flight spread over five hours by its pauses
     watcher = await _user(db_session, "ROLE_USER,ROLE_SITAC_BUFFER")
     monkeypatch.setattr(srs_gateway, "is_enabled", lambda: True)
     asked = []
@@ -380,7 +380,7 @@ async def test_the_buffer_radio_of_the_whole_buffer_is_read_at_once(
         return []
 
     async def buffer(server_id):
-        return (START - 7200, START, [(START - 7200, START)])
+        return (START - 5 * 3600, START, [(START - 5 * 3600, START - 4 * 3600), (START - 3600, START)])
 
     monkeypatch.setattr(sitac_radio, "srs_port", srs_port)
     monkeypatch.setattr(srs_gateway, "recorded_transmissions", recorded)
@@ -389,21 +389,30 @@ async def test_the_buffer_radio_of_the_whole_buffer_is_read_at_once(
     # WHEN the time bar asks the radio of the whole buffer (ticket 11)
     resp = await client.get(
         f"/api/sitac-replay/buffers/{server.id}/radio",
-        params={"since": START - 7200, "until": START + 30, "side": "blue"},
+        params={"since": START - 5 * 3600, "until": START + 30, "side": "blue"},
         headers=_auth(watcher),
     )
 
     # THEN it is read in one go
     assert resp.status_code == 200
-    assert asked == [(START - 7200, START + 30)]
+    assert asked == [(START - 5 * 3600, START + 30)]
 
-    # but a period longer than the buffer can hold is still refused
-    longer = await client.get(
+    # and a longer period is still cut to what the buffer holds (D8)
+    asked.clear()
+    await client.get(
         f"/api/sitac-replay/buffers/{server.id}/radio",
-        params={"since": START - 4 * 3600, "until": START, "side": "blue"},
+        params={"since": START - 48 * 3600, "until": START, "side": "blue"},
         headers=_auth(watcher),
     )
-    assert longer.status_code == 422
+    assert asked == [(START - 5 * 3600, START)]
+
+    # but a period that is not one is refused
+    nan = await client.get(
+        f"/api/sitac-replay/buffers/{server.id}/radio",
+        params={"since": "nan", "until": START, "side": "blue"},
+        headers=_auth(watcher),
+    )
+    assert nan.status_code == 422
 
 
 async def test_a_buffer_window_streams_a_gzip_member_cut_short_without_failing(tmp_path):
