@@ -213,11 +213,17 @@ The `/campaign` page draws the dynamic campaign map from the DCSServerBot `campa
   The settings are in `app/config.py` (`SITAC_RECORDING_*`); each saved recording logs its size raw and compressed, its frames per view and its compression time.
 - **Marks** (VMCT FEAT-SITAC-FLIGHT-RECORDING 07; `POST /api/sitac-recording/mark` from « Marquer » on the map, `POST /api/sitac-bot/mark` from Discord and the DCS chat): `ROLE_SITAC_RECORDER` drops a mark (its text, 80 characters at most, its author's name, the time) while a player is on the server.
   It is a `mark` line written in the memory and in every recording being made; it is refused while the memory is paused (`buffer_paused`).
+  **At the shown time** (VMCT FEAT-SITAC-FLIGHT-RECORDING 09; `components/campaign/MarkButton.vue`): while shifted on the live map, and in the memory's player, « Marquer » drops the mark at the time shown (`at` of `POST /api/sitac-recording/mark`), paused memory included, and the dialog says which time.
+  The line goes in the chunk that holds that time, in the memory and in the recordings being made that already ran then, so a later save keeps it; a time the memory no longer holds is refused (`outside_buffer`).
+  In a saved recording's player, « Marquer » adds the mark to that recording (`POST /api/sitac-replay/recordings/{id}/marks`; `recording_running` while it is still being made, `outside_recording` outside its time).
   The marks come with a recording's or the memory's description (`marks` of `GET /api/sitac-replay/.../info`): the time bars of the player and of the timeshift draw them in red, and a click goes 30 s before.
 - **Timeshift** (VMCT FEAT-SITAC-FLIGHT-RECORDING 08; `composables/useTimeshift.ts`, `components/campaign/TimeshiftBar.vue`): on a live map of a recorded server, `ROLE_SITAC_BUFFER` sees a thin time bar under the map.
   « ◀◀ −30 s », always shown under the map (or the left arrow key), goes 30 s back and plays the memory at ×1, « Différé −0:30 »; the bar then becomes the player's, which shares its core with the recording player (`composables/useReplayPlayback.ts`).
   While shifted, the map shows the past only: nothing live is drawn, the mission commands and the editing of zones, notes and cards are off, and « DIRECT » brings the live map back.
   Played faster than ×1, the timeshift goes back to live by itself when it catches up.
+- **Recorded radio in the player and the timeshift** (VMCT FEAT-SITAC-FLIGHT-RECORDING 10; `composables/useReplayRadio.ts`, `components/campaign/ReplayRadioPanel.vue`): the recorded SRS radio plays through the live radio's engine (`utils/liveRadioAudio.ts` `WebAudioRadio`): its filters, noise, NATO tone, clicks and automatic gain, with the live radio's « Effets radio » and « Gain automatique » settings, and a volume of its own (`veaf.sitacReplay.volume`).
+  The memory's radio comes one transmission at a time from the SRS gateway, each decoded and played on its frequency's output; a saved recording's comes as one track per side, played on one output whose noise follows the transmissions of `radio/transmissions.json`.
+  A panel at the top left of the map lists the frequencies heard in the period, the one that speaks lit in its colour with who speaks (« radio du site » for a message sent from the site), and the speaking pilot pulses on the map, matched by his name.
 
 ---
 

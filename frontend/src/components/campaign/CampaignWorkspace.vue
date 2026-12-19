@@ -429,8 +429,9 @@ const sides = computed(() =>
     <!-- top bar: the site's header colours. It wraps on two lines rather than pushing its right end out of the
          workspace, whose `overflow-hidden` would cut it: at the width of a page the bar is 1 248 px at most whatever
          the window, and a game master's controls take more than that with their words (measured 2026-12-14) -->
+    <!-- z-1150, above the panel rail (z-1100): the bar's pop-ups (Marquer) open over it -->
     <header
-      class="relative z-1100 flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1 text-white shadow-md"
+      class="relative z-1150 flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1 text-white shadow-md"
       data-testid="campaign-bar"
       style="background: linear-gradient(#04519b, #033c73 60%, #02325f)"
     >
@@ -618,7 +619,7 @@ const sides = computed(() =>
         </div>
 
         <!-- the recorded radio of the SITAC's player and of the timeshift (VMCT FEAT-SITAC-FLIGHT-RECORDING 10) -->
-        <div class="pointer-events-none absolute bottom-10 left-3 z-1000" data-testid="map-overlay">
+        <div class="pointer-events-none absolute top-24 left-3 z-1000" data-testid="map-overlay">
           <slot name="overlay" />
         </div>
 
