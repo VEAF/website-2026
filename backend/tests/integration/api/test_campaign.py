@@ -1212,3 +1212,61 @@ def test_the_campaign_shop_is_for_the_advanced_pilot_and_above(view, kept):
 
     # THEN
     assert ("shop" in out) is kept
+
+
+# --- Admin: the Discord server's roles, for the dropdown ---
+
+
+async def test_admin_lists_the_discord_server_roles(client: AsyncClient, db_session: AsyncSession, monkeypatch):
+    # GIVEN
+    admin = AdminFactory.build()
+    await _save(db_session, admin)
+    roles = [{"id": ROLE_ID, "name": "Pilote", "color": 0x3498DB, "position": 3}]
+
+    async def fake_roles():
+        return roles
+
+    monkeypatch.setattr("app.api.campaign.get_guild_roles", fake_roles)
+
+    # WHEN
+    resp = await client.get("/api/admin/discord-roles/guild", headers=_auth(admin))
+
+    # THEN
+    assert resp.status_code == 200
+    assert resp.json() == roles
+
+
+async def test_only_an_admin_lists_the_discord_server_roles(client: AsyncClient, db_session: AsyncSession, monkeypatch):
+    # GIVEN a member, and a Discord that would answer
+    member = UserFactory.build()
+    await _save(db_session, member)
+
+    async def fake_roles():
+        return []
+
+    monkeypatch.setattr("app.api.campaign.get_guild_roles", fake_roles)
+
+    # WHEN
+    as_member = await client.get("/api/admin/discord-roles/guild", headers=_auth(member))
+    anonymous = await client.get("/api/admin/discord-roles/guild")
+
+    # THEN
+    assert as_member.status_code == 403
+    assert anonymous.status_code == 401
+
+
+async def test_discord_down_gives_503_on_the_server_roles(client: AsyncClient, db_session: AsyncSession, monkeypatch):
+    # GIVEN
+    admin = AdminFactory.build()
+    await _save(db_session, admin)
+
+    async def down():
+        raise DiscordUnavailableError("DISCORD_BOT_TOKEN or DISCORD_GUILD_ID is not set")
+
+    monkeypatch.setattr("app.api.campaign.get_guild_roles", down)
+
+    # WHEN
+    resp = await client.get("/api/admin/discord-roles/guild", headers=_auth(admin))
+
+    # THEN the page falls back to typing the id
+    assert resp.status_code == 503

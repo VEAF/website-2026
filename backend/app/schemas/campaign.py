@@ -91,3 +91,12 @@ class DiscordRoleMappingOut(BaseModel):
 class DiscordRoleMappingListOut(BaseModel):
     items: list[DiscordRoleMappingOut]
     total: int
+
+
+class DiscordGuildRoleOut(BaseModel):
+    """A role of the VEAF Discord server, as the admin dropdown lists it."""
+
+    id: str
+    name: str
+    color: int  # 0xRRGGBB, 0 = no colour
+    position: int

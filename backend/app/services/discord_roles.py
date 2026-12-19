@@ -22,7 +22,7 @@ _TIMEOUT = 5.0
 
 # Short caches: a role change on Discord shows on the site within a few minutes
 _member_roles_cache: TTLCache = TTLCache(maxsize=2000, ttl=180)  # discord_id -> frozenset of role ids
-_guild_roles_cache: TTLCache = TTLCache(maxsize=1, ttl=300)  # "roles" -> {role id: role name}
+_guild_roles_cache: TTLCache = TTLCache(maxsize=1, ttl=300)  # "roles" -> the guild's raw role objects
 
 
 class DiscordUnavailableError(Exception):
@@ -46,14 +46,44 @@ async def _get(client: httpx.AsyncClient, path: str) -> httpx.Response:
         raise DiscordUnavailableError(f"GET {path}: {exc!r}") from exc
 
 
-async def _guild_roles(client: httpx.AsyncClient) -> dict[str, str]:
+async def _guild_role_objects(client: httpx.AsyncClient) -> list[dict]:
     if "roles" in _guild_roles_cache:
         return _guild_roles_cache["roles"]
     resp = await _get(client, f"/guilds/{settings.DISCORD_GUILD_ID}/roles")
     if resp.status_code != 200:
         raise DiscordUnavailableError(f"GET guild roles: HTTP {resp.status_code}")
-    roles = {str(r["id"]): r["name"] for r in resp.json()}
+    roles = resp.json()
     _guild_roles_cache["roles"] = roles
+    return roles
+
+
+async def _guild_roles(client: httpx.AsyncClient) -> dict[str, str]:
+    return {str(r["id"]): r["name"] for r in await _guild_role_objects(client)}
+
+
+async def get_guild_roles() -> list[dict]:
+    """The roles of the VEAF Discord server an admin may map, in Discord's order (top of the list first).
+
+    Leaves out ＠everyone (its id is the guild's) and the managed roles (a bot's or a booster's own role, which
+    Discord hands out by itself). Each role: id, name, color (0xRRGGBB, 0 = no colour), position.
+    Raises DiscordUnavailableError when Discord cannot answer.
+    """
+    if not settings.DISCORD_BOT_TOKEN or not settings.DISCORD_GUILD_ID:
+        raise DiscordUnavailableError("DISCORD_BOT_TOKEN or DISCORD_GUILD_ID is not set")
+    async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
+        raw = await _guild_role_objects(client)
+    roles = [
+        {
+            "id": str(r["id"]),
+            "name": r["name"],
+            "color": int(r.get("color") or 0),
+            "position": int(r.get("position") or 0),
+        }
+        for r in raw
+        if str(r["id"]) != str(settings.DISCORD_GUILD_ID) and not r.get("managed")
+    ]
+    # Discord lists the highest position first; equal positions fall back to the id, as Discord does
+    roles.sort(key=lambda r: (-r["position"], int(r["id"]) if r["id"].isdigit() else 0))
     return roles
 
 
