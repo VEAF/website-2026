@@ -429,11 +429,14 @@ class Recorder:
             frames = await self._read_frames(state)
             # the frames are stamped when read, after the bot answered: the radio is synced on this clock
             now = self.clock()
+            mission = {"name": state.mission, "theatre": state.theatre}
             for writer in writers:
                 if writer.needs_keyframe(now):
-                    writer.open_chunk(now, state.objects, sorted(state.ucids))
-                elif frames.get("ucids_changed"):
-                    writer.add_line({"t": now, "type": "presence", "ucids": sorted(state.ucids)})
+                    writer.open_chunk(now, state.objects, sorted(state.ucids), mission)
+                else:
+                    writer.note_mission(now, mission)
+                    if frames.get("ucids_changed"):
+                        writer.add_line({"t": now, "type": "presence", "ucids": sorted(state.ucids)})
                 for view in sitac_store.VIEWS:
                     if view in frames:
                         writer.add_frame(now, view, frames[view])
@@ -735,9 +738,9 @@ class Recorder:
 
         def work():
             if lock is None:
-                return sitac_store.cut(source, target, since, until)
+                return sitac_store.cut(source, target, since, until, self.chunk_seconds)
             with lock:
-                return sitac_store.cut(source, target, since, until)
+                return sitac_store.cut(source, target, since, until, self.chunk_seconds)
 
         target.mkdir(parents=True, exist_ok=True)
         return await asyncio.to_thread(work)

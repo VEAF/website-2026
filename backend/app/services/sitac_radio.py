@@ -4,9 +4,13 @@ The gateway keeps its recordings 30 days; the copy in the recording's folder out
 every frequency mixed, as for the Tacview download (`replay_radio.SIDES`: the neutral transmissions go in both). A
 period longer than the gateway mixes at once (`srs_gateway.MAX_MIX_S`) is copied in parts. Second n of a part is the
 real time `since` + n, the clock of the frames' `t`; the manifest lists the parts.
+
+Beside the tracks, `radio/transmissions.json` lists who spoke and when (the gateway's index, without the audio): the
+player lights the aircraft that speaks (ticket 03).
 """
 
 import asyncio
+import json
 import logging
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
@@ -19,6 +23,21 @@ if TYPE_CHECKING:
     from app.services.sitac_recorder import Recorder
 
 logger = logging.getLogger(__name__)
+
+#: who spoke and when, beside the tracks
+TRANSMISSIONS = f"{sitac_store.RADIO}/transmissions.json"
+#: what the player needs of a transmission of the gateway's index
+TRANSMISSION_FIELDS = (
+    "id",
+    "started_at",
+    "ended_at",
+    "frequency_mhz",
+    "modulation",
+    "coalition",
+    "sender",
+    "unit",
+    "kind",
+)
 
 
 def parts(since: datetime, until: datetime) -> list[tuple[datetime, datetime]]:
@@ -107,6 +126,10 @@ async def _fetch(folder, bot_name: str | None, since: datetime, until: datetime)
             tracks.append({"side": side, "file": name, "since": sitac_store.iso(start), "until": sitac_store.iso(end)})
     if not tracks:
         return "none", "Aucune émission radio pendant cet enregistrement.", []
+    index = [{k: t.get(k) for k in TRANSMISSION_FIELDS} for t in transmissions]
+    await asyncio.to_thread(
+        (folder / TRANSMISSIONS).write_text, json.dumps(index, ensure_ascii=False), encoding="utf-8"
+    )
     return "saved", None, tracks
 
 
