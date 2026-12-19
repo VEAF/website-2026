@@ -2,7 +2,9 @@
 // The time bar of the live campaign map (VMCT FEAT-SITAC-FLIGHT-RECORDING 08), for ROLE_SITAC_BUFFER. Live: a slim bar
 // of the buffer, its right end on « DIRECT », ⏪ to step back; a click on it, or on a mark (ticket 07), goes back there.
 // Shifted: the player's own time bar, « DIRECT » always at hand, and the selection to keep (D4) for ROLE_SITAC_RECORDER.
+// Under either bar, the radio traffic of the side heard (ticket 11): a click goes back to 2 s before it.
 import { computed, ref } from 'vue'
+import ReplayRadioLane from '@/components/campaign/ReplayRadioLane.vue'
 import ReplaySelectionTools from '@/components/campaign/ReplaySelectionTools.vue'
 import ReplayTimeBar from '@/components/campaign/ReplayTimeBar.vue'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
@@ -18,7 +20,7 @@ const props = defineProps<{
 
 const { t, locale } = useCampaignMessages()
 const shift = props.timeshift
-const { clock, spans, marks } = shift.playback
+const { clock, spans, marks, radioGroups } = shift.playback
 const selected = ref<{ since: number | null; until: number | null }>({ since: null, until: null })
 
 /** How far before a mark a click on it goes (as on the player's bar) */
@@ -62,28 +64,31 @@ const delay = computed(() => delayLabel(shift.delayMs.value))
       >
         <i class="fa-solid fa-backward"></i>{{ t('shift.backShort') }}
       </button>
-      <div class="flex h-2 min-w-24 flex-1 gap-1" :title="t('shift.bar')">
-        <div
-          v-for="(span, index) in spans"
-          :key="index"
-          class="relative min-w-[3px] cursor-pointer rounded-sm bg-veaf-200 hover:bg-veaf-300"
-          :style="{ flexGrow: Math.max(1, span.until - span.since) }"
-          :title="`${when(span.since)} – ${when(span.until)}`"
-          data-testid="timeshift-segment"
-          @click="clickSpan(span, $event)"
-        >
-          <button
-            v-for="(mark, m) in marksIn(span)"
-            :key="`mark-${m}`"
-            type="button"
-            class="absolute -inset-y-1 z-10 w-1.5 -translate-x-1/2 rounded-sm bg-red-600 hover:w-2.5"
-            :style="{ left: mark.left }"
-            :title="markTitle(mark)"
-            :aria-label="t('mark.jump', { text: markTitle(mark) })"
-            data-testid="timeshift-mark"
-            @click.stop="shift.shiftTo(mark.time - BEFORE_MARK_MS)"
-          ></button>
+      <div class="flex min-w-24 flex-1 flex-col gap-0.5">
+        <div class="flex h-2 gap-1" :title="t('shift.bar')">
+          <div
+            v-for="(span, index) in spans"
+            :key="index"
+            class="relative min-w-[3px] cursor-pointer rounded-sm bg-veaf-200 hover:bg-veaf-300"
+            :style="{ flexGrow: Math.max(1, span.until - span.since) }"
+            :title="`${when(span.since)} – ${when(span.until)}`"
+            data-testid="timeshift-segment"
+            @click="clickSpan(span, $event)"
+          >
+            <button
+              v-for="(mark, m) in marksIn(span)"
+              :key="`mark-${m}`"
+              type="button"
+              class="absolute -inset-y-1 z-10 w-1.5 -translate-x-1/2 rounded-sm bg-red-600 hover:w-2.5"
+              :style="{ left: mark.left }"
+              :title="markTitle(mark)"
+              :aria-label="t('mark.jump', { text: markTitle(mark) })"
+              data-testid="timeshift-mark"
+              @click.stop="shift.shiftTo(mark.time - BEFORE_MARK_MS)"
+            ></button>
+          </div>
         </div>
+        <ReplayRadioLane v-if="radioGroups.length" slim :spans="spans" :groups="radioGroups" @seek="shift.shiftTo" />
       </div>
       <span class="flex items-center gap-1 font-bold text-red-600" data-testid="timeshift-live-label">
         <i class="fa-solid fa-circle text-[8px]"></i>{{ t('shift.live') }}
@@ -100,6 +105,7 @@ const delay = computed(() => delayLabel(shift.delayMs.value))
       :speed="clock.speed.value"
       :marks="saveKey ? selected : null"
       :timeline-marks="marks"
+      :radio-groups="radioGroups"
       @toggle="clock.toggle"
       @seek="clock.seek"
       @seek-offset="clock.seekOffset"

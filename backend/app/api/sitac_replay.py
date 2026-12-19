@@ -322,16 +322,22 @@ def _key(manifest: dict) -> str | None:
 BUFFER_RADIO_SLACK_S = 30
 
 
+def _buffer_radio_longest() -> float:
+    """Ticket 11: the time bar draws the radio of the whole buffer, read at once; the period is cut to what the buffer
+    holds all the same."""
+    return settings.SITAC_RECORDING_BUFFER_MINUTES * 60.0 + 10 * 60
+
+
 def _period(view: str, since: float, until: float) -> None:
     if view not in sitac_store.VIEWS:
         raise HTTPException(status_code=422, detail={"reason": "unknown_view"})
     _bounded(since, until)
 
 
-def _bounded(since: float, until: float) -> None:
-    """A period of WINDOW_MAX_S at most. NaN and infinity pass FastAPI's float and fail every comparison: a window from
-    `nan` would read the whole recording."""
-    if not (math.isfinite(since) and math.isfinite(until)) or until <= since or until - since > WINDOW_MAX_S + 1:
+def _bounded(since: float, until: float, longest: float = WINDOW_MAX_S) -> None:
+    """A period of `longest` seconds at most. NaN and infinity pass FastAPI's float and fail every comparison: a window
+    from `nan` would read the whole recording."""
+    if not (math.isfinite(since) and math.isfinite(until)) or until <= since or until - since > longest + 1:
         raise HTTPException(status_code=422, detail={"reason": "bad_period"})
 
 
@@ -542,8 +548,9 @@ async def buffer_radio(
 ):
     """D14a: who spoke on the server between `since` and `until` (epoch seconds), on one side's radios (the neutral
     ones with both, as in the Tacview download), straight from the SRS gateway. Only within what the buffer holds:
-    ROLE_SITAC_BUFFER is the right to the last two hours, not to the 30 days of radio the gateway keeps (D8)."""
-    _bounded(since, until)
+    ROLE_SITAC_BUFFER is the right to the last two hours, not to the 30 days of radio the gateway keeps (D8). The whole
+    buffer may be asked at once (ticket 11: the radio on the time bar)."""
+    _bounded(since, until, _buffer_radio_longest())
     server = await _buffer_server(db, user, server_id)
     if not srs_gateway.is_enabled():
         return BufferRadioOut(note="La radio enregistrée n'est pas disponible sur ce site.")

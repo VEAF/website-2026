@@ -19,7 +19,7 @@ vi.mock('@/api/sitacRecording', () => ({
 }))
 const toast = { success: vi.fn(), warning: vi.fn(), error: vi.fn(), info: vi.fn() }
 vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
-import { addRecordingMark, getRecordingRadio, getReplayInfo, getReplayWindow } from '@/api/sitacReplay'
+import { addRecordingMark, getBufferRadio, getRecordingRadio, getReplayInfo, getReplayWindow } from '@/api/sitacReplay'
 import { dropMark, saveRecordingBuffer } from '@/api/sitacRecording'
 
 const SINCE = '2026-12-19T12:00:00Z'
@@ -196,6 +196,45 @@ describe('SitacReplayPlayer', () => {
     })
     expect(toast.success).toHaveBeenCalled()
   })
+  it("reads a buffer's radio for the whole time bar once, draws it, then reads only what the buffer gained", async () => {
+    // GIVEN a buffer of 20 minutes with the gateway's radio: two blue calls close together
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      vi.mocked(getReplayInfo).mockResolvedValue(info('buffer', { radio: 'gateway' }))
+      vi.mocked(getBufferRadio).mockResolvedValue({
+        transmissions: [
+          { id: 7, started_at: '2026-12-19T12:15:00Z', ended_at: '2026-12-19T12:15:03Z', coalition: 2, sender: 'Zip', unit: null, frequency_mhz: 251, kind: 'srs' },
+          { id: 8, started_at: '2026-12-19T12:15:10Z', ended_at: '2026-12-19T12:15:12Z', coalition: 2, sender: 'Rex', unit: null, frequency_mhz: 251, kind: 'srs' },
+        ],
+        note: null,
+      })
+      const wrapper = mountPlayer('buffer')
+      await flushPromises()
+      // THEN the radio of the whole bar is asked once, the windows read meanwhile asking nothing more
+      expect(getBufferRadio).toHaveBeenCalledTimes(1)
+      expect(getBufferRadio).toHaveBeenCalledWith(1, T0, T0 + 1200 + 30, 'blue')
+      // and it is one band under the time bar
+      expect(wrapper.findAll('[data-testid="radio-band"]')).toHaveLength(1)
+
+      // WHEN the time axis is read again, the buffer grown by a minute
+      vi.mocked(getReplayInfo).mockResolvedValue(info('buffer', { radio: 'gateway', segments: [{ since: SINCE, until: '2026-12-19T12:21:00Z' }] }))
+      await vi.advanceTimersByTimeAsync(30_000) // the player's BUFFER_REFRESH_MS
+      await flushPromises()
+      // THEN only from a little before the end of the last read
+      expect(getBufferRadio).toHaveBeenLastCalledWith(1, T0 + 1200 - 60, T0 + 1260 + 30, 'blue')
+
+      // WHEN the red radio is chosen
+      vi.mocked(getBufferRadio).mockClear()
+      await wrapper.get('[data-testid="replay-radio-side"]').setValue('red')
+      await flushPromises()
+      // THEN the whole bar is read again for red
+      expect(getBufferRadio).toHaveBeenCalledWith(1, T0, T0 + 1260 + 30, 'red')
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('shows the window of where the clock is, whatever the order the slow site answers in (the units do not jump back)', async () => {
     // GIVEN a recording open at its start, its first window read
     vi.mocked(getReplayInfo).mockResolvedValue(info('recording', { radio: 'none' }))

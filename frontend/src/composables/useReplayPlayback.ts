@@ -5,6 +5,7 @@
 //
 // Light (D16): the windows are WINDOW_MS long, the one after it read halfway through; never the whole recording. One
 // window is read for the clock at a time, and a window shown always holds the clock (the latest seek wins: #340).
+// A buffer's radio is listed for the whole time bar at once (ticket 11, drawn on it), then only what the buffer gained.
 import { computed, onBeforeUnmount, ref, shallowRef, watch, type Ref } from 'vue'
 import axios from 'axios'
 import { getBufferAudio, getBufferRadio, getRecordingRadio, getReplayInfo, getReplayWindow, type ReplaySource } from '@/api/sitacReplay'
@@ -15,6 +16,7 @@ import { useReplayRadio } from '@/composables/useReplayRadio'
 import { buildMapModel } from '@/utils/campaign'
 import { mergeLive } from '@/utils/campaignLive'
 import { spansOf } from '@/utils/bufferTimeline'
+import { groupTransmissions } from '@/utils/radioTimeline'
 import { controlObjects, ReplayCursor, settle, windowFor, RADIO_MAX_SPEED } from '@/utils/sitacReplay'
 import type { CampaignData, CampaignLive, CampaignSitac } from '@/types/campaign'
 import type { CampaignZone, ContactCard, MapNote } from '@/types/campaignControl'
@@ -24,6 +26,14 @@ import type { LocalRecording } from '@/utils/sitacLocal'
 
 /** The length of a window: two minutes of one view are a few hundred kB of JSON, gzipped by the backend. */
 export const WINDOW_MS = 120_000
+/** A buffer's radio is read again from this far before the end of the last read: a transmission is listed by the
+ * gateway once it is over, and the buffer is on disk a little late. */
+export const RADIO_OVERLAP_S = 60
+/** Past its end, the buffer's radio is asked this far: the transmission that runs on past it (the backend's slack). */
+export const RADIO_TAIL_S = 30
+/** The whole buffer's radio is listed again this often: the backend lets a transmission be heard for an hour after it
+ * was listed (HEARD_SECONDS). */
+export const RADIO_FULL_READ_MS = 30 * 60_000
 
 export interface PlaybackOptions {
   kind: 'recording' | 'buffer' | 'file'
@@ -91,7 +101,6 @@ export function useReplayPlayback(options: PlaybackOptions) {
   async function read(since: number, until: number, gen: number): Promise<ReplayCursor | null> {
     const w = await readWindow(view.value, since, until)
     if (gen !== generation) return null
-    if (options.kind === 'buffer') void readBufferRadio(w.since, w.until)
     return new ReplayCursor(w)
   }
 
@@ -274,31 +283,60 @@ export function useReplayPlayback(options: PlaybackOptions) {
     radio.addTransmissions(savedTransmissions.filter((x) => x.coalition !== null && heard.includes(x.coalition)))
   }
 
-  // the buffer's radio, read with each window, per side
-  const radioRead = new Set<string>()
-  async function readBufferRadio(since: number, until: number) {
-    const askedSide = radioSide.value
-    const key = `${askedSide}:${since}`
-    if (radioRead.has(key)) return
-    radioRead.add(key)
+  // the buffer's radio, per side: the whole time bar the first time, then from a little before the end of the last
+  // read, at each read of the time axis; the whole of it again every RADIO_FULL_READ_MS
+  let radioFor: { server: number | null; side: 'blue' | 'red' } | null = null
+  let radioUntil: number | null = null // s, the end of what was listed
+  let radioFullAt = 0 // ms (Date.now) of the last read of the whole bar
+  let radioReading = false
+  let radioGeneration = 0
+  function forgetBufferRadio() {
+    radio.reset()
+    radioGeneration++
+    radioUntil = null
+  }
+  async function readBufferRadio() {
+    if (options.kind !== 'buffer') return
+    const server = options.id()
+    if (radioFor?.server !== server || radioFor.side !== radioSide.value) {
+      // another server (the timeshift's map changed), or the other side: a read on its way is dropped when back
+      forgetBufferRadio()
+      radioFor = { server, side: radioSide.value }
+    }
+    const first = spans.value[0]
+    const last = spans.value[spans.value.length - 1]
+    if (radioReading || !first || !last) return
+    const whole = radioUntil === null || Date.now() - radioFullAt >= RADIO_FULL_READ_MS
+    const since = whole ? first.since / 1000 : Math.max(first.since / 1000, radioUntil! - RADIO_OVERLAP_S)
+    const until = last.until / 1000 + RADIO_TAIL_S
+    if (until <= since) return
+    const gen = radioGeneration
+    radioReading = true
     try {
-      const answer = await getBufferRadio(Number(options.id()), since, until, askedSide)
-      if (askedSide !== radioSide.value) return
+      const answer = await getBufferRadio(Number(server), since, until, radioFor.side)
+      if (gen !== radioGeneration) return
       radio.addTransmissions(answer.transmissions)
       radioNote.value = answer.note
+      // a note says the gateway could not answer: everything is asked again at the next read
+      if (!answer.note) {
+        radioUntil = last.until / 1000
+        if (whole) radioFullAt = Date.now()
+      }
     } catch {
-      radioRead.delete(key) // asked again with the next window
+      // asked again at the next read of the time axis
+    } finally {
+      radioReading = false
+      // the side or the server changed meanwhile: read for the new one
+      if (gen !== radioGeneration) void readBufferRadio()
     }
   }
 
   watch(radioSide, () => {
     if (options.kind !== 'buffer') applySavedRadio()
-    else {
-      radio.reset()
-      radioRead.clear()
-      for (const w of [current.value?.window, ahead?.window]) if (w) void readBufferRadio(w.since, w.until)
-    }
+    else if (info.value?.radio === 'gateway') void readBufferRadio()
   })
+  // ticket 11: the radio traffic drawn on the time bar
+  const radioGroups = computed(() => groupTransmissions(radio.transmissions.value))
   const radioFast = computed(() => clock.playing.value && clock.speed.value > RADIO_MAX_SPEED)
   const speakers = computed(() => radio.speakers.value)
 
@@ -322,6 +360,7 @@ export function useReplayPlayback(options: PlaybackOptions) {
       const read = await readInfo()
       info.value = read
       error.value = null
+      if (options.kind === 'buffer' && read.radio === 'gateway') void readBufferRadio()
       if (first) {
         const to = seekTo?.(read)
         if (to !== null && to !== undefined) clock.seek(to)
@@ -340,6 +379,7 @@ export function useReplayPlayback(options: PlaybackOptions) {
 
   onBeforeUnmount(() => {
     generation++
+    radioGeneration++
     radio.reset()
   })
 
@@ -363,6 +403,7 @@ export function useReplayPlayback(options: PlaybackOptions) {
     radioNote,
     hasRadio,
     radioFast,
+    radioGroups,
     speakers,
     loadInfo,
     restart,
