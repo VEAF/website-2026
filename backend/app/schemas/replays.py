@@ -39,7 +39,7 @@ class ReplayAircraftOut(BaseModel):
     group_name: str = ""
     created_offset: float = 0
     deleted_offset: float = 0
-    # flown under one of the visitor's pilot names
+    # flown by the visitor's linked DCS player (the bot's player_ucid; the UCID itself never leaves the site)
     mine: bool = False
 
 
@@ -49,12 +49,13 @@ class ReplayDetailOut(BaseModel):
 
 
 class ReplayContextOut(BaseModel):
-    """What the page needs before its first list: the servers to filter on, and the visitor's pilot."""
+    """What the page needs before its first list: the servers to filter on, and what the visitor may see."""
 
     servers: list[str] = Field(default_factory=list)
+    # a linked DCS player: without one, a member sees no replay
     has_player: bool = False
-    # the name « Mes vols » searches for; None without a linked DCS player or a known name
-    pilot_name: str | None = None
+    # ROLE_REPLAYS_ALL or admin: every recording, every aircraft, the whole file, the pilot filter
+    can_see_all: bool = False
 
 
 class ReplayDownloadLinkOut(BaseModel):

@@ -143,7 +143,7 @@ def test_radio_type_is_offered_in_admin():
 
 
 @pytest.mark.asyncio
-async def test_replays_item_is_shown_to_members_only_whatever_the_level(client: AsyncClient, db_session: AsyncSession):
+async def test_replays_item_follows_the_page_rule_whatever_the_level(client: AsyncClient, db_session: AsyncSession):
     # GIVEN a replays item left at level "all"
     await _create_menu_item(db_session, label="Serveurs", type=MenuItem.TYPE_SERVERS, link=None)
     await _create_menu_item(
@@ -152,9 +152,11 @@ async def test_replays_item_is_shown_to_members_only_whatever_the_level(client: 
     member = await _user(db_session, roles="ROLE_USER", status=User.STATUS_MEMBER)
     cadet = await _user(db_session, roles="ROLE_USER", status=User.STATUS_CADET)
     guest = await _user(db_session, roles="ROLE_USER", status=User.STATUS_GUEST)
+    guest_all = await _user(db_session, roles="ROLE_USER,ROLE_REPLAYS_ALL", status=User.STATUS_GUEST)
 
     # WHEN / THEN
     assert await _labels(client, member) == ["Serveurs", "Replays"]
+    assert await _labels(client, guest_all) == ["Serveurs", "Replays"]
     assert await _labels(client, cadet) == ["Serveurs"]
     assert await _labels(client, guest) == ["Serveurs"]
     assert await _labels(client) == ["Serveurs"]

@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.auth.dependencies import get_optional_user
-from app.auth.permissions import is_granted_to_level
+from app.auth.permissions import can_open_replays, is_granted_to_level
 from app.database import get_db
 from app.models.content import MenuItem
 from app.models.user import User
@@ -26,7 +26,7 @@ async def build_menu_tree(
         if item.type == MenuItem.TYPE_RADIO:
             allowed = radio
         elif item.type == MenuItem.TYPE_REPLAYS:
-            allowed = user is not None and user.is_member  # the page itself is for members only
+            allowed = user is not None and can_open_replays(user)  # the page's own rule
         else:
             allowed = is_granted_to_level(user, item.restriction)
         if not allowed:

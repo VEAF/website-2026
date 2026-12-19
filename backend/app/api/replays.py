@@ -1,14 +1,15 @@
-"""Tacview replays: the recordings of the VEAF servers, for the members (status 2-8).
+"""Tacview replays: the recordings of the VEAF servers (DCSServerBot 3.0.5.7, /api/v1/replays), relayed.
 
-The bot (DCSServerBot 3.0.5.7) indexes the Tacview files and serves them under /api/v1/replays; this module relays
-those reads and the download. The bot's own page lets anyone download, so the site is the members' way in.
+Two levels, enforced here on every route (the page only hides what is refused anyway):
 
-« Mes vols »: the bot filters the list by pilot NAME only (a contains match), not by UCID, and its aircraft rows carry
-no UCID. The visitor's pilot names come from their linked DCS player: the name the bot knows for that UCID, then the
-player's nickname on the site. A flight is « mine » when its pilot is one of those names, case aside.
+* a member (status 2-8) sees ONLY their own flights: the recordings where an aircraft resolved to the UCID of their
+  linked DCS player, only their own aircraft in a recording, and only their own flight to download — never the whole
+  file. Matching is the bot's `player_ucid`, exact: never a pilot name. Without a linked player, nothing.
+* ROLE_REPLAYS_ALL (tied to a Discord role by the admin) and ROLE_ADMIN see everything: every recording and aircraft,
+  the whole file, and the pilot search. A holder of that role may open the page without being a member.
 
 The download: the browser cannot send the JWT on a plain link, so the page first asks for a link signed for this
-recording (and flight) only, valid DOWNLOAD_LINK_SECONDS, and the browser then downloads it as any file, streamed
+recording (and flight) only, valid DOWNLOAD_LINK_SECONDS. Following it checks the rights again, then streams the file
 from the bot through the site, never held in memory.
 """
 
@@ -18,15 +19,15 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
-from starlette.background import BackgroundTask
 from jose import JWTError, jwt
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from starlette.background import BackgroundTask
 
 from app.auth.dependencies import get_current_user
+from app.auth.permissions import can_open_replays, can_see_all_replays
 from app.config import settings
 from app.database import get_db
+from app.models.dcs import Player
 from app.models.user import User
 from app.schemas.replays import (
     ReplayAircraftOut,
@@ -47,11 +48,12 @@ router = APIRouter(prefix="/replays", tags=["replays"])
 PAGE_SIZE_MAX = 100
 DOWNLOAD_LINK_SECONDS = 60
 DOWNLOAD_TOKEN_TYPE = "replay_download"
+NOT_FOUND = "Enregistrement introuvable"
 
 
-def require_member(user: User = Depends(get_current_user)) -> User:
-    """Members only (status 2-8): a cadet or a guest is refused, an anonymous visitor gets the 401 of the login."""
-    if not user.is_member:
+def require_replays(user: User = Depends(get_current_user)) -> User:
+    """Members, ROLE_REPLAYS_ALL and admins; anyone else gets 403, an anonymous visitor the 401 of the login."""
+    if not can_open_replays(user):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Réservé aux membres")
     return user
 
@@ -60,25 +62,12 @@ def _http_error(exc: ReplayBotError) -> HTTPException:
     return HTTPException(status_code=exc.status_code, detail=exc.message)
 
 
-async def _pilot_names(db: AsyncSession, user: User) -> tuple[bool, list[str]]:
-    """Whether the visitor has a linked DCS player, and the names they fly under, the bot's own first."""
-    loaded = (await db.execute(select(User).where(User.id == user.id).options(selectinload(User.player)))).scalar_one()
-    player = loaded.player
-    if player is None:
-        return False, []
-    names: list[str] = []
-    profile = await dcsbot_service.get_stats_pilot(player.ucid)
-    if isinstance(profile, dict) and profile.get("found") and isinstance(profile.get("name"), str):
-        names.append(profile["name"])
-    if player.nickname:
-        names.append(player.nickname)
-    seen: set[str] = set()
-    unique = []
-    for name in (n.strip() for n in names):
-        if name and name.lower() not in seen:
-            seen.add(name.lower())
-            unique.append(name)
-    return True, unique
+async def _own_ucid(db: AsyncSession, user: User) -> str | None:
+    """The UCID of the visitor's linked DCS player, or None."""
+    if user.player_id is None:
+        return None
+    player = await db.get(Player, user.player_id)
+    return player.ucid if player is not None and player.ucid else None
 
 
 def _recording(row: dict) -> ReplayRecordingOut:
@@ -93,19 +82,32 @@ def _recording(row: dict) -> ReplayRecordingOut:
     )
 
 
-def _aircraft(row: dict, names: set[str]) -> ReplayAircraftOut:
+def _aircraft(row: dict, ucid: str | None) -> ReplayAircraftOut:
     fields = {k: v for k, v in row.items() if k in ReplayAircraftOut.model_fields and k != "mine" and v is not None}
-    pilot = row.get("pilot")
-    return ReplayAircraftOut(**fields, mine=isinstance(pilot, str) and pilot.strip().lower() in names)
+    return ReplayAircraftOut(**fields, mine=ucid is not None and row.get("player_ucid") == ucid)
+
+
+async def _detail(recording_id: int) -> tuple[dict, list[dict]]:
+    """The bot's recording row and its aircraft rows. Raises HTTPException."""
+    try:
+        data = await dcsbot_service.get_replay(recording_id)
+    except ReplayBotError as exc:
+        raise _http_error(exc) from exc
+    recording = data.get("recording")
+    if not isinstance(recording, dict) or not isinstance(recording.get("id"), int):
+        raise HTTPException(status_code=503, detail="bot_error")
+    aircraft = [a for a in data.get("aircraft") or [] if isinstance(a, dict) and isinstance(a.get("object_id"), int)]
+    return recording, aircraft
 
 
 @router.get("/context", response_model=ReplayContextOut)
-async def replay_context(user: User = Depends(require_member), db: AsyncSession = Depends(get_db)):
-    """The servers to filter on and the visitor's pilot name, for « Mes vols »."""
+async def replay_context(user: User = Depends(require_replays), db: AsyncSession = Depends(get_db)):
+    """The servers to filter on, whether the visitor has a linked DCS player, and whether they see everything."""
     servers = await dcsbot_service.get_servers() or []
     names = sorted({s["name"] for s in servers if isinstance(s, dict) and isinstance(s.get("name"), str)})
-    has_player, pilot_names = await _pilot_names(db, user)
-    return ReplayContextOut(servers=names, has_player=has_player, pilot_name=pilot_names[0] if pilot_names else None)
+    return ReplayContextOut(
+        servers=names, has_player=await _own_ucid(db, user) is not None, can_see_all=can_see_all_replays(user)
+    )
 
 
 @router.get("", response_model=ReplayListOut)
@@ -117,17 +119,23 @@ async def list_replays(
     mine: bool = False,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=PAGE_SIZE_MAX)] = 25,
-    user: User = Depends(require_member),
+    user: User = Depends(require_replays),
     db: AsyncSession = Depends(get_db),
 ):
-    """One page of the recordings, newest first. `mine` searches the visitor's own pilot name instead of `pilot`."""
-    if mine:
-        _, names = await _pilot_names(db, user)
-        if not names:
+    """One page of the recordings, newest first. A member gets only those they flew in; `mine` asks the same of
+    ROLE_REPLAYS_ALL. `pilot` (a name) is for ROLE_REPLAYS_ALL only."""
+    see_all = can_see_all_replays(user)
+    if pilot and not see_all:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Filtre par pilote non autorisé")
+    ucid = None
+    if mine or not see_all:
+        ucid = await _own_ucid(db, user)
+        if ucid is None:
             return ReplayListOut(rows=[], total=0, offset=offset, limit=limit)
-        pilot = names[0]
+        pilot = None
     try:
         data = await dcsbot_service.get_replays(
+            ucid=ucid,
             pilot=pilot.strip() if pilot else None,
             server_name=server_name,
             date_from=date_from.isoformat() if date_from else None,
@@ -148,8 +156,12 @@ async def list_replays(
 
 
 @router.get("/pilots", response_model=list[ReplayPilotOut])
-async def search_pilots(query: Annotated[str, Query(min_length=2, max_length=64)], _: User = Depends(require_member)):
-    """The pilot names the recordings carry that contain *query*, most flown first."""
+async def search_pilots(
+    query: Annotated[str, Query(min_length=2, max_length=64)], user: User = Depends(require_replays)
+):
+    """The pilot names the recordings carry that contain *query*, most flown first (ROLE_REPLAYS_ALL only)."""
+    if not can_see_all_replays(user):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Recherche de pilote non autorisée")
     try:
         data = await dcsbot_service.get_replay_pilots(query.strip())
     except ReplayBotError as exc:
@@ -162,23 +174,33 @@ async def search_pilots(query: Annotated[str, Query(min_length=2, max_length=64)
 
 
 @router.get("/{recording_id}", response_model=ReplayDetailOut)
-async def get_replay(recording_id: int, user: User = Depends(require_member), db: AsyncSession = Depends(get_db)):
-    """One recording and its aircraft; `mine` marks the visitor's own flights."""
-    try:
-        data = await dcsbot_service.get_replay(recording_id)
-    except ReplayBotError as exc:
-        raise _http_error(exc) from exc
-    recording = data.get("recording")
-    if not isinstance(recording, dict) or not isinstance(recording.get("id"), int):
-        raise HTTPException(status_code=503, detail="bot_error")
-    _, own = await _pilot_names(db, user)
-    names = {n.lower() for n in own}
-    aircraft = [
-        _aircraft(a, names)
-        for a in data.get("aircraft") or []
-        if isinstance(a, dict) and isinstance(a.get("object_id"), int)
-    ]
-    return ReplayDetailOut(recording=_recording(recording), aircraft=aircraft)
+async def get_replay(recording_id: int, user: User = Depends(require_replays), db: AsyncSession = Depends(get_db)):
+    """One recording and its aircraft; a member gets only their own aircraft, and a 404 for a recording they did not
+    fly in."""
+    recording, aircraft = await _detail(recording_id)
+    ucid = await _own_ucid(db, user)
+    rows = [_aircraft(a, ucid) for a in aircraft]
+    if not can_see_all_replays(user):
+        rows = [a for a in rows if a.mine]
+        if not rows:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=NOT_FOUND)
+    return ReplayDetailOut(recording=_recording(recording), aircraft=rows)
+
+
+async def _authorize_download(db: AsyncSession, user: User, recording_id: int, flight: int | None) -> None:
+    """Raise unless *user* may download this recording (flight None) or this flight of it.
+
+    ROLE_REPLAYS_ALL may take anything. A member may take only one of their own flights: the whole file holds
+    everyone, and a flight id is checked against the recording's aircraft and their `player_ucid`.
+    """
+    if can_see_all_replays(user):
+        return
+    if flight is None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Seul ton vol peut être téléchargé")
+    ucid = await _own_ucid(db, user)
+    _, aircraft = await _detail(recording_id)
+    if ucid is None or not any(a["object_id"] == flight and a.get("player_ucid") == ucid for a in aircraft):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Ce vol n'est pas le tien")
 
 
 def _download_token(user: User, recording_id: int, flight: int | None) -> str:
@@ -193,8 +215,14 @@ def _download_token(user: User, recording_id: int, flight: int | None) -> str:
 
 
 @router.post("/{recording_id}/download-link", response_model=ReplayDownloadLinkOut)
-async def download_link(recording_id: int, flight: int | None = None, user: User = Depends(require_member)):
+async def download_link(
+    recording_id: int,
+    flight: int | None = None,
+    user: User = Depends(require_replays),
+    db: AsyncSession = Depends(get_db),
+):
     """A link to download the recording (or one flight of it) as a plain file, valid DOWNLOAD_LINK_SECONDS."""
+    await _authorize_download(db, user, recording_id, flight)
     token = _download_token(user, recording_id, flight)
     return ReplayDownloadLinkOut(url=f"/api/replays/{recording_id}/download?token={token}")
 
@@ -209,17 +237,17 @@ async def download_replay(recording_id: int, token: str, db: AsyncSession = Depe
     if payload.get("type") != DOWNLOAD_TOKEN_TYPE or payload.get("rid") != recording_id:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Lien expiré ou invalide")
     user = await db.get(User, int(payload["sub"]))
-    # still a member when the file is asked for, not only when the link was made
-    if user is None or user.disabled or not user.is_member:
+    if user is None or user.disabled or not can_open_replays(user):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Réservé aux membres")
-    flight = payload.get("flight")
+    flight = payload.get("flight") if isinstance(payload.get("flight"), int) else None
+    # the rights again, when the file is asked for and not only when the link was made
+    await _authorize_download(db, user, recording_id, flight)
     try:
-        download = await dcsbot_service.open_replay_download(recording_id, flight if isinstance(flight, int) else None)
+        download = await dcsbot_service.open_replay_download(recording_id, flight)
     except ReplayBotError as exc:
         raise _http_error(exc) from exc
-    headers = {}
     fallback = f"replay-{recording_id}{f'-{flight}' if flight is not None else ''}.acmi"
-    headers["Content-Disposition"] = download.content_disposition or f'attachment; filename="{fallback}"'
+    headers = {"Content-Disposition": download.content_disposition or f'attachment; filename="{fallback}"'}
     if download.content_length:
         headers["Content-Length"] = download.content_length
     # the background task also closes the bot connection when the visitor stops the download half-way

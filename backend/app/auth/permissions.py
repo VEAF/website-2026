@@ -90,6 +90,19 @@ def is_granted_to_level(user: User | None, level: int) -> bool:
 ROLE_RADIO = "ROLE_RADIO"
 # Hear the live radio (campaign map, radio panel) without sending: a game master, a guest controller
 ROLE_RADIO_LISTEN = "ROLE_RADIO_LISTEN"
+# Every Tacview replay, every aircraft, the whole file and the pilot search; a member sees only their own flights.
+# ROLE_ADMIN includes it.
+ROLE_REPLAYS_ALL = "ROLE_REPLAYS_ALL"
+
+
+def can_see_all_replays(user: User) -> bool:
+    """Every recording and every aircraft of the replays page, the whole file, the pilot search."""
+    return user.is_admin or user.has_role(ROLE_REPLAYS_ALL)
+
+
+def can_open_replays(user: User) -> bool:
+    """The replays page: a member (their own flights), or whoever sees them all."""
+    return user.is_member or can_see_all_replays(user)
 
 
 def radio_by_status(user: User, *, private: bool) -> bool:

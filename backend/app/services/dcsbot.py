@@ -790,6 +790,7 @@ async def _replay_get(path: str, params: dict[str, str | int] | None = None) -> 
 
 async def get_replays(
     *,
+    ucid: str | None = None,
     pilot: str | None = None,
     server_name: str | None = None,
     date_from: str | None = None,
@@ -799,11 +800,18 @@ async def get_replays(
 ) -> dict:
     """One page of the replay index, newest first: `{rows, total, offset, limit, indexed}`.
 
-    *pilot* is a contains match on the pilot names of the aircraft (the bot filters by name only, not by UCID);
+    *ucid* keeps the recordings where an aircraft resolved to that DCS player (exact, bot fork VEAF/DCSServerBot);
+    *pilot* is a contains match on the pilot names of the aircraft;
     *date_from* / *date_to* are inclusive UTC days, `YYYY-MM-DD`. Raises ReplayBotError.
     """
     params: dict[str, str | int] = {"offset": offset, "limit": limit}
-    for key, value in (("pilot", pilot), ("server_name", server_name), ("date_from", date_from), ("date_to", date_to)):
+    for key, value in (
+        ("ucid", ucid),
+        ("pilot", pilot),
+        ("server_name", server_name),
+        ("date_from", date_from),
+        ("date_to", date_to),
+    ):
         if value:
             params[key] = value
     return await _replay_get("", params)
@@ -815,7 +823,8 @@ async def get_replay_pilots(query: str, limit: int = 25) -> dict:
 
 
 async def get_replay(recording_id: int) -> dict:
-    """One recording and its aircraft: `{recording, aircraft}`. Raises ReplayBotError (404 when unknown)."""
+    """One recording and its aircraft, each with its `player_ucid`: `{recording, aircraft}`. Raises ReplayBotError
+    (404 when unknown)."""
     return await _replay_get(f"/{recording_id}")
 
 

@@ -28,12 +28,14 @@ BOT_ROW = {
     "data_recorder": "Tacview 1.9",
     "aircraft": 3,
 }
+ZIP_UCID = "ucid-zip"
 BOT_AIRCRAFT = [
     {
         "object_id": 1025,
         "type": "F-16C_50",
         "name": "F-16C_50",
         "pilot": "Viper",
+        "player_ucid": "ucid-viper",
         "group_name": "Uzi",
         "created_offset": 10.0,
         "deleted_offset": 3600.0,
@@ -42,10 +44,22 @@ BOT_AIRCRAFT = [
         "object_id": 2049,
         "type": "FA-18C_hornet",
         "name": "FA-18C_hornet",
-        "pilot": "Zip",
+        # the name is not what matches: a renamed pilot keeps their UCID
+        "pilot": "Zippy",
+        "player_ucid": ZIP_UCID,
         "group_name": "Enfield",
         "created_offset": 20.0,
         "deleted_offset": 4000.0,
+    },
+    {
+        "object_id": 3073,
+        "type": "Su-27",
+        "name": "Su-27",
+        "pilot": "Zip",  # same name, no UCID (an AI or an ambiguous nick): never mine
+        "player_ucid": None,
+        "group_name": "Red",
+        "created_offset": 30.0,
+        "deleted_offset": 900.0,
     },
 ]
 
@@ -107,17 +121,29 @@ def bot(monkeypatch: pytest.MonkeyPatch):
         yield fake
 
 
-async def _headers(db: AsyncSession, status: int = User.STATUS_MEMBER, player_nick: str | None = None) -> dict:
+async def _headers(
+    db: AsyncSession, status: int = User.STATUS_MEMBER, ucid: str | None = None, roles: str = "ROLE_USER"
+) -> dict:
     player_id = None
-    if player_nick is not None:
-        player = PlayerFactory.build(ucid="ucid-zip", nickname=player_nick)
+    if ucid is not None:
+        player = PlayerFactory.build(ucid=ucid, nickname="Zip")
         db.add(player)
         await db.flush()
         player_id = player.id
-    user = UserFactory.build(status=status, player_id=player_id)
+    user = UserFactory.build(status=status, player_id=player_id, roles=roles)
     db.add(user)
     await db.commit()
     return {"Authorization": f"Bearer {create_access_token(user.id, user.get_roles_list())}"}
+
+
+async def _pilot(db: AsyncSession) -> dict:
+    """A plain member whose account is linked to the DCS player ZIP_UCID."""
+    return await _headers(db, ucid=ZIP_UCID)
+
+
+async def _all(db: AsyncSession, status: int = User.STATUS_MEMBER, ucid: str = ZIP_UCID) -> dict:
+    """A holder of ROLE_REPLAYS_ALL, linked to *ucid*."""
+    return await _headers(db, status=status, ucid=ucid, roles="ROLE_USER,ROLE_REPLAYS_ALL")
 
 
 # --- Access ---
@@ -137,26 +163,26 @@ async def test_anonymous_visitor_is_refused(client: AsyncClient, bot: FakeBot):
 @pytest.mark.parametrize("status", [User.STATUS_GUEST, User.STATUS_CADET, User.STATUS_UNKNOWN])
 async def test_non_members_are_refused(client: AsyncClient, db_session: AsyncSession, bot: FakeBot, status: int):
     # GIVEN
-    headers = await _headers(db_session, status=status)
+    headers = await _headers(db_session, status=status, ucid=ZIP_UCID)
 
     # WHEN
     responses = [
+        await client.get("/api/replays/context", headers=headers),
         await client.get("/api/replays", headers=headers),
         await client.get("/api/replays/46", headers=headers),
         await client.get("/api/replays/pilots", params={"query": "vi"}, headers=headers),
-        await client.post("/api/replays/46/download-link", headers=headers),
+        await client.post("/api/replays/46/download-link", params={"flight": 2049}, headers=headers),
     ]
 
     # THEN
-    assert [r.status_code for r in responses] == [403, 403, 403, 403]
+    assert [r.status_code for r in responses] == [403] * 5
     assert bot.requests == []
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("status", [User.STATUS_MEMBER, User.STATUS_PRESIDENT])
-async def test_members_get_the_list(client: AsyncClient, db_session: AsyncSession, bot: FakeBot, status: int):
+async def test_a_guest_given_replays_all_may_open_the_page(client: AsyncClient, db_session: AsyncSession, bot: FakeBot):
     # GIVEN
-    headers = await _headers(db_session, status=status)
+    headers = await _all(db_session, status=User.STATUS_GUEST)
 
     # WHEN
     response = await client.get("/api/replays", headers=headers)
@@ -165,27 +191,37 @@ async def test_members_get_the_list(client: AsyncClient, db_session: AsyncSessio
     assert response.status_code == 200
 
 
+@pytest.mark.asyncio
+async def test_context_says_what_the_visitor_may_see(client: AsyncClient, db_session: AsyncSession, bot: FakeBot):
+    # GIVEN
+    pilot, everything = await _pilot(db_session), await _all(db_session, ucid="ucid-other")
+    unlinked = await _headers(db_session)
+    servers = [{"name": "VEAF - Public 2", "password": "secret"}, {"name": "VEAF - Public 1"}]
+
+    # WHEN
+    with patch("app.services.dcsbot.get_servers", new=AsyncMock(return_value=servers)):
+        answers = [(await client.get("/api/replays/context", headers=h)).json() for h in (pilot, everything, unlinked)]
+
+    # THEN
+    assert answers[0] == {"servers": ["VEAF - Public 1", "VEAF - Public 2"], "has_player": True, "can_see_all": False}
+    assert answers[1]["can_see_all"] is True
+    assert answers[2]["has_player"] is False and answers[2]["can_see_all"] is False
+
+
 # --- The list ---
 
 
 @pytest.mark.asyncio
-async def test_list_relays_the_filters_and_keeps_the_bot_paths_on_the_site(
+async def test_a_member_lists_only_the_recordings_of_their_ucid(
     client: AsyncClient, db_session: AsyncSession, bot: FakeBot
 ):
     # GIVEN
-    headers = await _headers(db_session)
+    headers = await _pilot(db_session)
 
     # WHEN
     response = await client.get(
         "/api/replays",
-        params={
-            "pilot": " Viper ",
-            "server_name": "VEAF - Public 1",
-            "date_from": "2026-12-01",
-            "date_to": "2026-12-18",
-            "offset": 25,
-            "limit": 25,
-        },
+        params={"server_name": "VEAF - Public 1", "date_from": "2026-12-01", "date_to": "2026-12-18", "offset": 25},
         headers=headers,
     )
 
@@ -194,17 +230,14 @@ async def test_list_relays_the_filters_and_keeps_the_bot_paths_on_the_site(
     sent = bot.requests[0]
     assert sent.url.path == "/api/v1/replays"
     assert dict(sent.url.params) == {
-        "pilot": "Viper",
+        "ucid": ZIP_UCID,
         "server_name": "VEAF - Public 1",
         "date_from": "2026-12-01",
         "date_to": "2026-12-18",
         "offset": "25",
         "limit": "25",
     }
-    data = response.json()
-    assert data["total"] == 1
-    assert data["indexed"] is True
-    assert data["rows"] == [
+    assert response.json()["rows"] == [
         {
             "id": 46,
             "server_name": "VEAF - Public 1",
@@ -218,11 +251,59 @@ async def test_list_relays_the_filters_and_keeps_the_bot_paths_on_the_site(
 
 
 @pytest.mark.asyncio
-async def test_list_refuses_a_malformed_date_without_asking_the_bot(
+async def test_a_member_may_not_filter_on_a_pilot_name(client: AsyncClient, db_session: AsyncSession, bot: FakeBot):
+    # GIVEN
+    headers = await _pilot(db_session)
+
+    # WHEN
+    response = await client.get("/api/replays", params={"pilot": "Viper"}, headers=headers)
+
+    # THEN
+    assert response.status_code == 403
+    assert bot.requests == []
+
+
+@pytest.mark.asyncio
+async def test_a_member_without_a_linked_player_sees_nothing_and_asks_nothing(
     client: AsyncClient, db_session: AsyncSession, bot: FakeBot
 ):
     # GIVEN
     headers = await _headers(db_session)
+
+    # WHEN
+    response = await client.get("/api/replays", headers=headers)
+
+    # THEN
+    assert response.status_code == 200
+    assert response.json()["rows"] == []
+    assert bot.requests == []
+
+
+@pytest.mark.asyncio
+async def test_replays_all_lists_every_recording_and_filters_on_a_pilot(
+    client: AsyncClient, db_session: AsyncSession, bot: FakeBot
+):
+    # GIVEN
+    headers = await _all(db_session)
+
+    # WHEN
+    everything = await client.get("/api/replays", headers=headers)
+    by_pilot = await client.get("/api/replays", params={"pilot": " Viper "}, headers=headers)
+    mine = await client.get("/api/replays", params={"mine": "true", "pilot": "Viper"}, headers=headers)
+
+    # THEN
+    assert [everything.status_code, by_pilot.status_code, mine.status_code] == [200, 200, 200]
+    assert "ucid" not in bot.requests[0].url.params and "pilot" not in bot.requests[0].url.params
+    assert bot.requests[1].url.params["pilot"] == "Viper" and "ucid" not in bot.requests[1].url.params
+    assert bot.requests[2].url.params["ucid"] == ZIP_UCID and "pilot" not in bot.requests[2].url.params
+
+
+@pytest.mark.asyncio
+async def test_list_refuses_a_malformed_date_without_asking_the_bot(
+    client: AsyncClient, db_session: AsyncSession, bot: FakeBot
+):
+    # GIVEN
+    headers = await _pilot(db_session)
 
     # WHEN
     response = await client.get("/api/replays", params={"date_from": "18/12/2026"}, headers=headers)
@@ -233,57 +314,9 @@ async def test_list_refuses_a_malformed_date_without_asking_the_bot(
 
 
 @pytest.mark.asyncio
-async def test_mine_searches_the_name_the_bot_knows_for_the_linked_player(
-    client: AsyncClient, db_session: AsyncSession, bot: FakeBot
-):
+async def test_bot_unreachable_answers_503(client: AsyncClient, db_session: AsyncSession):
     # GIVEN
-    headers = await _headers(db_session, player_nick="OldZip")
-    profile = AsyncMock(return_value={"ucid": "ucid-zip", "name": "Zip", "found": True})
-
-    # WHEN
-    with patch("app.services.dcsbot.get_stats_pilot", new=profile):
-        response = await client.get("/api/replays", params={"mine": "true", "pilot": "Viper"}, headers=headers)
-
-    # THEN
-    assert response.status_code == 200
-    assert bot.requests[0].url.params["pilot"] == "Zip"
-    profile.assert_awaited_once_with("ucid-zip")
-
-
-@pytest.mark.asyncio
-async def test_mine_falls_back_on_the_player_nickname(client: AsyncClient, db_session: AsyncSession, bot: FakeBot):
-    # GIVEN
-    headers = await _headers(db_session, player_nick="Zip")
-
-    # WHEN
-    with patch("app.services.dcsbot.get_stats_pilot", new=AsyncMock(return_value=None)):
-        response = await client.get("/api/replays", params={"mine": "true"}, headers=headers)
-
-    # THEN
-    assert response.status_code == 200
-    assert bot.requests[0].url.params["pilot"] == "Zip"
-
-
-@pytest.mark.asyncio
-async def test_mine_without_a_linked_player_is_empty_and_asks_nothing(
-    client: AsyncClient, db_session: AsyncSession, bot: FakeBot
-):
-    # GIVEN
-    headers = await _headers(db_session)
-
-    # WHEN
-    response = await client.get("/api/replays", params={"mine": "true"}, headers=headers)
-
-    # THEN
-    assert response.status_code == 200
-    assert response.json()["rows"] == []
-    assert bot.requests == []
-
-
-@pytest.mark.asyncio
-async def test_bot_unreachable_answers_503(client: AsyncClient, db_session: AsyncSession, monkeypatch):
-    # GIVEN
-    headers = await _headers(db_session)
+    headers = await _pilot(db_session)
 
     def down(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("refused")
@@ -300,7 +333,7 @@ async def test_bot_unreachable_answers_503(client: AsyncClient, db_session: Asyn
 @pytest.mark.asyncio
 async def test_a_bot_without_the_replay_routes_answers_503(client: AsyncClient, db_session: AsyncSession, bot: FakeBot):
     # GIVEN: a plain 404, not the bot's envelope: the route does not exist (bot older than 3.0.5.7)
-    headers = await _headers(db_session)
+    headers = await _pilot(db_session)
 
     # WHEN
     with patch.object(
@@ -315,72 +348,80 @@ async def test_a_bot_without_the_replay_routes_answers_503(client: AsyncClient, 
     assert response.json()["detail"] == "replays_unavailable"
 
 
-# --- Context, pilots, detail ---
+# --- Pilots, detail ---
 
 
 @pytest.mark.asyncio
-async def test_context_gives_the_servers_and_the_pilot_name(
+async def test_pilot_search_is_for_replays_all_only(client: AsyncClient, db_session: AsyncSession, bot: FakeBot):
+    # GIVEN
+    pilot, everything = await _pilot(db_session), await _all(db_session, ucid="ucid-other")
+
+    # WHEN
+    refused = await client.get("/api/replays/pilots", params={"query": "vi"}, headers=pilot)
+    allowed = await client.get("/api/replays/pilots", params={"query": "vi"}, headers=everything)
+
+    # THEN
+    assert refused.status_code == 403
+    assert allowed.status_code == 200
+    assert allowed.json() == [{"name": "Viper", "hits": 4}]
+    assert len(bot.requests) == 1 and bot.requests[0].url.params["query"] == "vi"
+
+
+@pytest.mark.asyncio
+async def test_a_member_sees_only_their_own_aircraft_matched_by_ucid(
     client: AsyncClient, db_session: AsyncSession, bot: FakeBot
 ):
     # GIVEN
-    headers = await _headers(db_session, player_nick="Zip")
-    servers = [{"name": "VEAF - Public 2", "password": "secret"}, {"name": "VEAF - Public 1"}]
+    headers = await _pilot(db_session)
 
     # WHEN
-    with (
-        patch("app.services.dcsbot.get_servers", new=AsyncMock(return_value=servers)),
-        patch("app.services.dcsbot.get_stats_pilot", new=AsyncMock(return_value=None)),
-    ):
-        response = await client.get("/api/replays/context", headers=headers)
-
-    # THEN
-    assert response.status_code == 200
-    assert response.json() == {
-        "servers": ["VEAF - Public 1", "VEAF - Public 2"],
-        "has_player": True,
-        "pilot_name": "Zip",
-    }
-
-
-@pytest.mark.asyncio
-async def test_pilot_search_relays_the_query(client: AsyncClient, db_session: AsyncSession, bot: FakeBot):
-    # GIVEN
-    headers = await _headers(db_session)
-
-    # WHEN
-    response = await client.get("/api/replays/pilots", params={"query": "vi"}, headers=headers)
-
-    # THEN
-    assert response.status_code == 200
-    assert response.json() == [{"name": "Viper", "hits": 4}]
-    assert bot.requests[0].url.params["query"] == "vi"
-
-
-@pytest.mark.asyncio
-async def test_detail_marks_my_flight_and_hides_the_server_directory(
-    client: AsyncClient, db_session: AsyncSession, bot: FakeBot
-):
-    # GIVEN
-    headers = await _headers(db_session, player_nick="zip")
-
-    # WHEN
-    with patch("app.services.dcsbot.get_stats_pilot", new=AsyncMock(return_value=None)):
-        response = await client.get("/api/replays/46", headers=headers)
+    response = await client.get("/api/replays/46", headers=headers)
 
     # THEN
     assert response.status_code == 200
     data = response.json()
     assert "root" not in data["recording"] and "path" not in data["recording"]
-    assert [(a["object_id"], a["pilot"], a["mine"]) for a in data["aircraft"]] == [
-        (1025, "Viper", False),
-        (2049, "Zip", True),
+    assert [(a["object_id"], a["pilot"], a["mine"]) for a in data["aircraft"]] == [(2049, "Zippy", True)]
+    assert "player_ucid" not in data["aircraft"][0]
+
+
+@pytest.mark.asyncio
+async def test_a_member_gets_404_for_a_recording_they_did_not_fly_in(
+    client: AsyncClient, db_session: AsyncSession, bot: FakeBot
+):
+    # GIVEN
+    headers = await _headers(db_session, ucid="ucid-someone-else")
+
+    # WHEN
+    response = await client.get("/api/replays/46", headers=headers)
+
+    # THEN
+    assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_replays_all_sees_every_aircraft_and_its_own_marked(
+    client: AsyncClient, db_session: AsyncSession, bot: FakeBot
+):
+    # GIVEN
+    headers = await _all(db_session)
+
+    # WHEN
+    response = await client.get("/api/replays/46", headers=headers)
+
+    # THEN
+    assert response.status_code == 200
+    assert [(a["object_id"], a["mine"]) for a in response.json()["aircraft"]] == [
+        (1025, False),
+        (2049, True),
+        (3073, False),
     ]
 
 
 @pytest.mark.asyncio
 async def test_detail_of_an_unknown_recording_is_404(client: AsyncClient, db_session: AsyncSession, bot: FakeBot):
     # GIVEN
-    headers = await _headers(db_session)
+    headers = await _all(db_session)
     bot.status = 404
 
     # WHEN
@@ -393,49 +434,68 @@ async def test_detail_of_an_unknown_recording_is_404(client: AsyncClient, db_ses
 # --- Download ---
 
 
-async def _link(client: AsyncClient, headers: dict, flight: int | None = None) -> str:
+async def _link(client: AsyncClient, headers: dict, flight: int | None = None) -> httpx.Response:
     params = {"flight": flight} if flight is not None else None
-    response = await client.post("/api/replays/46/download-link", params=params, headers=headers)
-    assert response.status_code == 200
-    return response.json()["url"]
+    return await client.post("/api/replays/46/download-link", params=params, headers=headers)
+
+
+def _downloads(bot: FakeBot) -> list[httpx.Request]:
+    return [r for r in bot.requests if r.url.path.endswith("/download")]
 
 
 @pytest.mark.asyncio
-async def test_download_streams_the_whole_file(client: AsyncClient, db_session: AsyncSession, bot: FakeBot):
+async def test_a_member_downloads_their_own_flight(client: AsyncClient, db_session: AsyncSession, bot: FakeBot):
     # GIVEN
-    headers = await _headers(db_session)
-    url = await _link(client, headers)
+    headers = await _pilot(db_session)
+    link = await _link(client, headers, flight=2049)
 
     # WHEN: a plain link, without the Authorization header, as the browser follows it
-    response = await client.get(url)
+    response = await client.get(link.json()["url"])
+
+    # THEN
+    assert link.status_code == 200
+    assert response.status_code == 200
+    assert response.content == b"".join(bot.chunks)
+    assert response.headers["content-disposition"] == 'attachment; filename="Tacview-46.acmi"'
+    assert [r.url.params["flight"] for r in _downloads(bot)] == ["2049"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flight", [None, 1025, 3073, 9999])
+async def test_a_member_may_not_take_the_whole_file_nor_someone_elses_flight(
+    client: AsyncClient, db_session: AsyncSession, bot: FakeBot, flight: int | None
+):
+    # GIVEN: 3073 flies under the member's own name, without a UCID: not theirs either
+    headers = await _pilot(db_session)
+
+    # WHEN
+    response = await _link(client, headers, flight=flight)
+
+    # THEN
+    assert response.status_code == 403
+    assert _downloads(bot) == []
+
+
+@pytest.mark.asyncio
+async def test_replays_all_downloads_the_whole_file(client: AsyncClient, db_session: AsyncSession, bot: FakeBot):
+    # GIVEN
+    headers = await _all(db_session)
+    link = await _link(client, headers)
+
+    # WHEN
+    response = await client.get(link.json()["url"])
 
     # THEN
     assert response.status_code == 200
     assert response.content == b"".join(bot.chunks)
-    assert response.headers["content-disposition"] == 'attachment; filename="Tacview-46.acmi"'
-    assert bot.requests[0].url.path == "/api/v1/replays/46/download"
-    assert "flight" not in bot.requests[0].url.params
-
-
-@pytest.mark.asyncio
-async def test_download_of_one_flight_names_it_to_the_bot(client: AsyncClient, db_session: AsyncSession, bot: FakeBot):
-    # GIVEN
-    headers = await _headers(db_session)
-    url = await _link(client, headers, flight=2049)
-
-    # WHEN
-    response = await client.get(url)
-
-    # THEN
-    assert response.status_code == 200
-    assert bot.requests[0].url.params["flight"] == "2049"
+    assert "flight" not in _downloads(bot)[0].url.params
 
 
 @pytest.mark.asyncio
 async def test_download_without_a_valid_link_is_refused(client: AsyncClient, db_session: AsyncSession, bot: FakeBot):
     # GIVEN
-    headers = await _headers(db_session)
-    url = await _link(client, headers)
+    headers = await _all(db_session)
+    url = (await _link(client, headers)).json()["url"]
     token = parse_qs(urlparse(url).query)["token"][0]
 
     # WHEN
@@ -447,26 +507,29 @@ async def test_download_without_a_valid_link_is_refused(client: AsyncClient, db_
 
     # THEN
     assert [forged.status_code, other_recording.status_code, access_token.status_code] == [401, 401, 401]
-    assert bot.requests == []
+    assert _downloads(bot) == []
 
 
 @pytest.mark.asyncio
-async def test_download_is_refused_to_a_user_no_longer_member(
-    client: AsyncClient, db_session: AsyncSession, bot: FakeBot
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [({"status": User.STATUS_GUEST, "roles": "ROLE_USER"}, 403), ({"roles": "ROLE_USER"}, 403)],
+)
+async def test_the_rights_are_checked_again_when_the_link_is_followed(
+    client: AsyncClient, db_session: AsyncSession, bot: FakeBot, change: dict, expected: int
 ):
-    # GIVEN
-    headers = await _headers(db_session)
-    url = await _link(client, headers)
-    user = (await db_session.execute(User.__table__.select())).first()
-    await db_session.execute(User.__table__.update().where(User.id == user.id).values(status=User.STATUS_GUEST))
+    # GIVEN: a whole-file link, then the user loses the page or the role that allowed the whole file
+    headers = await _all(db_session)
+    url = (await _link(client, headers)).json()["url"]
+    await db_session.execute(User.__table__.update().values(**change))
     await db_session.commit()
 
     # WHEN
     response = await client.get(url)
 
     # THEN
-    assert response.status_code == 403
-    assert bot.requests == []
+    assert response.status_code == expected
+    assert _downloads(bot) == []
 
 
 @pytest.mark.asyncio
@@ -474,8 +537,8 @@ async def test_download_refused_by_the_bot_keeps_its_status(
     client: AsyncClient, db_session: AsyncSession, bot: FakeBot
 ):
     # GIVEN
-    headers = await _headers(db_session)
-    url = await _link(client, headers, flight=7)
+    headers = await _all(db_session)
+    url = (await _link(client, headers, flight=7)).json()["url"]
     bot.status = 404
 
     # WHEN

@@ -68,13 +68,17 @@ class Page(Base):
     path: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
-    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC))
+    updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC)
+    )
     enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     restriction: Mapped[int] = mapped_column(Integer, default=LEVEL_ALL)
     # Discord role names: when not empty, the user also needs one of them on the VEAF Discord server
     discord_roles: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]", nullable=False)
 
-    blocks: Mapped[list["PageBlock"]] = relationship("PageBlock", back_populates="page", cascade="all, delete-orphan", order_by="PageBlock.number")
+    blocks: Mapped[list["PageBlock"]] = relationship(
+        "PageBlock", back_populates="page", cascade="all, delete-orphan", order_by="PageBlock.number"
+    )
 
 
 class PageBlock(Base):
@@ -106,7 +110,9 @@ class Url(Base):
     target: Mapped[str] = mapped_column(String(255), nullable=False)
     delay: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
-    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC))
+    updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC)
+    )
     status: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
@@ -128,7 +134,9 @@ class MenuItem(Base):
     TYPE_DISCORD_VOICE = 12
     TYPE_LEADERBOARD = 13
     TYPE_RADIO = 14  # shown only to users who may send radio messages, whatever the restriction level
-    TYPE_REPLAYS = 15  # the Tacview replays: shown only to members (status 2-8), whatever the restriction level
+    TYPE_REPLAYS = (
+        15  # the Tacview replays: shown to whoever may open them (members, ROLE_REPLAYS_ALL), whatever the level
+    )
 
     # Types whose feature was removed: existing rows stay in the database but are no longer shown
     RETIRED_TYPES = frozenset({TYPE_TEAMSPEAK})
