@@ -19,9 +19,11 @@ Pure functions on files: the routes (`api/sitac_recordings_admin.py`) call them 
 """
 
 import json
+import math
 import re
 import shutil
 import stat
+import time
 import zipfile
 import zlib
 from collections.abc import Iterator
@@ -30,6 +32,11 @@ from pathlib import Path
 
 from app.services import sitac_radio, sitac_store
 
+#: where an import is received and checked, under SITAC_RECORDINGS_DIR: the same disk as the recordings, so that the
+#: checked folder moves into place in one rename
+IMPORTS = "imports"
+#: an import left there by a restart is deleted by the retention's job after this long
+IMPORT_STALE_SECONDS = 3600
 #: the names a recording's zip may hold; anything else is refused, which leaves no room for a path out of the folder
 CHUNK_ENTRY = re.compile(r"^chunks/chunk-\d{13}\.jsonl\.gz$")
 RADIO_ENTRY = re.compile(r"^radio/[A-Za-z0-9_-]{1,48}\.ogg$")
@@ -44,6 +51,8 @@ MEMBER_MAX_BYTES = 64 * 1024 * 1024
 #: the JSON lines of a recording are about ten times its gzip; what all its chunks decompress to is bounded at this
 #: many times what the import may unpack
 RAW_FACTOR = 20
+#: the times a line may carry (epoch seconds): 2000 to 2100; anything else is not a recording of this site
+T_MIN, T_MAX = 946_684_800, 4_102_444_800
 #: a manifest is a few kB
 MANIFEST_MAX_BYTES = 1024 * 1024
 
@@ -184,7 +193,34 @@ def check_manifest(manifest: object) -> int:
             version=version,
             supported=sitac_store.FORMAT_VERSION,
         )
+    _check_shape(manifest)
     return version
+
+
+def _bad_manifest(what: str) -> ImportRefused:
+    return ImportRefused("import_bad_manifest", f"Le manifeste de l'enregistrement est incohérent ({what}).")
+
+
+def _check_shape(manifest: dict) -> None:
+    """What the player reads of the manifest has the type it expects: a recording that would fail every time it is
+    opened is refused now."""
+    for key in ("server", "mission"):
+        block = manifest.get(key)
+        if block is None:
+            continue
+        if not isinstance(block, dict):
+            raise _bad_manifest(key)
+        for field_name in ("name", "dcsbot_name", "theatre"):
+            if block.get(field_name) is not None and not isinstance(block.get(field_name), str):
+                raise _bad_manifest(f"{key}.{field_name}")
+    views = manifest.get("views")
+    if views is not None and (
+        not isinstance(views, list) or not views or any(v not in sitac_store.VIEWS for v in views)
+    ):
+        raise _bad_manifest("views")
+    for key in ("origin", "by"):
+        if manifest.get(key) is not None and not isinstance(manifest.get(key), str):
+            raise _bad_manifest(key)
 
 
 def _unpack(archive: zipfile.ZipFile, info: zipfile.ZipInfo, target: Path, left: int) -> int:
@@ -246,7 +282,7 @@ def _check_lines(member: bytes, name: str, found: dict) -> None:
         except ValueError as exc:
             raise _corrupted(name) from exc
         t = line.get("t") if isinstance(line, dict) else None
-        if not isinstance(t, (int, float)) or isinstance(t, bool):
+        if not isinstance(t, (int, float)) or isinstance(t, bool) or not math.isfinite(t) or not T_MIN <= t <= T_MAX:
             raise _corrupted(name)
         found["first"] = t if found["first"] is None else min(found["first"], t)
         found["last"] = t if found["last"] is None else max(found["last"], t)
@@ -298,7 +334,7 @@ def check_and_unpack(zip_path: Path, target: Path, max_unpacked: int, free_bytes
 
     tracks = manifest.get("radio") or []
     if not isinstance(tracks, list):
-        raise ImportRefused("import_bad_manifest", "Le manifeste de l'enregistrement est incohérent (radio).")
+        raise _bad_manifest("radio")
     for track in tracks:
         name = track.get("file") if isinstance(track, dict) else None
         if not isinstance(name, str) or not RADIO_ENTRY.match(name) or not (target / name).is_file():
@@ -326,3 +362,20 @@ def check_and_unpack(zip_path: Path, target: Path, max_unpacked: int, free_bytes
 
 def remove(path: Path) -> None:
     shutil.rmtree(path, ignore_errors=True)
+
+
+def purge_stale_imports(root: Path, now: float | None = None) -> int:
+    """Delete what a restart left in the imports' folder; returns how many."""
+    folder = root / IMPORTS
+    if not folder.is_dir():
+        return 0
+    now = now or time.time()
+    removed = 0
+    for path in folder.iterdir():
+        try:
+            if now - path.stat().st_mtime > IMPORT_STALE_SECONDS:
+                remove(path)
+                removed += 1
+        except OSError:
+            continue
+    return removed

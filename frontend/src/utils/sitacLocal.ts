@@ -50,20 +50,54 @@ interface Chunk {
   data: Uint8Array // gzip
 }
 
-/** The whole lines of a chunk. A member cut short by a crash of the recorder, or a line cut short, is skipped, as the
- * backend does; a damaged chunk gives the lines read before the damage. */
-export function chunkLines(data: Uint8Array): ReplayLine[] {
-  const parts: string[] = []
-  const gunzip = new Gunzip((piece) => parts.push(strFromU8(piece)))
+/** The text of a chunk's whole gzip members, as the backend reads them (`sitac_store.iter_chunk`): each member ends a
+ * line; a member cut short by a crash of the recorder is skipped whole, and so is all that follows a damaged one.
+ * fflate gives the bytes of a member as they come and says where the next one starts; the last one is whole when no
+ * error came and the size its trailer gives is the size read. */
+export function chunkText(data: Uint8Array): string {
+  const pieces: Uint8Array[] = []
+  let read = 0
+  const starts: number[] = [0] // where each member's output starts
+  const gunzip = new Gunzip((piece) => {
+    if (piece.length) pieces.push(piece)
+    read += piece.length
+  })
+  gunzip.onmember = () => starts.push(read)
+  let whole = true
   try {
     gunzip.push(data, true)
   } catch {
-    // what was read before the damage stays
+    whole = false
   }
-  const text = parts.join('')
+  const last = starts[starts.length - 1]
+  if (whole && data.length >= 4) {
+    const size = (data[data.length - 4] | (data[data.length - 3] << 8) | (data[data.length - 2] << 16) | (data[data.length - 1] << 24)) >>> 0
+    whole = size === (read - last) >>> 0
+  }
+  const out = new Uint8Array(whole ? read : last)
+  let at = 0
+  for (const piece of pieces) {
+    if (at >= out.length) break
+    const part = piece.subarray(0, out.length - at)
+    out.set(part, at)
+    at += part.length
+  }
+  const ends = [...starts.slice(1).filter((b) => b <= out.length), ...(whole ? [read] : [])]
+  let text = ''
+  let from = 0
+  for (const end of ends) {
+    if (end <= from) continue
+    const member = strFromU8(out.subarray(from, end))
+    text += member.endsWith('\n') ? member : `${member}\n`
+    from = end
+  }
+  return text
+}
+
+/** The whole lines of a chunk, in order; a line that is not JSON ends the reading, as in the backend. */
+export function chunkLines(data: Uint8Array): ReplayLine[] {
   const out: ReplayLine[] = []
-  const end = text.lastIndexOf('\n')
-  for (const raw of text.slice(0, end + 1).split('\n')) {
+  for (const raw of chunkText(data).split('\n')) {
     if (!raw) continue
     let line: unknown
     try {
@@ -187,15 +221,7 @@ export class LocalRecording {
     const gaps: [number, number][] = []
     const head = /^\{"t":(-?[0-9.eE+-]+),"type":"(\w+)"/
     for (const chunk of this.chunks) {
-      const parts: string[] = []
-      const gunzip = new Gunzip((piece) => parts.push(strFromU8(piece)))
-      try {
-        gunzip.push(chunk.data, true)
-      } catch {
-        // the lines read before the damage count
-      }
-      const text = parts.join('')
-      for (const raw of text.slice(0, text.lastIndexOf('\n') + 1).split('\n')) {
+      for (const raw of chunkText(chunk.data).split('\n')) {
         if (!raw) continue
         let t: number
         let type: string

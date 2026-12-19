@@ -1,6 +1,7 @@
 """The SITAC's recordings managed (VMCT FEAT-SITAC-FLIGHT-RECORDING 04): export, import (D18), delete, keep (D15), and
 who may do it (ROLE_SITAC_RECORDINGS_ADMIN, D8)."""
 
+import gzip
 import io
 import json
 import os
@@ -12,10 +13,9 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy import func, select
 
-from app.api import sitac_recordings_admin
 from app.config import settings
 from app.models.sitac_recording import SitacRecording, SitacRecordingLog
-from app.services import sitac_recorder, sitac_store
+from app.services import sitac_archive, sitac_recorder, sitac_store
 from app.tasks.sitac_recording import purge_expired
 from tests.factories import AdminFactory
 from tests.integration.api.test_sitac_replay import START, _auth, _json, _recording, _user
@@ -71,7 +71,7 @@ async def _count(db) -> int:
 
 
 def _imports_left(harness) -> list:
-    folder = harness.recorder.root / sitac_recordings_admin.IMPORTS
+    folder = harness.recorder.root / sitac_archive.IMPORTS
     return list(folder.iterdir()) if folder.is_dir() else []
 
 
@@ -285,12 +285,60 @@ async def test_a_path_out_of_the_folder_is_refused(client: AsyncClient, harness,
     assert _imports_left(harness) == []
 
 
+@pytest.mark.parametrize(
+    "change",
+    [{"server": "x"}, {"mission": ["a"]}, {"views": ["blue", 3]}, {"views": []}, {"server": {"name": 12}}],
+)
+async def test_a_manifest_the_player_could_not_read_is_refused(
+    client: AsyncClient, harness, server, db_session, change
+):
+    # GIVEN an export whose manifest was edited into a shape the player does not read
+    admin = await _user(db_session, ADMIN_ROLE)
+    row = await _recording(db_session, harness, server, [])
+    body = await _export(client, admin, row.id)
+    edited = _rezip(
+        body,
+        lambda n, d: [(n, json.dumps({**json.loads(d), **change}).encode() if n == "manifest.json" else d)],
+    )
+
+    # WHEN it is imported
+    resp = await _import(client, admin, edited)
+
+    # THEN it is refused before anything is stored
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["detail"]["reason"] == "import_bad_manifest"
+
+
+@pytest.mark.parametrize("bad_t", ["NaN", "Infinity", "1e20", "-5"])
+async def test_a_line_with_an_impossible_time_is_refused(client: AsyncClient, harness, server, db_session, bad_t):
+    # GIVEN an export with one more chunk whose line has a time no recording can have
+    admin = await _user(db_session, ADMIN_ROLE)
+    row = await _recording(db_session, harness, server, [])
+    body = await _export(client, admin, row.id)
+    chunk = gzip.compress(f'{{"t":{bad_t},"type":"gap","since":1}}\n'.encode())
+    edited = _rezip(
+        body, lambda n, d: [(n, d)] + ([("chunks/chunk-9999999999999.jsonl.gz", chunk)] if n == "manifest.json" else [])
+    )
+
+    # WHEN it is imported
+    resp = await _import(client, admin, edited)
+
+    # THEN it is refused as corrupted, not answered 500
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["detail"]["reason"] == "import_corrupted"
+
+
 async def test_a_zip_that_is_not_a_recording_is_refused(client: AsyncClient, harness, db_session):
+    # GIVEN a zip whose manifest names another format
     admin = await _user(db_session, ADMIN_ROLE)
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as target:
         target.writestr("manifest.json", json.dumps({"format": "something-else", "version": 1}))
+
+    # WHEN it is imported
     resp = await _import(client, admin, out.getvalue())
+
+    # THEN it is refused
     assert resp.status_code == 422 and resp.json()["detail"]["reason"] == "import_not_a_recording"
 
 
@@ -319,16 +367,47 @@ async def test_the_admin_deletes_a_recording(client: AsyncClient, harness, serve
 async def test_a_recording_being_written_is_neither_deleted_nor_exported(
     client: AsyncClient, harness, server, db_session
 ):
+    # GIVEN a recording still being written, and one whose radio is being copied into its folder
     admin = await _user(db_session, ADMIN_ROLE)
-    row = await _recording(db_session, harness, server, [])
-    row.status = "recording"
+    written = await _recording(db_session, harness, server, [])
+    written.status = "recording"
+    copying = await _recording(db_session, harness, server, [])
+    copying.radio_status = "pending"
     await db_session.commit()
-    for resp in (
-        await client.delete(f"/api/sitac-replay/recordings/{row.id}", headers=_auth(admin)),
-        await client.post(f"/api/sitac-replay/recordings/{row.id}/export-link", headers=_auth(admin)),
-    ):
-        assert resp.status_code == 409 and resp.json()["detail"]["reason"] == "recording_in_progress"
-    assert harness.recorder.recording_folder(row.folder).exists()
+
+    for row, reason in ((written, "recording_in_progress"), (copying, "radio_pending")):
+        # WHEN the admin deletes or exports it
+        answers = (
+            await client.delete(f"/api/sitac-replay/recordings/{row.id}", headers=_auth(admin)),
+            await client.post(f"/api/sitac-replay/recordings/{row.id}/export-link", headers=_auth(admin)),
+        )
+
+        # THEN both wait, and the folder stays
+        for resp in answers:
+            assert resp.status_code == 409 and resp.json()["detail"]["reason"] == reason
+        assert harness.recorder.recording_folder(row.folder).exists()
+
+
+async def test_an_imported_evening_is_kept_30_days_from_its_import(client: AsyncClient, harness, server, db_session):
+    # GIVEN an evening flown 60 days ago, exported and imported today
+    admin = await _user(db_session, ADMIN_ROLE)
+    old = datetime.now(UTC) - timedelta(days=60)
+    original = await _recording(db_session, harness, server, [], start=old.timestamp())
+    body = await _export(client, admin, original.id)
+    imported_id = (await _import(client, admin, body)).json()["id"]
+
+    # WHEN the retention runs now
+    await purge_expired(db_session, harness.recorder.root)
+
+    # THEN the imported one stays
+    db_session.expire_all()
+    assert await db_session.get(SitacRecording, imported_id) is not None
+
+    # AND it goes 31 days after its import
+    later = datetime.now(UTC) + timedelta(days=31)
+    await purge_expired(db_session, harness.recorder.root, now=later)
+    db_session.expire_all()
+    assert await db_session.get(SitacRecording, imported_id) is None
 
 
 async def test_a_kept_recording_outlives_the_retention(client: AsyncClient, harness, server, db_session):
@@ -341,8 +420,8 @@ async def test_a_kept_recording_outlives_the_retention(client: AsyncClient, harn
     listed = (await client.get("/api/sitac-replay", headers=_auth(admin))).json()
     assert {item["id"]: item["keep"] for item in listed["items"]} == {kept.id: True, gone.id: False}
 
-    # WHEN the retention runs, 31 days after
-    later = datetime.fromtimestamp(START, UTC) + timedelta(days=31)
+    # WHEN the retention runs, 31 days after they were saved here
+    later = datetime.now(UTC) + timedelta(days=31)
     removed = await purge_expired(db_session, harness.recorder.root, now=later)
 
     # THEN only the one not kept is gone
@@ -402,26 +481,29 @@ async def test_an_export_link_is_for_one_recording_and_its_admin(client: AsyncCl
     ]
     token = url.split("token=")[1]
 
-    # THEN it does not download another one, nor works once the role is gone
-    assert (await client.get(f"/api/sitac-replay/recordings/{second.id}/export?token={token}")).status_code == 401
-    assert (await client.get(f"/api/sitac-replay/recordings/{first.id}/export?token=garbage")).status_code == 401
+    # WHEN it is used for another recording, forged, then followed once the role is gone
+    other = await client.get(f"/api/sitac-replay/recordings/{second.id}/export?token={token}")
+    forged = await client.get(f"/api/sitac-replay/recordings/{first.id}/export?token=garbage")
     admin.roles = "ROLE_USER"
     await db_session.commit()
-    assert (await client.get(url)).status_code == 403
+    gone = await client.get(url)
+
+    # THEN none downloads anything
+    assert other.status_code == 401 and forged.status_code == 401 and gone.status_code == 403
 
 
 async def test_stale_imports_are_cleaned(harness):
     # GIVEN an import a restart left behind, and one just started
     root = harness.recorder.root
-    old = root / sitac_recordings_admin.IMPORTS / "old"
-    new = root / sitac_recordings_admin.IMPORTS / "new"
+    old = root / sitac_archive.IMPORTS / "old"
+    new = root / sitac_archive.IMPORTS / "new"
     old.mkdir(parents=True)
     new.mkdir()
-    past = time.time() - 2 * sitac_recordings_admin.IMPORT_STALE_SECONDS
+    past = time.time() - 2 * sitac_archive.IMPORT_STALE_SECONDS
     os.utime(old, (past, past))
 
     # WHEN the retention's job runs
-    removed = sitac_recordings_admin.purge_stale_imports(root)
+    removed = sitac_archive.purge_stale_imports(root)
 
     # THEN only the old one goes
     assert removed == 1 and not old.exists() and new.exists()

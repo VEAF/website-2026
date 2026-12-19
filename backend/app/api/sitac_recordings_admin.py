@@ -13,7 +13,6 @@ import logging
 import os
 import re
 import shutil
-import time
 import unicodedata
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -43,11 +42,6 @@ router = APIRouter(prefix="/sitac-replay/recordings", tags=["sitac-replay"])
 EXPORT_TOKEN_TYPE = "sitac_export"
 #: the link is used at once by the browser that asked it
 EXPORT_LINK_SECONDS = 300
-#: where an import is received and checked, under SITAC_RECORDINGS_DIR: the same disk as the recordings, so that the
-#: checked folder moves into place in one rename
-IMPORTS = "imports"
-#: an import left there by a restart is deleted by the retention's job after this long
-IMPORT_STALE_SECONDS = 3600
 
 _import_lock = asyncio.Lock()
 
@@ -104,8 +98,7 @@ async def export_link(recording_id: int, user: User = Depends(get_current_user),
     """A link that downloads the recording's zip, signed for the visitor and this recording, for a few minutes."""
     _require_admin_role(user)
     row = await _row(db, recording_id)
-    if row.status != "saved":
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail={"reason": "recording_in_progress"})
+    _exportable(row)
     payload = {
         "sub": str(user.id),
         "type": EXPORT_TOKEN_TYPE,
@@ -114,6 +107,14 @@ async def export_link(recording_id: int, user: User = Depends(get_current_user),
     }
     token = jwt.encode(payload, settings.JWT_SECRET.get_secret_value(), algorithm=settings.JWT_ALGORITHM)
     return ExportLinkOut(url=f"/api/sitac-replay/recordings/{row.id}/export?token={token}")
+
+
+def _exportable(row: SitacRecording) -> None:
+    """Not while it is written, nor while its radio is copied into its folder (the tracks first, the manifest last)."""
+    if row.status != "saved":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail={"reason": "recording_in_progress"})
+    if row.radio_status == "pending":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail={"reason": "radio_pending"})
 
 
 def export_filename(row: SitacRecording) -> str:
@@ -137,8 +138,7 @@ async def export(recording_id: int, token: str = Query(..., max_length=2048), db
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Lien expiré ou invalide")
     _require_admin_role(user)
     row = await _row(db, recording_id)
-    if row.status != "saved":
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail={"reason": "recording_in_progress"})
+    _exportable(row)
     folder = _recorder().recording_folder(row.folder)
     if not (folder / sitac_store.MANIFEST).is_file():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=NOT_FOUND)
@@ -186,7 +186,7 @@ async def import_recording(
     announced = request.headers.get("content-length")
     if announced and announced.isdigit() and int(announced) > limit:
         raise _too_large()
-    work = recorder.root / IMPORTS / sitac_store.new_recording_id()
+    work = recorder.root / sitac_archive.IMPORTS / sitac_store.new_recording_id()
     work.mkdir(parents=True)
     try:
         async with _import_lock:
@@ -197,7 +197,7 @@ async def import_recording(
                     size += len(block)
                     if size > limit:
                         raise _too_large()
-                    out.write(block)
+                    await asyncio.to_thread(out.write, block)
             if size == 0:
                 raise HTTPException(
                     status_code=422, detail={"reason": "import_empty_file", "message": "Le fichier est vide."}
@@ -267,23 +267,6 @@ async def _store(
 
 def _text(value: object, length: int = 255) -> str | None:
     return value[:length] if isinstance(value, str) and value else None
-
-
-def purge_stale_imports(root: Path, now: float | None = None) -> int:
-    """Delete what a restart left in the imports' folder; returns how many."""
-    folder = root / IMPORTS
-    if not folder.is_dir():
-        return 0
-    now = now or time.time()
-    removed = 0
-    for path in folder.iterdir():
-        try:
-            if now - path.stat().st_mtime > IMPORT_STALE_SECONDS:
-                sitac_archive.remove(path)
-                removed += 1
-        except OSError:
-            continue
-    return removed
 
 
 # --- delete, keep --------------------------------------------------------------------------------------------------

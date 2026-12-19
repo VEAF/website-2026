@@ -205,7 +205,7 @@ mkdir -p sitac-recordings && sudo chown 1000:1000 sitac-recordings
 ```
 
 Its layout: `buffer/<server id>/chunks/` (the memory, pruned by itself to its last two hours of flight; the retention never deletes it), and `recordings/<id>/` (one folder per saved recording: `manifest.json`, `chunks/*.jsonl.gz`, `radio/*.ogg` and `radio/transmissions.json`, who spoke and when).
-A saved recording is deleted after `SITAC_RECORDING_RETENTION_DAYS` (30) unless kept.
+A saved recording is deleted after `SITAC_RECORDING_RETENTION_DAYS` (30) unless kept; an imported one, that many days after its import.
 Under `SITAC_RECORDING_MIN_FREE_MB` (2048) of free space, nothing more is written and the backend log says so.
 The other settings (cadences, durations) are in `backend.env.dist`; their defaults are the ones decided, to be tuned after a first real evening (ticket 01).
 The radio of a saved recording is copied from the SRS gateway (`SRS_GATEWAY_URL`, recorded servers only): nothing more to set.
@@ -229,7 +229,7 @@ It is meant for a development database: the recording shows up in the list like 
 Managing the recordings (ticket 04) is for `ROLE_SITAC_RECORDINGS_ADMIN`, who sees every recording in the list, with three actions on each one not being written: download (a zip of its folder, the export format: `manifest.json`, `chunks/`, `radio/`), keep beyond 30 days (the retention skips it), delete (folder and row, after a confirmation).
 The same role imports a recording's zip (« Importer un enregistrement »): the file is checked whole before anything is stored (the zip, nothing but a recording's entries, a format version this site reads, every chunk), then the recording joins the list like the others, its origin « Importé ».
 The import's limit is `SITAC_RECORDING_IMPORT_MAX_MB` (512); nginx lets that much through on the import's route only (`client_max_body_size 512M` in `nginx.conf`): change both together, and check that any proxy in front of this nginx lets it through too.
-The upload is received in `SITAC_RECORDINGS_DIR/imports/`, checked there, then moved into `recordings/`; what a restart leaves there is deleted by the retention's daily job.
+The upload is received in `SITAC_RECORDINGS_DIR/imports/`, checked there, then moved into `recordings/`; what a restart leaves there is deleted by the retention's job, which runs every 6 hours.
 Import, delete and keep are written in the recording log, with who did it.
 
 Anyone, without a role and even without an account, opens a downloaded zip from their PC (« Ouvrir un fichier de mon PC », `/sitac/recordings/local`): the browser reads the file and plays it in the same player; nothing is sent to the site nor stored.

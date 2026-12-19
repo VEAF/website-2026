@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { strToU8, unzipSync, zipSync } from 'fflate'
+import { gzipSync, strToU8, unzipSync, zipSync } from 'fflate'
 import { describe, expect, it } from 'vitest'
-import { flightSegments, LocalRecording, LocalRecordingError } from './sitacLocal'
+import { chunkLines, chunkText, flightSegments, LocalRecording, LocalRecordingError } from './sitacLocal'
 import type { ReplayView } from '@/types/sitacReplay'
 
 // An export of the backend's demo recording (4 min, a pause, chunks of 1 min, a radio track), and what the backend
@@ -97,5 +97,38 @@ describe('flightSegments', () => {
       [0, 40],
       [80, 100],
     ])
+  })
+})
+
+describe('chunkText reads the gzip members as the backend does', () => {
+  // three flushes of the recorder, one gzip member each
+  const members = ['{"t":1}\n{"t":2}\n', '{"t":3}\n{"t":4}\n', '{"t":5}\n{"t":6}\n'].map((m) => gzipSync(strToU8(m)))
+  const join = (parts: Uint8Array[]) => {
+    const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0))
+    let at = 0
+    for (const p of parts) {
+      out.set(p, at)
+      at += p.length
+    }
+    return out
+  }
+  const times = (data: Uint8Array) => chunkLines(data).map((l) => l.t)
+
+  it('reads every whole member', () => {
+    expect(times(join(members))).toEqual([1, 2, 3, 4, 5, 6])
+  })
+
+  it('skips the last member when its trailer is missing (a crash), though its data is all there', () => {
+    const all = join(members)
+    expect(times(all.subarray(0, all.length - 8))).toEqual([1, 2, 3, 4])
+  })
+
+  it('skips the last member cut in its middle', () => {
+    const all = join(members)
+    expect(times(all.subarray(0, all.length - 14))).toEqual([1, 2, 3, 4])
+  })
+
+  it('ends a line at the end of each member', () => {
+    expect(chunkText(join([gzipSync(strToU8('{"t":1}')), gzipSync(strToU8('{"t":2}\n'))]))).toBe('{"t":1}\n{"t":2}\n')
   })
 })

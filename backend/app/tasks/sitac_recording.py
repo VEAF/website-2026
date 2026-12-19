@@ -1,6 +1,9 @@
 """The retention of the SITAC's saved recordings (VMCT FEAT-SITAC-FLIGHT-RECORDING D15): a recording saved more than
 SITAC_RECORDING_RETENTION_DAYS ago goes, folder and row, unless the recordings admin keeps it. The buffer prunes
-itself (`sitac_recorder`)."""
+itself (`sitac_recorder`).
+
+The days count from the later of the recording's end and the day the site got it (`created_at`): an imported
+recording (ticket 04) of an evening two months old is kept 30 days from its import, not purged at the next run."""
 
 import asyncio
 import logging
@@ -28,6 +31,7 @@ async def purge_expired(db: AsyncSession, root: Path, now: datetime | None = Non
                     SitacRecording.status == "saved",
                     SitacRecording.keep.is_(False),
                     SitacRecording.ended_at < horizon,
+                    SitacRecording.created_at < horizon,
                 )
             )
         )
@@ -49,7 +53,7 @@ async def purge_sitac_recordings_job() -> None:
         return
     from app.database import AsyncSessionLocal
 
-    from app.api.sitac_recordings_admin import purge_stale_imports
+    from app.services.sitac_archive import purge_stale_imports
 
     root = Path(settings.SITAC_RECORDINGS_DIR)
     try:
