@@ -59,6 +59,13 @@ export const campaignRoutes: RouteRecordRaw[] = [
     meta: { requiresAuth: true, wide: true },
   },
   {
+    // a recording's zip opened from the PC, read by the browser alone (D19): no role, nothing sent to the site
+    path: '/sitac/recordings/local',
+    name: 'sitac-local-replay',
+    component: () => import('@/views/SitacLocalReplayView.vue'),
+    meta: { wide: true },
+  },
+  {
     // the buffer of a server replayed (ROLE_SITAC_BUFFER)
     path: '/sitac/buffer/:serverId(\\d+)',
     name: 'sitac-buffer-replay',

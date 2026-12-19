@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import axios from 'axios'
-import { getReplayList } from '@/api/sitacReplay'
-import type { ReplayList } from '@/types/sitacReplay'
+import { deleteRecording, getRecordingExportLink, getReplayList, importRecording, setRecordingKeep } from '@/api/sitacReplay'
+import type { ReplayItem, ReplayList } from '@/types/sitacReplay'
+import { useConfirm } from '@/composables/useConfirm'
+import { useToast } from '@/composables/useToast'
 import { flightOf, lengthLabel, spansOf } from '@/utils/bufferTimeline'
 import { formatFileSize } from '@/utils/replays'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
@@ -10,7 +12,85 @@ import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
 // The SITAC's recordings (VMCT FEAT-SITAC-FLIGHT-RECORDING 03): the rule of the Replays page (D10), a member sees the
 // recordings where one of their aircraft flew, ROLE_REPLAYS_ALL all of them; ROLE_SITAC_BUFFER sees the memory of the
 // last two hours of each recorded server. The backend enforces all of it: the page only shows what it is given.
+// Ticket 04: ROLE_SITAC_RECORDINGS_ADMIN sees them all, exports, imports, deletes and keeps them; anyone opens an
+// exported file from their PC (`SitacLocalReplayView`, D19).
 const PAGE_SIZE = 50
+
+const { confirm } = useConfirm()
+const toast = useToast()
+const busy = ref<number | null>(null)
+const importing = ref<number | null>(null) // the share sent, 0 to 1, while an import runs
+
+function failure(e: unknown, fallback: string): string {
+  const detail = axios.isAxiosError(e) ? e.response?.data?.detail : null
+  if (detail && typeof detail === 'object' && typeof detail.message === 'string') return detail.message
+  if (axios.isAxiosError(e) && e.response?.status === 413) return 'Le fichier est trop gros pour être importé.'
+  if (detail && typeof detail === 'object' && detail.reason === 'recording_in_progress')
+    return 'Cet enregistrement est en cours : arrête-le d’abord.'
+  if (detail && typeof detail === 'object' && detail.reason === 'radio_pending')
+    return 'La radio est en cours de copie dans cet enregistrement : réessaie dans quelques minutes.'
+  return typeof detail === 'string' ? detail : fallback
+}
+
+async function exportRecording(r: ReplayItem) {
+  busy.value = r.id
+  try {
+    // the browser downloads the zip straight to the disk, through a link signed for a few minutes
+    window.location.assign(await getRecordingExportLink(r.id))
+  } catch (e) {
+    toast.error(failure(e, 'Impossible d’exporter cet enregistrement.'))
+  } finally {
+    busy.value = null
+  }
+}
+
+async function toggleKeep(r: ReplayItem) {
+  busy.value = r.id
+  try {
+    await setRecordingKeep(r.id, !r.keep)
+    r.keep = !r.keep
+    toast.success(r.keep ? 'Enregistrement gardé au-delà de 30 jours.' : 'Il partira avec les autres, 30 jours après son enregistrement.')
+  } catch (e) {
+    toast.error(failure(e, 'Impossible de changer la conservation.'))
+  } finally {
+    busy.value = null
+  }
+}
+
+async function remove(r: ReplayItem) {
+  const ok = await confirm(
+    `Supprimer l'enregistrement du ${when(r.started_at)} sur ${r.server_name} ? Il disparaît pour tout le monde, radio comprise ; ceux qui l'ont téléchargé gardent leur fichier.`,
+  )
+  if (!ok) return
+  busy.value = r.id
+  try {
+    await deleteRecording(r.id)
+    toast.success('Enregistrement supprimé.')
+    await load()
+  } catch (e) {
+    toast.error(failure(e, 'Impossible de supprimer cet enregistrement.'))
+  } finally {
+    busy.value = null
+  }
+}
+
+async function importPicked(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  importing.value = 0
+  try {
+    await importRecording(file, (done) => (importing.value = done))
+    toast.success('Enregistrement importé : il est dans la liste, pour tous ceux qui ont le droit de le voir.')
+    page.value = 1
+    await load()
+  } catch (e) {
+    toast.error(failure(e, 'Impossible d’importer ce fichier.'))
+  } finally {
+    importing.value = null
+  }
+}
 
 const data = ref<ReplayList | null>(null)
 const loading = ref(true)
@@ -55,6 +135,7 @@ const ORIGINS: Record<string, string> = {
   buffer: 'Mémoire',
   recorder: 'Magnétoscope',
   schedule: 'Programmation',
+  import: 'Importé',
 }
 const RADIO: Record<string, string> = {
   saved: 'Avec la radio',
@@ -77,6 +158,21 @@ onMounted(load)
         des contrôleurs, avec la radio. Un enregistrement est gardé 30 jours.
         <template v-if="data && !data.see_all">Tu vois ceux où tu as volé.</template>
       </p>
+      <div class="mt-3 flex flex-wrap items-center gap-2 text-sm">
+        <RouterLink :to="{ name: 'sitac-local-replay' }" class="btn-secondary px-3 py-1" data-testid="open-local">
+          <i class="fa-solid fa-folder-open mr-1"></i>Ouvrir un fichier de mon PC
+        </RouterLink>
+        <label
+          v-if="data?.can_manage"
+          class="btn-secondary cursor-pointer px-3 py-1"
+          :class="importing !== null ? 'opacity-60' : ''"
+          data-testid="import"
+        >
+          <i :class="['fa-solid mr-1', importing !== null ? 'fa-spinner fa-spin' : 'fa-file-import']"></i>
+          {{ importing !== null ? `Import en cours… ${Math.round(importing * 100)} %` : 'Importer un enregistrement' }}
+          <input type="file" accept=".zip,application/zip" class="hidden" :disabled="importing !== null" @change="importPicked" />
+        </label>
+      </div>
     </div>
 
     <div v-if="loading && !data" class="card py-8 text-center text-gray-500">
@@ -140,6 +236,7 @@ onMounted(load)
                   <th class="py-2 pr-3">Origine</th>
                   <th class="py-2 pr-3">Radio</th>
                   <th class="py-2 text-right">Taille</th>
+                  <th v-if="data.can_manage" class="py-2 pl-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -149,6 +246,7 @@ onMounted(load)
                       <i class="fa-solid fa-play mr-1 text-xs"></i>{{ when(r.started_at) }}
                     </RouterLink>
                     <span v-if="r.status === 'recording'" class="ml-1 text-xs text-red-600"><i class="fa-solid fa-circle text-[8px]"></i> en cours</span>
+                    <span v-if="r.keep" class="ml-1 text-xs text-amber-700" title="Gardé au-delà de 30 jours"><i class="fa-solid fa-thumbtack"></i></span>
                   </td>
                   <td class="py-2 pr-3">{{ r.server_name }}</td>
                   <td class="py-2 pr-3">{{ r.mission ?? '—' }}</td>
@@ -156,6 +254,42 @@ onMounted(load)
                   <td class="py-2 pr-3">{{ ORIGINS[r.origin] ?? r.origin }}<template v-if="r.by"> · {{ r.by }}</template></td>
                   <td class="py-2 pr-3">{{ RADIO[r.radio_status ?? 'none'] ?? '—' }}</td>
                   <td class="py-2 text-right whitespace-nowrap">{{ formatFileSize(r.size_bytes) }}</td>
+                  <td v-if="data.can_manage" class="py-2 pl-3 text-right whitespace-nowrap" data-testid="recording-actions">
+                    <template v-if="r.status !== 'recording'">
+                      <button
+                        class="px-1 text-gray-600 hover:text-veaf-700"
+                        title="Télécharger (zip)"
+                        aria-label="Télécharger (zip)"
+                        :disabled="busy === r.id"
+                        data-testid="recording-export"
+                        @click="exportRecording(r)"
+                      >
+                        <i class="fa-solid fa-download"></i>
+                      </button>
+                      <button
+                        class="px-1"
+                        :class="r.keep ? 'text-amber-600 hover:text-amber-800' : 'text-gray-400 hover:text-gray-700'"
+                        :title="r.keep ? 'Gardé au-delà de 30 jours : cliquer pour le laisser partir' : 'Garder au-delà de 30 jours'"
+                        :aria-label="r.keep ? 'Ne plus garder au-delà de 30 jours' : 'Garder au-delà de 30 jours'"
+                        :aria-pressed="r.keep"
+                        :disabled="busy === r.id"
+                        data-testid="recording-keep"
+                        @click="toggleKeep(r)"
+                      >
+                        <i class="fa-solid fa-thumbtack"></i>
+                      </button>
+                      <button
+                        class="px-1 text-gray-400 hover:text-red-600"
+                        title="Supprimer"
+                        aria-label="Supprimer"
+                        :disabled="busy === r.id"
+                        data-testid="recording-delete"
+                        @click="remove(r)"
+                      >
+                        <i class="fa-solid fa-trash"></i>
+                      </button>
+                    </template>
+                  </td>
                 </tr>
               </tbody>
             </table>

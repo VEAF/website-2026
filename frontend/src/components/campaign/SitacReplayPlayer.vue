@@ -7,6 +7,9 @@
 //
 // Light (D16): the player reads windows of WINDOW_MS, the one after it read halfway through; never the whole recording.
 // From the buffer, ROLE_SITAC_RECORDER marks a start and an end while watching and saves that selection (D4).
+//
+// A file opened from the PC (ticket 04, D19) plays here too: `local` reads it in the tab (`utils/sitacLocal.ts`) and
+// answers what the backend answers for a recording; nothing of it goes to the site.
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import axios from 'axios'
 import CampaignWorkspace from '@/components/campaign/CampaignWorkspace.vue'
@@ -24,9 +27,10 @@ import { lengthLabel, offsetOf, spansOf } from '@/utils/bufferTimeline'
 import { clockLabel, controlObjects, ReplayCursor, settle, windowFor, RADIO_MAX_SPEED } from '@/utils/sitacReplay'
 import type { CampaignData, CampaignLive, CampaignSitac } from '@/types/campaign'
 import type { CampaignZone, ContactCard, MapNote } from '@/types/campaignControl'
-import type { ReplayInfo, ReplayRadioTrack, ReplayTransmission, ReplayView } from '@/types/sitacReplay'
+import type { ReplayInfo, ReplayRadioTrack, ReplayTransmission, ReplayView, ReplayWindow } from '@/types/sitacReplay'
+import type { LocalRecording } from '@/utils/sitacLocal'
 
-const props = defineProps<{ kind: 'recording' | 'buffer'; id: string | number }>()
+const props = defineProps<{ kind: 'recording' | 'buffer' | 'file'; id?: string | number; local?: LocalRecording | null }>()
 
 /** The length of a window: two minutes of one view are a few hundred kB of JSON, gzipped by the backend. */
 const WINDOW_MS = 120_000
@@ -35,7 +39,18 @@ const BUFFER_REFRESH_MS = 30_000
 
 const { t, locale } = useCampaignMessages()
 const toast = useToast()
-const source = computed<ReplaySource>(() => ({ kind: props.kind, id: Number(props.id) }))
+const source = computed<ReplaySource>(() => ({ kind: props.kind === 'buffer' ? 'buffer' : 'recording', id: Number(props.id) }))
+
+// what the player reads, from the site or from the file opened in the tab
+async function readInfo(): Promise<ReplayInfo> {
+  return props.local ? props.local.info() : getReplayInfo(source.value)
+}
+async function readWindow(v: ReplayView, since: number, until: number): Promise<ReplayWindow> {
+  return props.local ? props.local.window(v, since, until) : getReplayWindow(source.value, v, since, until)
+}
+async function readSavedRadio(id: number): Promise<{ tracks: ReplayRadioTrack[]; transmissions: ReplayTransmission[] }> {
+  return props.local ? props.local.radio() : getRecordingRadio(id)
+}
 
 const info = shallowRef<ReplayInfo | null>(null)
 const error = ref<string | null>(null)
@@ -58,7 +73,7 @@ let generation = 0
 const loadingWindow = ref(false)
 
 async function read(since: number, until: number, gen: number): Promise<ReplayCursor | null> {
-  const w = await getReplayWindow(source.value, view.value, since, until)
+  const w = await readWindow(view.value, since, until)
   if (gen !== generation) return null
   if (props.kind === 'buffer') void readBufferRadio(w.since, w.until)
   return new ReplayCursor(w)
@@ -230,7 +245,7 @@ async function readBufferRadio(since: number, until: number) {
 }
 
 watch(radioSide, () => {
-  if (props.kind === 'recording') applySavedRadio()
+  if (props.kind !== 'buffer') applySavedRadio()
   else {
     radio.reset()
     radioRead.clear()
@@ -278,6 +293,7 @@ function nextStretch() {
 }
 
 function reason(e: unknown): string {
+  if (!axios.isAxiosError(e) && e instanceof Error && props.local) return t('play.local.corrupted')
   const detail = axios.isAxiosError(e) ? e.response?.data?.detail : null
   const key = typeof detail === 'object' && detail ? detail.reason : null
   if (typeof key === 'string') return t(key, {}, t('play.error'))
@@ -287,7 +303,7 @@ function reason(e: unknown): string {
 // --- loading
 async function loadInfo(first: boolean) {
   try {
-    const read = await getReplayInfo(source.value)
+    const read = await readInfo()
     info.value = read
     error.value = null
     if (first) {
@@ -297,7 +313,7 @@ async function loadInfo(first: boolean) {
       clock.seek(read.kind === 'buffer' && end ? Math.max(list[0].since, end - 600_000) : (list[0]?.since ?? 0))
       void follow(clock.time.value)
       if (read.kind === 'recording' && read.radio === 'saved') {
-        const answer = await getRecordingRadio(read.id)
+        const answer = await readSavedRadio(read.id)
         savedTracks = answer.tracks
         savedTransmissions = answer.transmissions
         applySavedRadio()

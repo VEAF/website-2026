@@ -21,6 +21,8 @@ export interface ReplayItem {
   by: string | null
   radio_status: string | null
   size_bytes: number
+  // kept past the retention by the recordings admin
+  keep: boolean
 }
 
 export interface ReplayBuffer {
@@ -40,6 +42,8 @@ export interface ReplayList {
   see_all: boolean
   has_player: boolean
   can_watch_buffer: boolean
+  // ROLE_SITAC_RECORDINGS_ADMIN: export, import, delete, keep
+  can_manage: boolean
 }
 
 export interface ReplayInfo {
