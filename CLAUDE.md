@@ -37,6 +37,7 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 │   │   │   ├── auth.py                # Login, register, refresh, password reset
 │   │   │   ├── users.py, calendar.py, modules.py, pages.py, servers.py, ...
 │   │   │   ├── replays.py             # Tacview replays: a member sees only their own flights (UCID), ROLE_REPLAYS_ALL everything; signed link, streamed file
+│   │   │   ├── sitac_replay.py        # The SITAC's player: list of the recordings (D10 read rule), windows of a recording or a buffer, its radio
 │   │   │   ├── admin_users.py, admin_events.py, admin_modules.py, ...
 │   │   │   └── admin/                 # (sub-package, currently empty)
 │   │   ├── auth/                      # Auth layer
@@ -68,10 +69,12 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 │   │   │   ├── sitac_store.py        # The files of a recording = the export format: manifest, gzip JSON-lines chunks, radio
 │   │   │   ├── sitac_objects.py      # The SITAC's objects (zones, notes, cards) as recorded, and the hook the routes call on a change
 │   │   │   ├── sitac_radio.py        # The SRS radio of a saved recording, copied from the gateway
+│   │   │   ├── sitac_demo.py         # A made-up recording (three views, a pause, objects, radio) for the tests and `sitac demo`
 │   │   │   └── sun_position.py       # Sun position calculations
 │   │   ├── commands/                  # CLI commands (Typer)
 │   │   │   ├── database.py           # create, fixtures
 │   │   │   ├── import_yaml.py        # YAML data import
+│   │   │   ├── sitac.py              # `sitac demo`: a made-up SITAC recording or buffer, for a development database
 │   │   │   └── maintenance.py        # Maintenance tasks
 │   │   ├── tasks/                     # Background tasks
 │   │   │   ├── scheduler.py          # Task scheduler
