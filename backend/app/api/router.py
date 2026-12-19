@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from app.api import admin_events, admin_files, admin_menu, admin_modules, admin_pages, admin_players, admin_recruitment, admin_servers, admin_stats, admin_urls, admin_users, admin_veaf_flights, auth, calendar, campaign, campaign_control, campaign_history, dcsbot, discord_voice, files, header, map, menu, metrics, mission_maker, modules, opengraph, pages, radio, recruitment, replays, roster, servers, sitac_recording, sitac_recordings_admin, sitac_replay, urls, users
+from app.api import admin_events, admin_files, admin_menu, admin_modules, admin_pages, admin_players, admin_recruitment, admin_servers, admin_stats, admin_urls, admin_users, admin_veaf_flights, auth, calendar, campaign, campaign_control, campaign_history, dcsbot, discord_voice, files, header, map, menu, metrics, mission_maker, modules, opengraph, pages, radio, recruitment, replays, roster, servers, sitac_bot, sitac_recording, sitac_recordings_admin, sitac_replay, urls, users
 
 api_router = APIRouter(prefix="/api")
 
@@ -36,6 +36,7 @@ api_router.include_router(campaign_history.router)
 api_router.include_router(radio.router)
 api_router.include_router(replays.router)
 api_router.include_router(sitac_recording.router)
+api_router.include_router(sitac_bot.router)
 api_router.include_router(sitac_replay.router)
 api_router.include_router(sitac_recordings_admin.router)
 api_router.include_router(radio.admin_router)
