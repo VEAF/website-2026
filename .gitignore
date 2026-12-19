@@ -1,1 +1,3 @@
 .env
+# the SITAC's recordings of a dev backend (SITAC_RECORDINGS_DIR)
+backend/var/sitac-recordings/

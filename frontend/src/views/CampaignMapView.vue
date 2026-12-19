@@ -10,6 +10,7 @@ import { useCampaignRealtime } from '@/composables/useCampaignRealtime'
 import { applyProfile, buildMapModel, freshnessState, hasControllerTools, isServerLiveKey, sideColor } from '@/utils/campaign'
 import { mergeLive } from '@/utils/campaignLive'
 import RadarToggle from '@/components/campaign/RadarToggle.vue'
+import RecordingControl from '@/components/campaign/RecordingControl.vue'
 import { useCampaignScope } from '@/composables/useCampaignScope'
 import { useCampaignControl } from '@/composables/useCampaignControl'
 import { useToast } from '@/composables/useToast'
@@ -316,6 +317,8 @@ watch(
           <span class="bar-label">{{ t('realtime') }}</span>
         </button>
         <RadarToggle :available="!!data.realtime && realtime.on.value" />
+        <!-- the SITAC's recording (VMCT FEAT-SITAC-FLIGHT-RECORDING): its red dot for all, its panel for its roles -->
+        <RecordingControl :campaign-key="campaignKey" />
         <RouterLink
           v-if="canSeeHistory"
           :to="{ name: 'campaign-history', params: { campaignKey } }"

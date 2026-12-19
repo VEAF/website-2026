@@ -37,6 +37,26 @@ class Settings(BaseSettings):
     # Radio messages a non-admin may send per minute (counted on the radio_message log); 0 = no limit
     RADIO_RATE_LIMIT_PER_MINUTE: int = 5
 
+    # SITAC recordings (VMCT FEAT-SITAC-FLIGHT-RECORDING): the folder of the recordings and of the rolling buffers, on a
+    # persistent volume. Empty = nothing is recorded.
+    SITAC_RECORDINGS_DIR: str = ""
+    # D12, tuned by ticket 01: seconds between two frames (aircraft, weapons), and between two whole frames (ground
+    # units, airfields, weather)
+    SITAC_RECORDING_FAST_SECONDS: float = 2.0
+    SITAC_RECORDING_SLOW_SECONDS: float = 10.0
+    # D2: minutes the rolling buffer keeps
+    SITAC_RECORDING_BUFFER_MINUTES: int = 120
+    # D5: minutes after the starter left (or after the start, if he never held a slot) the recorder stops by itself
+    SITAC_RECORDING_AUTO_STOP_MINUTES: int = 30
+    # D15: days a saved recording is kept, unless the recordings admin keeps it
+    SITAC_RECORDING_RETENTION_DAYS: int = 30
+    # D17: free megabytes under which nothing more is written
+    SITAC_RECORDING_MIN_FREE_MB: int = 2048
+    # The files: seconds of a chunk (each starts with a keyframe), seconds between two writes to disk (what a crash
+    # can lose at most)
+    SITAC_RECORDING_CHUNK_SECONDS: int = 300
+    SITAC_RECORDING_FLUSH_SECONDS: float = 10.0
+
     # Discord OAuth2
     DISCORD_CLIENT_ID: str = ""
     DISCORD_CLIENT_SECRET: SecretStr = ""

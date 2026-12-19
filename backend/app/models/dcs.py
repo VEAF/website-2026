@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, Integer, String
+from sqlalchemy import Boolean, DateTime, Integer, String, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -16,6 +16,12 @@ class Server(Base):
     dcsbot_name: Mapped[str | None] = mapped_column(String(255), nullable=True, unique=True)
     # Foothold SITAC (situation map) of the campaign hosted on this server
     sitac_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # The SITAC records this server (VMCT FEAT-SITAC-FLIGHT-RECORDING D1): the admin's setting
+    sitac_recording: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
+    # « Désactiver l'enregistrement » on its SITAC (D3): buffer, recorder and schedules stopped while true
+    sitac_recording_off: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
+    # A schedule's recording stopped by hand does not start again before this time (the end of its schedule)
+    sitac_schedule_skip_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Player(Base):

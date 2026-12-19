@@ -33,6 +33,7 @@ const serverForm = ref<ServerCreate>({
   code: '',
   dcsbot_name: null,
   sitac_url: null,
+  sitac_recording: false,
 })
 
 function slugify(text: string): string {
@@ -96,7 +97,7 @@ function goToPage(page: number) {
 function openNew() {
   editingServerId.value = null
   codeManuallyEdited.value = false
-  serverForm.value = { name: '', code: '', dcsbot_name: null, sitac_url: null }
+  serverForm.value = { name: '', code: '', dcsbot_name: null, sitac_url: null, sitac_recording: false }
   showForm.value = true
 }
 
@@ -108,6 +109,7 @@ function openEdit(s: Server) {
     code: s.code,
     dcsbot_name: s.dcsbot_name,
     sitac_url: s.sitac_url,
+    sitac_recording: s.sitac_recording,
   }
   showForm.value = true
 }
@@ -195,6 +197,16 @@ onMounted(loadServers)
             <label class="label">Ancienne SITAC Foothold (facultatif)</label>
             <input v-model="serverForm.sitac_url" type="url" class="input" maxlength="255" placeholder="http://dcs.veaf.org:8080" />
             <p class="text-xs text-gray-500 mt-1">Laisser vide si le serveur n'héberge pas de campagne Foothold</p>
+          </div>
+          <div>
+            <label class="flex items-center gap-2">
+              <input v-model="serverForm.sitac_recording" type="checkbox" data-testid="server-sitac-recording" />
+              <span>Enregistrer la SITAC de ce serveur</span>
+            </label>
+            <p class="text-xs text-gray-500 mt-1">
+              Mémoire des deux dernières heures dès qu'un joueur est connecté, magnétoscope et programmations sur sa carte.
+              Demande le nom côté DCSServerBot.
+            </p>
           </div>
         </div>
 

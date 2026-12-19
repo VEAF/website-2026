@@ -31,6 +31,11 @@ async def lifespan(app: FastAPI):
 
     start_scheduler()
 
+    # The SITAC's recorder (VMCT FEAT-SITAC-FLIGHT-RECORDING): only with SITAC_RECORDINGS_DIR
+    from app.services import sitac_recorder
+
+    sitac_recorder.start()
+
     # Start Discord voice Gateway bot (populates cache in real time)
     if settings.DISCORD_BOT_TOKEN and settings.DISCORD_GUILD_ID:
         from app.services.discord_voice import start_monitor
@@ -43,6 +48,7 @@ async def lifespan(app: FastAPI):
     yield
 
     # Shutdown: cleanup
+    await sitac_recorder.stop()
     if settings.DISCORD_BOT_TOKEN and settings.DISCORD_GUILD_ID:
         from app.services.discord_voice import stop_monitor
 

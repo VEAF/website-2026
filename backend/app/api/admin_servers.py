@@ -7,9 +7,17 @@ from app.auth.dependencies import require_admin
 from app.database import get_db
 from app.models.dcs import Server
 from app.models.user import User
+from app.services.sitac_recorder import get_recorder
 from app.schemas.dcs import AdminServerListOut, ServerCreate, ServerOut, ServerUpdate
 
 router = APIRouter(prefix="/admin/servers", tags=["admin-servers"])
+
+
+async def _reload_recorder() -> None:
+    """The SITAC's recorder reads the setting of D1 at once."""
+    recorder = get_recorder()
+    if recorder is not None:
+        await recorder.reload()
 
 
 @router.get("", response_model=AdminServerListOut)
@@ -50,12 +58,14 @@ async def create_server(
         code=data.code,
         dcsbot_name=data.dcsbot_name,
         sitac_url=data.sitac_url,
+        sitac_recording=data.sitac_recording,
     )
 
     try:
         db.add(server)
         await db.commit()
         await db.refresh(server)
+        await _reload_recorder()
     except IntegrityError:
         await db.rollback()
         raise HTTPException(
@@ -93,10 +103,12 @@ async def update_server(
     server.code = data.code
     server.dcsbot_name = data.dcsbot_name
     server.sitac_url = data.sitac_url
+    server.sitac_recording = data.sitac_recording
 
     try:
         await db.commit()
         await db.refresh(server)
+        await _reload_recorder()
     except IntegrityError:
         await db.rollback()
         raise HTTPException(
@@ -119,4 +131,5 @@ async def delete_server(
 
     await db.delete(server)
     await db.commit()
+    await _reload_recorder()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

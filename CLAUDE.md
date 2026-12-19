@@ -51,7 +51,8 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 │   │   │   ├── content.py            # Page, PageBlock, MenuItem, Url, File
 │   │   │   ├── dcs.py                # Server, Player, DcsBotSyncState
 │   │   │   ├── recruitment.py        # RecruitmentEvent
-│   │   │   └── radio.py              # RadioMessage (log of radio messages sent to the SRS gateway), RadioBan
+│   │   │   ├── radio.py              # RadioMessage (log of radio messages sent to the SRS gateway), RadioBan
+│   │   │   └── sitac_recording.py    # SitacRecording (index of the recording folders), schedules, log
 │   │   ├── schemas/                   # Pydantic v2 DTOs
 │   │   │   ├── auth.py, user.py, calendar.py, content.py, dcs.py, ...
 │   │   │   └── header.py, module.py, roster.py
@@ -63,6 +64,10 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 │   │   │   ├── srs_gateway.py        # VEAF SRS gateway client (radio messages, SRS port from the bot, recorded radio and its mix)
 │   │   │   ├── radio_rules.py        # Who may send (role + ban), radio bans, send limit, guard frequencies
 │   │   │   ├── campaign_history.py   # Campaign save history read from the bot's folder (CAMPAIGN_SAVES_DIR, read-only)
+│   │   │   ├── sitac_recorder.py     # The SITAC's recorder: buffer of the last 2 h of flight (paused when nobody is on), recorder by hand, schedules, master switch (FEAT-SITAC-FLIGHT-RECORDING)
+│   │   │   ├── sitac_store.py        # The files of a recording = the export format: manifest, gzip JSON-lines chunks, radio
+│   │   │   ├── sitac_objects.py      # The SITAC's objects (zones, notes, cards) as recorded, and the hook the routes call on a change
+│   │   │   ├── sitac_radio.py        # The SRS radio of a saved recording, copied from the gateway
 │   │   │   └── sun_position.py       # Sun position calculations
 │   │   ├── commands/                  # CLI commands (Typer)
 │   │   │   ├── database.py           # create, fixtures
@@ -71,7 +76,8 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 │   │   ├── tasks/                     # Background tasks
 │   │   │   ├── scheduler.py          # Task scheduler
 │   │   │   ├── calendar_auto.py      # Recurring calendar events
-│   │   │   └── player_link.py        # Hourly account linking (DCSServerBot /getuser)
+│   │   │   ├── player_link.py        # Hourly account linking (DCSServerBot /getuser)
+│   │   │   └── sitac_recording.py    # Retention of the saved SITAC recordings
 │   │   └── utils/
 │   │       └── cache.py              # In-memory TTLCache
 │   ├── fixtures/                      # YAML seed data
@@ -286,5 +292,6 @@ Original Symfony entities mapped to Python models:
 - `Server`/`Player`/`DcsBotSyncState` → `models/dcs.py`
 - `RecruitmentEvent` → `models/recruitment.py`
 - `RadioMessage`, `RadioBan` (new, no Symfony equivalent) → `models/radio.py`
+- `SitacRecording`, `SitacRecordingSchedule`, `SitacRecordingLog` (new) → `models/sitac_recording.py`
 
 Original Symfony source for reference: [VEAF website](https://github.com/VEAF/website)
