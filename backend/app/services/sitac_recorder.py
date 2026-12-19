@@ -251,9 +251,7 @@ class Recorder:
         return self.root / "recordings" / name
 
     def _writer(self, folder: Path) -> TrackWriter:
-        return TrackWriter(
-            folder, chunk_seconds=self.chunk_seconds, slow_seconds=self.slow_seconds, guard=self.guard
-        )
+        return TrackWriter(folder, chunk_seconds=self.chunk_seconds, slow_seconds=self.slow_seconds, guard=self.guard)
 
     # --- the loop ----------------------------------------------------------------------------------------------------
 
@@ -898,4 +896,3 @@ async def stop() -> None:
         for writer in [w for w in (state.buffer, *(r.writer for r in state.runs())) if w is not None]:
             await asyncio.to_thread(writer.flush)
     set_recorder(None)
-

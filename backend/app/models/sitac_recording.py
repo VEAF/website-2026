@@ -74,7 +74,9 @@ class SitacRecordingSchedule(Base):
     __tablename__ = "sitac_recording_schedule"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    server_id: Mapped[int] = mapped_column(Integer, ForeignKey("server.id", ondelete="CASCADE"), nullable=False, index=True)
+    server_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("server.id", ondelete="CASCADE"), nullable=False, index=True
+    )
     days: Mapped[list[int]] = mapped_column(JSON, nullable=False)
     # minutes after midnight, Paris time
     start_minute: Mapped[int] = mapped_column(Integer, nullable=False)

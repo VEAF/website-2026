@@ -63,9 +63,7 @@ async def load_objects(db: AsyncSession, keys: list[str]) -> dict:
         return {"zones": [], "notes": [], "cards": []}
     zones = (await db.execute(select(CampaignZone).where(CampaignZone.campaign_key.in_(keys)))).scalars()
     notes = (await db.execute(select(CampaignMapNote).where(CampaignMapNote.campaign_key.in_(keys)))).scalars()
-    cards = (
-        await db.execute(select(CampaignContactCard).where(CampaignContactCard.campaign_key.in_(keys)))
-    ).scalars()
+    cards = (await db.execute(select(CampaignContactCard).where(CampaignContactCard.campaign_key.in_(keys)))).scalars()
     return {
         "zones": [zone_data(z) for z in sorted(zones, key=lambda z: z.id)],
         "notes": [note_data(n) for n in sorted(notes, key=lambda n: n.id)],

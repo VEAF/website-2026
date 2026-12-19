@@ -10,6 +10,7 @@ def start_scheduler():
     from app.tasks.calendar_auto import process_recurring_events
     from app.tasks.discord_role_sync import sync_discord_roles_job
     from app.tasks.player_link import link_players_job
+    from app.tasks.sitac_recording import purge_sitac_recordings_job
 
     # from app.tasks.dcsbot_import import import_dcsbot_stats
 
@@ -28,6 +29,14 @@ def start_scheduler():
         hours=1,
         id="discord_role_sync",
         next_run_time=datetime.now(UTC) + timedelta(seconds=60),
+    )
+    # the SITAC's saved recordings past their retention (D15)
+    scheduler.add_job(
+        purge_sitac_recordings_job,
+        "interval",
+        hours=6,
+        id="sitac_recording_purge",
+        next_run_time=datetime.now(UTC) + timedelta(minutes=5),
     )
     # scheduler.add_job(import_dcsbot_stats, "interval", minutes=2, id="dcsbot_import")
 

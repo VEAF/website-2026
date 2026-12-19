@@ -49,6 +49,8 @@ from app.schemas.campaign_control import (
     VeafFlightOut,
 )
 from app.services import dcsbot as dcsbot_service
+from app.services import sitac_objects
+from app.services.sitac_objects import card_data, note_data, zone_data
 from app.services.campaign_view import action_role, view_for
 from app.services.dcsbot import CampaignBotError
 from app.services.discord_role_sync import ROLE_CAMPAIGN_CONTROLLER, ROLE_CAMPAIGN_GAMEMASTER
@@ -134,6 +136,7 @@ async def create_zone(
     db.add(zone)
     await db.commit()
     await db.refresh(zone)
+    sitac_objects.changed(zone.campaign_key, "zone", "create", zone.id, zone_data(zone), author.nickname)
     return CampaignZoneOut.model_validate(zone)
 
 
@@ -152,7 +155,7 @@ async def update_zone(
     db: AsyncSession = Depends(get_db),
 ):
     """Rename or move a zone: the whole zone is sent again."""
-    _require_controller(user)
+    author = _require_controller(user)
     zone = await _zone(db, zone_id, data.key)
     try:
         geometry = data.checked_geometry()
@@ -161,6 +164,7 @@ async def update_zone(
     zone.name, zone.shape, zone.geometry, zone.updated_at = data.name, data.shape, geometry, datetime.now(UTC)
     await db.commit()
     await db.refresh(zone)
+    sitac_objects.changed(zone.campaign_key, "zone", "update", zone.id, zone_data(zone), author.nickname)
     return CampaignZoneOut.model_validate(zone)
 
 
@@ -171,9 +175,10 @@ async def delete_zone(
     user: User | None = Depends(get_user_if_token),
     db: AsyncSession = Depends(get_db),
 ):
-    _require_controller(user)
+    author = _require_controller(user)
     await db.delete(await _zone(db, zone_id, key))
     await db.commit()
+    sitac_objects.changed(key, "zone", "delete", zone_id, None, author.nickname)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -274,8 +279,10 @@ async def create_map_note(
         if len(await _map_notes(db, data.key, data.theatre, data.side)) >= MAX_NOTES_PER_SIDE:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail={"reason": "too_many_notes"})
         fields = data.model_dump(exclude={"key"})
-        db.add(CampaignMapNote(campaign_key=data.key, author_nickname=author.nickname, **fields))
+        note = CampaignMapNote(campaign_key=data.key, author_nickname=author.nickname, **fields)
+        db.add(note)
         await db.commit()
+        sitac_objects.changed(data.key, "note", "create", note.id, note_data(note), author.nickname)
         return await _notes_answer(db, data.key, data.theatre, data.side, author)
 
 
@@ -301,6 +308,7 @@ async def update_map_note(
         note.author_nickname, note.updated_at = writer.nickname, datetime.now(UTC)
         theatre, side = note.theatre, note.side
         await db.commit()
+        sitac_objects.changed(data.key, "note", "update", note.id, note_data(note), writer.nickname)
         return await _notes_answer(db, data.key, theatre, side, writer)
 
 
@@ -317,6 +325,7 @@ async def delete_map_note(
         theatre, side = note.theatre, note.side
         await db.delete(note)
         await db.commit()
+        sitac_objects.changed(key, "note", "delete", note_id, None, writer.nickname)
         return await _notes_answer(db, key, theatre, side, writer)
 
 
@@ -336,14 +345,24 @@ def _card_out(card: CampaignContactCard, controller: bool, note: str | None) -> 
     return out
 
 
-async def _forget_earlier_runs(db: AsyncSession, key: str, started: int) -> None:
+async def _forget_earlier_runs(db: AsyncSession, key: str, started: int) -> bool:
     """A mission restart clears every card of the campaign: the cards of an earlier run go on the first write of the
-    new one. Only earlier runs: a page left open on the old run never deletes the new one's cards."""
-    await db.execute(
+    new one. Only earlier runs: a page left open on the old run never deletes the new one's cards. True when some
+    went."""
+    result = await db.execute(
         delete(CampaignContactCard).where(
             CampaignContactCard.campaign_key == key, CampaignContactCard.started < started
         )
     )
+    return bool(result.rowcount)
+
+
+def _record_cards(key: str, started: int, cleared: bool, cards: list[CampaignContactCard], by: str) -> None:
+    """The cards a write changed, for the SITAC's recording (after the commit)."""
+    if cleared:
+        sitac_objects.changed(key, "card", "clear_before", None, {"started": started}, by)
+    for card in cards:
+        sitac_objects.changed(key, "card", "update", card.id, card_data(card), by)
 
 
 async def _card(db: AsyncSession, data: ContactCardKey, spawned_at: int | None = None) -> CampaignContactCard | None:
@@ -416,7 +435,7 @@ async def save_card(
 ):
     """Create or replace the shared fields of a card; a field the body does not name stays as it is."""
     author = _require_controller(user)
-    await _forget_earlier_runs(db, data.key, data.started)
+    cleared = await _forget_earlier_runs(db, data.key, data.started)
     card = await _card(db, data)
     if card is None:
         card = _new_card(data, author)
@@ -427,6 +446,7 @@ async def save_card(
     card.updated_by_nickname, card.updated_at = author.nickname, datetime.now(UTC)
     await db.commit()
     await db.refresh(card)
+    _record_cards(data.key, data.started, cleared, [card], author.nickname)
     note = await _note(db, card.id, author.id)
     return _card_out(card, True, note.text if note else None)
 
@@ -437,8 +457,9 @@ async def save_note(
 ):
     """Write the reader's own notes on a card (created empty when missing); empty notes are deleted."""
     author = _require_controller(user)
-    await _forget_earlier_runs(db, data.key, data.started)
+    cleared = await _forget_earlier_runs(db, data.key, data.started)
     card = await _card(db, data)
+    created = card is None
     if card is None:
         card = _new_card(data, author)
         db.add(card)
@@ -456,6 +477,8 @@ async def save_note(
         note.text = text
     await db.commit()
     await db.refresh(card)
+    # the notes are their writer's alone: only a card they made appear is recorded
+    _record_cards(data.key, data.started, cleared, [card] if created else [], author.nickname)
     return _card_out(card, True, text or None)
 
 
@@ -511,4 +534,6 @@ async def answer_respawn(
         kept = target.text if target else None
     await db.commit()
     await db.refresh(new)
+    await db.refresh(old)
+    _record_cards(data.key, data.started, False, [old, new], author.nickname)
     return _card_out(new, True, kept)
