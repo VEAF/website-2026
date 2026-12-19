@@ -49,7 +49,15 @@ function status(fields: Partial<RecordingStatus> = {}): RecordingStatus {
 const RECORDER = {
   can_record: true,
   buffering: true,
-  buffer: { since: '2026-12-21T18:00:00.000Z', until: '2026-12-21T19:00:00.000Z' },
+  // 30 min of flight, a pause of 15 min, 15 min more
+  buffer: {
+    since: '2026-12-21T18:00:00.000Z',
+    until: '2026-12-21T19:00:00.000Z',
+    segments: [
+      { since: '2026-12-21T18:00:00.000Z', until: '2026-12-21T18:30:00.000Z' },
+      { since: '2026-12-21T18:45:00.000Z', until: '2026-12-21T19:00:00.000Z' },
+    ],
+  },
   buffer_minutes: 120,
   auto_stop_minutes: 30,
   schedules: [],
@@ -77,23 +85,55 @@ describe('RecordingControl', () => {
     expect(wrapper.find('[data-testid="recording-toggle"]').exists()).toBe(false)
   })
 
-  it('lets the recorder keep the last minutes of the memory', async () => {
+  it('shows the flight of the memory, its pause apart, and keeps all of it', async () => {
     const wrapper = await mountWith(status(RECORDER))
     await wrapper.find('[data-testid="recording-toggle"]').trigger('click')
-    await wrapper.find('[data-testid="recording-save-minutes"]').setValue('30')
-    await wrapper.find('[data-testid="recording-save"]').trigger('click')
+    const segments = wrapper.findAll('[data-testid="recording-segment"]')
+    expect(segments).toHaveLength(2)
+    // each stretch as wide as it flew: 30 min, then 15
+    expect(segments.map((s) => (s.element as HTMLElement).style.flexGrow)).toEqual(['1800000', '900000'])
+    await wrapper.find('[data-testid="recording-save-all"]').trigger('click')
     await flushPromises()
-    expect(saveRecordingBuffer).toHaveBeenCalledWith(KEY, 30)
+    expect(saveRecordingBuffer).toHaveBeenCalledWith(KEY, null)
     expect(toast.success).toHaveBeenCalled()
   })
 
-  it('starts the recorder with a head of the memory', async () => {
+  it('keeps the part picked with the two handles, over the pause', async () => {
     const wrapper = await mountWith(status(RECORDER))
     await wrapper.find('[data-testid="recording-toggle"]').trigger('click')
-    await wrapper.find('[data-testid="recorder-head"]').setValue('15')
+    // 20 min of flight from the start, 40 min of flight from the start: 18:20, and 18:55 after the pause
+    await wrapper.find('[data-testid="recording-pick-start"]').setValue(String(20 * 60_000))
+    await wrapper.find('[data-testid="recording-pick-end"]').setValue(String(40 * 60_000))
+    expect(wrapper.findAll('[data-testid="recording-picked"]')).toHaveLength(2)
+    expect(wrapper.find('[data-testid="recording-pick"]').text()).toContain('20 min')
+    await wrapper.find('[data-testid="recording-save"]').trigger('click')
+    await flushPromises()
+    expect(saveRecordingBuffer).toHaveBeenCalledWith(KEY, {
+      since: '2026-12-21T18:20:00.000Z',
+      until: '2026-12-21T18:55:00.000Z',
+    })
+  })
+
+  it('sends the edges as nothing when nothing is picked', async () => {
+    const wrapper = await mountWith(status(RECORDER))
+    await wrapper.find('[data-testid="recording-toggle"]').trigger('click')
+    await wrapper.find('[data-testid="recording-save"]').trigger('click')
+    await flushPromises()
+    expect(saveRecordingBuffer).toHaveBeenCalledWith(KEY, { since: null, until: null })
+  })
+
+  it('starts the recorder from now, or at the start of the part picked', async () => {
+    const wrapper = await mountWith(status(RECORDER))
+    await wrapper.find('[data-testid="recording-toggle"]').trigger('click')
     await wrapper.find('[data-testid="recorder-start"]').trigger('click')
     await flushPromises()
-    expect(startRecorder).toHaveBeenCalledWith(KEY, 15)
+    expect(startRecorder).toHaveBeenLastCalledWith(KEY, null)
+
+    await wrapper.find('[data-testid="recording-pick-start"]').setValue(String(10 * 60_000))
+    await wrapper.find('[data-testid="recorder-head"]').setValue(true)
+    await wrapper.find('[data-testid="recorder-start"]').trigger('click')
+    await flushPromises()
+    expect(startRecorder).toHaveBeenLastCalledWith(KEY, '2026-12-21T18:10:00.000Z')
     expect(toast.success).toHaveBeenCalled()
   })
 
@@ -147,7 +187,8 @@ describe('RecordingControl', () => {
       status({ can_watch_buffer: true, buffer: RECORDER.buffer, buffer_minutes: 120, buffering: false }),
     )
     await wrapper.find('[data-testid="recording-toggle"]').trigger('click')
-    expect(wrapper.find('[data-testid="recording-buffer"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="recording-timeline"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="recording-pick-start"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="recording-save"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="recorder-start"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="recording-switch-off"]').exists()).toBe(false)

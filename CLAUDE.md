@@ -64,7 +64,7 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 │   │   │   ├── srs_gateway.py        # VEAF SRS gateway client (radio messages, SRS port from the bot, recorded radio and its mix)
 │   │   │   ├── radio_rules.py        # Who may send (role + ban), radio bans, send limit, guard frequencies
 │   │   │   ├── campaign_history.py   # Campaign save history read from the bot's folder (CAMPAIGN_SAVES_DIR, read-only)
-│   │   │   ├── sitac_recorder.py     # The SITAC's recorder: rolling 2 h buffer, recorder by hand, schedules, master switch (FEAT-SITAC-FLIGHT-RECORDING)
+│   │   │   ├── sitac_recorder.py     # The SITAC's recorder: buffer of the last 2 h of flight (paused when nobody is on), recorder by hand, schedules, master switch (FEAT-SITAC-FLIGHT-RECORDING)
 │   │   │   ├── sitac_store.py        # The files of a recording = the export format: manifest, gzip JSON-lines chunks, radio
 │   │   │   ├── sitac_objects.py      # The SITAC's objects (zones, notes, cards) as recorded, and the hook the routes call on a change
 │   │   │   ├── sitac_radio.py        # The SRS radio of a saved recording, copied from the gateway

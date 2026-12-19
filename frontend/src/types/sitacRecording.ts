@@ -27,7 +27,9 @@ export interface RecordingStatus {
   can_record: boolean
   can_watch_buffer: boolean
   buffering: boolean | null
-  buffer: { since: string; until: string } | null
+  // D2: the last `buffer_minutes` of recorded flight, the pauses not counted; its stretches of flight, the gaps between
+  // two being pauses (nobody on the server, a restart)
+  buffer: { since: string; until: string; segments: { since: string; until: string }[] } | null
   buffer_minutes: number | null
   auto_stop_minutes: number | null
   recorder: RecordingRun | null

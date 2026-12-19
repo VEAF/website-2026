@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // The SITAC's recording of a server (VMCT FEAT-SITAC-FLIGHT-RECORDING 02), in the map's bar.
 // Everyone sees the red dot while the recorder or a schedule records. ROLE_SITAC_RECORDER opens the panel: the master
-// switch (D3), keep all or part of the memory of the last two hours (D4), the recorder with an optional head (D5), the
-// schedules (D6). ROLE_SITAC_BUFFER sees what the memory holds. The backend checks every role again.
+// switch (D3), keep all the memory of the last two hours of flight or the part picked on its timeline (D2, D4), the
+// recorder, which may begin at the start of that part (D5), the schedules (D6). ROLE_SITAC_BUFFER sees the timeline.
+// The backend checks every role again.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import axios from 'axios'
 import {
@@ -18,12 +19,12 @@ import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import { useConfirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
 import type { RecordingStatus } from '@/types/sitacRecording'
+import { lengthLabel, offsetOf, spansOf } from '@/utils/bufferTimeline'
+import RecordingTimeline from './RecordingTimeline.vue'
 
 const props = defineProps<{ campaignKey: string }>()
 
 const REFRESH_MS = 15_000
-const SAVE_CHOICES = [15, 30, 60, 0] // 0 = all the memory
-const HEAD_CHOICES = [0, 5, 15, 30, 60, 120]
 
 const { t, locale } = useCampaignMessages()
 const toast = useToast()
@@ -32,8 +33,10 @@ const { confirm } = useConfirm()
 const status = ref<RecordingStatus | null>(null)
 const open = ref(false)
 const busy = ref(false)
-const saveMinutes = ref(15)
-const headMinutes = ref(0)
+// the part of the memory picked on the timeline, in ms; null = its edge (the end then follows the flight)
+const pickSince = ref<number | null>(null)
+const pickUntil = ref<number | null>(null)
+const withHead = ref(false)
 const newDays = ref<number[]>([])
 const newStart = ref('20:30')
 const newEnd = ref('23:30')
@@ -79,6 +82,54 @@ const autoStopAt = computed(() => {
   return time(new Date(new Date(run.auto_stop_from).getTime() + status.value.auto_stop_minutes * 60_000).toISOString())
 })
 
+const spans = computed(() => spansOf(status.value?.buffer?.segments ?? []))
+
+// the part picked, kept inside the memory as it moves on: a start it no longer holds goes back to its start
+const pick = computed(() => {
+  const list = spans.value
+  if (!list.length) return null
+  const low = list[0].since
+  const high = list[list.length - 1].until
+  const since = pickSince.value !== null && pickSince.value > low && pickSince.value < high ? pickSince.value : null
+  const until = pickUntil.value !== null && pickUntil.value < high && pickUntil.value > (since ?? low) ? pickUntil.value : null
+  const from = since ?? low
+  const to = until ?? high
+  return { since, until, from, to, flight: offsetOf(list, to) - offsetOf(list, from) }
+})
+
+function iso(ms: number): string {
+  return new Date(ms).toISOString()
+}
+
+function when(ms: number): string {
+  const date = new Date(ms)
+  const today = new Date().toDateString() === date.toDateString()
+  return date.toLocaleString(
+    locale.value,
+    today ? { hour: '2-digit', minute: '2-digit' } : { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' },
+  )
+}
+
+function savePick() {
+  const p = pick.value
+  if (!p) return
+  // an edge is sent as nothing: the backend takes the memory's own, which the flight may have moved since
+  act(
+    () => saveRecordingBuffer(props.campaignKey, { since: p.since === null ? null : iso(p.since), until: p.until === null ? null : iso(p.until) }),
+    'rec.saved',
+  )
+}
+
+function saveAll() {
+  act(() => saveRecordingBuffer(props.campaignKey, null), 'rec.saved')
+}
+
+function start() {
+  const p = pick.value
+  const since = withHead.value && p ? iso(p.from) : null
+  act(() => startRecorder(props.campaignKey, since), 'rec.started')
+}
+
 function days(list: number[]): string {
   return list.map((d) => dayLetters.value[d]).join(' ')
 }
@@ -122,6 +173,8 @@ watch(
   () => {
     status.value = null
     open.value = false
+    pickSince.value = null
+    pickUntil.value = null
     load()
   },
 )
@@ -177,28 +230,31 @@ watch(
         </button>
       </div>
       <template v-else>
-        <!-- the memory of the last two hours (D2, D4) -->
+        <!-- the memory of the last two hours of flight (D2, D4) -->
         <section>
           <h3 class="font-semibold">{{ t('rec.buffer', { minutes: status.buffer_minutes ?? 120 }) }}</h3>
-          <p v-if="status.buffer" class="text-gray-600" data-testid="recording-buffer">
-            {{ t('rec.bufferSpan', { since: time(status.buffer.since), until: time(status.buffer.until) }) }}
-          </p>
+          <p class="text-gray-500">{{ t('rec.bufferPause') }}</p>
+          <template v-if="status.buffer && spans.length">
+            <RecordingTimeline
+              v-model:since="pickSince"
+              v-model:until="pickUntil"
+              class="mt-1"
+              :segments="status.buffer.segments"
+              :readonly="!status.can_record"
+            />
+            <p v-if="status.can_record && pick" class="text-gray-600" data-testid="recording-pick">
+              {{ t('rec.pick', { since: when(pick.from), until: when(pick.to), flight: lengthLabel(pick.flight) }) }}
+            </p>
+          </template>
           <p v-else class="text-gray-600">{{ t('rec.bufferEmpty') }}</p>
           <p v-if="status.buffering" class="text-gray-500">{{ t('rec.buffering') }}</p>
           <p v-if="status.can_watch_buffer && !status.can_record" class="text-gray-500">{{ t('rec.roleBuffer') }}</p>
           <div v-if="status.can_record && status.buffer" class="mt-1 flex items-center gap-2">
-            <select v-model.number="saveMinutes" class="input py-1 text-sm" autocomplete="off" data-1p-ignore data-testid="recording-save-minutes">
-              <option v-for="m in SAVE_CHOICES" :key="m" :value="m">
-                {{ m ? t('rec.saveLast', { minutes: m }) : t('rec.saveAll') }}
-              </option>
-            </select>
-            <button
-              class="btn-primary btn-sm"
-              :disabled="busy"
-              data-testid="recording-save"
-              @click="act(() => saveRecordingBuffer(campaignKey, saveMinutes), 'rec.saved')"
-            >
-              {{ t('rec.save') }}
+            <button class="btn-primary btn-sm" :disabled="busy || !pick" data-testid="recording-save" @click="savePick">
+              {{ t('rec.savePick') }}
+            </button>
+            <button class="btn-secondary btn-sm" :disabled="busy" data-testid="recording-save-all" @click="saveAll">
+              {{ t('rec.saveAll') }}
             </button>
           </div>
         </section>
@@ -222,18 +278,12 @@ watch(
               <i class="fa-solid fa-stop mr-1"></i>{{ t('rec.stop') }}
             </button>
           </template>
-          <div v-else class="mt-1 flex items-center gap-2">
-            <select v-model.number="headMinutes" class="input py-1 text-sm" autocomplete="off" data-1p-ignore data-testid="recorder-head">
-              <option v-for="m in HEAD_CHOICES" :key="m" :value="m">
-                {{ m ? t('rec.head', { minutes: m }) : t('rec.headNone') }}
-              </option>
-            </select>
-            <button
-              class="btn-primary btn-sm"
-              :disabled="busy"
-              data-testid="recorder-start"
-              @click="act(() => startRecorder(campaignKey, headMinutes), 'rec.started')"
-            >
+          <div v-else class="mt-1 flex flex-col items-start gap-1">
+            <label v-if="pick" class="flex items-center gap-1.5 text-gray-700">
+              <input v-model="withHead" type="checkbox" autocomplete="off" data-1p-ignore data-testid="recorder-head" />
+              {{ t('rec.head', { since: when(pick.from) }) }}
+            </label>
+            <button class="btn-primary btn-sm" :disabled="busy" data-testid="recorder-start" @click="start">
               <i class="fa-solid fa-circle mr-1 text-red-300"></i>{{ t('rec.start') }}
             </button>
           </div>

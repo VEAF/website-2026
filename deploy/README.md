@@ -196,7 +196,7 @@ The steps on docker2 and on the bot's machine are in the VEAF-Servers repository
 
 ### SITAC recordings
 
-The backend records the campaign map (SITAC) of the servers the admin ticks (« Enregistrer la SITAC de ce serveur », admin page Serveurs): a rolling memory of the last two hours while a player is on the server, a recorder started from the map, and schedules (VMCT FEAT-SITAC-FLIGHT-RECORDING).
+The backend records the campaign map (SITAC) of the servers the admin ticks (« Enregistrer la SITAC de ce serveur », admin page Serveurs): a memory of the last two hours of flight while a player is on the server (paused, not emptied, when nobody is left), a recorder started from the map, and schedules (VMCT FEAT-SITAC-FLIGHT-RECORDING).
 It writes into `SITAC_RECORDINGS_DIR`, mounted from `./sitac-recordings` next to `docker-compose.yml`, which must survive an update: never delete it.
 The backend runs as uid 1000: create the folder before the first start and give it to that user.
 
@@ -204,11 +204,12 @@ The backend runs as uid 1000: create the folder before the first start and give 
 mkdir -p sitac-recordings && sudo chown 1000:1000 sitac-recordings
 ```
 
-Its layout: `buffer/<server id>/chunks/` (the rolling memory, pruned by itself), and `recordings/<id>/` (one folder per saved recording: `manifest.json`, `chunks/*.jsonl.gz`, `radio/*.ogg`).
+Its layout: `buffer/<server id>/chunks/` (the memory, pruned by itself to its last two hours of flight; the retention never deletes it), and `recordings/<id>/` (one folder per saved recording: `manifest.json`, `chunks/*.jsonl.gz`, `radio/*.ogg`).
 A saved recording is deleted after `SITAC_RECORDING_RETENTION_DAYS` (30) unless kept.
 Under `SITAC_RECORDING_MIN_FREE_MB` (2048) of free space, nothing more is written and the backend log says so.
 The other settings (cadences, durations) are in `backend.env.dist`; their defaults are the ones decided, to be tuned after a first real evening (ticket 01).
 The radio of a saved recording is copied from the SRS gateway (`SRS_GATEWAY_URL`, recorded servers only): nothing more to set.
+The memory itself holds no radio: the gateway keeps it 30 days, so a memory paused longer than that keeps its frames but its radio is lost.
 The three roles `ROLE_SITAC_RECORDER`, `ROLE_SITAC_BUFFER` and `ROLE_SITAC_RECORDINGS_ADMIN` are tied to Discord roles in the admin page Rôles Discord.
 
 ### Map tile cache

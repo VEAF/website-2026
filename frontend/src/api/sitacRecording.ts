@@ -13,18 +13,22 @@ export async function setRecordingOff(key: string, off: boolean): Promise<void> 
   await apiClient.post('/sitac-recording/switch', { key, off })
 }
 
-/** Keep the last `minutes` of the buffer, all of it without. */
-export async function saveRecordingBuffer(key: string, minutes?: number | null): Promise<number> {
-  const { data } = await apiClient.post<{ id: number }>('/sitac-recording/save', { key, minutes: minutes || null })
+/** Keep the part of the buffer from `since` to `until` (ISO times inside it, null = its edge); all of it without. */
+export async function saveRecordingBuffer(
+  key: string,
+  period?: { since: string | null; until: string | null } | null,
+): Promise<number> {
+  const { data } = await apiClient.post<{ id: number }>('/sitac-recording/save', {
+    key,
+    since: period?.since ?? null,
+    until: period?.until ?? null,
+  })
   return data.id
 }
 
-/** Start the recorder, with the last `headMinutes` of the buffer before it. */
-export async function startRecorder(key: string, headMinutes?: number | null): Promise<number> {
-  const { data } = await apiClient.post<{ id: number }>('/sitac-recording/start', {
-    key,
-    head_minutes: headMinutes || null,
-  })
+/** Start the recorder; with `since` (an ISO time inside the buffer), the buffer from then is its head. */
+export async function startRecorder(key: string, since?: string | null): Promise<number> {
+  const { data } = await apiClient.post<{ id: number }>('/sitac-recording/start', { key, since: since ?? null })
   return data.id
 }
 
