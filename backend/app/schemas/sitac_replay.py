@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.schemas.sitac_recording import MarkOut
+
 
 class SegmentOut(BaseModel):
     since: str
@@ -74,6 +76,8 @@ class ReplayInfoOut(BaseModel):
     radio: str | None = None
     radio_note: str | None = None
     can_save: bool = False
+    # ticket 07: the marks dropped on the timeline, in time order
+    marks: list[MarkOut] = Field(default_factory=list)
     # the longest period one window may span, in seconds
     window_s: float
 

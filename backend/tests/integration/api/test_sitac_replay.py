@@ -377,3 +377,41 @@ async def test_a_buffer_window_streams_a_gzip_member_cut_short_without_failing(t
 
     # THEN the whole lines are read, the torn one is not
     assert read["lines"] and max(line["t"] for line in read["lines"]) <= START + 120
+
+
+async def test_the_buffer_gives_its_marks_and_a_saved_selection_keeps_them(
+    client: AsyncClient, harness, server, db_session
+):
+    # GIVEN a pilot who flew, two marks dropped five minutes apart
+    harness.bot.join("Zip", "ucid-zip")
+    await harness.run(60, step=2)
+    recorder_user = await _user(db_session, "ROLE_USER,ROLE_SITAC_RECORDER,ROLE_SITAC_BUFFER,ROLE_REPLAYS_ALL")
+    first = await harness.recorder.mark(server.id, recorder_user, "merge")
+    await harness.run(5 * 60, step=2)
+    await harness.recorder.mark(server.id, recorder_user, "kill")
+    await harness.run(60, step=2)
+
+    # WHEN the player opens the buffer
+    info = (await client.get(f"/api/sitac-replay/buffers/{server.id}", headers=_auth(recorder_user))).json()
+
+    # THEN it lists both marks, in time order, with who dropped them
+    assert [(m["text"], m["by"]) for m in info["marks"]] == [
+        ("merge", recorder_user.nickname),
+        ("kill", recorder_user.nickname),
+    ]
+
+    # WHEN the backend restarts, what it held written: the marks are read again from the buffer's files
+    harness.lines(harness.recorder.buffer_folder(server.id))
+    harness.recorder = harness.make_recorder()
+    sitac_recorder.set_recorder(harness.recorder)
+    await harness.recorder.refresh()
+    again = (await client.get(f"/api/sitac-replay/buffers/{server.id}", headers=_auth(recorder_user))).json()
+    assert [m["text"] for m in again["marks"]] == ["merge", "kill"]
+
+    # WHEN the part with the first mark only is saved
+    recording_id = await harness.recorder.save_buffer(server.id, recorder_user, first["t"] - 30, first["t"] + 60)
+    saved = await client.get(f"/api/sitac-replay/recordings/{recording_id}", headers=_auth(recorder_user))
+
+    # THEN the recording holds that mark, not the other
+    assert saved.status_code == 200, saved.text
+    assert [m["text"] for m in saved.json()["marks"]] == ["merge"]

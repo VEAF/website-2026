@@ -28,6 +28,7 @@ from app.config import settings
 from app.database import get_db
 from app.models.dcs import Player, Server
 from app.models.user import User
+from app.services import sitac_store
 from app.services.sitac_recorder import Recorder, RecorderError, get_recorder
 
 logger = logging.getLogger(__name__)
@@ -51,6 +52,7 @@ REFUSALS = {
     "empty_period": "La période demandée est vide.",
     "already_recording": "Le magnétoscope enregistre déjà sur ce serveur.",
     "not_recording": "Le magnétoscope n'enregistre pas sur ce serveur.",
+    "buffer_paused": "Personne n'est sur le serveur : la mémoire de la SITAC est en pause, la marque n'est pas posée.",
 }
 
 
@@ -90,6 +92,11 @@ class SaveIn(ActorIn):
 class StartIn(ActorIn):
     # D5: the last minutes of the buffer the recording begins with; none = from now
     minutes: int | None = Field(default=None, ge=1, le=24 * 60)
+
+
+class MarkIn(ActorIn):
+    # ticket 07: made one line, MARK_TEXT_MAX characters at most; the route says in French what is wrong
+    text: str = Field(max_length=1000)
 
 
 class BotAnswer(BaseModel):
@@ -334,3 +341,27 @@ async def bot_stop(data: ActorIn, db: AsyncSession = Depends(get_db)):
         message=f"{server.name} : magnétoscope arrêté, l'enregistrement est sauvegardé. "
         f"À revoir sur {settings.APP_URL.rstrip('/')}/sitac/recordings",
     )
+
+
+@router.post(
+    "/mark", response_model=BotAnswer, status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_bot_key)]
+)
+async def bot_mark(data: MarkIn, db: AsyncSession = Depends(get_db)):
+    """Ticket 07: a mark on the timeline, now, with the pilot's name, in the buffer and in the recordings being made."""
+    author = await _recorder_author(data, db)
+    text = sitac_store.mark_text(data.text)
+    if not text:
+        raise _refuse(422, "mark_empty", "Il manque le texte de la marque : -sitac mark <texte>.")
+    if len(text) > sitac_store.MARK_TEXT_MAX:
+        raise _refuse(
+            422,
+            "mark_too_long",
+            f"Le texte d'une marque tient en {sitac_store.MARK_TEXT_MAX} caractères ; le tien en fait {len(text)}.",
+        )
+    server, recorder = await _recorded(data, db)
+    try:
+        dropped = await recorder.mark(server.id, author, text)
+    except RecorderError as exc:
+        raise _refused(exc) from exc
+    logger.info("SITAC bot: %s dropped a mark on %s", author.nickname, server.name)
+    return BotAnswer(message=f"{server.name} : marque « {dropped['text']} » posée à {clock(dropped['t'])}.")

@@ -23,6 +23,8 @@ from app.models.user import User
 from app.schemas.sitac_recording import (
     BufferOut,
     BufferSegment,
+    MarkIn,
+    MarkOut,
     RecordingStatusOut,
     RunOut,
     SavedOut,
@@ -206,6 +208,31 @@ async def stop(data: StopIn, user: User | None = Depends(get_user_if_token), db:
         return SavedOut(id=await recorder.stop(server.id, author, data.origin))
     except RecorderError as exc:
         raise _refused(exc) from exc
+
+
+def mark_text_or_refuse(raw: str) -> str:
+    """The mark's text made one line; a 422 with its reason when it is empty or too long."""
+    text = sitac_store.mark_text(raw)
+    if not text:
+        raise HTTPException(status_code=422, detail={"reason": "mark_empty"})
+    if len(text) > sitac_store.MARK_TEXT_MAX:
+        raise HTTPException(status_code=422, detail={"reason": "mark_too_long", "max": sitac_store.MARK_TEXT_MAX})
+    return text
+
+
+@router.post("/mark", response_model=MarkOut, status_code=status.HTTP_201_CREATED)
+async def mark(data: MarkIn, user: User | None = Depends(get_user_if_token), db: AsyncSession = Depends(get_db)):
+    """Ticket 07: a mark on the timeline, now, in the buffer and in the recordings being made; refused while the
+    buffer is paused (nobody on the server)."""
+    author = _require_recorder_role(user)
+    text = mark_text_or_refuse(data.text)
+    recorder = _recorder()
+    server = await _recorded_server(data.key, db)
+    try:
+        dropped = await recorder.mark(server.id, author, text)
+    except RecorderError as exc:
+        raise _refused(exc) from exc
+    return MarkOut(t=sitac_store.iso(dropped["t"]), text=dropped["text"], by=dropped["by"])
 
 
 @router.post("/schedules", response_model=ScheduleOut, status_code=status.HTTP_201_CREATED)

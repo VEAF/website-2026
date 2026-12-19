@@ -2,7 +2,7 @@
 FEAT-SITAC-FLIGHT-RECORDING 03): no real evening was recorded yet when the player was written.
 
 Over Kutaisi, in the Caucasus: two blue pilots fly circles, a red pilot crosses the map, a red AI aircraft patrols, an
-SA-11 battery stands, one missile is fired; a controller draws a zone, writes a task, names a pilot. The three views are
+SA-11 battery stands, one missile is fired; a controller draws a zone, writes a task, names a pilot; two pilots drop a mark on the timeline. The three views are
 cut as the bot cuts them (each side sees its own and the enemy it detected). The flight stops for a while in the
 middle, as when everybody leaves: the folder gets a `gap` line. The radio is a list of transmissions on both sides, with
 or without their audio (`tone` writes a beep per transmission when ffmpeg is installed).
@@ -240,7 +240,7 @@ def _objects_at(t: float, start: float) -> dict:
 
 
 def _changes(t: float, start: float, fast: float) -> list[dict]:
-    """The controller's changes made between the frame before *t* and *t*."""
+    """The controller's changes, and the pilots' marks, made between the frame before *t* and *t*."""
     s = t - start
     started = int(start) - 600
     out = []
@@ -266,6 +266,10 @@ def _changes(t: float, start: float, fast: float) -> list[dict]:
         out.append(
             {"t": t, "type": "change", "object": "card", "op": "update", "id": 3, "data": card, "by": "Controleur"}
         )
+    if at(150):
+        out.append({"t": t, "type": "mark", "text": "Tir AIM-120 sur le Su-27", "by": "Zip"})
+    if at(450):
+        out.append({"t": t, "type": "mark", "text": "Viper 2 RTB", "by": "Rex"})
     return out
 
 

@@ -164,6 +164,9 @@ class ServerState:
     objects: dict = field(default_factory=lambda: {"zones": [], "notes": [], "cards": []})
     mission: str | None = None
     theatre: str | None = None
+    # ticket 07: the buffer's marks read from its files once (None: not yet), and those dropped since the start
+    disk_marks: list[dict] | None = None
+    new_marks: list[dict] = field(default_factory=list)
 
     @property
     def key(self) -> str:
@@ -542,6 +545,42 @@ class Recorder:
             for writer in state.writers():
                 if not writer.needs_keyframe(now):
                     writer.add_line(line)
+
+    # --- marks (ticket 07) --------------------------------------------------------------------------------------------
+
+    async def mark(self, server_id: int, user: User, text: str) -> dict:
+        """Drop a mark now in the buffer and in every recording being made on the server. Refused while the buffer is
+        paused (D2: nobody on the server): a mark on a stretch with no flight would show nowhere."""
+        async with self._lock:
+            state = await self._state(server_id)
+            if not state.present or state.buffer is None:
+                raise RecorderError(409, "buffer_paused")
+            now = self.clock()
+            line = {"t": now, "type": "mark", "text": text[: sitac_store.MARK_TEXT_MAX], "by": user.nickname}
+            mission = {"name": state.mission, "theatre": state.theatre}
+            for writer in state.writers():
+                # a recording started since the last pass has no chunk yet: it opens on its keyframe
+                if not writer.has_chunk:
+                    writer.open_chunk(now, state.objects, sorted(state.ucids), mission)
+                writer.add_line(line)
+            mark = sitac_store.mark_of(line)
+            state.new_marks.append(mark)
+            logger.info("SITAC recording: %s dropped a mark on %s", user.nickname, state.label)
+            return mark
+
+    async def buffer_marks(self, server_id: int, since: float) -> list[dict]:
+        """The marks of a server's buffer from *since* (its first time), in time order. Its files are read once, the
+        first time they are asked; the marks dropped since are kept in memory."""
+        state = self.servers.get(server_id)
+        if state is None:
+            return []
+        if state.disk_marks is None:
+            state.disk_marks = await asyncio.to_thread(sitac_store.marks_of, self.buffer_folder(state.id))
+        state.disk_marks = [m for m in state.disk_marks if m["t"] >= since]
+        state.new_marks = [m for m in state.new_marks if m["t"] >= since]
+        # a mark dropped before the files were read is in both
+        known = {m["t"] for m in state.disk_marks}
+        return sorted(state.disk_marks + [m for m in state.new_marks if m["t"] not in known], key=lambda m: m["t"])
 
     # --- start, stop, save -------------------------------------------------------------------------------------------
 

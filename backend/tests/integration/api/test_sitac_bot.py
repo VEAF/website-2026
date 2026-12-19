@@ -434,3 +434,87 @@ async def test_status_shows_the_memory_to_who_may_watch_it(client: AsyncClient, 
     # THEN he sees how much flight the buffer holds (D8), and that he may not record
     assert body["can_record"] is False
     assert "mémoire : " in body["message"]
+
+
+# --- marks (ticket 07) -------------------------------------------------------------------------------------------------
+
+
+async def test_a_mark_from_the_chat_and_from_discord(client: AsyncClient, harness, db_session, server):
+    # GIVEN a recorder flying, linked to his DCS player and to his Discord account
+    pilot = await _pilot(db_session, discord_id=DISCORD_ID)
+    await _fly(harness, 3)
+
+    # WHEN he drops a mark from the chat, then one from Discord
+    chat = await client.post(
+        "/api/sitac-bot/mark",
+        json={"server": BOT_NAME, "ucid": UCID, "text": "  merge  \n avec le MiG "},
+        headers=HEADERS,
+    )
+    harness.clock.now += 20
+    discord = await client.post(
+        "/api/sitac-bot/mark", json={"server": BOT_NAME, "discord_id": DISCORD_ID, "text": "tir"}, headers=HEADERS
+    )
+
+    # THEN both are answered in French, the text made one line
+    assert chat.status_code == 201, chat.text
+    assert chat.json()["message"].startswith("Privé 1 : marque « merge avec le MiG » posée à ")
+    assert discord.status_code == 201, discord.text
+
+    # AND the buffer holds them, with the pilot's name
+    lines = [line for line in harness.lines(harness.recorder.buffer_folder(server.id)) if line["type"] == "mark"]
+    assert [(m["text"], m["by"]) for m in lines] == [("merge avec le MiG", pilot.nickname), ("tir", pilot.nickname)]
+
+
+async def test_a_mark_needs_the_recorder_role_and_a_linked_account(client: AsyncClient, harness, db_session):
+    # GIVEN a member who may only watch the buffer, flying
+    await _pilot(db_session, roles="ROLE_USER,ROLE_SITAC_BUFFER")
+    await _fly(harness, 2)
+
+    # WHEN he drops a mark, and so does a player with no account
+    refused = await client.post(
+        "/api/sitac-bot/mark", json={"server": BOT_NAME, "ucid": UCID, "text": "ici"}, headers=HEADERS
+    )
+    unknown = await client.post(
+        "/api/sitac-bot/mark", json={"server": BOT_NAME, "ucid": "f" * 32, "text": "ici"}, headers=HEADERS
+    )
+
+    # THEN both are refused, with what to do
+    assert refused.status_code == 403 and refused.json()["detail"]["reason"] == "recorder_role_needed"
+    assert unknown.status_code == 403 and unknown.json()["detail"]["reason"] == "no_linked_account"
+
+
+@pytest.mark.parametrize(
+    ("text", "reason"), [("   ", "mark_empty"), ("x" * 81, "mark_too_long")], ids=["empty", "too long"]
+)
+async def test_a_mark_without_text_or_too_long_is_refused(client: AsyncClient, harness, db_session, text, reason):
+    # GIVEN a recorder flying
+    await _pilot(db_session)
+    await _fly(harness, 2)
+
+    # WHEN his mark has no text, or too long a one
+    resp = await client.post(
+        "/api/sitac-bot/mark", json={"server": BOT_NAME, "ucid": UCID, "text": text}, headers=HEADERS
+    )
+
+    # THEN he is told what is wrong, in French
+    assert resp.status_code == 422
+    assert resp.json()["detail"]["reason"] == reason
+    assert resp.json()["detail"]["message"]
+
+
+async def test_a_mark_is_refused_while_the_buffer_is_paused(client: AsyncClient, harness, db_session):
+    # GIVEN a recorder who flew, then nobody left on the server: the buffer pauses (D2)
+    await _pilot(db_session)
+    await _fly(harness, 2)
+    harness.bot.leave_all()
+    await harness.run(20, step=10)
+
+    # WHEN he drops a mark from Discord
+    resp = await client.post(
+        "/api/sitac-bot/mark", json={"server": BOT_NAME, "ucid": UCID, "text": "trop tard"}, headers=HEADERS
+    )
+
+    # THEN he is told why
+    assert resp.status_code == 409
+    assert resp.json()["detail"]["reason"] == "buffer_paused"
+    assert "personne" in resp.json()["detail"]["message"].lower()

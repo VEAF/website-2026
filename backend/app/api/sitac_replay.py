@@ -47,6 +47,7 @@ from app.database import get_db
 from app.models.dcs import Player, Server
 from app.models.sitac_recording import SitacRecording
 from app.models.user import User
+from app.schemas.sitac_recording import MarkOut
 from app.schemas.sitac_replay import (
     BufferItemOut,
     BufferRadioOut,
@@ -143,6 +144,10 @@ def _item(row: SitacRecording) -> RecordingItemOut:
         size_bytes=row.size_bytes or 0,
         keep=bool(row.keep),
     )
+
+
+def _marks(marks: list[dict]) -> list[MarkOut]:
+    return [MarkOut(t=sitac_store.iso(m["t"]), text=m["text"], by=m.get("by")) for m in marks]
 
 
 def _segments(segments: list[tuple[float, float]]) -> list[SegmentOut]:
@@ -260,6 +265,7 @@ async def recording_info(recording_id: int, user: User = Depends(get_current_use
         views=list(manifest.get("views") or sitac_store.VIEWS),
         radio=radio,
         radio_note=row.radio_note,
+        marks=_marks(found.get("marks") or []),
         window_s=WINDOW_MAX_S,
     )
 
@@ -444,6 +450,7 @@ async def buffer_info(server_id: int, user: User = Depends(get_current_user), db
         radio="gateway" if gateway else "none",
         radio_note=None if gateway else "La radio enregistrée n'est pas disponible sur ce site.",
         can_save=can_record_sitac(user) and not server.sitac_recording_off,
+        marks=_marks(await recorder.buffer_marks(server.id, held[0])) if held else [],
         window_s=WINDOW_MAX_S,
     )
 

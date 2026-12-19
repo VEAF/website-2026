@@ -23,9 +23,12 @@ The lines (`t` is the real UTC time, seconds since the epoch, to the millisecond
     {"t", "type": "mission", "name", "theatre"}                   the mission flown, at the head of a chunk (ticket 03:
                                                                   the player draws the theatre the frames are on)
     {"t", "type": "gap", "since"}                                 nothing was written from `since` to `t` (a restart)
+    {"t", "type": "mark", "text", "by"}                           a mark a pilot dropped on the timeline (ticket 07):
+                                                                  its text (MARK_TEXT_MAX at most) and who dropped it
 
 Views: `blue` and `red` (what a pilot of that side sees), `game_master` (everything).
-A new version number is a new FORMAT_VERSION; an older file must stay readable (ticket 01 may tune the format).
+A new version number is a new FORMAT_VERSION; an older file must stay readable (ticket 01 may tune the format). A
+reader skips a line whose type it does not know: the `mark` lines came in version 1, and an older reader passes them by.
 """
 
 import gzip
@@ -48,6 +51,8 @@ FORMAT = "veaf-sitac-recording"
 FORMAT_VERSION = 1
 
 VIEWS = ("blue", "red", "game_master")
+#: the longest text of a mark (ticket 07)
+MARK_TEXT_MAX = 80
 #: what moves every few seconds in a view's live tables: written on their own between two whole frames (D12)
 FAST_KEYS = ("players", "players_age_seconds", "aircraft", "weapons")
 
@@ -275,6 +280,11 @@ class TrackWriter:
     @property
     def last_t(self) -> float | None:
         return self._last_t
+
+    @property
+    def has_chunk(self) -> bool:
+        """Whether a chunk was opened: a line may then be added, even past the chunk's length."""
+        return self._chunk_path is not None
 
     def needs_keyframe(self, t: float) -> bool:
         """Whether the next line at *t* opens a chunk, which must begin with the objects and the players."""
@@ -508,7 +518,7 @@ def cut(source: Path, target: Path, since: float, until: float, chunk_seconds: f
         for line in state.keyframe(t):
             write(line)
 
-    held: list[dict] = []  # the gap lines of the first instant, written after the keyframe
+    held: list[dict] = []  # the gap and mark lines of the first instant, written after the keyframe
     try:
         for line in _lines_from(source, since, until):
             t, kind = line["t"], line.get("type")
@@ -519,7 +529,7 @@ def cut(source: Path, target: Path, since: float, until: float, chunk_seconds: f
                 first_t = t
             if t == first_t and out is None:
                 # the state at the first instant: the keyframe carries it too
-                if kind == "gap":
+                if kind in ("gap", "mark"):
                     held.append(line)
                 else:
                     state.lay(line)
@@ -594,11 +604,12 @@ def window(folder: Path, view: str, since: float, until: float) -> dict:
 
 def scan(folder: Path) -> dict:
     """What a recording holds on its time axis, read once whole as a stream: its first and last times, the `gap` lines
-    (a restart, a pause of the buffer) and the last mission named. Every line is decoded: the player's routes keep the
-    answer per folder (`sitac_replay._scans`), so a saved recording is read this way once."""
+    (a restart, a pause of the buffer), the marks and the last mission named. Every line is decoded: the player's routes
+    keep the answer per folder (`sitac_replay._scans`), so a saved recording is read this way once."""
     first: float | None = None
     last: float | None = None
     gaps: list[tuple[float, float]] = []
+    marks: list[dict] = []
     mission: dict | None = None
     for _start, path in list_chunks(folder):
         for line in iter_chunk(path):
@@ -610,9 +621,55 @@ def scan(folder: Path) -> dict:
             kind = line.get("type")
             if kind == "gap" and isinstance(line.get("since"), (int, float)):
                 gaps.append((line["since"], t))
+            elif kind == "mark":
+                if (found := mark_of(line)) is not None:
+                    marks.append(found)
             elif kind == "mission":
                 mission = {"name": line.get("name"), "theatre": line.get("theatre")}
-    return {"first": first, "last": last, "gaps": gaps, "mission": mission}
+    return {
+        "first": first,
+        "last": last,
+        "gaps": gaps,
+        "marks": sorted(marks, key=lambda m: m["t"]),
+        "mission": mission,
+    }
+
+
+def mark_of(line: dict) -> dict | None:
+    """A `mark` line as the player gets it, None when it is malformed (a file from elsewhere, D19)."""
+    t, text, by = line.get("t"), line.get("text"), line.get("by")
+    if not isinstance(t, (int, float)) or not isinstance(text, str) or not text:
+        return None
+    return {"t": t, "text": text[:MARK_TEXT_MAX], "by": by if isinstance(by, str) else None}
+
+
+def mark_text(raw: str) -> str:
+    """A mark's text as typed, made one line: the control characters dropped, the spaces and line breaks collapsed. The
+    routes refuse it empty or longer than MARK_TEXT_MAX."""
+    return " ".join("".join(c for c in raw if c.isprintable() or c.isspace()).split())
+
+
+def marks_of(folder: Path) -> list[dict]:
+    """The marks of a folder, in time order. Only the lines that hold a mark are decoded as JSON: the others are only
+    decompressed."""
+    found: list[dict] = []
+    needle = b'"type":"mark"'
+    for _start, path in list_chunks(folder):
+        try:
+            with gzip.open(path, "rb") as source:
+                for raw in source:
+                    if needle not in raw:
+                        continue
+                    try:
+                        line = json.loads(raw)
+                    except ValueError:
+                        continue
+                    if isinstance(line, dict) and line.get("type") == "mark" and (mark := mark_of(line)) is not None:
+                        found.append(mark)
+        except (OSError, EOFError, zlib.error):
+            # a member cut short by a crash ends the reading of that chunk: the marks before it are kept
+            continue
+    return sorted(found, key=lambda m: m["t"])
 
 
 def flight_segments(
