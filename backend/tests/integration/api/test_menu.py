@@ -140,3 +140,27 @@ def test_radio_type_is_offered_in_admin():
     assert MenuItem.TYPE_RADIO == 14
     assert MenuItem.TYPES[MenuItem.TYPE_RADIO] == "Message radio"
     assert MenuItem.TYPE_RADIO not in MenuItem.RETIRED_TYPES
+
+
+@pytest.mark.asyncio
+async def test_replays_item_is_shown_to_members_only_whatever_the_level(client: AsyncClient, db_session: AsyncSession):
+    # GIVEN a replays item left at level "all"
+    await _create_menu_item(db_session, label="Serveurs", type=MenuItem.TYPE_SERVERS, link=None)
+    await _create_menu_item(
+        db_session, label="Replays", type=MenuItem.TYPE_REPLAYS, link=None, restriction=MenuItem.LEVEL_ALL
+    )
+    member = await _user(db_session, roles="ROLE_USER", status=User.STATUS_MEMBER)
+    cadet = await _user(db_session, roles="ROLE_USER", status=User.STATUS_CADET)
+    guest = await _user(db_session, roles="ROLE_USER", status=User.STATUS_GUEST)
+
+    # WHEN / THEN
+    assert await _labels(client, member) == ["Serveurs", "Replays"]
+    assert await _labels(client, cadet) == ["Serveurs"]
+    assert await _labels(client, guest) == ["Serveurs"]
+    assert await _labels(client) == ["Serveurs"]
+
+
+def test_replays_type_is_offered_in_admin():
+    # THEN
+    assert MenuItem.TYPE_REPLAYS == 15
+    assert MenuItem.TYPES[MenuItem.TYPE_REPLAYS] == "Replays"

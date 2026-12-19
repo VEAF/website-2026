@@ -23,7 +23,12 @@ async def build_menu_tree(
     for item in items:
         if not item.enabled or item.type in MenuItem.RETIRED_TYPES:
             continue
-        allowed = radio if item.type == MenuItem.TYPE_RADIO else is_granted_to_level(user, item.restriction)
+        if item.type == MenuItem.TYPE_RADIO:
+            allowed = radio
+        elif item.type == MenuItem.TYPE_REPLAYS:
+            allowed = user is not None and user.is_member  # the page itself is for members only
+        else:
+            allowed = is_granted_to_level(user, item.restriction)
         if not allowed:
             continue
         # Never show a link to a page the user cannot open (disabled, level or Discord role)

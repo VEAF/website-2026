@@ -128,6 +128,7 @@ class MenuItem(Base):
     TYPE_DISCORD_VOICE = 12
     TYPE_LEADERBOARD = 13
     TYPE_RADIO = 14  # shown only to users who may send radio messages, whatever the restriction level
+    TYPE_REPLAYS = 15  # the Tacview replays: shown only to members (status 2-8), whatever the restriction level
 
     # Types whose feature was removed: existing rows stay in the database but are no longer shown
     RETIRED_TYPES = frozenset({TYPE_TEAMSPEAK})
@@ -146,6 +147,7 @@ class MenuItem(Base):
         TYPE_DISCORD_VOICE: "Discord (vocal)",
         TYPE_LEADERBOARD: "Classements",
         TYPE_RADIO: "Message radio",
+        TYPE_REPLAYS: "Replays",
     }
 
     # Restriction levels
