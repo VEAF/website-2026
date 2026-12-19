@@ -617,6 +617,11 @@ const sides = computed(() =>
           <slot name="banners" />
         </div>
 
+        <!-- the recorded radio of the SITAC's player and of the timeshift (VMCT FEAT-SITAC-FLIGHT-RECORDING 10) -->
+        <div class="pointer-events-none absolute bottom-10 left-3 z-1000" data-testid="map-overlay">
+          <slot name="overlay" />
+        </div>
+
         <!-- the commands at a point of the map (right click, long press) -->
         <ActionMenu
           v-if="menu"

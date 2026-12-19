@@ -65,9 +65,9 @@ const RECORDER = {
   schedules: [],
 }
 
-async function mountWith(answer: RecordingStatus) {
+async function mountWith(answer: RecordingStatus, shownAt: number | null = null) {
   vi.mocked(getRecordingStatus).mockResolvedValue(answer)
-  const wrapper = mount(RecordingControl, { props: { campaignKey: KEY } })
+  const wrapper = mount(RecordingControl, { props: { campaignKey: KEY, shownAt } })
   await flushPromises()
   return wrapper
 }
@@ -251,7 +251,25 @@ describe('RecordingControl', () => {
     await wrapper.get('[data-testid="mark-form"]').trigger('submit')
     await flushPromises()
     // THEN the mark is sent trimmed, the form closes and the map is told
-    expect(dropMark).toHaveBeenCalledWith(KEY, 'merge')
+    expect(dropMark).toHaveBeenCalledWith(KEY, 'merge', null)
+    expect(wrapper.emitted('marked')).toHaveLength(1)
+  })
+
+  it('while the map is shifted, marks the moment shown, even with nobody on the server, and says which', async () => {
+    // GIVEN the map shifted to 15:54:12, nobody on the server (the memory paused)
+    const shown = new Date(2026, 11, 19, 15, 54, 12, 400).getTime()
+    const wrapper = await mountWith(status({ ...RECORDER, buffering: false }), shown)
+
+    // WHEN the recorder opens the form, the map plays on, and they send a text
+    await wrapper.get('[data-testid="mark-toggle"]').trigger('click')
+    await wrapper.setProps({ shownAt: shown + 5000 })
+    expect(wrapper.get('[data-testid="mark-when"]').text()).toBe('La marque sera posée à 15:54:12, le moment affiché.')
+    await wrapper.get('[data-testid="mark-text"]').setValue('merge')
+    await wrapper.get('[data-testid="mark-form"]').trigger('submit')
+    await flushPromises()
+
+    // THEN the mark goes at the moment shown when the form opened
+    expect(dropMark).toHaveBeenCalledWith(KEY, 'merge', shown)
     expect(toast.success).toHaveBeenCalledWith('Marque posée.')
     expect(wrapper.find('[data-testid="mark-form"]').exists()).toBe(false)
     expect(wrapper.emitted('marked')).toHaveLength(1)

@@ -257,10 +257,7 @@ export function useReplayPlayback(options: PlaybackOptions) {
     time: clock.time,
     playing: clock.playing,
     speed: clock.speed,
-    loadAudio:
-      options.kind === 'buffer'
-        ? (id) => getBufferAudio(Number(options.id()), id).then((blob) => URL.createObjectURL(blob))
-        : undefined,
+    loadAudio: options.kind === 'buffer' ? (id) => getBufferAudio(Number(options.id()), id) : undefined,
   })
   const COALITIONS = { blue: [2, 0], red: [1, 0] } as const
   let savedTracks: ReplayRadioTrack[] = []

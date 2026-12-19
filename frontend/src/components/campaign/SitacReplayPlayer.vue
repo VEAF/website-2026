@@ -13,11 +13,15 @@
 // answers what the backend answers for a recording; nothing of it goes to the site.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import CampaignWorkspace from '@/components/campaign/CampaignWorkspace.vue'
+import MarkButton from '@/components/campaign/MarkButton.vue'
+import ReplayRadioPanel from '@/components/campaign/ReplayRadioPanel.vue'
 import ReplaySelectionTools from '@/components/campaign/ReplaySelectionTools.vue'
 import ReplayTimeBar from '@/components/campaign/ReplayTimeBar.vue'
 import { useCampaignControl } from '@/composables/useCampaignControl'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import { useReplayPlayback } from '@/composables/useReplayPlayback'
+import { addRecordingMark } from '@/api/sitacReplay'
+import { dropMark } from '@/api/sitacRecording'
 import { spansOf } from '@/utils/bufferTimeline'
 import type { ReplayView } from '@/types/sitacReplay'
 import type { LocalRecording } from '@/utils/sitacLocal'
@@ -61,6 +65,14 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKey)
   useCampaignControl().bind(null)
 })
+
+// --- ticket 09: « Marquer » at the moment shown: in the buffer (through its map key), or added to the saved recording
+function sendMark(text: string, at: number | null) {
+  const read = info.value
+  if (!read || at === null) return Promise.reject(new Error('no moment'))
+  if (read.kind === 'buffer') return read.key ? dropMark(read.key, text, at) : Promise.reject(new Error('no key'))
+  return addRecordingMark(read.id, text, at)
+}
 
 // a recording without a single stretch of flight is said plainly
 const empty = computed(() => !!info.value && spans.value.length === 0)
@@ -107,20 +119,15 @@ const empty = computed(() => !!info.value && spans.value.length === 0)
           >
             <option v-for="s in ['blue', 'red']" :key="s" :value="s" class="text-gray-900">{{ t(`play.radio.${s}`) }}</option>
           </select>
-          <button
-            class="tool-button ml-1"
-            :title="t(radio.muted.value ? 'play.radio.unmute' : 'play.radio.mute')"
-            :aria-label="t(radio.muted.value ? 'play.radio.unmute' : 'play.radio.mute')"
-            :aria-pressed="radio.muted.value"
-            data-testid="replay-mute"
-            @click="radio.muted.value = !radio.muted.value"
-          >
-            <i :class="['fa-solid', radio.muted.value ? 'fa-volume-xmark' : 'fa-volume-high']"></i>
-          </button>
         </template>
         <span v-else class="ml-1 text-xs text-white/70" :title="info?.radio_note ?? ''" data-testid="replay-no-radio">
           <i class="fa-solid fa-volume-xmark mr-1"></i>{{ t('play.radio.none') }}
         </span>
+        <!-- ticket 09: a mark at the moment shown, in the buffer or added to the saved recording -->
+        <MarkButton v-if="info?.can_mark" :shown-at="clock.time.value" :send="sendMark" @marked="playback.loadInfo(false)" />
+      </template>
+      <template #overlay>
+        <ReplayRadioPanel v-if="hasRadio" :radio="radio" />
       </template>
       <template #banners>
         <div v-if="error" class="rounded-sm bg-amber-50 px-3 py-1 text-amber-800 shadow-sm" data-testid="replay-error">{{ error }}</div>

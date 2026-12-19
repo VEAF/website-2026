@@ -49,8 +49,13 @@ export async function deleteRecordingSchedule(key: string, id: number): Promise<
   await apiClient.delete(`/sitac-recording/schedules/${id}`, { params: { key } })
 }
 
-/** Ticket 07: a mark on the timeline, now, in the buffer and in the recordings being made. */
-export async function dropMark(key: string, text: string): Promise<{ t: string; text: string; by: string | null }> {
-  const { data } = await apiClient.post('/sitac-recording/mark', { key, text })
+/** Ticket 07: a mark on the timeline, now, in the buffer and in the recordings being made. Ticket 09: with *at* (ms), at
+ * that moment of the buffer, the one shown while looking back. */
+export async function dropMark(
+  key: string,
+  text: string,
+  at: number | null = null,
+): Promise<{ t: string; text: string; by: string | null }> {
+  const { data } = await apiClient.post('/sitac-recording/mark', { key, text, ...(at === null ? {} : { at: at / 1000 }) })
   return data
 }

@@ -11,6 +11,7 @@ import { applyProfile, buildMapModel, freshnessState, hasControllerTools, isServ
 import { mergeLive } from '@/utils/campaignLive'
 import RadarToggle from '@/components/campaign/RadarToggle.vue'
 import RecordingControl from '@/components/campaign/RecordingControl.vue'
+import ReplayRadioPanel from '@/components/campaign/ReplayRadioPanel.vue'
 import TimeshiftBar from '@/components/campaign/TimeshiftBar.vue'
 import { useTimeshift } from '@/composables/useTimeshift'
 import { delayLabel } from '@/utils/sitacReplay'
@@ -365,7 +366,12 @@ watch(
         </button>
         <RadarToggle :available="!!data.realtime && realtime.on.value" />
         <!-- the SITAC's recording (VMCT FEAT-SITAC-FLIGHT-RECORDING): its red dot for all, its panel for its roles -->
-        <RecordingControl :campaign-key="campaignKey" @status="recordingStatus = $event" @marked="timeshift.load()" />
+        <RecordingControl
+          :campaign-key="campaignKey"
+          :shown-at="shifted ? timeshift.playback.clock.time.value : null"
+          @status="recordingStatus = $event"
+          @marked="timeshift.load()"
+        />
         <RouterLink
           v-if="canSeeHistory"
           :to="{ name: 'campaign-history', params: { campaignKey } }"
@@ -425,6 +431,9 @@ watch(
           <i class="fa-solid fa-clock mr-1"></i>{{ t('stale', { age: formatAge(data.age_seconds) }) }}
         </div>
         </template>
+      </template>
+      <template #overlay>
+        <ReplayRadioPanel v-if="shifted && timeshift.playback.hasRadio.value" :radio="timeshift.playback.radio" />
       </template>
       <template #timebar>
         <TimeshiftBar :timeshift="timeshift" :save-key="saveKey" />

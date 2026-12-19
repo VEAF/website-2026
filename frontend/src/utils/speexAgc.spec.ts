@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { SpeexAgc, conjWindow } from '@/utils/speexAgc'
+import { SpeexAgc, StreamAgc, conjWindow } from '@/utils/speexAgc'
 
 const FS = 48000
 
@@ -116,5 +116,33 @@ describe('SpeexAgc', () => {
     expect(min).toBeLessThan(-0.1)
     // Speex converts with 0.11513 (not ln(10)/20): a hair over 0.6
     expect(min).toBeGreaterThanOrEqual(-0.6 - 1e-4)
+  })
+})
+
+describe('StreamAgc (a saved recording\'s track, in blocks of 128)', () => {
+  it('gives what SpeexAgc gives on whole frames, one frame late, the gate delayed alike', () => {
+    // GIVEN a weak voice, its gate on from the second frame
+    const input = voice(0.005, 3)
+    const gate = new Float32Array(input.length).fill(1)
+    gate.fill(0, 0, 480)
+    const reference = input.slice()
+    new SpeexAgc(FS).process(reference)
+
+    // WHEN it runs through the stream in an AudioWorklet's blocks
+    const stream = new StreamAgc(FS)
+    const out = new Float32Array(input.length)
+    const gated = new Float32Array(input.length)
+    for (let off = 0; off + 128 <= input.length; off += 128) {
+      const [v, g] = stream.process(input.subarray(off, off + 128), gate.subarray(off, off + 128))
+      out.set(v, off)
+      gated.set(g, off)
+    }
+
+    // THEN the voice is the same, one frame (480 samples) later, and so is the gate
+    for (const i of [480, 5000, 100_000]) expect(out[i + 480]).toBeCloseTo(reference[i], 6)
+    expect(Array.from(gated.subarray(0, 960)).every((g) => g === 0)).toBe(true)
+    expect(gated[961]).toBe(1)
+    // and louder than it came in
+    expect(burstRms(out, 1)).toBeGreaterThan(burstRms(input, 1) * 5)
   })
 })

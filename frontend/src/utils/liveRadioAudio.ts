@@ -1,6 +1,8 @@
 // Browser audio of the live radio: Opus decoding per speaker (WebCodecs), automatic gain per speaker (speexAgc.ts),
 // radio effects per radio (radioDsp.ts in an AudioWorklet), one volume and one stereo position per radio
 // (Web Audio), microphone capture and Opus encoding for push-to-talk.
+// The SITAC's player plays its recorded radio through the same radios (`ReplayAudio`, VMCT FEAT-SITAC-FLIGHT-RECORDING 10):
+// the same effects and automatic gain, not a second audio chain.
 import { FRAME_SAMPLES, Framer, Resampler, SAMPLE_RATE } from '@/utils/liveRadio'
 import type { FxAssets, FxModulation } from '@/utils/radioDsp'
 import type { FxMessage } from '@/utils/radioFxWorklet'
@@ -24,6 +26,29 @@ export interface LiveAudio {
   readonly micReady: boolean
   // Resolves once the last frame of a transmission went out; `radio` gets SRS's transmit clicks
   setTransmitting(on: boolean, radio?: number): Promise<void>
+  close(): void
+}
+
+/**
+ * What the SITAC's player needs of the live radio's audio to play its recorded radio. A radio here is one frequency of
+ * the period replayed (its noise and NATO tone follow it, as on the live radio).
+ */
+export interface ReplayAudio {
+  setRadio(index: number, volume: number, pan: number): void
+  setBand(index: number, freqMhz: number, modulation: FxModulation): void
+  setEffects(on: boolean): void
+  setAgc(on: boolean): void
+  /** A transmission of a buffer as the gateway stored it (Ogg Opus), decoded once. */
+  decode(data: ArrayBuffer): Promise<AudioBuffer>
+  /**
+   * Plays `clip` on radio `index` from `offsetS` (its seconds) at `rate`: the automatic gain is kept per `sender`, as
+   * SRS keeps it; returns what stops it.
+   */
+  playClip(index: number, clip: AudioBuffer, offsetS: number, rate: number, sender: string): () => void
+  /** A saved recording's track (every voice of a side mixed) heard on radio `index`, its automatic gain on the radio. */
+  attachTrack(index: number, element: HTMLMediaElement): void
+  /** Whether a transmission plays on the track at the moment shown: the clicks and noise follow it. */
+  setGate(index: number, on: boolean): void
   close(): void
 }
 
@@ -74,9 +99,17 @@ interface RadioOutput {
   gain: GainNode
   pan: StereoPannerNode
   band: { freqHz: number; modulation: FxModulation }
+  // a saved recording's track plays here: the automatic gain runs in the effects worklet (StreamAgc)
+  trackAgc: boolean
 }
 
-export class WebAudioRadio implements LiveAudio {
+// A saved recording's track, routed into a radio with its gate
+interface Track {
+  index: number
+  gate: ConstantSourceNode
+}
+
+export class WebAudioRadio implements LiveAudio, ReplayAudio {
   private readonly ctx: AudioContext
   private readonly outputs: RadioOutput[] = []
   private readonly speakers = new Map<number, Speaker>()
@@ -98,6 +131,10 @@ export class WebAudioRadio implements LiveAudio {
   private resampler: Resampler | null = null
   private readonly framer = new Framer()
   private encodedAt = 0
+  // The replayed radio: automatic gain per sender, and the clips as they are played (voice and gate), per gain setting
+  private readonly clipAgcs = new Map<string, SpeexAgc>()
+  private readonly clipBuffers = new WeakMap<AudioBuffer, { agc: boolean; buffer: AudioBuffer }>()
+  private readonly tracks = new Map<HTMLMediaElement, Track>()
   // close() may come while the browser asks for the microphone: checked after every await
   private closed = false
 
@@ -159,6 +196,7 @@ export class WebAudioRadio implements LiveAudio {
     }
     this.post(out, { type: 'radio', ...out.band })
     this.post(out, { type: 'enabled', on: this.effects })
+    if (out.trackAgc) this.post(out, { type: 'agc', on: this.agc })
     out.input.disconnect()
     out.input.connect(fx).connect(out.gain)
   }
@@ -175,7 +213,7 @@ export class WebAudioRadio implements LiveAudio {
       const pan = this.ctx.createStereoPanner()
       input.connect(split).connect(gain, 0)
       gain.connect(pan).connect(this.ctx.destination)
-      out = this.outputs[index] = { input, fx: null, split, gain, pan, band: { freqHz: 251e6, modulation: 'AM' } }
+      out = this.outputs[index] = { input, fx: null, split, gain, pan, band: { freqHz: 251e6, modulation: 'AM' }, trackAgc: false }
       this.attachFx(out)
     }
     return out
@@ -200,6 +238,71 @@ export class WebAudioRadio implements LiveAudio {
 
   setAgc(on: boolean) {
     this.agc = on
+    for (const out of this.outputs) if (out?.trackAgc) this.post(out, { type: 'agc', on })
+  }
+
+  // --- the SITAC's replayed radio
+
+  decode(data: ArrayBuffer): Promise<AudioBuffer> {
+    return this.ctx.decodeAudioData(data)
+  }
+
+  // The clip as played: its voice, gain applied for its sender when the automatic gain is on, and its gate
+  private clipBuffer(clip: AudioBuffer, sender: string): AudioBuffer {
+    const known = this.clipBuffers.get(clip)
+    if (known && known.agc === this.agc) return known.buffer
+    const samples = new Float32Array(clip.length)
+    clip.copyFromChannel(samples, 0)
+    if (this.agc) {
+      let agc = this.clipAgcs.get(sender)
+      if (!agc || agc.sampleRate !== clip.sampleRate) this.clipAgcs.set(sender, (agc = new SpeexAgc(clip.sampleRate)))
+      agc.process(samples)
+    }
+    const buffer = this.ctx.createBuffer(2, samples.length, clip.sampleRate)
+    buffer.copyToChannel(samples, 0)
+    buffer.getChannelData(1).fill(1)
+    this.clipBuffers.set(clip, { agc: this.agc, buffer })
+    return buffer
+  }
+
+  playClip(index: number, clip: AudioBuffer, offsetS: number, rate: number, sender: string): () => void {
+    void this.ctx.resume()
+    const source = this.ctx.createBufferSource()
+    source.buffer = this.clipBuffer(clip, sender)
+    source.playbackRate.value = rate
+    source.connect(this.output(index).input)
+    source.start(this.ctx.currentTime, Math.max(0, offsetS))
+    return () => {
+      try {
+        source.stop()
+      } catch {
+        // already ended
+      }
+      source.disconnect()
+    }
+  }
+
+  attachTrack(index: number, element: HTMLMediaElement) {
+    void this.ctx.resume()
+    if (this.tracks.has(element)) return
+    const out = this.output(index)
+    out.trackAgc = true
+    this.post(out, { type: 'agc', on: this.agc })
+    // the track on channel 0 (mixed down to one channel), its gate on channel 1
+    const merger = this.ctx.createChannelMerger(2)
+    this.ctx.createMediaElementSource(element).connect(merger, 0, 0)
+    const gate = this.ctx.createConstantSource()
+    gate.offset.value = 0
+    gate.connect(merger, 0, 1)
+    gate.start()
+    merger.connect(out.input)
+    this.tracks.set(element, { index, gate })
+  }
+
+  setGate(index: number, on: boolean) {
+    for (const track of this.tracks.values()) {
+      if (track.index === index) track.gate.offset.setValueAtTime(on ? 1 : 0, this.ctx.currentTime)
+    }
   }
 
   private speaker(id: number): Speaker {
@@ -393,6 +496,8 @@ export class WebAudioRadio implements LiveAudio {
 
   close() {
     this.closed = true
+    for (const track of this.tracks.values()) track.gate.stop()
+    this.tracks.clear()
     for (const id of [...this.speakers.keys()]) this.dropSpeaker(id)
     this.mic?.disconnect()
     this.stream?.getTracks().forEach((t) => t.stop())
