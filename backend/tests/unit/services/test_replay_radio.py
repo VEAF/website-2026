@@ -20,6 +20,8 @@ RECORDING = {
 
 
 def test_the_whole_file_takes_its_whole_period_and_is_named_on_the_mission_clock():
+    # GIVEN: RECORDING, offset 0 at 20:30 real time and 12:00 mission time
+
     # WHEN
     since, until, starts_at = replay_radio.period_of(RECORDING, None)
 
@@ -105,8 +107,14 @@ def test_a_long_file_still_gives_the_radio_of_a_flight():
     ],
 )
 def test_names(disposition, acmi, archive):
-    assert replay_radio.acmi_name(disposition, "replay-46.acmi") == acmi
-    assert replay_radio.zip_name(acmi) == archive
+    # GIVEN: the bot's Content-Disposition, or none
+
+    # WHEN
+    name = replay_radio.acmi_name(disposition, "replay-46.acmi")
+
+    # THEN: never a path, and the zip takes the recording's name
+    assert name == acmi
+    assert replay_radio.zip_name(name) == archive
 
 
 # --- the zip ---

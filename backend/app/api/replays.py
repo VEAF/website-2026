@@ -45,7 +45,7 @@ from app.schemas.replays import (
     ReplayRecordingOut,
 )
 from app.services import dcsbot as dcsbot_service
-from app.services import replay_radio
+from app.services import replay_radio, srs_gateway
 from app.services.dcsbot import ReplayBotError
 
 logger = logging.getLogger(__name__)
@@ -213,6 +213,8 @@ async def _authorize_download(db: AsyncSession, user: User, recording_id: int, f
 async def _radio_plan(user: User, recording_id: int, flight: int | None) -> replay_radio.RadioPlan:
     """The radio a download of this recording (or flight) carries. Raises HTTPException only when the bot cannot give
     the recording."""
+    if not srs_gateway.is_enabled():  # not one more bot read for a radio the site does not offer
+        return replay_radio.RadioPlan(reason=replay_radio.NO_GATEWAY)
     recording, aircraft = await _detail(recording_id)
     row = None
     if flight is not None:
@@ -278,7 +280,11 @@ async def download_replay(recording_id: int, token: str, db: AsyncSession = Depe
     flight = payload.get("flight") if isinstance(payload.get("flight"), int) else None
     # the rights again, when the file is asked for and not only when the link was made
     await _authorize_download(db, user, recording_id, flight)
-    radio = await _radio_plan(user, recording_id, flight)
+    try:
+        radio = await _radio_plan(user, recording_id, flight)
+    except HTTPException:
+        # the bot could not give the recording's details: the file goes as before, its own read says what is wrong
+        radio = replay_radio.RadioPlan(reason="Le bot ne donne pas les détails de cet enregistrement.")
     try:
         download = await dcsbot_service.open_replay_download(recording_id, flight)
     except ReplayBotError as exc:

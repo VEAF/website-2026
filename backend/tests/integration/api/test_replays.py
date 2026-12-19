@@ -720,6 +720,24 @@ async def test_a_guest_given_replays_all_gets_no_radio_of_a_private_server(
 
 
 @pytest.mark.asyncio
+async def test_a_bot_that_cannot_give_the_details_still_gives_the_file(
+    client: AsyncClient, db_session: AsyncSession, bot: FakeBot, gateway: FakeGateway
+):
+    # GIVEN: the details answer 503, the file itself is there
+    headers = await _all(db_session)
+    url = (await _link(client, headers)).json()["url"]
+    handler = bot.handler
+    bot.handler = lambda r: httpx.Response(503, text="busy") if r.url.path == "/api/v1/replays/46" else handler(r)
+
+    # WHEN
+    response = await client.get(url)
+
+    # THEN
+    assert response.status_code == 200
+    assert response.content == b"".join(bot.chunks)
+
+
+@pytest.mark.asyncio
 async def test_a_stopped_server_has_no_known_srs_port(
     client: AsyncClient, db_session: AsyncSession, bot: FakeBot, gateway: FakeGateway, monkeypatch
 ):
