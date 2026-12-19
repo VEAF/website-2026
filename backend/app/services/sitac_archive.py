@@ -41,6 +41,9 @@ BLOCK = 256 * 1024
 #: one gzip member of a chunk held whole while it is checked: the recorder flushes a few seconds at a time, a cut
 #: writes a whole chunk (five minutes) in one; far more than either is not a recording
 MEMBER_MAX_BYTES = 64 * 1024 * 1024
+#: the JSON lines of a recording are about ten times its gzip; what all its chunks decompress to is bounded at this
+#: many times what the import may unpack
+RAW_FACTOR = 20
 #: a manifest is a few kB
 MANIFEST_MAX_BYTES = 1024 * 1024
 
@@ -202,8 +205,11 @@ def _unpack(archive: zipfile.ZipFile, info: zipfile.ZipInfo, target: Path, left:
     return written
 
 
-def _check_chunk(path: Path, found: dict) -> None:
-    """Every gzip member and every line of a chunk, strictly; a member cut short at the end is skipped (a crash)."""
+def _check_chunk(path: Path, found: dict, raw_max: int) -> None:
+    """Every gzip member and every line of a chunk, strictly; a member cut short at the end is skipped (a crash).
+
+    What a member decompresses to is bounded before it is allocated (a few bytes of gzip can stand for gigabytes), and
+    so is what all the chunks of the import decompress to (*raw_max*, counted in `found["raw"]`)."""
     decoder = zlib.decompressobj(16 + zlib.MAX_WBITS)
     held = bytearray()
     with open(path, "rb") as source:
@@ -213,13 +219,16 @@ def _check_chunk(path: Path, found: dict) -> None:
                 pending = source.read(BLOCK)
                 if not pending:
                     break
+            room = MEMBER_MAX_BYTES + 1 - len(held)
             try:
-                held += decoder.decompress(pending)
+                out = decoder.decompress(pending, room)
             except zlib.error as exc:
                 raise _corrupted(path.name) from exc
-            pending = b""
-            if len(held) > MEMBER_MAX_BYTES:
-                raise _corrupted(path.name)
+            held += out
+            found["raw"] += len(out)
+            if len(held) > MEMBER_MAX_BYTES or found["raw"] > raw_max:
+                raise ImportRefused("import_too_large", "Le fichier décompressé est trop gros.", status_code=413)
+            pending = decoder.unconsumed_tail
             if decoder.eof:
                 pending = decoder.unused_data
                 decoder = zlib.decompressobj(16 + zlib.MAX_WBITS)
@@ -281,9 +290,9 @@ def check_and_unpack(zip_path: Path, target: Path, max_unpacked: int, free_bytes
         for info in files:
             left -= _unpack(archive, info, target, left)
 
-    found: dict = {"first": None, "last": None, "mission": None, "ucids": set()}
+    found: dict = {"first": None, "last": None, "mission": None, "ucids": set(), "raw": 0}
     for _start, path in sitac_store.list_chunks(target):
-        _check_chunk(path, found)
+        _check_chunk(path, found, max_unpacked * RAW_FACTOR)
     if found["first"] is None:
         raise ImportRefused("import_empty", "Cet enregistrement ne contient aucune image de la carte.")
 
