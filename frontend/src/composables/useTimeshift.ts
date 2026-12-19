@@ -76,11 +76,13 @@ export function useTimeshift(options: TimeshiftOptions) {
   })
   const delayMs = computed(() => (shifted.value ? Math.max(0, nowMs.value - clock.time.value) : 0))
 
-  /** Play from *time* (ms) at ×1. */
+  /** Play from *time* (ms) at ×1, at least EDGE_MARGIN_MS before the end of the buffer. */
   function shiftTo(time: number) {
     if (!enabled.value || !spans.value.length) return
     clock.setSpeed(1)
-    clock.seek(time)
+    // at the very end the clock would start over from the oldest moment (`useReplayClock.play`), up to 2 h back
+    const last = end.value
+    clock.seek(last === null ? time : Math.max(spans.value[0].since, Math.min(time, last - EDGE_MARGIN_MS)))
     shifted.value = true
     clock.play()
   }
@@ -91,9 +93,8 @@ export function useTimeshift(options: TimeshiftOptions) {
       clock.jump(-STEP_MS / 1000)
       return
     }
-    const last = end.value
-    if (last === null) return
-    shiftTo(Math.min(now() - STEP_MS, last - EDGE_MARGIN_MS))
+    if (end.value === null) return
+    shiftTo(now() - STEP_MS)
   }
 
   /** « DIRECT »: the real time again. */

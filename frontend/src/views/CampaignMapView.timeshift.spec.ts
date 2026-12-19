@@ -235,6 +235,35 @@ describe('CampaignMapView, timeshift', () => {
     expect(shownLon()).toBeCloseTo(lonAt(Date.parse('2026-12-19T12:10:00Z') / 1000 - 30), 3)
   })
 
+  it('drops the live objects the moment it shifts, though the past is not read yet', async () => {
+    // GIVEN the live map, its objects bound live, and the past's windows slow to come
+    const wrapper = await mountView()
+    const control = useCampaignControl()
+    expect(control.binding.value?.key).toBe(KEY)
+    vi.mocked(getReplayWindow).mockImplementation(() => new Promise(() => {}))
+
+    // WHEN the visitor steps back
+    await wrapper.find('[data-testid="timeshift-back"]').trigger('click')
+    await flushPromises()
+
+    // THEN nothing live is bound: no live object shown nor editable over the past
+    expect(control.binding.value).toBeNull()
+  })
+
+  it('a click at the end of the bar stays just behind live, not at the oldest moment', async () => {
+    // GIVEN the live map, the bar 100 px wide
+    const wrapper = await mountView()
+    const segment = wrapper.findAll('[data-testid="timeshift-segment"]').at(-1)!
+    segment.element.getBoundingClientRect = () => ({ left: 0, width: 100, top: 0, height: 8 }) as DOMRect
+
+    // WHEN its last pixel is clicked
+    await segment.trigger('click', { clientX: 100 })
+    await flushPromises()
+
+    // THEN the map shows 15 s before the end of the buffer (12:19:50)
+    expect(shownLon()).toBeCloseTo(lonAt(Date.parse('2026-12-19T12:19:35Z') / 1000), 3)
+  })
+
   it('catches up faster than ×1 and comes back live by itself', async () => {
     // GIVEN the map shifted 30 s back
     const wrapper = await mountView()

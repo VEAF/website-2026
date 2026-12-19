@@ -246,8 +246,13 @@ watch(
 watch(
   () => [props.campaignKey, started.value, data.value?.view, hasTools.value, side.value, theatre.value, timeshift.shifted.value] as const,
   ([key, runStarted, view, controller, workedSide, notesTheatre, shifted], before) => {
-    // shifted, the map shows the SITAC's objects as they were (`useReplayPlayback`): nothing is read nor written live
-    if (!view || shifted) return
+    // shifted, the map shows the SITAC's objects as they were (`useReplayPlayback`): nothing is read nor written live,
+    // and the live binding goes at once, not when the first window of the past lands (or never, if it fails)
+    if (shifted) {
+      if (!before?.[6]) control.bind(null)
+      return
+    }
+    if (!view) return
     // back live: the binding the timeshift left (read-only, no poll) is replaced, even when its values are the same
     if (before?.[6]) control.bind(null)
     control.bind({
