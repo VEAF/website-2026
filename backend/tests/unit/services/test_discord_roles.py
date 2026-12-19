@@ -89,3 +89,65 @@ async def test_role_name_carried_by_several_roles_is_ignored(bot):
 
     # THEN
     assert names == {"Pilote"}
+
+
+# --- The guild's roles, for the admin dropdown ---
+
+
+async def test_guild_roles_leave_out_everyone_flag_managed_roles_and_follow_discord_order(bot):
+    # GIVEN ＠everyone (id = the guild's), a bot's managed role, and three roles out of order
+    responses, _ = bot
+    responses["/guilds/999/roles"] = httpx.Response(
+        200,
+        json=[
+            {"id": "999", "name": "@everyone", "color": 0, "position": 0, "managed": False},
+            {"id": "30", "name": "DCSServerBot", "color": 0, "position": 5, "managed": True},
+            {"id": "20", "name": "Pilote", "color": 0x3498DB, "position": 2, "managed": False},
+            {"id": "10", "name": "Admin serveurs", "color": 0xE74C3C, "position": 4, "managed": False},
+            {"id": "11", "name": "Cadet", "position": 2},
+        ],
+    )
+
+    # WHEN
+    roles = await discord_roles.get_guild_roles()
+
+    # THEN highest position first, ties by id, as Discord shows them
+    assert roles == [
+        {"id": "30", "name": "DCSServerBot", "color": 0, "position": 5, "managed": True},
+        {"id": "10", "name": "Admin serveurs", "color": 0xE74C3C, "position": 4, "managed": False},
+        {"id": "11", "name": "Cadet", "color": 0, "position": 2, "managed": False},
+        {"id": "20", "name": "Pilote", "color": 0x3498DB, "position": 2, "managed": False},
+    ]
+
+
+async def test_guild_roles_share_the_cache_of_the_page_access_check(bot):
+    # GIVEN
+    responses, calls = bot
+    responses["/guilds/999/roles"] = httpx.Response(200, json=ROLES)
+
+    # WHEN
+    await discord_roles.get_guild_roles()
+    await discord_roles.get_guild_roles()
+
+    # THEN Discord is asked once
+    assert calls == ["/guilds/999/roles"]
+
+
+@pytest.mark.parametrize("code", [401, 403, 429, 500])
+async def test_guild_roles_error_status_raises(bot, code):
+    # GIVEN
+    responses, _ = bot
+    responses["/guilds/999/roles"] = httpx.Response(code)
+
+    # WHEN / THEN
+    with pytest.raises(DiscordUnavailableError):
+        await discord_roles.get_guild_roles()
+
+
+async def test_guild_roles_unconfigured_bot_raises(monkeypatch):
+    # GIVEN
+    monkeypatch.setattr(settings, "DISCORD_BOT_TOKEN", "")
+
+    # WHEN / THEN
+    with pytest.raises(DiscordUnavailableError):
+        await discord_roles.get_guild_roles()

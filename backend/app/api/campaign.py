@@ -18,6 +18,7 @@ from app.schemas.campaign import (
     CampaignListOut,
     CampaignOut,
     CampaignSitacOut,
+    DiscordGuildRoleOut,
     DiscordRoleMappingIn,
     DiscordRoleMappingListOut,
     DiscordRoleMappingOut,
@@ -27,6 +28,7 @@ from app.services.dcsbot import CampaignBotError
 from app.auth.permissions import can_listen_radio
 from app.services.campaign_view import action_role, join_hint, live_view_for, may_choose_side, restrict_sitac, view_for
 from app.services.discord_role_sync import MAPPABLE_ROLES
+from app.services.discord_roles import DiscordUnavailableError, get_guild_roles
 
 logger = logging.getLogger(__name__)
 
@@ -234,6 +236,16 @@ async def list_mappings(
     return DiscordRoleMappingListOut(
         items=[DiscordRoleMappingOut.model_validate(m) for m in rows.scalars()], total=total
     )
+
+
+@admin_router.get("/guild", response_model=list[DiscordGuildRoleOut])
+async def list_guild_roles(user: User = Depends(require_admin)):
+    """The VEAF Discord server's roles, for the admin's dropdown; 503 when Discord cannot be asked."""
+    try:
+        return await get_guild_roles()
+    except DiscordUnavailableError as exc:
+        logger.warning("Discord guild roles unavailable: %s", exc)
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Discord is unavailable")
 
 
 @admin_router.post("", response_model=DiscordRoleMappingOut, status_code=status.HTTP_201_CREATED)

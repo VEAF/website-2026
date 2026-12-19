@@ -4,12 +4,13 @@ import axios from 'axios'
 import {
   createDiscordRoleMapping,
   deleteDiscordRoleMapping,
+  getDiscordGuildRoles,
   getDiscordRoleMappings,
 } from '@/api/campaign'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
 import { useConfirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
-import type { DiscordRoleMapping } from '@/types/campaign'
+import type { DiscordGuildRole, DiscordRoleMapping } from '@/types/campaign'
 
 const { confirm } = useConfirm()
 const toast = useToast()
@@ -39,6 +40,34 @@ const toGuest = ref(false)
 const loading = ref(false)
 const form = ref({ discord_role_id: '', label: '', role: 'ROLE_CAMPAIGN_CONTROLLER' })
 
+// The Discord server's roles, for the dropdown. null while loading or when Discord did not answer: the id is then
+// typed by hand, as before the dropdown
+const guildRoles = ref<DiscordGuildRole[] | null>(null)
+const guildUnavailable = ref(false)
+const guildRoleById = computed(() => new Map((guildRoles.value ?? []).map((r) => [r.id, r])))
+// Discord hands the managed roles out by itself (a bot's role, « Server Booster »): not offered, but still named in
+// the table, where a mapping may point at one
+const pickableGuildRoles = computed(() => (guildRoles.value ?? []).filter((r) => !r.managed))
+
+// Discord's grey for a role with no colour
+function roleColour(role: DiscordGuildRole): string {
+  return role.color ? `#${role.color.toString(16).padStart(6, '0')}` : '#99aab5'
+}
+
+const selectedGuildRole = computed(() => guildRoleById.value.get(form.value.discord_role_id))
+
+function pickGuildRole() {
+  form.value.label = selectedGuildRole.value?.name ?? ''
+}
+
+async function loadGuildRoles() {
+  try {
+    guildRoles.value = await getDiscordGuildRoles()
+  } catch {
+    guildUnavailable.value = true
+  }
+}
+
 async function load() {
   loading.value = true
   try {
@@ -57,8 +86,9 @@ async function add() {
         ? { discord_role_id: GUEST, label: 'Invité', role: form.value.role }
         : { ...form.value, discord_role_id: form.value.discord_role_id.trim() },
     )
-    // the id stays: a second website role for the same Discord role is one click away
-    form.value.label = ''
+    // the id stays: a second website role for the same Discord role is one click away. A role picked in the list
+    // keeps its name too; a name typed by hand goes
+    if (!selectedGuildRole.value) form.value.label = ''
     await load()
     toast.success('Correspondance ajoutée')
   } catch (e) {
@@ -76,7 +106,7 @@ async function remove(mapping: DiscordRoleMapping) {
   }
 }
 
-onMounted(load)
+onMounted(() => Promise.all([load(), loadGuildRoles()]))
 </script>
 
 <template>
@@ -92,17 +122,60 @@ onMounted(load)
       les perd quand on les retire ici ; un rôle qui lui a été donné à la main lui reste.
     </p>
 
+    <div
+      v-if="guildUnavailable"
+      class="mb-4 rounded border border-warning-200 bg-warning-50 p-3 text-sm text-warning-800"
+      data-test="guild-unavailable"
+    >
+      <i class="fa-solid fa-triangle-exclamation mr-1"></i>
+      Le site n'a pas pu lire la liste des rôles du Discord VEAF. Saisissez l'identifiant du rôle à la main : dans
+      Discord, activez le mode développeur, puis clic droit sur le rôle, « Copier l'identifiant du rôle ».
+    </div>
+
     <form class="card mb-6 grid gap-3 md:grid-cols-4 items-end" @submit.prevent="add">
       <div>
-        <label class="block text-sm font-medium mb-1">Identifiant du rôle Discord</label>
-        <input
-          v-model="form.discord_role_id"
-          class="input"
-          :required="!toGuest"
-          :disabled="toGuest"
-          pattern="\d{15,25}"
-          placeholder="123456789012345678"
-        />
+        <template v-if="guildRoles">
+          <label class="block text-sm font-medium mb-1" for="discord-role-pick">Rôle Discord</label>
+          <div class="flex items-center gap-2">
+            <span
+              v-if="selectedGuildRole && !toGuest"
+              class="inline-block h-3 w-3 shrink-0 rounded-full"
+              :style="{ backgroundColor: roleColour(selectedGuildRole) }"
+              data-test="guild-role-dot"
+            ></span>
+            <select
+              id="discord-role-pick"
+              v-model="form.discord_role_id"
+              class="input"
+              :required="!toGuest"
+              :disabled="toGuest"
+              data-test="guild-role-select"
+              @change="pickGuildRole"
+            >
+              <option value="" disabled>Choisir un rôle…</option>
+              <option v-for="r in pickableGuildRoles" :key="r.id" :value="r.id" :style="{ color: roleColour(r) }">
+                ● {{ r.name }}
+              </option>
+            </select>
+          </div>
+        </template>
+        <template v-else-if="guildUnavailable">
+          <label class="block text-sm font-medium mb-1" for="discord-role-id">Identifiant du rôle Discord</label>
+          <input
+            id="discord-role-id"
+            v-model="form.discord_role_id"
+            class="input"
+            :required="!toGuest"
+            :disabled="toGuest"
+            pattern="\d{15,25}"
+            placeholder="123456789012345678"
+            data-test="guild-role-id"
+          />
+        </template>
+        <template v-else>
+          <label class="block text-sm font-medium mb-1">Rôle Discord</label>
+          <select class="input" disabled><option>Chargement…</option></select>
+        </template>
         <label class="mt-1 inline-flex items-center gap-1 text-sm">
           <input v-model="toGuest" type="checkbox" data-test="guest-toggle" />
           Invité (tout utilisateur)
@@ -114,7 +187,7 @@ onMounted(load)
       </div>
       <div>
         <label class="block text-sm font-medium mb-1">Rôle du site</label>
-        <select v-model="form.role" class="input">
+        <select v-model="form.role" class="input" data-test="site-role-select">
           <option v-for="r in roleOptions" :key="r.value" :value="r.value">{{ r.label }}</option>
         </select>
       </div>
@@ -155,7 +228,24 @@ onMounted(load)
             <td colspan="4" class="py-4 px-3 text-center text-gray-500 italic">Aucune correspondance</td>
           </tr>
           <tr v-for="m in discordMappings" :key="m.id" class="border-b" data-test="mapping-row">
-            <td class="py-2 px-3 font-mono">{{ m.discord_role_id }}</td>
+            <td class="py-2 px-3" data-test="mapping-discord-role">
+              <span v-if="guildRoleById.get(m.discord_role_id)" class="inline-flex items-center gap-1 font-medium">
+                <span
+                  class="inline-block h-3 w-3 shrink-0 rounded-full"
+                  :style="{ backgroundColor: roleColour(guildRoleById.get(m.discord_role_id)!) }"
+                ></span>
+                {{ guildRoleById.get(m.discord_role_id)!.name }}
+              </span>
+              <span
+                v-else-if="guildRoles"
+                class="font-medium text-danger-700"
+                title="Aucun rôle du Discord VEAF ne porte cet identifiant : rôle supprimé, ou identifiant faux"
+                data-test="mapping-role-missing"
+              >
+                <i class="fa-solid fa-triangle-exclamation mr-1"></i>absent du Discord
+              </span>
+              <div class="font-mono text-xs text-gray-500">{{ m.discord_role_id }}</div>
+            </td>
             <td class="py-2 px-3">{{ m.label }}</td>
             <td class="py-2 px-3">{{ m.role }}</td>
             <td class="py-2 px-3 text-right">
