@@ -57,9 +57,10 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 │   │   │   └── header.py, module.py, roster.py
 │   │   ├── services/                  # Business logic
 │   │   │   ├── dcsbot.py             # DCS bot integration (also relays the Tacview replays, /api/v1/replays)
+│   │   │   ├── replay_radio.py       # The recorded SRS radio inside a Tacview download: a zip, one track per side, named for Tacview's own sync
 │   │   │   ├── player_link.py        # Link site accounts to DCS players through Discord
 │   │   │   ├── discord_voice.py      # Discord voice channels (Gateway bot)
-│   │   │   ├── srs_gateway.py        # VEAF SRS gateway client (radio messages, SRS port from the bot)
+│   │   │   ├── srs_gateway.py        # VEAF SRS gateway client (radio messages, SRS port from the bot, recorded radio and its mix)
 │   │   │   ├── radio_rules.py        # Who may send (role + ban), radio bans, send limit, guard frequencies
 │   │   │   ├── campaign_history.py   # Campaign save history read from the bot's folder (CAMPAIGN_SAVES_DIR, read-only)
 │   │   │   └── sun_position.py       # Sun position calculations

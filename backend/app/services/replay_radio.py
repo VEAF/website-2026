@@ -32,6 +32,8 @@ import zipfile
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
+from app.auth.permissions import can_listen_radio
+from app.models.user import User
 from app.services import srs_gateway
 
 logger = logging.getLogger(__name__)
@@ -123,28 +125,36 @@ def period_of(recording: dict, flight: dict | None) -> tuple[datetime, datetime,
     return since, until, starts_at
 
 
-async def _srs_port(server_name: object) -> int | str:
-    """The SRS port of a bot server, read as the radio page reads it (its SRS extension), or the reason it is unknown."""
+async def _srs_server(server_name: object) -> dict | str:
+    """The bot server as the radio page reads it (`srs_port` from its SRS extension, `private`), or the reason it is
+    unknown."""
     servers = await srs_gateway.srs_servers()
     if servers is None:
         return "Le bot ne répond pas : impossible de trouver le serveur SRS de ce serveur."
     for server in servers:
         if server["name"] == server_name:
-            return server["srs_port"]
+            return server
     return "Ce serveur est arrêté, ou n'a pas de SRS : son serveur SRS est inconnu pour l'instant."
 
 
-async def plan(recording: dict, flight: dict | None) -> RadioPlan:
-    """The radio a download of *recording* (or of one *flight* of it) carries. Never raises."""
+async def plan(user: User, recording: dict, flight: dict | None) -> RadioPlan:
+    """The radio a download of *recording* (or of one *flight* of it) carries for *user*. Never raises.
+
+    The recorded radio is the live radio, later: who may not hear a server live (`can_listen_radio`, a guest given
+    ROLE_REPLAYS_ALL on a private server) does not get its recording either.
+    """
     if not srs_gateway.is_enabled():
         return RadioPlan(reason=NO_GATEWAY)
     period = period_of(recording, flight)
     if isinstance(period, str):
         return RadioPlan(reason=period)
     since, until, starts_at = period
-    port = await _srs_port(recording.get("server_name"))
-    if isinstance(port, str):
-        return RadioPlan(reason=port)
+    server = await _srs_server(recording.get("server_name"))
+    if isinstance(server, str):
+        return RadioPlan(reason=server)
+    if not can_listen_radio(user, private=server["private"]):
+        return RadioPlan(reason="Ton compte n'a pas le droit d'écouter la radio de ce serveur.")
+    port = server["srs_port"]
     try:
         transmissions = await srs_gateway.recorded_transmissions(port, since, until)
     except srs_gateway.RecordingError as exc:

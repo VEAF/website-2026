@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('./client', () => ({ default: { get: vi.fn(), post: vi.fn() } }))
 import apiClient from './client'
-import { downloadReplay, getReplays } from './replays'
+import { downloadReplay, getReplayRadio, getReplays } from './replays'
 
 describe('replays api', () => {
   beforeEach(() => vi.clearAllMocks())
@@ -28,5 +28,15 @@ describe('replays api', () => {
     expect(apiClient.post).toHaveBeenNthCalledWith(2, '/replays/46/download-link', null, { params: { flight: 2049 } })
     expect(assign).toHaveBeenCalledWith('/api/replays/46/download?token=t')
     vi.unstubAllGlobals()
+  })
+
+  it('asks for the radio of the whole file or of one flight', async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({ data: { tracks: [], reason: 'non' } })
+
+    await getReplayRadio(46)
+    await getReplayRadio(46, 2049)
+
+    expect(apiClient.get).toHaveBeenCalledWith('/replays/46/radio', { params: undefined })
+    expect(apiClient.get).toHaveBeenCalledWith('/replays/46/radio', { params: { flight: 2049 } })
   })
 })

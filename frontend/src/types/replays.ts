@@ -58,3 +58,15 @@ export interface ReplayFilters {
   offset?: number
   limit?: number
 }
+
+/** One radio track of a download: every frequency of one side, mixed. */
+export interface ReplayRadioTrack {
+  side: 'blue' | 'red'
+  transmissions: number
+}
+
+/** The recorded SRS radio a download carries: with tracks, the download is a zip; without, `reason` says why. */
+export interface ReplayRadio {
+  tracks: ReplayRadioTrack[]
+  reason: string | null
+}

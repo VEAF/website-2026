@@ -699,6 +699,27 @@ async def test_without_radio_the_download_stays_the_plain_acmi_and_says_why(
 
 
 @pytest.mark.asyncio
+async def test_a_guest_given_replays_all_gets_no_radio_of_a_private_server(
+    client: AsyncClient, db_session: AsyncSession, bot: FakeBot, gateway: FakeGateway, monkeypatch
+):
+    # GIVEN: the guest could not hear this server live either (can_listen_radio)
+    async def servers():
+        return [{"name": "VEAF - Public 1", "srs_port": 5102, "private": True}]
+
+    monkeypatch.setattr(srs_gateway, "srs_servers", servers)
+    headers = await _all(db_session, status=User.STATUS_GUEST)
+
+    # WHEN
+    radio = await client.get("/api/replays/46/radio", headers=headers)
+    response = await client.get((await _link(client, headers)).json()["url"])
+
+    # THEN
+    assert "pas le droit d'écouter" in radio.json()["reason"]
+    assert response.content == b"".join(bot.chunks)
+    assert gateway.requests == []
+
+
+@pytest.mark.asyncio
 async def test_a_stopped_server_has_no_known_srs_port(
     client: AsyncClient, db_session: AsyncSession, bot: FakeBot, gateway: FakeGateway, monkeypatch
 ):

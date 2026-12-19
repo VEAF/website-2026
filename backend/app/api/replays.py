@@ -210,7 +210,7 @@ async def _authorize_download(db: AsyncSession, user: User, recording_id: int, f
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Ce vol n'est pas le tien")
 
 
-async def _radio_plan(recording_id: int, flight: int | None) -> replay_radio.RadioPlan:
+async def _radio_plan(user: User, recording_id: int, flight: int | None) -> replay_radio.RadioPlan:
     """The radio a download of this recording (or flight) carries. Raises HTTPException only when the bot cannot give
     the recording."""
     recording, aircraft = await _detail(recording_id)
@@ -219,7 +219,7 @@ async def _radio_plan(recording_id: int, flight: int | None) -> replay_radio.Rad
         row = next((a for a in aircraft if a["object_id"] == flight), None)
         if row is None:
             return replay_radio.RadioPlan(reason="Ce vol n'est pas dans l'enregistrement.")
-    return await replay_radio.plan(recording, row)
+    return await replay_radio.plan(user, recording, row)
 
 
 @router.get("/{recording_id}/radio", response_model=ReplayRadioOut)
@@ -232,7 +232,7 @@ async def replay_radio_of(
     """Whether the download of this recording (or flight) carries the recorded radio, and if not, why. Same rights as
     the download."""
     await _authorize_download(db, user, recording_id, flight)
-    radio = await _radio_plan(recording_id, flight)
+    radio = await _radio_plan(user, recording_id, flight)
     return ReplayRadioOut(
         tracks=[ReplayRadioTrackOut(side=t.side, transmissions=t.transmissions) for t in radio.tracks],
         reason=radio.reason,
@@ -278,7 +278,7 @@ async def download_replay(recording_id: int, token: str, db: AsyncSession = Depe
     flight = payload.get("flight") if isinstance(payload.get("flight"), int) else None
     # the rights again, when the file is asked for and not only when the link was made
     await _authorize_download(db, user, recording_id, flight)
-    radio = await _radio_plan(recording_id, flight)
+    radio = await _radio_plan(user, recording_id, flight)
     try:
         download = await dcsbot_service.open_replay_download(recording_id, flight)
     except ReplayBotError as exc:
