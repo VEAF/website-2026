@@ -59,6 +59,11 @@ PRUNE_SECONDS = 60.0
 BUFFER_STATS_SECONDS = 3600.0
 
 
+#: D4: how far a bound may lie outside the buffer and still be taken as its edge: the panel's refresh (15 s) and the
+#: flush to disk (SITAC_RECORDING_FLUSH_SECONDS) with room to spare
+BOUND_SLACK_SECONDS = 60.0
+
+
 class RecorderError(Exception):
     """A request the recorder refuses; `reason` is for the page, `status_code` for the route."""
 
@@ -583,6 +588,11 @@ class Recorder:
             run.ucids |= ucids
             if first_t is not None:
                 started_at = first_t
+                # a head from a paused buffer ends before now: the live part opens after a `gap` line
+                chunks = await asyncio.to_thread(sitac_store.list_chunks, folder)
+                head_end = await asyncio.to_thread(sitac_store.chunk_end, chunks[-1][1]) if chunks else None
+                if head_end is not None and now - head_end > sitac_store.GAP_SECONDS:
+                    run.writer.resume_after(head_end)
         run.started_at = started_at
         async with self.session_factory() as db:
             row = SitacRecording(
@@ -757,14 +767,15 @@ class Recorder:
     async def _bounds(
         self, state: ServerState, since: float | None, until: float | None
     ) -> tuple[float, float, float, float]:
-        """D4: a period of the buffer, its ends inside it (a second's slack for a time rounded by the panel)."""
+        """D4: a period of the buffer, its ends inside it. A bound that just left it is taken as its edge: the panel
+        reads the buffer every 15 s, from what is on disk, and the buffer moves on meanwhile (BOUND_SLACK_SECONDS)."""
         held = await self._buffer(state)
         if held is None:
             raise RecorderError(404, "buffer_empty")
         low, high, _segments = held
         since = low if since is None else since
         until = high if until is None else until
-        if since < low - 1 or until > high + 1:
+        if since < low - BOUND_SLACK_SECONDS or until > high + BOUND_SLACK_SECONDS:
             raise RecorderError(422, "outside_buffer")
         since, until = max(low, since), min(high, until)
         if until <= since:

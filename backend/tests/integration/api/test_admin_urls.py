@@ -145,16 +145,12 @@ async def test_create_url_success(client: AsyncClient, db_session: AsyncSession)
     _, headers = await _create_admin(db_session)
 
     # WHEN
-    response = await client.post(
-        "/api/admin/urls",
-        json={
-            "slug": "discord",
-            "target": "https://discord.com/invite/abc",
-            "delay": 5,
-            "status": True,
-        },
-        headers=headers,
-    )
+    response = await client.post("/api/admin/urls", json={
+        "slug": "discord",
+        "target": "https://discord.com/invite/abc",
+        "delay": 5,
+        "status": True,
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 201
@@ -172,14 +168,10 @@ async def test_create_url_defaults(client: AsyncClient, db_session: AsyncSession
     _, headers = await _create_admin(db_session)
 
     # WHEN
-    response = await client.post(
-        "/api/admin/urls",
-        json={
-            "slug": "test",
-            "target": "https://example.com",
-        },
-        headers=headers,
-    )
+    response = await client.post("/api/admin/urls", json={
+        "slug": "test",
+        "target": "https://example.com",
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 201
@@ -195,14 +187,10 @@ async def test_create_url_duplicate_slug(client: AsyncClient, db_session: AsyncS
     await _create_url(db_session, slug="existing")
 
     # WHEN
-    response = await client.post(
-        "/api/admin/urls",
-        json={
-            "slug": "existing",
-            "target": "https://other.com",
-        },
-        headers=headers,
-    )
+    response = await client.post("/api/admin/urls", json={
+        "slug": "existing",
+        "target": "https://other.com",
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 409
@@ -213,13 +201,10 @@ async def test_create_url_unauthenticated(client: AsyncClient):
     # GIVEN - no auth headers
 
     # WHEN
-    response = await client.post(
-        "/api/admin/urls",
-        json={
-            "slug": "nope",
-            "target": "https://example.com",
-        },
-    )
+    response = await client.post("/api/admin/urls", json={
+        "slug": "nope",
+        "target": "https://example.com",
+    })
 
     # THEN
     assert response.status_code == 401
@@ -231,14 +216,10 @@ async def test_create_url_unauthorized(client: AsyncClient, db_session: AsyncSes
     _, headers = await _create_user(db_session)
 
     # WHEN
-    response = await client.post(
-        "/api/admin/urls",
-        json={
-            "slug": "nope",
-            "target": "https://example.com",
-        },
-        headers=headers,
-    )
+    response = await client.post("/api/admin/urls", json={
+        "slug": "nope",
+        "target": "https://example.com",
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 403
@@ -290,16 +271,12 @@ async def test_update_url_success(client: AsyncClient, db_session: AsyncSession)
     url = await _create_url(db_session, slug="old", target="https://old.com", delay=0)
 
     # WHEN
-    response = await client.put(
-        f"/api/admin/urls/{url.id}",
-        json={
-            "slug": "new",
-            "target": "https://new.com",
-            "delay": 10,
-            "status": False,
-        },
-        headers=headers,
-    )
+    response = await client.put(f"/api/admin/urls/{url.id}", json={
+        "slug": "new",
+        "target": "https://new.com",
+        "delay": 10,
+        "status": False,
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 200
@@ -316,16 +293,12 @@ async def test_update_url_not_found(client: AsyncClient, db_session: AsyncSessio
     _, headers = await _create_admin(db_session)
 
     # WHEN
-    response = await client.put(
-        "/api/admin/urls/9999",
-        json={
-            "slug": "nope",
-            "target": "https://example.com",
-            "delay": 0,
-            "status": True,
-        },
-        headers=headers,
-    )
+    response = await client.put("/api/admin/urls/9999", json={
+        "slug": "nope",
+        "target": "https://example.com",
+        "delay": 0,
+        "status": True,
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 404
@@ -339,16 +312,12 @@ async def test_update_url_duplicate_slug(client: AsyncClient, db_session: AsyncS
     url = await _create_url(db_session, slug="mine")
 
     # WHEN
-    response = await client.put(
-        f"/api/admin/urls/{url.id}",
-        json={
-            "slug": "taken",
-            "target": url.target,
-            "delay": 0,
-            "status": True,
-        },
-        headers=headers,
-    )
+    response = await client.put(f"/api/admin/urls/{url.id}", json={
+        "slug": "taken",
+        "target": url.target,
+        "delay": 0,
+        "status": True,
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 409

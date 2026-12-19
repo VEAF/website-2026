@@ -103,13 +103,11 @@ class DiscordVoiceMonitor:
         if guild:
             for vc in guild.voice_channels:
                 users_in_ch = channel_users.get(vc.id, [])
-                channels.append(
-                    {
-                        "channel_id": str(vc.id),
-                        "name": vc.name,
-                        "users": users_in_ch,
-                    }
-                )
+                channels.append({
+                    "channel_id": str(vc.id),
+                    "name": vc.name,
+                    "users": users_in_ch,
+                })
 
         discord_voice_cache["discord_voice_status"] = {
             "users": all_users,

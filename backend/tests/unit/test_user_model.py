@@ -6,13 +6,8 @@ from app.models.user import User
 def test_is_ready_to_promote_all_conditions_met():
     # GIVEN
     user = User(
-        email="test@veaf.org",
-        nickname="test",
-        password="x",
-        status=User.STATUS_CADET,
-        sim_dcs=True,
-        need_presentation=False,
-        cadet_flights=5,
+        email="test@veaf.org", nickname="test", password="x",
+        status=User.STATUS_CADET, sim_dcs=True, need_presentation=False, cadet_flights=5,
     )
 
     # THEN
@@ -22,13 +17,8 @@ def test_is_ready_to_promote_all_conditions_met():
 def test_is_ready_to_promote_not_cadet():
     # GIVEN
     user = User(
-        email="test@veaf.org",
-        nickname="test",
-        password="x",
-        status=User.STATUS_MEMBER,
-        sim_dcs=True,
-        need_presentation=False,
-        cadet_flights=5,
+        email="test@veaf.org", nickname="test", password="x",
+        status=User.STATUS_MEMBER, sim_dcs=True, need_presentation=False, cadet_flights=5,
     )
 
     # THEN
@@ -38,13 +28,8 @@ def test_is_ready_to_promote_not_cadet():
 def test_is_ready_to_promote_no_dcs():
     # GIVEN
     user = User(
-        email="test@veaf.org",
-        nickname="test",
-        password="x",
-        status=User.STATUS_CADET,
-        sim_dcs=False,
-        need_presentation=False,
-        cadet_flights=5,
+        email="test@veaf.org", nickname="test", password="x",
+        status=User.STATUS_CADET, sim_dcs=False, need_presentation=False, cadet_flights=5,
     )
 
     # THEN
@@ -54,13 +39,8 @@ def test_is_ready_to_promote_no_dcs():
 def test_is_ready_to_promote_needs_presentation():
     # GIVEN
     user = User(
-        email="test@veaf.org",
-        nickname="test",
-        password="x",
-        status=User.STATUS_CADET,
-        sim_dcs=True,
-        need_presentation=True,
-        cadet_flights=5,
+        email="test@veaf.org", nickname="test", password="x",
+        status=User.STATUS_CADET, sim_dcs=True, need_presentation=True, cadet_flights=5,
     )
 
     # THEN
@@ -70,13 +50,8 @@ def test_is_ready_to_promote_needs_presentation():
 def test_is_ready_to_promote_not_enough_flights():
     # GIVEN
     user = User(
-        email="test@veaf.org",
-        nickname="test",
-        password="x",
-        status=User.STATUS_CADET,
-        sim_dcs=True,
-        need_presentation=False,
-        cadet_flights=4,
+        email="test@veaf.org", nickname="test", password="x",
+        status=User.STATUS_CADET, sim_dcs=True, need_presentation=False, cadet_flights=4,
     )
 
     # THEN

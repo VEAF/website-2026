@@ -149,20 +149,8 @@ async def test_list_events_filter_by_date_range(client: AsyncClient, db_session:
     # GIVEN
     admin, headers = await _create_admin(db_session)
     now = datetime.now(UTC)
-    await _create_event(
-        db_session,
-        owner_id=admin.id,
-        title="Past",
-        start_date=now - timedelta(days=30),
-        end_date=now - timedelta(days=29),
-    )
-    await _create_event(
-        db_session,
-        owner_id=admin.id,
-        title="Future",
-        start_date=now + timedelta(days=10),
-        end_date=now + timedelta(days=11),
-    )
+    await _create_event(db_session, owner_id=admin.id, title="Past", start_date=now - timedelta(days=30), end_date=now - timedelta(days=29))
+    await _create_event(db_session, owner_id=admin.id, title="Future", start_date=now + timedelta(days=10), end_date=now + timedelta(days=11))
 
     # WHEN — filter from tomorrow onward
     date_from = (now + timedelta(days=1)).strftime("%Y-%m-%d")
@@ -206,20 +194,8 @@ async def test_list_events_default_order_desc(client: AsyncClient, db_session: A
     # GIVEN
     admin, headers = await _create_admin(db_session)
     now = datetime.now(UTC)
-    await _create_event(
-        db_session,
-        owner_id=admin.id,
-        title="Old",
-        start_date=now - timedelta(days=10),
-        end_date=now - timedelta(days=9),
-    )
-    await _create_event(
-        db_session,
-        owner_id=admin.id,
-        title="Recent",
-        start_date=now + timedelta(days=1),
-        end_date=now + timedelta(days=2),
-    )
+    await _create_event(db_session, owner_id=admin.id, title="Old", start_date=now - timedelta(days=10), end_date=now - timedelta(days=9))
+    await _create_event(db_session, owner_id=admin.id, title="Recent", start_date=now + timedelta(days=1), end_date=now + timedelta(days=2))
 
     # WHEN
     response = await client.get("/api/admin/events", headers=headers)
@@ -311,7 +287,9 @@ async def test_get_event_unauthorized(client: AsyncClient, db_session: AsyncSess
 async def test_restore_event_success(client: AsyncClient, db_session: AsyncSession):
     # GIVEN
     admin, headers = await _create_admin(db_session)
-    event = await _create_event(db_session, owner_id=admin.id, deleted=True, deleted_at=datetime.now(UTC))
+    event = await _create_event(
+        db_session, owner_id=admin.id, deleted=True, deleted_at=datetime.now(UTC)
+    )
 
     # WHEN
     response = await client.patch(f"/api/admin/events/{event.id}/restore", headers=headers)

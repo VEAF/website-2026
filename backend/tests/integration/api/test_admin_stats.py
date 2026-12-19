@@ -24,16 +24,10 @@ async def test_stats_includes_cadets_ready_to_promote(client: AsyncClient, db_se
     # GIVEN
     _, headers = await _create_admin(db_session)
     ready_cadet = UserFactory.build(
-        status=User.STATUS_CADET,
-        sim_dcs=True,
-        need_presentation=False,
-        cadet_flights=5,
+        status=User.STATUS_CADET, sim_dcs=True, need_presentation=False, cadet_flights=5,
     )
     not_ready_cadet = UserFactory.build(
-        status=User.STATUS_CADET,
-        sim_dcs=False,
-        need_presentation=True,
-        cadet_flights=2,
+        status=User.STATUS_CADET, sim_dcs=False, need_presentation=True, cadet_flights=2,
     )
     db_session.add_all([ready_cadet, not_ready_cadet])
     await db_session.commit()

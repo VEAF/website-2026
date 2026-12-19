@@ -264,6 +264,12 @@ class TrackWriter:
         self._last_t = line["t"]
         self.ends[self._chunk_path.name] = line["t"]
 
+    def resume_after(self, t: float) -> None:
+        """The folder holds lines up to *t* written elsewhere (a recorder's head cut from a paused buffer): the next
+        chunk opens after a `gap` line when it comes later than GAP_SECONDS after it."""
+        self._last_t = t
+        self._resumed_from = t
+
     def pause(self) -> None:
         """Nothing more to write for now (D2: nobody left on the server): the next line opens a chunk, after a `gap`
         line that says since when nothing was written."""

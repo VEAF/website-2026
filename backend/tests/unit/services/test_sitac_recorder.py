@@ -183,6 +183,13 @@ async def test_a_save_takes_the_period_asked_inside_the_buffer(harness, server, 
         # THEN it is refused
         assert refused.value.reason == reason
 
+    # WHEN a start the buffer moved past since the panel read it is asked
+    early = await harness.recorder.save_buffer(server.id, member, since - 20, since + 5 * MIN)
+
+    # THEN it is taken as the buffer's start
+    row = await _row(db_session, early)
+    assert row.started_at.replace(tzinfo=UTC).timestamp() >= since
+
     # WHEN the end of the first flight and the start of the second are saved, across the pause
     low, high = segments[0][1] - 10 * MIN, segments[1][0] + 10 * MIN
     recording_id = await harness.recorder.save_buffer(server.id, member, low, high)
@@ -253,6 +260,31 @@ async def test_an_object_change_goes_in_the_buffer_with_who_made_it(harness, ser
             "by": "GCI",
         }
     ]
+
+
+async def test_a_recorder_started_with_a_head_from_a_paused_buffer_says_the_pause(harness, server, member, db_session):
+    # GIVEN 30 minutes of flight, then nobody for three hours
+    harness.bot.join("Zip", "ucid-zip")
+    await harness.run(30 * MIN, step=10)
+    flown = harness.clock.now
+    harness.bot.leave_all()
+    await harness.run(3 * HOUR, step=60)
+    since, _until, _segments = await harness.recorder.buffer(server.id)
+
+    # WHEN a pilot comes back and the recorder starts with the buffer from its start as its head
+    harness.bot.join("Zip", "ucid-zip")
+    start = harness.clock.now
+    recording_id = await harness.recorder.start_recorder(server.id, member, since, "ucid-zip")
+    await harness.run(5 * MIN, step=10)
+    await harness.recorder.stop(server.id, member, "recorder")
+
+    # THEN the recording holds the head, a gap line over the pause, then the live part
+    row = await _row(db_session, recording_id)
+    lines = harness.lines(harness.recorder.recording_folder(row.folder))
+    gaps = [line for line in lines if line["type"] == "gap"]
+    assert len(gaps) == 1 and gaps[0]["since"] <= flown and gaps[0]["t"] >= start
+    frames = _times(lines)
+    assert min(frames) < flown and max(frames) > start + 4 * MIN
 
 
 async def test_a_bot_that_does_not_answer_keeps_the_campaign_objects(harness, server, db_session):

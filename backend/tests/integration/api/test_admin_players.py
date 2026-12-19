@@ -221,14 +221,10 @@ async def test_create_player_success(client: AsyncClient, db_session: AsyncSessi
     _, headers = await _create_admin(db_session)
 
     # WHEN
-    response = await client.post(
-        "/api/admin/players",
-        json={
-            "ucid": "3f9a1c7e4b8d05612a7f3e9c1d4b8a06",
-            "nickname": "Maverick",
-        },
-        headers=headers,
-    )
+    response = await client.post("/api/admin/players", json={
+        "ucid": "3f9a1c7e4b8d05612a7f3e9c1d4b8a06",
+        "nickname": "Maverick",
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 201
@@ -246,15 +242,11 @@ async def test_create_player_with_user_link(client: AsyncClient, db_session: Asy
     pilot, _ = await _create_user(db_session, nickname="Zip")
 
     # WHEN
-    response = await client.post(
-        "/api/admin/players",
-        json={
-            "ucid": "8c2d5f1b9e304a7c6d1f8b2e5a903c74",
-            "nickname": "Zip_DCS",
-            "user_id": pilot.id,
-        },
-        headers=headers,
-    )
+    response = await client.post("/api/admin/players", json={
+        "ucid": "8c2d5f1b9e304a7c6d1f8b2e5a903c74",
+        "nickname": "Zip_DCS",
+        "user_id": pilot.id,
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 201
@@ -272,14 +264,10 @@ async def test_create_player_duplicate_ucid(client: AsyncClient, db_session: Asy
     await _create_player(db_session, ucid="3f9a1c7e4b8d05612a7f3e9c1d4b8a06")
 
     # WHEN
-    response = await client.post(
-        "/api/admin/players",
-        json={
-            "ucid": "3f9a1c7e4b8d05612a7f3e9c1d4b8a06",
-            "nickname": "Clone",
-        },
-        headers=headers,
-    )
+    response = await client.post("/api/admin/players", json={
+        "ucid": "3f9a1c7e4b8d05612a7f3e9c1d4b8a06",
+        "nickname": "Clone",
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 409
@@ -291,15 +279,11 @@ async def test_create_player_unknown_user(client: AsyncClient, db_session: Async
     _, headers = await _create_admin(db_session)
 
     # WHEN
-    response = await client.post(
-        "/api/admin/players",
-        json={
-            "ucid": "3f9a1c7e4b8d05612a7f3e9c1d4b8a06",
-            "nickname": "Maverick",
-            "user_id": 99999,
-        },
-        headers=headers,
-    )
+    response = await client.post("/api/admin/players", json={
+        "ucid": "3f9a1c7e4b8d05612a7f3e9c1d4b8a06",
+        "nickname": "Maverick",
+        "user_id": 99999,
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 404
@@ -311,13 +295,9 @@ async def test_create_player_unauthorized(client: AsyncClient, db_session: Async
     _, headers = await _create_user(db_session)
 
     # WHEN
-    response = await client.post(
-        "/api/admin/players",
-        json={
-            "ucid": "3f9a1c7e4b8d05612a7f3e9c1d4b8a06",
-        },
-        headers=headers,
-    )
+    response = await client.post("/api/admin/players", json={
+        "ucid": "3f9a1c7e4b8d05612a7f3e9c1d4b8a06",
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 403
@@ -370,14 +350,10 @@ async def test_update_player_ucid(client: AsyncClient, db_session: AsyncSession)
     player = await _create_player(db_session, ucid="aaaa1111bbbb2222cccc3333dddd4444", nickname="Alpha")
 
     # WHEN
-    response = await client.put(
-        f"/api/admin/players/{player.id}",
-        json={
-            "ucid": "99998888777766665555444433332222",
-            "nickname": "Alpha",
-        },
-        headers=headers,
-    )
+    response = await client.put(f"/api/admin/players/{player.id}", json={
+        "ucid": "99998888777766665555444433332222",
+        "nickname": "Alpha",
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 200
@@ -394,14 +370,10 @@ async def test_update_player_duplicate_ucid(client: AsyncClient, db_session: Asy
     player = await _create_player(db_session, ucid="99998888777766665555444433332222")
 
     # WHEN
-    response = await client.put(
-        f"/api/admin/players/{player.id}",
-        json={
-            "ucid": "aaaa1111bbbb2222cccc3333dddd4444",
-            "nickname": "Clone",
-        },
-        headers=headers,
-    )
+    response = await client.put(f"/api/admin/players/{player.id}", json={
+        "ucid": "aaaa1111bbbb2222cccc3333dddd4444",
+        "nickname": "Clone",
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 409
@@ -415,15 +387,11 @@ async def test_update_player_links_user(client: AsyncClient, db_session: AsyncSe
     player = await _create_player(db_session, nickname="Zip_DCS")
 
     # WHEN
-    response = await client.put(
-        f"/api/admin/players/{player.id}",
-        json={
-            "ucid": player.ucid,
-            "nickname": "Zip_DCS",
-            "user_id": pilot.id,
-        },
-        headers=headers,
-    )
+    response = await client.put(f"/api/admin/players/{player.id}", json={
+        "ucid": player.ucid,
+        "nickname": "Zip_DCS",
+        "user_id": pilot.id,
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 200
@@ -441,15 +409,11 @@ async def test_update_player_unlinks_user(client: AsyncClient, db_session: Async
     await _link(db_session, pilot, player)
 
     # WHEN
-    response = await client.put(
-        f"/api/admin/players/{player.id}",
-        json={
-            "ucid": player.ucid,
-            "nickname": "Zip_DCS",
-            "user_id": None,
-        },
-        headers=headers,
-    )
+    response = await client.put(f"/api/admin/players/{player.id}", json={
+        "ucid": player.ucid,
+        "nickname": "Zip_DCS",
+        "user_id": None,
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 200
@@ -470,15 +434,11 @@ async def test_update_player_moving_link_detaches_previous_user(client: AsyncCli
     await _link(db_session, previous, player)
 
     # WHEN
-    response = await client.put(
-        f"/api/admin/players/{player.id}",
-        json={
-            "ucid": player.ucid,
-            "nickname": "Shared",
-            "user_id": new_owner.id,
-        },
-        headers=headers,
-    )
+    response = await client.put(f"/api/admin/players/{player.id}", json={
+        "ucid": player.ucid,
+        "nickname": "Shared",
+        "user_id": new_owner.id,
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 200
@@ -495,13 +455,9 @@ async def test_update_player_not_found(client: AsyncClient, db_session: AsyncSes
     _, headers = await _create_admin(db_session)
 
     # WHEN
-    response = await client.put(
-        "/api/admin/players/99999",
-        json={
-            "ucid": "3f9a1c7e4b8d05612a7f3e9c1d4b8a06",
-        },
-        headers=headers,
-    )
+    response = await client.put("/api/admin/players/99999", json={
+        "ucid": "3f9a1c7e4b8d05612a7f3e9c1d4b8a06",
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 404

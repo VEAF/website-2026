@@ -40,19 +40,15 @@ async def test_create_module_success(client: AsyncClient, db_session: AsyncSessi
     _, headers = await _create_admin(db_session)
 
     # WHEN
-    response = await client.post(
-        "/api/admin/modules",
-        json={
-            "type": Module.TYPE_AIRCRAFT,
-            "name": "F16C",
-            "long_name": "F-16C Viper",
-            "code": "f16c",
-            "landing_page": True,
-            "landing_page_number": 1,
-            "period": Module.PERIOD_MODERN,
-        },
-        headers=headers,
-    )
+    response = await client.post("/api/admin/modules", json={
+        "type": Module.TYPE_AIRCRAFT,
+        "name": "F16C",
+        "long_name": "F-16C Viper",
+        "code": "f16c",
+        "landing_page": True,
+        "landing_page_number": 1,
+        "period": Module.PERIOD_MODERN,
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 201
@@ -80,18 +76,14 @@ async def test_create_module_with_roles_and_systems(client: AsyncClient, db_sess
     await db_session.refresh(system)
 
     # WHEN
-    response = await client.post(
-        "/api/admin/modules",
-        json={
-            "type": Module.TYPE_AIRCRAFT,
-            "name": "FA18C",
-            "long_name": "F/A-18C Hornet",
-            "code": "fa18c",
-            "role_ids": [role.id],
-            "system_ids": [system.id],
-        },
-        headers=headers,
-    )
+    response = await client.post("/api/admin/modules", json={
+        "type": Module.TYPE_AIRCRAFT,
+        "name": "FA18C",
+        "long_name": "F/A-18C Hornet",
+        "code": "fa18c",
+        "role_ids": [role.id],
+        "system_ids": [system.id],
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 201
@@ -107,15 +99,12 @@ async def test_create_module_unauthenticated(client: AsyncClient):
     # GIVEN - no auth headers
 
     # WHEN
-    response = await client.post(
-        "/api/admin/modules",
-        json={
-            "type": Module.TYPE_AIRCRAFT,
-            "name": "F16C",
-            "long_name": "F-16C Viper",
-            "code": "f16c",
-        },
-    )
+    response = await client.post("/api/admin/modules", json={
+        "type": Module.TYPE_AIRCRAFT,
+        "name": "F16C",
+        "long_name": "F-16C Viper",
+        "code": "f16c",
+    })
 
     # THEN
     assert response.status_code == 401
@@ -127,16 +116,12 @@ async def test_create_module_unauthorized(client: AsyncClient, db_session: Async
     _, headers = await _create_user(db_session)
 
     # WHEN
-    response = await client.post(
-        "/api/admin/modules",
-        json={
-            "type": Module.TYPE_AIRCRAFT,
-            "name": "F16C",
-            "long_name": "F-16C Viper",
-            "code": "f16c",
-        },
-        headers=headers,
-    )
+    response = await client.post("/api/admin/modules", json={
+        "type": Module.TYPE_AIRCRAFT,
+        "name": "F16C",
+        "long_name": "F-16C Viper",
+        "code": "f16c",
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 403
@@ -151,16 +136,12 @@ async def test_create_module_duplicate_name(client: AsyncClient, db_session: Asy
     await db_session.commit()
 
     # WHEN
-    response = await client.post(
-        "/api/admin/modules",
-        json={
-            "type": Module.TYPE_AIRCRAFT,
-            "name": "F16C",
-            "long_name": "Another F-16",
-            "code": "f16x",
-        },
-        headers=headers,
-    )
+    response = await client.post("/api/admin/modules", json={
+        "type": Module.TYPE_AIRCRAFT,
+        "name": "F16C",
+        "long_name": "Another F-16",
+        "code": "f16x",
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 409
@@ -175,16 +156,12 @@ async def test_create_module_duplicate_code(client: AsyncClient, db_session: Asy
     await db_session.commit()
 
     # WHEN
-    response = await client.post(
-        "/api/admin/modules",
-        json={
-            "type": Module.TYPE_AIRCRAFT,
-            "name": "F16X",
-            "long_name": "Another F-16",
-            "code": "f16c",
-        },
-        headers=headers,
-    )
+    response = await client.post("/api/admin/modules", json={
+        "type": Module.TYPE_AIRCRAFT,
+        "name": "F16X",
+        "long_name": "Another F-16",
+        "code": "f16c",
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 409
@@ -200,19 +177,15 @@ async def test_update_module_success(client: AsyncClient, db_session: AsyncSessi
     await db_session.refresh(module)
 
     # WHEN
-    response = await client.put(
-        f"/api/admin/modules/{module.id}",
-        json={
-            "type": Module.TYPE_HELICOPTER,
-            "name": module.name,
-            "long_name": "Updated Name",
-            "code": module.code,
-            "landing_page": True,
-            "landing_page_number": 5,
-            "period": Module.PERIOD_WW2,
-        },
-        headers=headers,
-    )
+    response = await client.put(f"/api/admin/modules/{module.id}", json={
+        "type": Module.TYPE_HELICOPTER,
+        "name": module.name,
+        "long_name": "Updated Name",
+        "code": module.code,
+        "landing_page": True,
+        "landing_page_number": 5,
+        "period": Module.PERIOD_WW2,
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 200
@@ -236,32 +209,24 @@ async def test_update_module_roles_replacement(client: AsyncClient, db_session: 
     await db_session.refresh(role2)
 
     # Create module with role1
-    response = await client.post(
-        "/api/admin/modules",
-        json={
-            "type": Module.TYPE_AIRCRAFT,
-            "name": "F16C",
-            "long_name": "F-16C Viper",
-            "code": "f16c",
-            "role_ids": [role1.id],
-        },
-        headers=headers,
-    )
+    response = await client.post("/api/admin/modules", json={
+        "type": Module.TYPE_AIRCRAFT,
+        "name": "F16C",
+        "long_name": "F-16C Viper",
+        "code": "f16c",
+        "role_ids": [role1.id],
+    }, headers=headers)
     module_id = response.json()["id"]
 
     # WHEN - update to role2 only
-    response = await client.put(
-        f"/api/admin/modules/{module_id}",
-        json={
-            "type": Module.TYPE_AIRCRAFT,
-            "name": "F16C",
-            "long_name": "F-16C Viper",
-            "code": "f16c",
-            "role_ids": [role2.id],
-            "system_ids": [],
-        },
-        headers=headers,
-    )
+    response = await client.put(f"/api/admin/modules/{module_id}", json={
+        "type": Module.TYPE_AIRCRAFT,
+        "name": "F16C",
+        "long_name": "F-16C Viper",
+        "code": "f16c",
+        "role_ids": [role2.id],
+        "system_ids": [],
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 200
@@ -276,16 +241,12 @@ async def test_update_module_not_found(client: AsyncClient, db_session: AsyncSes
     _, headers = await _create_admin(db_session)
 
     # WHEN
-    response = await client.put(
-        "/api/admin/modules/9999",
-        json={
-            "type": Module.TYPE_AIRCRAFT,
-            "name": "F16C",
-            "long_name": "F-16C Viper",
-            "code": "f16c",
-        },
-        headers=headers,
-    )
+    response = await client.put("/api/admin/modules/9999", json={
+        "type": Module.TYPE_AIRCRAFT,
+        "name": "F16C",
+        "long_name": "F-16C Viper",
+        "code": "f16c",
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 404
@@ -297,16 +258,12 @@ async def test_update_module_unauthorized(client: AsyncClient, db_session: Async
     _, headers = await _create_user(db_session)
 
     # WHEN
-    response = await client.put(
-        "/api/admin/modules/1",
-        json={
-            "type": Module.TYPE_AIRCRAFT,
-            "name": "F16C",
-            "long_name": "F-16C Viper",
-            "code": "f16c",
-        },
-        headers=headers,
-    )
+    response = await client.put("/api/admin/modules/1", json={
+        "type": Module.TYPE_AIRCRAFT,
+        "name": "F16C",
+        "long_name": "F-16C Viper",
+        "code": "f16c",
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 403
@@ -323,15 +280,11 @@ async def test_create_role_success(client: AsyncClient, db_session: AsyncSession
     _, headers = await _create_admin(db_session)
 
     # WHEN
-    response = await client.post(
-        "/api/admin/modules/roles",
-        json={
-            "name": "Pilote",
-            "code": "pilot",
-            "position": 1,
-        },
-        headers=headers,
-    )
+    response = await client.post("/api/admin/modules/roles", json={
+        "name": "Pilote",
+        "code": "pilot",
+        "position": 1,
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 201
@@ -350,15 +303,11 @@ async def test_create_role_duplicate_code(client: AsyncClient, db_session: Async
     await db_session.commit()
 
     # WHEN
-    response = await client.post(
-        "/api/admin/modules/roles",
-        json={
-            "name": "Another Pilot",
-            "code": "pilot",
-            "position": 2,
-        },
-        headers=headers,
-    )
+    response = await client.post("/api/admin/modules/roles", json={
+        "name": "Another Pilot",
+        "code": "pilot",
+        "position": 2,
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 409
@@ -370,15 +319,11 @@ async def test_create_role_unauthorized(client: AsyncClient, db_session: AsyncSe
     _, headers = await _create_user(db_session)
 
     # WHEN
-    response = await client.post(
-        "/api/admin/modules/roles",
-        json={
-            "name": "Pilote",
-            "code": "pilot",
-            "position": 1,
-        },
-        headers=headers,
-    )
+    response = await client.post("/api/admin/modules/roles", json={
+        "name": "Pilote",
+        "code": "pilot",
+        "position": 1,
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 403
@@ -394,15 +339,11 @@ async def test_update_role_success(client: AsyncClient, db_session: AsyncSession
     await db_session.refresh(role)
 
     # WHEN
-    response = await client.put(
-        f"/api/admin/modules/roles/{role.id}",
-        json={
-            "name": "Updated Role",
-            "code": role.code,
-            "position": 99,
-        },
-        headers=headers,
-    )
+    response = await client.put(f"/api/admin/modules/roles/{role.id}", json={
+        "name": "Updated Role",
+        "code": role.code,
+        "position": 99,
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 200
@@ -417,15 +358,11 @@ async def test_update_role_not_found(client: AsyncClient, db_session: AsyncSessi
     _, headers = await _create_admin(db_session)
 
     # WHEN
-    response = await client.put(
-        "/api/admin/modules/roles/9999",
-        json={
-            "name": "Updated",
-            "code": "updated",
-            "position": 1,
-        },
-        headers=headers,
-    )
+    response = await client.put("/api/admin/modules/roles/9999", json={
+        "name": "Updated",
+        "code": "updated",
+        "position": 1,
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 404
@@ -474,15 +411,11 @@ async def test_create_system_success(client: AsyncClient, db_session: AsyncSessi
     _, headers = await _create_admin(db_session)
 
     # WHEN
-    response = await client.post(
-        "/api/admin/modules/systems",
-        json={
-            "code": "radar",
-            "name": "Radar",
-            "position": 1,
-        },
-        headers=headers,
-    )
+    response = await client.post("/api/admin/modules/systems", json={
+        "code": "radar",
+        "name": "Radar",
+        "position": 1,
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 201
@@ -501,15 +434,11 @@ async def test_create_system_duplicate_code(client: AsyncClient, db_session: Asy
     await db_session.commit()
 
     # WHEN
-    response = await client.post(
-        "/api/admin/modules/systems",
-        json={
-            "code": "radar",
-            "name": "Another Radar",
-            "position": 2,
-        },
-        headers=headers,
-    )
+    response = await client.post("/api/admin/modules/systems", json={
+        "code": "radar",
+        "name": "Another Radar",
+        "position": 2,
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 409
@@ -525,15 +454,11 @@ async def test_update_system_success(client: AsyncClient, db_session: AsyncSessi
     await db_session.refresh(system)
 
     # WHEN
-    response = await client.put(
-        f"/api/admin/modules/systems/{system.id}",
-        json={
-            "code": system.code,
-            "name": "Updated System",
-            "position": 42,
-        },
-        headers=headers,
-    )
+    response = await client.put(f"/api/admin/modules/systems/{system.id}", json={
+        "code": system.code,
+        "name": "Updated System",
+        "position": 42,
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 200

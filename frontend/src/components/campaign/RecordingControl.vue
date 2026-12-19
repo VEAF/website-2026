@@ -175,6 +175,7 @@ watch(
     open.value = false
     pickSince.value = null
     pickUntil.value = null
+    withHead.value = false
     load()
   },
 )
@@ -235,9 +236,12 @@ watch(
           <h3 class="font-semibold">{{ t('rec.buffer', { minutes: status.buffer_minutes ?? 120 }) }}</h3>
           <p class="text-gray-500">{{ t('rec.bufferPause') }}</p>
           <template v-if="status.buffer && spans.length">
+            <!-- the pick as checked against the memory now, so that the handles show what would be kept -->
             <RecordingTimeline
-              v-model:since="pickSince"
-              v-model:until="pickUntil"
+              :since="pick?.since ?? null"
+              :until="pick?.until ?? null"
+              @update:since="pickSince = $event"
+              @update:until="pickUntil = $event"
               class="mt-1"
               :segments="status.buffer.segments"
               :readonly="!status.can_record"

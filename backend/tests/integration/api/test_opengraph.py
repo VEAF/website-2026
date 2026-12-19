@@ -166,9 +166,7 @@ async def test_og_unknown_path_returns_defaults(client: AsyncClient):
 async def test_og_html_escapes_content(client: AsyncClient, db_session: AsyncSession):
     # GIVEN — title with special HTML characters
     user = await _create_user(db_session)
-    event = await _create_event(
-        db_session, owner_id=user.id, title='Test <script>alert("xss")</script>', description="Safe desc"
-    )
+    event = await _create_event(db_session, owner_id=user.id, title='Test <script>alert("xss")</script>', description="Safe desc")
 
     # WHEN
     response = await client.get("/api/og", params={"path": f"/calendar/{event.id}"})

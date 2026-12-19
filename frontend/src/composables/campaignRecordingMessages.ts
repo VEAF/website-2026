@@ -64,7 +64,7 @@ export const recordingEn: Record<keyof typeof recordingFr, string> = {
   'rec.switchOff': 'Turn recording off',
   'rec.switchOn': 'Turn recording back on',
   'rec.switchOffConfirm':
-    'Turning recording off stops everything on this server: the memory of the last two hours, the recorder and the schedules. What runs is saved. Go on?',
+    'Turning recording off stops everything on this server: the memory of the last two hours of flight, the recorder and the schedules. What runs is saved. Go on?',
   'rec.buffer': 'Memory of the last {minutes} minutes of flight',
   'rec.bufferPause': 'It pauses when nobody is left on the server, and keeps what it holds.',
   'rec.timeline': 'The flight the memory holds',
@@ -97,7 +97,7 @@ export const recordingEn: Record<keyof typeof recordingFr, string> = {
   'rec.overnight': '(ends the next day)',
   'rec.delete': 'Delete',
   'rec.days': 'M,T,W,T,F,S,S',
-  'rec.roleBuffer': 'You may watch the memory of the last two hours (player to come).',
+  'rec.roleBuffer': 'You may watch the memory of the last two hours of flight (player to come).',
   recording_disabled: 'This server is not recorded.',
   recording_off: 'Recording is turned off on this server.',
   recording_unavailable: 'Recording is not available on this site.',

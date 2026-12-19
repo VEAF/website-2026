@@ -260,9 +260,7 @@ async def test_delete_activity_event_decrements_cadet_flights(client: AsyncClien
     db_session.add(cadet)
     await db_session.commit()
     await db_session.refresh(cadet)
-    event = await _create_event(
-        db_session, user_id=cadet.id, validator_id=admin.id, type=RecruitmentEvent.TYPE_ACTIVITY
-    )
+    event = await _create_event(db_session, user_id=cadet.id, validator_id=admin.id, type=RecruitmentEvent.TYPE_ACTIVITY)
 
     # WHEN
     response = await client.delete(f"/api/admin/recruitment/{event.id}", headers=headers)

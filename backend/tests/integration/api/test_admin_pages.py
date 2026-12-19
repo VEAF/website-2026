@@ -178,17 +178,13 @@ async def test_create_page_success(client: AsyncClient, db_session: AsyncSession
     _, headers = await _create_admin(db_session)
 
     # WHEN
-    response = await client.post(
-        "/api/admin/pages",
-        json={
-            "title": "Nouvelle page",
-            "route": "nouvelle_page",
-            "path": "/nouvelle-page",
-            "enabled": True,
-            "restriction": Page.LEVEL_MEMBER,
-        },
-        headers=headers,
-    )
+    response = await client.post("/api/admin/pages", json={
+        "title": "Nouvelle page",
+        "route": "nouvelle_page",
+        "path": "/nouvelle-page",
+        "enabled": True,
+        "restriction": Page.LEVEL_MEMBER,
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 201
@@ -208,15 +204,11 @@ async def test_create_page_defaults(client: AsyncClient, db_session: AsyncSessio
     _, headers = await _create_admin(db_session)
 
     # WHEN
-    response = await client.post(
-        "/api/admin/pages",
-        json={
-            "title": "Page par défaut",
-            "route": "default",
-            "path": "/default",
-        },
-        headers=headers,
-    )
+    response = await client.post("/api/admin/pages", json={
+        "title": "Page par défaut",
+        "route": "default",
+        "path": "/default",
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 201
@@ -232,15 +224,11 @@ async def test_create_page_duplicate_route(client: AsyncClient, db_session: Asyn
     await _create_page(db_session, route="existing", path="/existing")
 
     # WHEN
-    response = await client.post(
-        "/api/admin/pages",
-        json={
-            "title": "Doublon",
-            "route": "existing",
-            "path": "/other",
-        },
-        headers=headers,
-    )
+    response = await client.post("/api/admin/pages", json={
+        "title": "Doublon",
+        "route": "existing",
+        "path": "/other",
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 409
@@ -253,15 +241,11 @@ async def test_create_page_duplicate_path(client: AsyncClient, db_session: Async
     await _create_page(db_session, route="original", path="/same-path")
 
     # WHEN
-    response = await client.post(
-        "/api/admin/pages",
-        json={
-            "title": "Doublon path",
-            "route": "different_route",
-            "path": "/same-path",
-        },
-        headers=headers,
-    )
+    response = await client.post("/api/admin/pages", json={
+        "title": "Doublon path",
+        "route": "different_route",
+        "path": "/same-path",
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 409
@@ -272,14 +256,11 @@ async def test_create_page_unauthenticated(client: AsyncClient):
     # GIVEN - no auth headers
 
     # WHEN
-    response = await client.post(
-        "/api/admin/pages",
-        json={
-            "title": "Nope",
-            "route": "nope",
-            "path": "/nope",
-        },
-    )
+    response = await client.post("/api/admin/pages", json={
+        "title": "Nope",
+        "route": "nope",
+        "path": "/nope",
+    })
 
     # THEN
     assert response.status_code == 401
@@ -291,15 +272,11 @@ async def test_create_page_unauthorized(client: AsyncClient, db_session: AsyncSe
     _, headers = await _create_user(db_session)
 
     # WHEN
-    response = await client.post(
-        "/api/admin/pages",
-        json={
-            "title": "Nope",
-            "route": "nope",
-            "path": "/nope",
-        },
-        headers=headers,
-    )
+    response = await client.post("/api/admin/pages", json={
+        "title": "Nope",
+        "route": "nope",
+        "path": "/nope",
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 403
@@ -352,17 +329,13 @@ async def test_update_page_success(client: AsyncClient, db_session: AsyncSession
     page = await _create_page(db_session, title="Old Title", route="old", path="/old")
 
     # WHEN
-    response = await client.put(
-        f"/api/admin/pages/{page.id}",
-        json={
-            "title": "New Title",
-            "route": "new",
-            "path": "/new",
-            "enabled": True,
-            "restriction": Page.LEVEL_MEMBER,
-        },
-        headers=headers,
-    )
+    response = await client.put(f"/api/admin/pages/{page.id}", json={
+        "title": "New Title",
+        "route": "new",
+        "path": "/new",
+        "enabled": True,
+        "restriction": Page.LEVEL_MEMBER,
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 200
@@ -380,17 +353,13 @@ async def test_update_page_not_found(client: AsyncClient, db_session: AsyncSessi
     _, headers = await _create_admin(db_session)
 
     # WHEN
-    response = await client.put(
-        "/api/admin/pages/9999",
-        json={
-            "title": "Nope",
-            "route": "nope",
-            "path": "/nope",
-            "enabled": False,
-            "restriction": 0,
-        },
-        headers=headers,
-    )
+    response = await client.put("/api/admin/pages/9999", json={
+        "title": "Nope",
+        "route": "nope",
+        "path": "/nope",
+        "enabled": False,
+        "restriction": 0,
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 404
@@ -404,17 +373,13 @@ async def test_update_page_duplicate_route(client: AsyncClient, db_session: Asyn
     page = await _create_page(db_session, route="mine", path="/mine")
 
     # WHEN
-    response = await client.put(
-        f"/api/admin/pages/{page.id}",
-        json={
-            "title": page.title,
-            "route": "taken",
-            "path": "/mine",
-            "enabled": page.enabled,
-            "restriction": page.restriction,
-        },
-        headers=headers,
-    )
+    response = await client.put(f"/api/admin/pages/{page.id}", json={
+        "title": page.title,
+        "route": "taken",
+        "path": "/mine",
+        "enabled": page.enabled,
+        "restriction": page.restriction,
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 409
@@ -450,7 +415,9 @@ async def test_delete_page_cascades_blocks(client: AsyncClient, db_session: Asyn
     page_id = page.id
 
     # Get block ids before deletion
-    blocks = await db_session.execute(select(PageBlock).where(PageBlock.page_id == page_id))
+    blocks = await db_session.execute(
+        select(PageBlock).where(PageBlock.page_id == page_id)
+    )
     block_ids = [b.id for b in blocks.scalars().all()]
     assert len(block_ids) == 2
 
@@ -490,15 +457,11 @@ async def test_create_block_success(client: AsyncClient, db_session: AsyncSessio
     page = await _create_page(db_session)
 
     # WHEN
-    response = await client.post(
-        f"/api/admin/pages/{page.id}/blocks",
-        json={
-            "content": "# Hello world",
-            "number": 1,
-            "enabled": True,
-        },
-        headers=headers,
-    )
+    response = await client.post(f"/api/admin/pages/{page.id}/blocks", json={
+        "content": "# Hello world",
+        "number": 1,
+        "enabled": True,
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 201
@@ -514,15 +477,11 @@ async def test_create_block_page_not_found(client: AsyncClient, db_session: Asyn
     _, headers = await _create_admin(db_session)
 
     # WHEN
-    response = await client.post(
-        "/api/admin/pages/9999/blocks",
-        json={
-            "content": "content",
-            "number": 1,
-            "enabled": True,
-        },
-        headers=headers,
-    )
+    response = await client.post("/api/admin/pages/9999/blocks", json={
+        "content": "content",
+        "number": 1,
+        "enabled": True,
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 404
@@ -539,19 +498,17 @@ async def test_update_block_success(client: AsyncClient, db_session: AsyncSessio
     _, headers = await _create_admin(db_session)
     page = await _create_page_with_blocks(db_session, n=1)
     # Fetch block id
-    blocks_result = await db_session.execute(select(PageBlock).where(PageBlock.page_id == page.id))
+    blocks_result = await db_session.execute(
+        select(PageBlock).where(PageBlock.page_id == page.id)
+    )
     block = blocks_result.scalars().first()
 
     # WHEN
-    response = await client.put(
-        f"/api/admin/pages/{page.id}/blocks/{block.id}",
-        json={
-            "content": "Updated content",
-            "number": 1,
-            "enabled": False,
-        },
-        headers=headers,
-    )
+    response = await client.put(f"/api/admin/pages/{page.id}/blocks/{block.id}", json={
+        "content": "Updated content",
+        "number": 1,
+        "enabled": False,
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 200
@@ -568,15 +525,11 @@ async def test_update_block_not_found(client: AsyncClient, db_session: AsyncSess
     page = await _create_page(db_session)
 
     # WHEN
-    response = await client.put(
-        f"/api/admin/pages/{page.id}/blocks/9999",
-        json={
-            "content": "nope",
-            "number": 1,
-            "enabled": True,
-        },
-        headers=headers,
-    )
+    response = await client.put(f"/api/admin/pages/{page.id}/blocks/9999", json={
+        "content": "nope",
+        "number": 1,
+        "enabled": True,
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 404
@@ -588,15 +541,11 @@ async def test_update_block_page_not_found(client: AsyncClient, db_session: Asyn
     _, headers = await _create_admin(db_session)
 
     # WHEN
-    response = await client.put(
-        "/api/admin/pages/9999/blocks/1",
-        json={
-            "content": "nope",
-            "number": 1,
-            "enabled": True,
-        },
-        headers=headers,
-    )
+    response = await client.put("/api/admin/pages/9999/blocks/1", json={
+        "content": "nope",
+        "number": 1,
+        "enabled": True,
+    }, headers=headers)
 
     # THEN
     assert response.status_code == 404
@@ -612,7 +561,9 @@ async def test_delete_block_success(client: AsyncClient, db_session: AsyncSessio
     # GIVEN
     _, headers = await _create_admin(db_session)
     page = await _create_page_with_blocks(db_session, n=2)
-    blocks_result = await db_session.execute(select(PageBlock).where(PageBlock.page_id == page.id))
+    blocks_result = await db_session.execute(
+        select(PageBlock).where(PageBlock.page_id == page.id)
+    )
     blocks = blocks_result.scalars().all()
     block_to_delete = blocks[0]
 

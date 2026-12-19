@@ -114,6 +114,33 @@ describe('RecordingControl', () => {
     })
   })
 
+  it('drops a pick the memory moved past, the handles with it', async () => {
+    const wrapper = await mountWith(status(RECORDER))
+    await wrapper.find('[data-testid="recording-toggle"]').trigger('click')
+    // an end 5 min in: 18:05
+    await wrapper.find('[data-testid="recording-pick-end"]').setValue(String(5 * 60_000))
+    // the memory moved on: it now starts at 18:10
+    vi.mocked(getRecordingStatus).mockResolvedValue(
+      status({
+        ...RECORDER,
+        buffer: {
+          since: '2026-12-21T18:10:00.000Z',
+          until: '2026-12-21T19:10:00.000Z',
+          segments: [
+            { since: '2026-12-21T18:10:00.000Z', until: '2026-12-21T18:30:00.000Z' },
+            { since: '2026-12-21T18:45:00.000Z', until: '2026-12-21T19:10:00.000Z' },
+          ],
+        },
+      }),
+    )
+    await wrapper.find('[data-testid="recording-save-all"]').trigger('click')
+    await flushPromises()
+    // the end handle is back at the edge, all the flight picked
+    const end = wrapper.find('[data-testid="recording-pick-end"]').element as HTMLInputElement
+    expect(Number(end.value)).toBe(45 * 60_000)
+    expect(wrapper.find('[data-testid="recording-pick"]').text()).toContain('45 min')
+  })
+
   it('sends the edges as nothing when nothing is picked', async () => {
     const wrapper = await mountWith(status(RECORDER))
     await wrapper.find('[data-testid="recording-toggle"]').trigger('click')

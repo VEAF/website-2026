@@ -29,9 +29,7 @@ async def _check() -> None:
             return
         bot_resp.raise_for_status()
         bot_data = bot_resp.json()
-        rprint(
-            f"[bold green]✅ Bot[/bold green] — {bot_data.get('username', '?')}#{bot_data.get('discriminator', '0')}"
-        )
+        rprint(f"[bold green]✅ Bot[/bold green] — {bot_data.get('username', '?')}#{bot_data.get('discriminator', '0')}")
 
         # Test guild access
         guild_resp = await client.get(f"{base}/guilds/{guild_id}", headers=headers)

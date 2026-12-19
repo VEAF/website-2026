@@ -173,9 +173,7 @@ async def check_recurring_events(db: AsyncSession) -> int:
         if is_needed_to_create_next_event(event):
             logger.info("Creating next event from id=%d '%s' (repeat=%d)", event.id, event.title, event.repeat_event)
             new_event = await create_next_event(db, event)
-            logger.info(
-                "New event created: id=%d '%s' (repeat=%d)", new_event.id, new_event.title, new_event.repeat_event
-            )
+            logger.info("New event created: id=%d '%s' (repeat=%d)", new_event.id, new_event.title, new_event.repeat_event)
             count += 1
 
     await db.commit()

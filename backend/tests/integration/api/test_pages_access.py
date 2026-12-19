@@ -65,14 +65,8 @@ async def _role_page(db: AsyncSession, roles: list[str], **overrides) -> Page:
 @pytest.mark.asyncio
 async def test_pages_admin_accepts_the_right_key(client: AsyncClient, pages_key):
     # GIVEN
-    payload = {
-        "title": "Admins",
-        "route": "admins",
-        "path": "serveurs-dcs/admins",
-        "enabled": True,
-        "restriction": 3,
-        "discord_roles": [" Admin serveurs ", "Admin serveurs", ""],
-    }
+    payload = {"title": "Admins", "route": "admins", "path": "serveurs-dcs/admins", "enabled": True,
+               "restriction": 3, "discord_roles": [" Admin serveurs ", "Admin serveurs", ""]}
 
     # WHEN
     created = await client.post("/api/admin/pages", json=payload, headers={"X-API-Key": pages_key})
@@ -97,8 +91,7 @@ async def test_pages_admin_key_covers_block_endpoints(client: AsyncClient, db_se
     )
     block_id = created.json()["blocks"][0]["id"]
     updated = await client.put(
-        f"/api/admin/pages/{page.id}/blocks/{block_id}",
-        json={"content": "y", "number": 1, "enabled": True},
+        f"/api/admin/pages/{page.id}/blocks/{block_id}", json={"content": "y", "number": 1, "enabled": True},
         headers=headers,
     )
     deleted = await client.delete(f"/api/admin/pages/{page.id}/blocks/{block_id}", headers=headers)
@@ -253,7 +246,9 @@ async def test_role_page_open_to_site_admin_without_asking_discord(
 
 
 @pytest.mark.asyncio
-async def test_role_page_refused_when_discord_is_down(client: AsyncClient, db_session: AsyncSession, discord, caplog):
+async def test_role_page_refused_when_discord_is_down(
+    client: AsyncClient, db_session: AsyncSession, discord, caplog
+):
     # GIVEN
     members, state = discord
     user = await _add(db_session, UserFactory.build(discord_id="333"))
