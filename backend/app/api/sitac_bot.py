@@ -23,7 +23,7 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.permissions import can_record_sitac
+from app.auth.permissions import can_record_sitac, can_watch_sitac_buffer
 from app.config import settings
 from app.database import get_db
 from app.models.dcs import Player, Server
@@ -224,7 +224,8 @@ async def _since(recorder: Recorder, server: Server, minutes: int) -> tuple[floa
 
 @router.post("/status", response_model=BotStatus, dependencies=[Depends(require_bot_key)])
 async def bot_status(actor: ActorIn, db: AsyncSession = Depends(get_db)):
-    """What the map's red dot says, for anyone; how much flight the buffer holds, for whoever may record."""
+    """What the map's red dot says, for anyone; how much flight the buffer holds, for whoever may record or watch it
+    (D8)."""
     server = await _server(actor, db)
     user = await _account(actor, db)
     can_record = can_record_sitac(user)
@@ -242,7 +243,7 @@ async def bot_status(actor: ActorIn, db: AsyncSession = Depends(get_db)):
         lines.append(f"enregistrement programmé en cours depuis {clock(runs['schedule']['started_at'])}")
     if not lines:
         lines.append("le magnétoscope est arrêté")
-    if can_record:
+    if can_record or can_watch_sitac_buffer(user):
         held = await recorder.buffer(server.id)
         if held is None:
             lines.append("mémoire vide")

@@ -421,3 +421,16 @@ async def test_status_with_the_recorder_stopped(client: AsyncClient, harness, db
     # THEN it says the recorder is stopped and the buffer empty
     assert body["recording"] is False
     assert "arrêté" in body["message"] and "mémoire vide" in body["message"]
+
+
+async def test_status_shows_the_memory_to_who_may_watch_it(client: AsyncClient, harness, db_session):
+    # GIVEN a member who may watch the buffer but not record, and 5 minutes in the buffer
+    await _pilot(db_session, roles="ROLE_USER,ROLE_SITAC_BUFFER")
+    await _fly(harness, 5)
+
+    # WHEN he asks for the state
+    body = (await client.post("/api/sitac-bot/status", json={"server": BOT_NAME, "ucid": UCID}, headers=HEADERS)).json()
+
+    # THEN he sees how much flight the buffer holds (D8), and that he may not record
+    assert body["can_record"] is False
+    assert "mémoire : " in body["message"]
