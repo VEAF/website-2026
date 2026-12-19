@@ -586,7 +586,7 @@ class Recorder:
             state.scheduled = run
         started_at = now
         if head_since is not None and head_since < now:
-            stats, ucids, first_t = await self._cut_buffer(state, folder, head_since, now)
+            stats, ucids, first_t, _mission = await self._cut_buffer(state, folder, head_since, now)
             run.base_stats.add(stats)
             run.ucids |= ucids
             if first_t is not None:
@@ -707,14 +707,16 @@ class Recorder:
         ended_at: float | None,
         stats: WriterStats | None = None,
         stop_reason: str | None = None,
+        mission: dict | None = None,
     ) -> None:
+        """*mission*: the one the recording opens on, when it is not the one flying now (a selection of the buffer)."""
         sitac_store.write_manifest(
             folder,
             {
                 "id": folder.name,
                 "status": row_status,
                 "server": {"name": state.label, "dcsbot_name": state.bot_name},
-                "mission": {"name": state.mission, "theatre": state.theatre},
+                "mission": mission or {"name": state.mission, "theatre": state.theatre},
                 "origin": origin,
                 "by": by,
                 "started_at": sitac_store.iso(started_at),
@@ -728,9 +730,7 @@ class Recorder:
             },
         )
 
-    async def _cut_buffer(
-        self, state: ServerState, target: Path, since: float, until: float
-    ) -> tuple[WriterStats, set[str], float | None]:
+    async def _cut_buffer(self, state: ServerState, target: Path, since: float, until: float) -> sitac_store.Cut:
         source = self.buffer_folder(state.id)
         if state.buffer is not None:
             await self._flush_buffer(state)
@@ -814,10 +814,14 @@ class Recorder:
             since, until, _low, _high = await self._bounds(state, since, until)
             name = sitac_store.new_recording_id()
             folder = self.recording_folder(name)
-            stats, ucids, first_t = await self._cut_buffer(state, folder, since, until)
+            stats, ucids, first_t, mission = await self._cut_buffer(state, folder, since, until)
             if first_t is None:
                 await asyncio.to_thread(shutil.rmtree, folder, True)
                 raise RecorderError(404, "buffer_empty")
+            # the mission the selection opens on, not the one flying now: the server may have changed it since, or
+            # stopped (a buffer written before the mission lines has none: the one flying now, as before)
+            if mission is None:
+                mission = {"name": state.mission, "theatre": state.theatre}
             lines_end = until
             size = await asyncio.to_thread(sitac_store.folder_size, folder)
             async with self.session_factory() as db:
@@ -828,8 +832,8 @@ class Recorder:
                     origin="buffer",
                     status="saved",
                     format_version=sitac_store.FORMAT_VERSION,
-                    mission=state.mission,
-                    theatre=state.theatre,
+                    mission=mission["name"],
+                    theatre=mission["theatre"],
                     started_at=datetime.fromtimestamp(first_t, UTC),
                     ended_at=datetime.fromtimestamp(lines_end, UTC),
                     user_id=user.id,
@@ -863,6 +867,7 @@ class Recorder:
                 ended_at=lines_end,
                 stats=stats,
                 stop_reason="hand",
+                mission=mission,
             )
             logger.info(
                 "SITAC recording %s of %s saved from the buffer: %.0f s, %s",

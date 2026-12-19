@@ -37,6 +37,7 @@ import threading
 import time
 import uuid
 import zlib
+from typing import NamedTuple
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -458,21 +459,29 @@ class _State:
         return lines
 
 
-def cut(
-    source: Path, target: Path, since: float, until: float, chunk_seconds: float | None = None
-) -> tuple[WriterStats, set[str], float | None]:
+class Cut(NamedTuple):
+    """What `cut` wrote: its stats, the players seen, the time of its first line (None when the period holds nothing),
+    and the mission it opens on (None before the recorder wrote mission lines)."""
+
+    stats: WriterStats
+    seen: set[str]
+    first_t: float | None
+    mission: dict | None
+
+
+def cut(source: Path, target: Path, since: float, until: float, chunk_seconds: float | None = None) -> Cut:
     """Copy the lines of *source* from *since* to *until* into *target*, read and written as a stream.
 
     The copy begins with a keyframe made at its first instant on or after *since*: the objects as they were then (the
     chunk's keyframe, and the changes since), and each view's last whole frame with the moving parts written after it
     laid on it. With *chunk_seconds*, it is cut in chunks of that length, each opening on a keyframe, as the recorder
-    writes them: the player reads a moment without reading what comes before its chunk (ticket 03). Returns what was
-    written, the players seen, and the time of the first line (None when the period holds nothing).
+    writes them: the player reads a moment without reading what comes before its chunk (ticket 03).
     """
     stats = WriterStats()
     seen: set[str] = set()
     state = _State()
     first_t: float | None = None
+    mission: dict | None = None
     opened: float | None = None
     out = None
     path: Path | None = None
@@ -486,13 +495,15 @@ def cut(
             stats.frames[line["view"]] = stats.frames.get(line["view"], 0) + 1
 
     def open_at(t: float) -> None:
-        nonlocal out, path, opened
+        nonlocal out, path, opened, mission
         if out is not None:
             out.close()
             stats.compressed_bytes += path.stat().st_size
         (target / CHUNKS).mkdir(parents=True, exist_ok=True)
         path = target / CHUNKS / chunk_name(t)
         out = gzip.open(path, "wb", compresslevel=6)
+        if opened is None:
+            mission = state.mission
         opened = t
         for line in state.keyframe(t):
             write(line)
@@ -537,7 +548,7 @@ def cut(
             stats.compressed_bytes += path.stat().st_size
     # for a cut, the time of the whole copy: reading, decompressing and compressing again
     stats.compress_ms = (time.perf_counter() - started) * 1000
-    return stats, seen, first_t
+    return Cut(stats, seen, first_t, mission)
 
 
 # ---------------------------------------------------------------------------------------------------------------------

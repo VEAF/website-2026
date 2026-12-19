@@ -600,7 +600,7 @@ def test_a_cut_in_the_middle_of_a_chunk_rebuilds_its_keyframe(tmp_path):
     writer.flush()
 
     # WHEN it is cut from 103
-    stats, ucids, first_t = sitac_store.cut(source, target, 103.0, 200.0)
+    stats, ucids, first_t, _mission = sitac_store.cut(source, target, 103.0, 200.0)
 
     # THEN the copy starts at its first frame with the zone drawn before, and a whole frame made of the one of 100 and
     # the moving parts up to 104
@@ -696,6 +696,25 @@ async def test_the_mission_is_written_again_when_another_one_loads(harness, serv
     await harness.run(1 * MIN, step=10)
     missions = [line for line in harness.lines(harness.recorder.buffer_folder(server.id)) if line["type"] == "mission"]
     assert [m["theatre"] for m in missions] == ["Caucasus", "Syria"]
+
+
+async def test_a_save_from_the_buffer_keeps_the_mission_it_opens_on(harness, server, member, db_session):
+    # GIVEN a minute of a Caucasus mission in the buffer, then another mission loaded
+    harness.bot.join("Zip", "ucid-zip")
+    await harness.run(1 * MIN, step=10)
+    first_minute = harness.clock.now
+    harness.bot.read_server = _other_mission(harness.bot.read_server)
+    harness.recorder.read_server = harness.bot.read_server
+    await harness.run(1 * MIN, step=10)
+
+    # WHEN the first minute is saved, the other mission flying
+    recording_id = await harness.recorder.save_buffer(server.id, member, None, first_minute - 5)
+
+    # THEN the recording names the mission of its period, in the list and in its manifest
+    row = await _row(db_session, recording_id)
+    assert row.theatre == "Caucasus"
+    manifest = sitac_store.read_manifest(harness.recorder.recording_folder(row.folder))
+    assert manifest["mission"]["theatre"] == "Caucasus"
 
 
 def _other_mission(read):

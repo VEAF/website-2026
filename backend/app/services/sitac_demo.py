@@ -191,7 +191,7 @@ ZONE = {
     "side": "blue",
     "name": "CAP Est",
     "shape": "circle",
-    "geometry": {"center": [42.5, 43.0], "radius": 20000},
+    "geometry": {"center": [42.5, 43.0], "radius_m": 20000},
     "by": "Controleur",
 }
 NOTE = {

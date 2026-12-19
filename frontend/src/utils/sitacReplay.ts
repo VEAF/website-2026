@@ -42,6 +42,9 @@ export interface ReplayMoment {
  * when the time goes forward, from the window's start when it goes back. The same moment is the same object, so the
  * map is not drawn again while no line passes.
  */
+/** A millisecond: how far ahead of the clock a line is still laid (see ReplayCursor.at). */
+const SLACK_S = 0.001
+
 export class ReplayCursor {
   readonly window: ReplayWindow
   private index = 0 // the lines laid: 0..index-1
@@ -62,8 +65,10 @@ export class ReplayCursor {
     return t >= this.window.since && t <= this.window.until
   }
 
-  /** What the map shows at *t* (s). */
+  /** What the map shows at *t* (s). The clock counts whole milliseconds and the lines carry finer times: a line up to
+   * a millisecond after *t* is laid, or the keyframe a span opens on would wait for the next tick. */
   at(t: number): ReplayMoment {
+    t += SLACK_S
     const lines = this.window.lines
     if (this.index > 0 && lines[this.index - 1].t > t) {
       this.index = 0
