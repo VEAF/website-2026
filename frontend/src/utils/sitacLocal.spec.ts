@@ -43,6 +43,14 @@ describe('LocalRecording reads an export as the backend does', () => {
     expect(info.can_save).toBe(false)
   })
 
+  it('gives the same marks', () => {
+    const marks = recording.info().marks ?? []
+    expect(marks.map((m) => [Date.parse(m.t) / 1000, m.text, m.by])).toEqual(
+      EXPECTED.marks.map((m: { t: number; text: string; by: string }) => [m.t, m.text, m.by]),
+    )
+    expect(marks).toHaveLength(1)
+  })
+
   it('gives the same windows, view by view, without the players’ UCIDs', () => {
     for (const w of EXPECTED.windows) {
       const read = recording.window(w.view as ReplayView, w.since, w.until)

@@ -29,6 +29,7 @@ for view in sitac_store.VIEWS:
 expected = {
     "first": found["first"], "last": found["last"], "mission": found["mission"],
     "segments": sitac_store.flight_segments(found["first"], found["last"], found["gaps"]),
+    "marks": found["marks"],
     "transmissions": [t.model_dump() for t in _transmissions(index)],
     "windows": windows,
 }

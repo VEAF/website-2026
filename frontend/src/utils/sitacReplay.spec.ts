@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyChange, controlObjects, layFrame, ReplayCursor, settle, spanAt, windowFor } from '@/utils/sitacReplay'
+import { applyChange, delayLabel, controlObjects, layFrame, ReplayCursor, settle, spanAt, windowFor } from '@/utils/sitacReplay'
 import type { ReplayLine, ReplayWindow } from '@/types/sitacReplay'
 
 const MIN = 60_000
@@ -132,5 +132,13 @@ describe('controlObjects', () => {
 
   it('keeps the cards of the run shown', () => {
     expect(controlObjects(objects, null, 200).cards.map((c) => c.id)).toEqual([5])
+  })
+})
+
+describe('delayLabel', () => {
+  it('says how far behind live the map is, hours only when needed', () => {
+    expect(delayLabel(30_000)).toBe('−0:30')
+    expect(delayLabel(12 * 60_000 + 5_000)).toBe('−12:05')
+    expect(delayLabel(3_723_000)).toBe('−1:02:03')
   })
 })
