@@ -55,14 +55,54 @@ function windowOf(since: number, until: number): ReplayWindow {
   }
 }
 
+// --- a recording as the recorder writes it (the buffer of Privé 2, 2026-12-19): a whole frame at a window's start and
+// every 10 s, the moving part alone (players, aircraft, weapons) every 2 s. One AI aircraft flies east, 0.001° of
+// longitude a second: its longitude says the moment the map shows.
+const LON0 = 56
+const lonAt = (t: number) => LON0 + (t - T0) * 0.001
+
+function liveTables(t: number, full: boolean): Record<string, unknown> {
+  const aircraft = [{ name: 'Magic 1-1', group: 'Magic 1', type: 'E-2C', side: 'blue', kind: 'aircraft', lat: 24.38, lon: lonAt(t), heading: 90 }]
+  const moving = { players: [], players_age_seconds: 0.8, aircraft, weapons: [] }
+  return full ? { ...moving, units: [], units_age_seconds: 0.2, airfields: [] } : moving
+}
+
+function flightWindow(since: number, until: number): ReplayWindow {
+  const lines: ReplayWindow['lines'] = []
+  for (let t = Math.floor(since / 2) * 2 + 2; t <= until; t += 2) lines.push({ t, type: 'frame', view: 'game_master', full: t % 10 === 0, data: liveTables(t, t % 10 === 0) })
+  return { since, until, objects: { zones: [], notes: [], cards: [] }, frame: liveTables(since, true), mission: { name: 'Démo', theatre: 'Caucasus' }, lines }
+}
+
+// the windows asked and not answered yet: the test answers them, in the order it chooses
+let waiting: { since: number; until: number; answer: () => void }[] = []
+function slowWindows() {
+  waiting = []
+  vi.mocked(getReplayWindow).mockImplementation(
+    (_source, _view, since, until) => new Promise((resolve) => waiting.push({ since, until, answer: () => resolve(flightWindow(since, until)) })),
+  )
+}
+async function answer(since: number) {
+  const index = waiting.findIndex((w) => w.since === since)
+  expect(index, `a window asked from ${since - T0} s`).toBeGreaterThanOrEqual(0)
+  const [w] = waiting.splice(index, 1)
+  w.answer()
+  await flushPromises()
+}
+
 // the map itself is not drawn here: its slots and what it is given
+let shownSitac: { units?: { name?: string; lon?: number }[] } | null = null
 const Workspace = defineComponent({
-  props: { side: { type: String, default: null }, ownSideOnly: Boolean, replaySpeakers: { type: Array, default: () => [] } },
+  props: { side: { type: String, default: null }, ownSideOnly: Boolean, replaySpeakers: { type: Array, default: () => [] }, sitac: { type: Object, default: null } },
   setup(props, { slots }) {
-    return () =>
-      h('div', { 'data-testid': 'workspace', 'data-side': props.side ?? 'all' }, [slots.profile?.(), slots.banners?.(), slots.timebar?.()])
+    return () => {
+      shownSitac = props.sitac as typeof shownSitac
+      return h('div', { 'data-testid': 'workspace', 'data-side': props.side ?? 'all' }, [slots.profile?.(), slots.banners?.(), slots.timebar?.()])
+    }
   },
 })
+
+/** The longitude of the aircraft on the map, the moment it shows. */
+const shownLon = () => shownSitac?.units?.find((u) => u.name === 'Magic 1-1')?.lon
 
 function mountPlayer(kind: 'recording' | 'buffer') {
   return mount(SitacReplayPlayer, {
@@ -134,5 +174,63 @@ describe('SitacReplayPlayer', () => {
       until: '2026-12-19T12:10:30.000Z',
     })
     expect(toast.success).toHaveBeenCalled()
+  })
+  it('shows the window of where the clock is, whatever the order the slow site answers in (the units do not jump back)', async () => {
+    // GIVEN a recording open at its start, its first window read
+    vi.mocked(getReplayInfo).mockResolvedValue(info('recording', { radio: 'none' }))
+    slowWindows()
+    const wrapper = mountPlayer('recording')
+    await flushPromises()
+    await answer(T0)
+    expect(shownLon()).toBeCloseTo(lonAt(T0), 6)
+
+    // WHEN the slider goes to 5 min, then back to 3 min 20 before the first answer comes, and the site answers the
+    // second jump before the first
+    const slider = wrapper.get('[data-testid="replay-slider"]')
+    await slider.setValue(300_000)
+    await slider.setValue(200_000)
+    await flushPromises()
+    expect(waiting.map((w) => w.since - T0)).toEqual([300]) // one read at a time
+    await answer(T0 + 300)
+    // the 5 min window no longer holds the clock: it is not shown (the map stays on the last moment read before the
+    // clock), the 3 min 20 one is asked
+    expect(shownLon()).toBeLessThanOrEqual(lonAt(T0 + 200))
+    expect(waiting.map((w) => w.since - T0)).toEqual([200])
+    await answer(T0 + 200)
+
+    // THEN the map shows the aircraft where it was at 3 min 20
+    expect(shownLon()).toBeCloseTo(lonAt(T0 + 200), 6)
+  })
+
+  it('asks one window at a time while the clock runs past a slow answer, and the aircraft only moves forward', async () => {
+    // GIVEN a recording playing at ×8 from its start, its first window read
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] })
+    try {
+      vi.mocked(getReplayInfo).mockResolvedValue(info('recording', { radio: 'none' }))
+      slowWindows()
+      const wrapper = mountPlayer('recording')
+      await flushPromises()
+      await answer(T0)
+      await wrapper.get('[data-testid="replay-speed-8"]').trigger('click')
+      await wrapper.get('[data-testid="replay-toggle"]').trigger('click')
+
+      // WHEN the clock runs 3 min of the recording (22.5 s at ×8) while the site does not answer
+      const seen: number[] = []
+      for (let i = 0; i < 225; i++) {
+        await vi.advanceTimersByTimeAsync(100)
+        seen.push(shownLon()!)
+        // THEN never more than one window on its way
+        expect(waiting.length).toBeLessThanOrEqual(1)
+      }
+      // the site answers: the window ahead takes over, and the next one is read
+      while (waiting.length) await answer(waiting[0].since)
+      seen.push(shownLon()!)
+
+      // THEN the aircraft never went back, and it is where the clock is
+      for (let i = 1; i < seen.length; i++) expect(seen[i]).toBeGreaterThanOrEqual(seen[i - 1])
+      expect(seen.at(-1)).toBeGreaterThan(lonAt(T0 + 120))
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
