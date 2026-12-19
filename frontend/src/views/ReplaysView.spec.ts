@@ -43,6 +43,7 @@ async function mountAt(query: Record<string, string> = {}, context: Partial<Repl
     routes: [
       { path: '/replays', name: 'replays', component: ReplaysView },
       { path: '/replays/:id', name: 'replay-detail', component: { template: '<div />' } },
+      { path: '/sitac/recordings', name: 'sitac-recordings', component: { template: '<div />' } },
     ],
   })
   await router.push({ name: 'replays', query })

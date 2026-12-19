@@ -187,6 +187,22 @@ function createState() {
     await Promise.all([loadCards().catch(() => {}), loadZones().catch(() => {}), loadNotes().catch(() => {})])
   }
 
+  /** The SITAC's player (VMCT FEAT-SITAC-FLIGHT-RECORDING 03): the objects as a recording kept them, read by the map
+   * as the live ones, with nothing read from the site nor written to it. A binding never controller: no tool. */
+  function showRecorded(
+    next: ControlBinding,
+    objects: { zones: CampaignZone[]; notes: MapNote[]; cards: ContactCard[] },
+  ) {
+    stop()
+    binding.value = { ...next, controller: false }
+    zones.value = objects.zones
+    notes.value = objects.notes
+    cards.value = objects.cards
+    zonesMissing = false
+    selectedZone.value = null
+    zoneTool.value = null
+  }
+
   function cardKey(player: string, spawnedAt: number): ContactCardKey | null {
     const b = binding.value
     return b && b.started != null ? { key: b.key, started: b.started, player_name: player, spawned_at: spawnedAt } : null
@@ -262,6 +278,7 @@ function createState() {
     selectedZone,
     sideRefused,
     bind,
+    showRecorded,
     stop,
     loadCards,
     saveCard,
