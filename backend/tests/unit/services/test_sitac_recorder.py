@@ -659,3 +659,73 @@ async def test_a_radio_copy_that_breaks_says_so(harness, server, member, db_sess
     # THEN the row says it failed, instead of staying pending
     row = await _row(db_session, recording_id)
     assert (row.radio_status, row.radio_note) == ("failed", "La copie de la radio a échoué.")
+
+
+# --- what the player reads (ticket 03) ---------------------------------------------------------------------------------
+
+
+async def test_a_save_from_the_buffer_is_cut_in_chunks_each_on_a_keyframe(harness, server, member, db_session):
+    # GIVEN 20 min of flight in the buffer
+    harness.bot.join("Zip", "ucid-zip")
+    await harness.run(20 * MIN, step=10)
+
+    # WHEN it is saved
+    recording_id = await harness.recorder.save_buffer(server.id, member, None, None)
+
+    # THEN the copy is in chunks of SITAC_RECORDING_CHUNK_SECONDS, each opening on the objects, the players, the
+    # mission and a whole frame of each view: the player reads one without what comes before
+    folder = harness.recorder.recording_folder((await _row(db_session, recording_id)).folder)
+    chunks = sitac_store.list_chunks(folder)
+    assert len(chunks) >= 4
+    for _start, path in chunks:
+        head = sitac_store.read_chunk(path)[:6]
+        assert [line["type"] for line in head[:3]] == ["objects", "presence", "mission"]
+        assert head[2]["theatre"] == "Caucasus"
+        assert {line["view"] for line in head if line["type"] == "frame" and line["full"]} == {
+            "blue",
+            "red",
+            "game_master",
+        }
+
+
+async def test_the_mission_is_written_again_when_another_one_loads(harness, server):
+    harness.bot.join("Zip", "ucid-zip")
+    await harness.run(1 * MIN, step=10)
+    harness.bot.read_server = _other_mission(harness.bot.read_server)
+    harness.recorder.read_server = harness.bot.read_server
+    await harness.run(1 * MIN, step=10)
+    missions = [line for line in harness.lines(harness.recorder.buffer_folder(server.id)) if line["type"] == "mission"]
+    assert [m["theatre"] for m in missions] == ["Caucasus", "Syria"]
+
+
+def _other_mission(read):
+    async def other(bot_name):
+        entry = await read(bot_name)
+        return {**entry, "mission": {"name": "Other", "theatre": "Syria"}}
+
+    return other
+
+
+def test_a_member_too_large_to_hold_is_read_as_a_stream(tmp_path, monkeypatch):
+    # GIVEN a chunk written as one gzip member (a period cut in one go before ticket 03)
+    monkeypatch.setattr(sitac_store, "MEMBER_HELD_BYTES", 1000)
+    monkeypatch.setattr(sitac_store, "READ_BLOCK", 512)
+    path = tmp_path / "chunks" / sitac_store.chunk_name(100.0)
+    path.parent.mkdir()
+    lines = [{"t": 100.0 + i, "type": "presence", "ucids": [f"u{i}"]} for i in range(500)]
+    path.write_bytes(gzip.compress(b"".join(json.dumps(line).encode() + b"\n" for line in lines)))
+
+    # WHEN it is read, and when only its start is read
+    read = sitac_store.read_chunk(path)
+    window = sitac_store.window(tmp_path, "blue", 100.0, 110.0)
+
+    # THEN every line comes, in order; the window stops at its end
+    assert read == lines
+    assert [line["t"] for line in window["lines"]] == [100.0 + i for i in range(1, 11)]
+    assert window["presence"] == ["u0"]
+
+
+def test_the_segments_of_a_recording_leave_out_its_pauses_and_not_its_short_gaps():
+    gaps = [(150.0, 160.0), (300.0, 700.0)]
+    assert sitac_store.flight_segments(100.0, 1000.0, gaps) == [(100.0, 300.0), (700.0, 1000.0)]
+    assert sitac_store.flight_segments(None, None, []) == []

@@ -288,3 +288,29 @@ async def open_mix(srs_port: int, since: datetime, until: datetime, coalitions: 
         if attempt + 1 < MIX_BUSY_TRIES:
             await asyncio.sleep(MIX_BUSY_WAIT_S)
     raise RecordingError("La passerelle SRS prépare déjà une autre piste : réessaie dans quelques minutes.")
+
+
+#: one transmission's audio is short (at most `max_transmission_s`, 300 s) and stored as received: no mixing to wait for
+AUDIO_TIMEOUT = httpx.Timeout(10.0, read=30.0)
+
+
+async def open_audio(transmission_id: int) -> MixDownload | None:
+    """Start reading one recorded transmission (`GET /recordings/{id}/audio`, Ogg Opus); None when the gateway knows
+    no such transmission (gone with its 30 days). Raises RecordingError."""
+    url = f"{settings.SRS_GATEWAY_URL.rstrip('/')}/recordings/{transmission_id}/audio"
+    headers = {"X-API-Key": settings.SRS_GATEWAY_KEY.get_secret_value()}
+    client = _client()
+    try:
+        resp = await client.send(client.build_request("GET", url, headers=headers, timeout=AUDIO_TIMEOUT), stream=True)
+    except httpx.HTTPError as exc:
+        await client.aclose()
+        logger.warning("SRS gateway audio of transmission %s failed: %r", transmission_id, exc)
+        raise RecordingError("La passerelle SRS ne répond pas.") from exc
+    if resp.status_code == 200:
+        return MixDownload(client, resp)
+    await resp.aclose()
+    await client.aclose()
+    if resp.status_code == 404:
+        return None
+    logger.warning("SRS gateway refused the audio of transmission %s: %s", transmission_id, resp.status_code)
+    raise RecordingError(f"La passerelle SRS refuse de donner cette émission (HTTP {resp.status_code}).")

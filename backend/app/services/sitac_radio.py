@@ -52,7 +52,7 @@ def parts(since: datetime, until: datetime) -> list[tuple[datetime, datetime]]:
     return out
 
 
-async def _srs_port(bot_name: str | None) -> int | str:
+async def srs_port(bot_name: str | None) -> int | str:
     servers = await srs_gateway.srs_servers()
     if servers is None:
         return "Le bot ne répond pas : serveur SRS inconnu."
@@ -92,7 +92,7 @@ async def copy(recorder: "Recorder", recording_id: int) -> None:
 async def _fetch(folder, bot_name: str | None, since: datetime, until: datetime) -> tuple[str, str | None, list[dict]]:
     if not srs_gateway.is_enabled():
         return "none", "La passerelle SRS n'est pas configurée sur ce site.", []
-    port = await _srs_port(bot_name)
+    port = await srs_port(bot_name)
     if isinstance(port, str):
         return "failed", port, []
     try:
