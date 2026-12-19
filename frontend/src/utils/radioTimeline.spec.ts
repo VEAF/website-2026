@@ -20,7 +20,11 @@ describe('groupTransmissions', () => {
   })
 
   it('draws a lone long transmission as a band', () => {
-    expect(groupTransmissions([tx(1, 0, 12)])[0].band).toBe(true)
+    // GIVEN a 12 s call
+    // WHEN grouped
+    const [group] = groupTransmissions([tx(1, 0, 12)])
+    // THEN it is a band
+    expect(group.band).toBe(true)
   })
 
   it('merges transmissions less than 15 s apart, end to start, and keeps apart those 15 s apart or more', () => {
@@ -37,7 +41,10 @@ describe('groupTransmissions', () => {
   })
 
   it('keeps a long transmission that covers the next one in its stretch', () => {
+    // GIVEN a 40 s call that covers a short one, then a call by nobody known on no known frequency
+    // WHEN grouped
     const groups = groupTransmissions([tx(1, 0, 40), tx(2, 10, 12), tx(3, 60, 62, null, null)])
+    // THEN the first two are one stretch, ending with the long one
     expect(groups).toHaveLength(2)
     expect(groups[0].until).toBe(T0 + 40 * S)
     // an unknown sender and frequency say nothing
@@ -49,15 +56,19 @@ describe('radioPart and radioSeekTime', () => {
   const span = { since: T0, until: T0 + 100 * S }
 
   it('places a tick and a band in % of the stretch, a band cut at its ends', () => {
+    // GIVEN a tick, and a band running past the end of the stretch
     const [tick] = groupTransmissions([tx(1, 25, 27)])
-    expect(radioPart(span, tick)).toEqual({ left: '25%', width: null })
     const [band] = groupTransmissions([tx(1, 90, 95), tx(2, 100, 110)])
+    // THEN the tick is placed, the band cut at the end, and nothing is drawn in a stretch it is not in
+    expect(radioPart(span, tick)).toEqual({ left: '25%', width: null })
     expect(radioPart(span, band)).toEqual({ left: '90%', width: '10%' })
     expect(radioPart({ since: T0 + 200 * S, until: T0 + 300 * S }, band)).toBeNull()
   })
 
   it('a click goes 2 s before the start', () => {
+    // GIVEN a call at 25 s
     const [group] = groupTransmissions([tx(1, 25, 27)])
+    // THEN a click on it goes to 23 s
     expect(radioSeekTime(group)).toBe(T0 + 25 * S - BEFORE_RADIO_MS)
     expect(BEFORE_RADIO_MS).toBe(2000)
   })

@@ -227,7 +227,8 @@ The `/campaign` page draws the dynamic campaign map from the DCSServerBot `campa
 - **Radio traffic on the time bar** (VMCT FEAT-SITAC-FLIGHT-RECORDING 11; `utils/radioTimeline.ts`, `components/campaign/ReplayRadioLane.vue`): under the time bar of the player and of the timeshift, live or shifted, the transmissions of the side heard are drawn in green, apart from the red marks.
   A lone transmission shorter than 10 s is a tick; transmissions less than 15 s apart (the end of one to the start of the next) merge into one band, and a lone transmission of 10 s or more is a band too.
   Hovering one says how many messages, who spoke and on which frequencies; a click goes 2 s before its start.
-  The memory's radio is listed once for the whole bar (`GET /api/sitac-replay/buffers/{id}/radio`, which takes a period as long as the memory, its pauses included, and cuts it to what the memory holds), then, at each read of the memory's time axis, only from a minute before the end of the last read; the whole of it again every 30 min, the gateway letting a transmission be heard for an hour after it was listed.
+  The memory's radio is listed once for the whole bar (`GET /api/sitac-replay/buffers/{id}/radio`, which takes a period as long as the memory, its pauses included, and cuts it to what the memory holds), then, at each read of the memory's time axis, only from a minute before the end of the last read; the whole of it again every 30 min, the backend letting a transmission be heard for an hour after it was listed to the visitor (`HEARD_SECONDS`).
+  The live map's timeshift reads that list while live too, to draw it on the slim bar: one small call to the SRS gateway per visitor holding `ROLE_SITAC_BUFFER` every 30 s live, every 5 s shifted, one at a time.
 
 ---
 

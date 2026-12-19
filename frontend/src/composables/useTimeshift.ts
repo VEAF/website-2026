@@ -4,8 +4,9 @@
 // backend checks it on every read.
 //
 // What it plays is the player's own (`useReplayPlayback`): its windows, the buffer's radio from the SRS gateway, the
-// latest seek winning. While live, only the buffer's time axis and marks are read, every LIVE_REFRESH_MS; shifted,
-// every SHIFTED_REFRESH_MS, so the clock never runs out of what the buffer holds.
+// latest seek winning. While live, only the buffer's time axis, marks and list of transmissions (ticket 11: drawn on
+// the slim bar, what the last read added) are read, every LIVE_REFRESH_MS; shifted, every SHIFTED_REFRESH_MS, so the
+// clock never runs out of what the buffer holds.
 import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { useReplayPlayback } from '@/composables/useReplayPlayback'
 import type { ReplayView } from '@/types/sitacReplay'

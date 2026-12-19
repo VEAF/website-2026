@@ -235,6 +235,22 @@ describe('SitacReplayPlayer', () => {
     }
   })
 
+  it("asks no more of the buffer's radio once the player is closed during a read", async () => {
+    // GIVEN a buffer whose radio is slow to come
+    vi.mocked(getReplayInfo).mockResolvedValue(info('buffer', { radio: 'gateway' }))
+    let answer: (value: { transmissions: []; note: null }) => void = () => {}
+    vi.mocked(getBufferRadio).mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    const wrapper = mountPlayer('buffer')
+    await flushPromises()
+    expect(getBufferRadio).toHaveBeenCalledTimes(1)
+    // WHEN the player is closed, then the read comes back
+    wrapper.unmount()
+    answer({ transmissions: [], note: null })
+    await flushPromises()
+    // THEN nothing more is asked
+    expect(getBufferRadio).toHaveBeenCalledTimes(1)
+  })
+
   it('shows the window of where the clock is, whatever the order the slow site answers in (the units do not jump back)', async () => {
     // GIVEN a recording open at its start, its first window read
     vi.mocked(getReplayInfo).mockResolvedValue(info('recording', { radio: 'none' }))

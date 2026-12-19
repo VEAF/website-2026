@@ -41,7 +41,8 @@ export interface PlaybackOptions {
   id: () => number | null
   local?: LocalRecording | null
   view: Ref<ReplayView>
-  /** windows, radio and objects only while true (the timeshift, live): the time axis is read all the same */
+  /** windows, audio and objects only while true (the timeshift, live): the time axis and a buffer's list of
+   * transmissions, drawn on the bar, are read all the same */
   active?: Ref<boolean>
   /** the key the SITAC's objects are shown under: the live map's own for the timeshift; the recording's server else */
   objectsKey?: () => string | null
@@ -290,13 +291,14 @@ export function useReplayPlayback(options: PlaybackOptions) {
   let radioFullAt = 0 // ms (Date.now) of the last read of the whole bar
   let radioReading = false
   let radioGeneration = 0
+  let disposed = false
   function forgetBufferRadio() {
     radio.reset()
     radioGeneration++
     radioUntil = null
   }
   async function readBufferRadio() {
-    if (options.kind !== 'buffer') return
+    if (options.kind !== 'buffer' || disposed) return
     const server = options.id()
     if (radioFor?.server !== server || radioFor.side !== radioSide.value) {
       // another server (the timeshift's map changed), or the other side: a read on its way is dropped when back
@@ -380,6 +382,7 @@ export function useReplayPlayback(options: PlaybackOptions) {
   onBeforeUnmount(() => {
     generation++
     radioGeneration++
+    disposed = true
     radio.reset()
   })
 
