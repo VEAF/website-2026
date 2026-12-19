@@ -37,6 +37,7 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 │   │   │   ├── auth.py                # Login, register, refresh, password reset
 │   │   │   ├── users.py, calendar.py, modules.py, pages.py, servers.py, ...
 │   │   │   ├── replays.py             # Tacview replays: a member sees only their own flights (UCID), ROLE_REPLAYS_ALL everything; signed link, streamed file
+│   │   │   ├── sitac_bot.py           # The SITAC's recording from Discord and the DCS chat: the bot's sitac plugin, its own key (SITAC_BOT_KEY)
 │   │   │   ├── sitac_replay.py        # The SITAC's player: list of the recordings (D10 read rule), windows of a recording or a buffer, its radio
 │   │   │   ├── admin_users.py, admin_events.py, admin_modules.py, ...
 │   │   │   └── admin/                 # (sub-package, currently empty)

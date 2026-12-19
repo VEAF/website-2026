@@ -226,6 +226,10 @@ scripts/console.sh sitac demo --server-code <server code> --buffer   # the same 
 
 It is meant for a development database: the recording shows up in the list like a real one.
 
+The bot's `sitac` plugin (ticket 05) drives the recording from Discord and the DCS chat through `/api/sitac-bot/*`, with its own key: set `SITAC_BOT_KEY` in `backend.env` to a long random value, and give the same value to the plugin (`sitac.yaml` of the bot, or its secret store).
+Empty, those routes answer 503.
+The bot names the server by its display name, which must be the server's « Nom DCSServerBot » on the admin page Serveurs, and the player by the UCID or the Discord id: the site acts in the name of the linked account, with its roles.
+
 ### Map tile cache
 
 The campaign map asks its tiles under `/tiles/osm/…`, `/tiles/otm/…` and `/tiles/olympus/<set>/…`. nginx fetches them from OpenStreetMap, OpenTopoMap and DCS Olympus, and keeps them in `./tiles-cache`. Esri's satellite tiles are not cached: the page loads them from Esri, whose terms grant no proxying.
