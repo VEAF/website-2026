@@ -11,6 +11,10 @@ Two levels, enforced here on every route (the page only hides what is refused an
 The download: the browser cannot send the JWT on a plain link, so the page first asks for a link signed for this
 recording (and flight) only, valid DOWNLOAD_LINK_SECONDS. Following it checks the rights again, then streams the file
 from the bot through the site, never held in memory.
+
+When the SRS gateway recorded the radio of that period, the download is a zip: the `.acmi`, then one radio track per
+side, mixed by the gateway (services/replay_radio.py). The radio of a flight covers the period of that flight, every
+side: the rights are those of the file it goes with.
 """
 
 import logging
@@ -36,9 +40,12 @@ from app.schemas.replays import (
     ReplayDownloadLinkOut,
     ReplayListOut,
     ReplayPilotOut,
+    ReplayRadioOut,
+    ReplayRadioTrackOut,
     ReplayRecordingOut,
 )
 from app.services import dcsbot as dcsbot_service
+from app.services import replay_radio
 from app.services.dcsbot import ReplayBotError
 
 logger = logging.getLogger(__name__)
@@ -203,6 +210,35 @@ async def _authorize_download(db: AsyncSession, user: User, recording_id: int, f
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Ce vol n'est pas le tien")
 
 
+async def _radio_plan(recording_id: int, flight: int | None) -> replay_radio.RadioPlan:
+    """The radio a download of this recording (or flight) carries. Raises HTTPException only when the bot cannot give
+    the recording."""
+    recording, aircraft = await _detail(recording_id)
+    row = None
+    if flight is not None:
+        row = next((a for a in aircraft if a["object_id"] == flight), None)
+        if row is None:
+            return replay_radio.RadioPlan(reason="Ce vol n'est pas dans l'enregistrement.")
+    return await replay_radio.plan(recording, row)
+
+
+@router.get("/{recording_id}/radio", response_model=ReplayRadioOut)
+async def replay_radio_of(
+    recording_id: int,
+    flight: int | None = None,
+    user: User = Depends(require_replays),
+    db: AsyncSession = Depends(get_db),
+):
+    """Whether the download of this recording (or flight) carries the recorded radio, and if not, why. Same rights as
+    the download."""
+    await _authorize_download(db, user, recording_id, flight)
+    radio = await _radio_plan(recording_id, flight)
+    return ReplayRadioOut(
+        tracks=[ReplayRadioTrackOut(side=t.side, transmissions=t.transmissions) for t in radio.tracks],
+        reason=radio.reason,
+    )
+
+
 def _download_token(user: User, recording_id: int, flight: int | None) -> str:
     payload = {
         "sub": str(user.id),
@@ -242,11 +278,19 @@ async def download_replay(recording_id: int, token: str, db: AsyncSession = Depe
     flight = payload.get("flight") if isinstance(payload.get("flight"), int) else None
     # the rights again, when the file is asked for and not only when the link was made
     await _authorize_download(db, user, recording_id, flight)
+    radio = await _radio_plan(recording_id, flight)
     try:
         download = await dcsbot_service.open_replay_download(recording_id, flight)
     except ReplayBotError as exc:
         raise _http_error(exc) from exc
     fallback = f"replay-{recording_id}{f'-{flight}' if flight is not None else ''}.acmi"
+    if radio.tracks:
+        acmi = replay_radio.acmi_name(download.content_disposition, fallback)
+        headers = {"Content-Disposition": f'attachment; filename="{replay_radio.zip_name(acmi)}"'}
+        # no Content-Length: the zip is made as it goes; the generator closes the bot connection itself
+        return StreamingResponse(
+            replay_radio.zip_body(download, acmi, radio), media_type="application/zip", headers=headers
+        )
     headers = {"Content-Disposition": download.content_disposition or f'attachment; filename="{fallback}"'}
     if download.content_length:
         headers["Content-Length"] = download.content_length

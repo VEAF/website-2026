@@ -60,3 +60,16 @@ class ReplayContextOut(BaseModel):
 
 class ReplayDownloadLinkOut(BaseModel):
     url: str
+
+
+class ReplayRadioTrackOut(BaseModel):
+    side: str  # "blue" or "red"
+    transmissions: int = 0
+
+
+class ReplayRadioOut(BaseModel):
+    """The recorded SRS radio a download carries: with tracks, the download is a zip; without, the plain `.acmi` and
+    `reason` says why."""
+
+    tracks: list[ReplayRadioTrackOut] = Field(default_factory=list)
+    reason: str | None = None
