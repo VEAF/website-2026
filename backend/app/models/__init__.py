@@ -13,6 +13,7 @@ from app.models.campaign_control import (
     CampaignZone,
     VeafFlight,
 )
+from app.models.sitac_recording import SitacRecording, SitacRecordingLog, SitacRecordingSchedule
 
 __all__ = [
     "User",
@@ -46,4 +47,7 @@ __all__ = [
     "CampaignMapNote",
     "CampaignZone",
     "VeafFlight",
+    "SitacRecording",
+    "SitacRecordingLog",
+    "SitacRecordingSchedule",
 ]

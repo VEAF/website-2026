@@ -1,0 +1,443 @@
+"""The files of a SITAC recording (VMCT FEAT-SITAC-FLIGHT-RECORDING, D13): the storage is the export format.
+
+One folder per recording, holding exactly what an export holds (ticket 04 zips it):
+
+    manifest.json                       what the folder is: format, version, server, mission, period, views, stats, radio
+    chunks/chunk-<epoch ms>.jsonl.gz    the lines, in time order; the name is the time of the chunk's first line
+    radio/<side>-<n>.ogg                the recorded SRS radio of the period, one mixed track per side (D14)
+
+The rolling buffer of a server (D2) is a folder of the same shape without a manifest, `buffer/<server id>/chunks`.
+
+A chunk is JSON lines compressed with gzip, written as one gzip member per flush: a crash loses at most the lines not
+flushed yet, and a member cut short by the crash is skipped on reading. Each chunk begins with a keyframe: the objects of
+the SITAC, the players seen, and the next frame of each view is whole. A chunk can be read alone, and a period can be cut
+out of a folder without reading what comes before its chunk.
+
+The lines (`t` is the real UTC time, seconds since the epoch, to the millisecond):
+
+    {"t", "type": "frame", "view", "full": true, "data": {...}}   the live tables of a view as the site serves them
+    {"t", "type": "frame", "view", "full": false, "data": {...}}  only the moving part of them (FAST_KEYS)
+    {"t", "type": "objects", "data": {"zones": [...], "notes": [...], "cards": [...]}}   the SITAC's objects then
+    {"t", "type": "change", "object", "op", "id", "data", "by"}   one change of one object, and who made it
+    {"t", "type": "presence", "ucids": [...]}                     the DCS players holding a slot (D10 reads it)
+    {"t", "type": "gap", "since"}                                 nothing was written from `since` to `t` (a restart)
+
+Views: `blue` and `red` (what a pilot of that side sees), `game_master` (everything).
+A new version number is a new FORMAT_VERSION; an older file must stay readable (ticket 01 may tune the format).
+"""
+
+import gzip
+import json
+import logging
+import os
+import shutil
+import threading
+import time
+import uuid
+import zlib
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+
+logger = logging.getLogger(__name__)
+
+FORMAT = "veaf-sitac-recording"
+FORMAT_VERSION = 1
+
+VIEWS = ("blue", "red", "game_master")
+#: what moves every few seconds in a view's live tables: written on their own between two whole frames (D12)
+FAST_KEYS = ("players", "players_age_seconds", "aircraft", "weapons")
+
+CHUNKS = "chunks"
+RADIO = "radio"
+MANIFEST = "manifest.json"
+CHUNK_PREFIX = "chunk-"
+CHUNK_SUFFIX = ".jsonl.gz"
+
+
+def chunk_name(t: float) -> str:
+    return f"{CHUNK_PREFIX}{int(t * 1000):013d}{CHUNK_SUFFIX}"
+
+
+def chunk_start(name: str) -> float | None:
+    if not (name.startswith(CHUNK_PREFIX) and name.endswith(CHUNK_SUFFIX)):
+        return None
+    digits = name[len(CHUNK_PREFIX) : -len(CHUNK_SUFFIX)]
+    return int(digits) / 1000 if digits.isdigit() else None
+
+
+def list_chunks(folder: Path) -> list[tuple[float, Path]]:
+    """The chunks of a folder, oldest first, with the time of their first line."""
+    directory = folder / CHUNKS
+    if not directory.is_dir():
+        return []
+    found = []
+    for path in directory.iterdir():
+        start = chunk_start(path.name)
+        if start is not None:
+            found.append((start, path))
+    return sorted(found)
+
+
+def read_chunk(path: Path) -> list[dict]:
+    """Every whole line of a chunk; a gzip member or a line cut short (a crash while writing) ends the reading."""
+    lines: list[dict] = []
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return lines
+    data = bytearray()
+    while raw:
+        decoder = zlib.decompressobj(16 + zlib.MAX_WBITS)
+        try:
+            part = decoder.decompress(raw)
+        except zlib.error:
+            break
+        if not decoder.eof:
+            break  # a member cut short
+        data += part
+        raw = decoder.unused_data
+    for text in bytes(data).split(b"\n"):
+        if not text:
+            continue
+        try:
+            line = json.loads(text)
+        except ValueError:
+            break
+        if isinstance(line, dict):
+            lines.append(line)
+    return lines
+
+
+def read_lines(folder: Path, since: float | None = None, until: float | None = None) -> list[dict]:
+    """The lines of a folder between two times (inclusive), in order."""
+    chunks = list_chunks(folder)
+    out: list[dict] = []
+    for index, (start, path) in enumerate(chunks):
+        following = chunks[index + 1][0] if index + 1 < len(chunks) else None
+        if until is not None and start > until:
+            break
+        if since is not None and following is not None and following <= since:
+            continue
+        for line in read_chunk(path):
+            t = line.get("t")
+            if not isinstance(t, (int, float)):
+                continue
+            if (since is None or t >= since) and (until is None or t <= until):
+                out.append(line)
+    return out
+
+
+def _dumps(line: dict) -> bytes:
+    return json.dumps(line, separators=(",", ":"), ensure_ascii=False).encode() + b"\n"
+
+
+@dataclass
+class WriterStats:
+    """What a writer measured (ticket 01): the JSON before and after gzip, the frames per view, the gzip time."""
+
+    raw_bytes: int = 0
+    compressed_bytes: int = 0
+    frames: dict[str, int] = field(default_factory=dict)
+    compress_ms: float = 0.0
+
+    def add(self, other: "WriterStats") -> None:
+        self.raw_bytes += other.raw_bytes
+        self.compressed_bytes += other.compressed_bytes
+        self.compress_ms += other.compress_ms
+        for view, count in other.frames.items():
+            self.frames[view] = self.frames.get(view, 0) + count
+
+    def as_dict(self) -> dict:
+        return {
+            "raw_bytes": self.raw_bytes,
+            "compressed_bytes": self.compressed_bytes,
+            "frames": dict(self.frames),
+            "compress_ms": round(self.compress_ms, 1),
+        }
+
+
+class DiskGuard:
+    """The free-space floor (D17): below it nothing more is written, and the log says so once, then once when it is
+    back. The free space is read at most every CHECK_SECONDS."""
+
+    CHECK_SECONDS = 30.0
+
+    def __init__(self, root: Path, floor_mb: int, clock=time.monotonic):
+        self.root = root
+        self.floor = floor_mb * 1024 * 1024
+        self.clock = clock
+        self._checked_at: float | None = None
+        self._ok = True
+
+    def free_bytes(self) -> int:
+        return shutil.disk_usage(self.root).free
+
+    def ok(self) -> bool:
+        now = self.clock()
+        if self._checked_at is not None and now - self._checked_at < self.CHECK_SECONDS:
+            return self._ok
+        self._checked_at = now
+        try:
+            free = self.free_bytes()
+        except OSError:
+            free = 0
+        ok = free >= self.floor
+        if ok != self._ok:
+            if ok:
+                logger.warning("SITAC recording: free space back above the floor (%d MB), writing again", free >> 20)
+            else:
+                logger.warning(
+                    "SITAC recording: %d MB free, under the floor of %d MB: nothing more is written",
+                    free >> 20,
+                    self.floor >> 20,
+                )
+        self._ok = ok
+        return ok
+
+
+class TrackWriter:
+    """Writes the lines of one folder (a recording, or a server's buffer) in chunks of `chunk_seconds`.
+
+    `add` keeps the lines in memory; `flush` compresses them into one gzip member appended to the current chunk; both
+    are called from the recorder, `flush` in a thread. The lock lets a cut read the folder while it is being written.
+    `keyframe` is asked for the objects and the players at the head of each chunk.
+    """
+
+    def __init__(self, folder: Path, *, chunk_seconds: float, slow_seconds: float, guard: DiskGuard | None = None):
+        self.folder = folder
+        self.chunk_seconds = chunk_seconds
+        self.slow_seconds = slow_seconds
+        self.guard = guard
+        # held while the files are written or read (a flush, a cut); `_pending_lock` only while the lines change hands
+        self.lock = threading.Lock()
+        self._pending_lock = threading.Lock()
+        self.stats = WriterStats()
+        self._pending: list[tuple[Path, dict]] = []
+        self._chunk_path: Path | None = None
+        self._chunk_started: float | None = None
+        self._last_full: dict[str, float] = {}
+        self._last_t: float | None = None
+        self._resumed_from: float | None = None
+        (folder / CHUNKS).mkdir(parents=True, exist_ok=True)
+        chunks = list_chunks(folder)
+        if chunks:
+            # a folder written before a restart: the next chunk says from when nothing was written
+            last = read_chunk(chunks[-1][1])
+            times = [line["t"] for line in last if isinstance(line.get("t"), (int, float))]
+            self._resumed_from = max(times) if times else chunks[-1][0]
+            self._last_t = self._resumed_from
+
+    @property
+    def last_t(self) -> float | None:
+        return self._last_t
+
+    def needs_keyframe(self, t: float) -> bool:
+        """Whether the next line at *t* opens a chunk, which must begin with the objects and the players."""
+        return self._chunk_started is None or t - self._chunk_started >= self.chunk_seconds
+
+    def open_chunk(self, t: float, objects: dict, ucids: list[str]) -> None:
+        """Start a chunk at *t* with its keyframe; the lines not flushed yet still go to the chunk before."""
+        self._chunk_started = t
+        self._chunk_path = self.folder / CHUNKS / chunk_name(t)
+        self._last_full.clear()
+        if self._resumed_from is not None:
+            self._add({"t": t, "type": "gap", "since": self._resumed_from})
+            self._resumed_from = None
+        self._add({"t": t, "type": "objects", "data": objects})
+        self._add({"t": t, "type": "presence", "ucids": sorted(ucids)})
+
+    def _add(self, line: dict) -> None:
+        with self._pending_lock:
+            self._pending.append((self._chunk_path, line))
+        self._last_t = line["t"]
+
+    def add_frame(self, t: float, view: str, data: dict) -> None:
+        """A view's live tables at *t*: whole every `slow_seconds` and at the head of a chunk, else their moving part."""
+        full = view not in self._last_full or t - self._last_full[view] >= self.slow_seconds
+        if full:
+            self._last_full[view] = t
+            payload = data
+        else:
+            payload = {k: data[k] for k in FAST_KEYS if k in data}
+        self._add({"t": t, "type": "frame", "view": view, "full": full, "data": payload})
+        self.stats.frames[view] = self.stats.frames.get(view, 0) + 1
+
+    def add_line(self, line: dict) -> None:
+        """Any other line, in the chunk open (`needs_keyframe` false)."""
+        self._add(line)
+
+    def has_pending(self) -> bool:
+        return bool(self._pending)
+
+    def flush(self) -> None:
+        """Compress the pending lines into their chunks, one gzip member each; dropped under the free-space floor.
+
+        Called in a thread: the event loop goes on adding lines meanwhile."""
+        with self.lock:
+            with self._pending_lock:
+                pending, self._pending = self._pending, []
+            if not pending:
+                return
+            if self.guard is not None and not self.guard.ok():
+                return
+            groups: list[tuple[Path, list[dict]]] = []
+            for path, line in pending:
+                if groups and groups[-1][0] == path:
+                    groups[-1][1].append(line)
+                else:
+                    groups.append((path, [line]))
+            for path, lines in groups:
+                raw = b"".join(_dumps(line) for line in lines)
+                started = time.perf_counter()
+                member = gzip.compress(raw, compresslevel=6, mtime=0)
+                self.stats.compress_ms += (time.perf_counter() - started) * 1000
+                try:
+                    with open(path, "ab") as out:
+                        out.write(member)
+                        out.flush()
+                        os.fsync(out.fileno())
+                except OSError:
+                    logger.exception("SITAC recording: could not write %s", path)
+                    continue
+                self.stats.raw_bytes += len(raw)
+                self.stats.compressed_bytes += len(member)
+
+
+def folder_size(folder: Path) -> int:
+    return sum(p.stat().st_size for p in folder.rglob("*") if p.is_file())
+
+
+def new_recording_id() -> str:
+    return uuid.uuid4().hex
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# A period cut out of a folder (the buffer saved, the head of a recorder)
+# ---------------------------------------------------------------------------------------------------------------------
+
+
+def apply_change(objects: dict, line: dict) -> None:
+    """Apply one `change` line to an `objects` block (`zones`, `notes`, `cards`, each a list of dicts with an `id`)."""
+    collection = {"zone": "zones", "note": "notes", "card": "cards"}.get(line.get("object"))
+    if collection is None:
+        return
+    items = objects.setdefault(collection, [])
+    op = line.get("op")
+    if op == "clear_before":  # a mission restart: the cards of the earlier runs go
+        started = line.get("data", {}).get("started")
+        objects[collection] = [c for c in items if not isinstance(started, int) or c.get("started", 0) >= started]
+        return
+    kept = [item for item in items if item.get("id") != line.get("id")]
+    if op in ("create", "update") and isinstance(line.get("data"), dict):
+        kept.append(line["data"])
+    objects[collection] = kept
+
+
+def cut(source: Path, target: Path, since: float, until: float) -> tuple[WriterStats, set[str], float | None]:
+    """Copy the lines of *source* from *since* to *until* into new chunks of *target*.
+
+    The copy begins with a keyframe made at the first frame on or after *since*: the objects as they were then (the last
+    keyframe before, and the changes since), and each view's last whole frame, brought up to date by the moving parts
+    written after it. Returns what was written, the players seen, and the time of the first line (None when the period
+    holds nothing).
+    """
+    lines = read_lines(source, None, until)
+    stats = WriterStats()
+    ucids: set[str] = set()
+    objects: dict = {"zones": [], "notes": [], "cards": []}
+    frames: dict[str, dict] = {}
+    head: list[dict] = []
+    body: list[dict] = []
+    first_t: float | None = None
+    for line in lines:
+        t = line.get("t")
+        kind = line.get("type")
+        if t < since:
+            # the state at `since`
+            if kind == "objects" and isinstance(line.get("data"), dict):
+                objects = json.loads(json.dumps(line["data"]))
+            elif kind == "change":
+                apply_change(objects, line)
+            elif kind == "frame" and isinstance(line.get("data"), dict):
+                view = line.get("view")
+                if line.get("full"):
+                    frames[view] = dict(line["data"])
+                elif view in frames:
+                    frames[view].update(line["data"])
+            elif kind == "presence":
+                ucids = set(line.get("ucids") or [])
+            continue
+        if first_t is None:
+            first_t = t
+            head.append({"t": t, "type": "objects", "data": objects})
+            head.append({"t": t, "type": "presence", "ucids": sorted(ucids)})
+            for view in VIEWS:
+                if view in frames:
+                    head.append({"t": t, "type": "frame", "view": view, "full": True, "data": frames[view]})
+        if kind == "presence":
+            ucids |= set(line.get("ucids") or [])
+        body.append(line)
+    if first_t is None:
+        return stats, ucids, None
+    # a keyframe's whole frame stands in for a moving part at that same instant, never twice
+    out = head + [
+        line for line in body if not (line["t"] == first_t and line.get("type") == "frame" and not line.get("full"))
+    ]
+    for line in out:
+        if line.get("type") == "frame":
+            stats.frames[line["view"]] = stats.frames.get(line["view"], 0) + 1
+    raw = b"".join(_dumps(line) for line in out)
+    started = time.perf_counter()
+    member = gzip.compress(raw, compresslevel=6, mtime=0)
+    stats.compress_ms = (time.perf_counter() - started) * 1000
+    stats.raw_bytes, stats.compressed_bytes = len(raw), len(member)
+    (target / CHUNKS).mkdir(parents=True, exist_ok=True)
+    (target / CHUNKS / chunk_name(first_t)).write_bytes(member)
+    return stats, ucids, first_t
+
+
+def prune_before(folder: Path, horizon: float) -> int:
+    """Delete the chunks whose lines all end before *horizon* (the next chunk starts before it). Returns how many."""
+    chunks = list_chunks(folder)
+    removed = 0
+    for index, (_start, path) in enumerate(chunks[:-1]):
+        if chunks[index + 1][0] <= horizon:
+            try:
+                path.unlink()
+                removed += 1
+            except OSError:
+                logger.warning("SITAC recording: could not delete %s", path)
+    return removed
+
+
+def buffer_window(folder: Path) -> tuple[float, float] | None:
+    """The first and last times the buffer holds, None when it is empty."""
+    chunks = list_chunks(folder)
+    if not chunks:
+        return None
+    last_lines = read_chunk(chunks[-1][1])
+    times = [line["t"] for line in last_lines if isinstance(line.get("t"), (int, float))]
+    return chunks[0][0], max(times) if times else chunks[-1][0]
+
+
+def iso(t: float | datetime | None) -> str | None:
+    if t is None:
+        return None
+    moment = t if isinstance(t, datetime) else datetime.fromtimestamp(t, UTC)
+    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+
+def write_manifest(folder: Path, manifest: dict) -> None:
+    """Write the manifest whole, through a temporary file: a crash never leaves half of one."""
+    body = {"format": FORMAT, "version": FORMAT_VERSION, **manifest}
+    temporary = folder / (MANIFEST + ".tmp")
+    temporary.write_text(json.dumps(body, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(temporary, folder / MANIFEST)
+
+
+def read_manifest(folder: Path) -> dict | None:
+    try:
+        return json.loads((folder / MANIFEST).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None

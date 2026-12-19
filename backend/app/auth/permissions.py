@@ -95,6 +95,27 @@ ROLE_RADIO_LISTEN = "ROLE_RADIO_LISTEN"
 ROLE_REPLAYS_ALL = "ROLE_REPLAYS_ALL"
 
 
+# The SITAC's recordings (VMCT FEAT-SITAC-FLIGHT-RECORDING D8), each mappable to a Discord role; ROLE_ADMIN includes
+# them. Save from the buffer, start and stop the recorder, the schedules and the master switch:
+ROLE_SITAC_RECORDER = "ROLE_SITAC_RECORDER"
+# Watch the rolling buffer of the last two hours:
+ROLE_SITAC_BUFFER = "ROLE_SITAC_BUFFER"
+# Export, import, delete, keep past the retention:
+ROLE_SITAC_RECORDINGS_ADMIN = "ROLE_SITAC_RECORDINGS_ADMIN"
+
+
+def can_record_sitac(user: User | None) -> bool:
+    return user is not None and (user.is_admin or user.has_role(ROLE_SITAC_RECORDER))
+
+
+def can_watch_sitac_buffer(user: User | None) -> bool:
+    return user is not None and (user.is_admin or user.has_role(ROLE_SITAC_BUFFER))
+
+
+def can_admin_sitac_recordings(user: User | None) -> bool:
+    return user is not None and (user.is_admin or user.has_role(ROLE_SITAC_RECORDINGS_ADMIN))
+
+
 def can_see_all_replays(user: User) -> bool:
     """Every recording and every aircraft of the replays page, the whole file, the pilot search."""
     return user.is_admin or user.has_role(ROLE_REPLAYS_ALL)
