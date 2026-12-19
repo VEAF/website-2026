@@ -224,6 +224,10 @@ The `/campaign` page draws the dynamic campaign map from the DCSServerBot `campa
 - **Recorded radio in the player and the timeshift** (VMCT FEAT-SITAC-FLIGHT-RECORDING 10; `composables/useReplayRadio.ts`, `components/campaign/ReplayRadioPanel.vue`): the recorded SRS radio plays through the live radio's engine (`utils/liveRadioAudio.ts` `WebAudioRadio`): its filters, noise, NATO tone, clicks and automatic gain, with the live radio's « Effets radio » and « Gain automatique » settings, and a volume of its own (`veaf.sitacReplay.volume`).
   The memory's radio comes one transmission at a time from the SRS gateway, each decoded and played on its frequency's output; a saved recording's comes as one track per side, played on one output whose noise follows the transmissions of `radio/transmissions.json`.
   A panel at the top left of the map lists the frequencies heard in the period, the one that speaks lit in its colour with who speaks (« radio du site » for a message sent from the site), and the speaking pilot pulses on the map, matched by his name.
+- **Radio traffic on the time bar** (VMCT FEAT-SITAC-FLIGHT-RECORDING 11; `utils/radioTimeline.ts`, `components/campaign/ReplayRadioLane.vue`): under the time bar of the player and of the timeshift, live or shifted, the transmissions of the side heard are drawn in green, apart from the red marks.
+  A lone transmission shorter than 10 s is a tick; transmissions less than 15 s apart (the end of one to the start of the next) merge into one band, and a lone transmission of 10 s or more is a band too.
+  Hovering one says how many messages, who spoke and on which frequencies; a click goes 2 s before its start.
+  The memory's radio is listed once for the whole bar (`GET /api/sitac-replay/buffers/{id}/radio`, which takes a period as long as the memory, its pauses included, and cuts it to what the memory holds), then, at each read of the memory's time axis, only from a minute before the end of the last read; the whole of it again every 30 min, the gateway letting a transmission be heard for an hour after it was listed.
 
 ---
 
