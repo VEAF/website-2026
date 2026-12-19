@@ -75,6 +75,7 @@ class FakeBot:
         self.requests: list[httpx.Request] = []
         self.status: int | None = None
         self.chunks = [b"FileType=text/acmi/tacview\n", b"FileVersion=2.2\n", b"#0\n"]
+        self.row = BOT_ROW
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
@@ -83,7 +84,7 @@ class FakeBot:
             return httpx.Response(self.status, json={"status": "error", "message": "No recording with id 99."})
         if path == "/api/v1/replays":
             return httpx.Response(
-                200, json={"status": "ok", "rows": [BOT_ROW], "total": 1, "offset": 0, "limit": 25, "indexed": True}
+                200, json={"status": "ok", "rows": [self.row], "total": 1, "offset": 0, "limit": 25, "indexed": True}
             )
         if path == "/api/v1/replays/pilots":
             return httpx.Response(200, json={"status": "ok", "query": "vi", "pilots": [{"name": "Viper", "hits": 4}]})
@@ -250,6 +251,7 @@ async def test_a_member_lists_only_the_recordings_of_their_ucid(
             "size": 12_345_678,
             "duration": 5400.5,
             "recorded_at": "2026-12-18T20:30:00",
+            "ended_at": None,
             "aircraft": 3,
         }
     ]
@@ -803,3 +805,29 @@ async def test_a_gateway_that_refuses_the_mix_leaves_the_track_out_and_the_readm
     archive = zipfile.ZipFile(io.BytesIO(response.content))
     assert archive.namelist() == ["Tacview-46.acmi", "LISEZ-MOI.txt"]
     assert "HTTP 500" in archive.read("LISEZ-MOI.txt").decode()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("mtime", "ended_at"),
+    [
+        # 2026-12-18 23:45:00 UTC: the file's last write, the run ended then, its pauses included
+        (1797637500.0, "2026-12-18T23:45:00"),
+        (None, None),
+        ("x", None),
+        (0, None),
+    ],
+)
+async def test_a_recording_ends_at_its_file_s_last_write(
+    client: AsyncClient, db_session: AsyncSession, bot: FakeBot, mtime, ended_at
+):
+    # GIVEN the bot sends the file's last write time (or something unusable)
+    headers = await _pilot(db_session)
+    bot.row = {**BOT_ROW, "mtime": mtime}
+
+    # WHEN the list is read
+    response = await client.get("/api/replays", headers=headers)
+
+    # THEN the end is that moment, as naive UTC like the start; nothing when it cannot be read
+    assert response.status_code == 200
+    assert response.json()["rows"][0]["ended_at"] == ended_at

@@ -2,8 +2,8 @@
 import { computed, ref, watch } from 'vue'
 import { downloadReplay, getReplay, getReplayRadio } from '@/api/replays'
 import type { ReplayAircraft, ReplayDetail, ReplayRadio } from '@/types/replays'
-import { aircraftLabel, formatBotDateTime, formatDuration } from '@/utils/dcsStats'
-import { formatFileSize, formatOffset } from '@/utils/replays'
+import { aircraftLabel, formatDuration } from '@/utils/dcsStats'
+import { formatFileSize, formatOffset, formatReplayPeriod } from '@/utils/replays'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
@@ -121,8 +121,12 @@ async function download(flight?: number) {
           <i class="fa-solid fa-film mr-2"></i>{{ data.recording.title || 'Enregistrement Tacview' }}
         </h1>
         <p class="text-gray-600 mb-4">
-          {{ data.recording.server_name ?? 'Serveur inconnu' }} · {{ formatBotDateTime(data.recording.recorded_at) }} ·
-          {{ formatDuration(data.recording.duration) }} · {{ formatFileSize(data.recording.size) }}
+          {{ data.recording.server_name ?? 'Serveur inconnu' }} ·
+          {{ formatReplayPeriod(data.recording.recorded_at, data.recording.ended_at) }} ·
+          <span title="Le temps enregistré par Tacview, pauses de la mission exclues">
+            {{ formatDuration(data.recording.duration) }} de vol enregistré
+          </span>
+          · {{ formatFileSize(data.recording.size) }}
         </p>
         <div class="flex flex-wrap gap-2">
           <button
