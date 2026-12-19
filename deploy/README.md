@@ -204,13 +204,27 @@ The backend runs as uid 1000: create the folder before the first start and give 
 mkdir -p sitac-recordings && sudo chown 1000:1000 sitac-recordings
 ```
 
-Its layout: `buffer/<server id>/chunks/` (the memory, pruned by itself to its last two hours of flight; the retention never deletes it), and `recordings/<id>/` (one folder per saved recording: `manifest.json`, `chunks/*.jsonl.gz`, `radio/*.ogg`).
+Its layout: `buffer/<server id>/chunks/` (the memory, pruned by itself to its last two hours of flight; the retention never deletes it), and `recordings/<id>/` (one folder per saved recording: `manifest.json`, `chunks/*.jsonl.gz`, `radio/*.ogg` and `radio/transmissions.json`, who spoke and when).
 A saved recording is deleted after `SITAC_RECORDING_RETENTION_DAYS` (30) unless kept.
 Under `SITAC_RECORDING_MIN_FREE_MB` (2048) of free space, nothing more is written and the backend log says so.
 The other settings (cadences, durations) are in `backend.env.dist`; their defaults are the ones decided, to be tuned after a first real evening (ticket 01).
 The radio of a saved recording is copied from the SRS gateway (`SRS_GATEWAY_URL`, recorded servers only): nothing more to set.
 The memory itself holds no radio: the gateway keeps it 30 days, so a memory paused longer than that keeps its frames but its radio is lost.
 The three roles `ROLE_SITAC_RECORDER`, `ROLE_SITAC_BUFFER` and `ROLE_SITAC_RECORDINGS_ADMIN` are tied to Discord roles in the admin page Rôles Discord.
+
+The player (ticket 03) is the page `/sitac/recordings`, linked from the replays page and from the recorder's panel of the campaign map.
+A member sees the recordings where they flew, `ROLE_REPLAYS_ALL` all of them, `ROLE_SITAC_BUFFER` the memory of each recorded server.
+It reads a recording two minutes at a time: nothing more to set, and the live map is not touched.
+A saved recording plays its own radio; the memory plays its radio straight from the SRS gateway, as long as the gateway keeps it.
+
+To try the player without a server, `sitac demo` writes a made-up recording of 20 minutes over Kutaisi (three views, a pause, a zone, a note, a card, two players in blue and one in red), with its radio when `ffmpeg` is installed:
+
+```bash
+scripts/console.sh sitac demo --server-code <server code> --ucid <a member's UCID>
+scripts/console.sh sitac demo --server-code <server code> --buffer   # the same as the memory of that server
+```
+
+It is meant for a development database: the recording shows up in the list like a real one.
 
 ### Map tile cache
 

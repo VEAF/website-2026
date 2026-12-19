@@ -109,7 +109,8 @@ class RecordingStatusOut(BaseModel):
     recording: bool = False
     can_record: bool = False
     can_watch_buffer: bool = False
-    # what the roles see
+    # what the roles see; the server's id opens its buffer in the player (ticket 03)
+    server_id: int | None = None
     buffering: bool | None = None
     buffer: BufferOut | None = None
     buffer_minutes: int | None = None

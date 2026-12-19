@@ -133,6 +133,10 @@ const mineTitle = computed(() =>
         Tes vols enregistrés par Tacview sur nos serveurs, gardés 14 jours. Ouvre un enregistrement pour télécharger ton
         vol.
       </p>
+      <p class="text-sm text-gray-600 mb-4" data-test="sitac-link">
+        <i class="fa-solid fa-map-location-dot mr-1"></i>La carte de campagne s'enregistre aussi : revois-la, avec la radio,
+        dans les <RouterLink :to="{ name: 'sitac-recordings' }" class="text-veaf-700 hover:underline">enregistrements de la SITAC</RouterLink>.
+      </p>
 
       <div class="flex flex-wrap items-end gap-3" data-test="filters">
         <div>

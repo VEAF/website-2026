@@ -253,6 +253,15 @@ watch(
           <p v-else class="text-gray-600">{{ t('rec.bufferEmpty') }}</p>
           <p v-if="status.buffering" class="text-gray-500">{{ t('rec.buffering') }}</p>
           <p v-if="status.can_watch_buffer && !status.can_record" class="text-gray-500">{{ t('rec.roleBuffer') }}</p>
+          <!-- the player (ticket 03): watch the memory, mark a part of it and save it there -->
+          <RouterLink
+            v-if="status.can_watch_buffer && status.buffer && status.server_id"
+            :to="{ name: 'sitac-buffer-replay', params: { serverId: status.server_id } }"
+            class="btn-secondary btn-sm mt-1 inline-flex items-center"
+            data-testid="recording-watch-buffer"
+          >
+            <i class="fa-solid fa-play mr-1"></i>{{ t('play.watchBuffer') }}
+          </RouterLink>
           <div v-if="status.can_record && status.buffer" class="mt-1 flex items-center gap-2">
             <button class="btn-primary btn-sm" :disabled="busy || !pick" data-testid="recording-save" @click="savePick">
               {{ t('rec.savePick') }}
@@ -381,6 +390,10 @@ watch(
           </button>
         </section>
       </template>
+      <!-- the saved recordings, in the player (ticket 03) -->
+      <RouterLink :to="{ name: 'sitac-recordings' }" class="block text-veaf-700 hover:underline" data-testid="recording-list-link">
+        <i class="fa-solid fa-list mr-1"></i>{{ t('play.list') }}
+      </RouterLink>
     </div>
   </div>
 </template>

@@ -117,6 +117,7 @@ async def get_status(
         can_watch_buffer=can_watch_sitac_buffer(user),
     )
     if out.can_record or out.can_watch_buffer:
+        out.server_id = server.id
         out.buffering = runs["buffering"]
         out.buffer_minutes = settings.SITAC_RECORDING_BUFFER_MINUTES
         held = await recorder.buffer(server.id)

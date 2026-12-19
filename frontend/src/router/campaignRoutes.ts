@@ -39,4 +39,31 @@ export const campaignRoutes: RouteRecordRaw[] = [
     props: (route) => ({ campaignKey: route.params.campaignKey, wide: true }),
     meta: { wide: true },
   },
+  {
+    // the SITAC's recordings (VMCT FEAT-SITAC-FLIGHT-RECORDING 03): those the visitor flew in, all of them for
+    // ROLE_REPLAYS_ALL, and the buffers for ROLE_SITAC_BUFFER (the backend decides)
+    path: '/sitac/recordings',
+    name: 'sitac-recordings',
+    component: () => import('@/views/SitacRecordingsView.vue'),
+    meta: {
+      requiresAuth: true,
+      breadcrumb: [{ label: 'Enregistrements de la SITAC', icon: 'fa-solid fa-map-location-dot' }],
+    },
+  },
+  {
+    // a saved recording replayed on the map, the whole page under the site header
+    path: '/sitac/recordings/:id(\\d+)',
+    name: 'sitac-replay',
+    component: () => import('@/views/SitacReplayView.vue'),
+    props: (route) => ({ kind: 'recording', id: route.params.id }),
+    meta: { requiresAuth: true, wide: true },
+  },
+  {
+    // the buffer of a server replayed (ROLE_SITAC_BUFFER)
+    path: '/sitac/buffer/:serverId(\\d+)',
+    name: 'sitac-buffer-replay',
+    component: () => import('@/views/SitacReplayView.vue'),
+    props: (route) => ({ kind: 'buffer', id: route.params.serverId }),
+    meta: { requiresAuth: true, wide: true },
+  },
 ]

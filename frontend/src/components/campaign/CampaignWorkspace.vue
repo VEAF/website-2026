@@ -59,6 +59,7 @@ import { bullseyeReadout, magneticVariation, ownBullseye } from '@/utils/campaig
 import type { CampaignData, CampaignSitac, LatLon } from '@/types/campaign'
 import { useCampaignControl } from '@/composables/useCampaignControl'
 import type { NoteKind, Side } from '@/types/campaignControl'
+import type { Speaker } from '@/utils/campaignSpeaking'
 
 const props = defineProps<{
   data: CampaignData
@@ -74,6 +75,10 @@ const props = defineProps<{
   profile?: Profile
   // the side the user works for on a server's live map: his commands run for it; null on a campaign
   side?: Side | null
+  // the SITAC's player (VMCT FEAT-SITAC-FLIGHT-RECORDING 03): a recording replayed, no refresh, no live radio; the
+  // pilots who speak at the moment shown, from the recorded radio
+  replay?: boolean
+  replaySpeakers?: Speaker[]
 }>()
 const emit = defineEmits<{ refresh: [] }>()
 const { t } = useCampaignMessages()
@@ -96,8 +101,10 @@ const radioReady = computed(
 // who talks on the radios, for the map to light their pilot (#270) in the radio's colour (FEAT-SITAC-CARD-CONTENT 03),
 // radio 1 first: only what this radio hears on the campaign's server; the live radio drops a speaker SPEAKING_MS after
 // the last frame
-const speakers = computed(() =>
-  live && radioReady.value
+const speakers = computed<Speaker[]>(() =>
+  props.replaySpeakers
+    ? props.replaySpeakers
+    : live && radioReady.value
     ? live.radios.flatMap((r, i) =>
         r.speaking ? [{ name: r.speaking, guard: r.speakingGuard, colour: live.radioColours.value[i] }] : [],
       )
@@ -426,7 +433,7 @@ const sides = computed(() =>
       style="background: linear-gradient(#04519b, #033c73 60%, #02325f)"
     >
       <RouterLink
-        :to="{ name: 'campaigns' }"
+        :to="{ name: replay ? 'sitac-recordings' : 'campaigns' }"
         class="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-white/80 hover:bg-white/10 hover:text-white"
         :title="t('back')"
         :aria-label="t('back')"
@@ -529,6 +536,7 @@ const sides = computed(() =>
         <div class="flex items-center" data-testid="toolbar-realtime-slot"><slot name="realtime" /></div>
 
         <FreshnessWidget
+          v-if="!replay"
           :age-seconds="data.age_seconds"
           :fetched-at="fetchedAt"
           :next-refresh-at="nextRefreshAt"
@@ -542,6 +550,7 @@ const sides = computed(() =>
 
         <!-- page width <-> whole page, in the same tab (the browser's back button undoes it) -->
         <RouterLink
+          v-if="!replay"
           :to="{ name: wide ? 'campaign' : 'campaign-fullscreen', params: { campaignKey: data.key } }"
           class="ml-1 flex h-8 w-8 items-center justify-center rounded-md text-white/80 hover:bg-white/10 hover:text-white"
           :title="t(wide ? 'narrow' : 'widen')"
@@ -711,6 +720,8 @@ const sides = computed(() =>
         </button>
       </nav>
     </div>
+    <!-- the SITAC's player: its time bar, across the whole width under the map -->
+    <slot name="timebar" />
   </div>
 </template>
 

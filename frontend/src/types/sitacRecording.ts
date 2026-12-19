@@ -26,6 +26,8 @@ export interface RecordingStatus {
   recording: boolean
   can_record: boolean
   can_watch_buffer: boolean
+  // the server's id, for the roles: opens its buffer in the player (ticket 03)
+  server_id?: number | null
   buffering: boolean | null
   // D2: the last `buffer_minutes` of recorded flight, the pauses not counted; its stretches of flight, the gaps between
   // two being pauses (nobody on the server, a restart)

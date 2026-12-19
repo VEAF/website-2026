@@ -20,6 +20,8 @@ The lines (`t` is the real UTC time, seconds since the epoch, to the millisecond
     {"t", "type": "objects", "data": {"zones": [...], "notes": [...], "cards": [...]}}   the SITAC's objects then
     {"t", "type": "change", "object", "op", "id", "data", "by"}   one change of one object, and who made it
     {"t", "type": "presence", "ucids": [...]}                     the DCS players holding a slot (D10 reads it)
+    {"t", "type": "mission", "name", "theatre"}                   the mission flown, at the head of a chunk (ticket 03:
+                                                                  the player draws the theatre the frames are on)
     {"t", "type": "gap", "since"}                                 nothing was written from `since` to `t` (a restart)
 
 Views: `blue` and `red` (what a pilot of that side sees), `game_master` (everything).
@@ -35,6 +37,7 @@ import threading
 import time
 import uuid
 import zlib
+from typing import NamedTuple
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -79,34 +82,63 @@ def list_chunks(folder: Path) -> list[tuple[float, Path]]:
     return sorted(found)
 
 
+#: a gzip member's lines are held until the member ends, so that one cut short by a crash is skipped whole; a member
+#: larger than this (a whole period cut in one go) gives its lines as they come
+MEMBER_HELD_BYTES = 8 * 1024 * 1024
+READ_BLOCK = 256 * 1024
+
+
+def iter_chunk(path: Path):
+    """The whole lines of a chunk, read as a stream: one block of the file and one gzip member at a time in memory.
+
+    A gzip member or a line cut short (a crash while writing) ends the reading; the lines of a member cut short are
+    skipped, unless it is larger than MEMBER_HELD_BYTES."""
+    try:
+        source = open(path, "rb")
+    except OSError:
+        return
+    with source:
+        decoder = zlib.decompressobj(16 + zlib.MAX_WBITS)
+        held = bytearray()  # the current member's output not given yet
+        pending = b""  # compressed bytes not fed yet
+        while True:
+            if not pending:
+                try:
+                    pending = source.read(READ_BLOCK)
+                except OSError:
+                    return
+                if not pending:
+                    return  # the end of the file: a member not finished is cut short, its held lines skipped
+            try:
+                held += decoder.decompress(pending)
+            except zlib.error:
+                return
+            pending = b""
+            if decoder.eof:
+                pending = decoder.unused_data
+                decoder = zlib.decompressobj(16 + zlib.MAX_WBITS)
+                if not held.endswith(b"\n") and held:
+                    held += b"\n"  # a member always ends a line
+                cut = len(held)
+            elif len(held) > MEMBER_HELD_BYTES:
+                cut = held.rfind(b"\n") + 1
+            else:
+                continue
+            for text in bytes(held[:cut]).split(b"\n"):
+                if not text:
+                    continue
+                try:
+                    line = json.loads(text)
+                except ValueError:
+                    return
+                if isinstance(line, dict):
+                    yield line
+            del held[:cut]
+
+
 def read_chunk(path: Path) -> list[dict]:
     """Every whole line of a chunk; a gzip member or a line cut short (a crash while writing) ends the reading."""
-    lines: list[dict] = []
-    try:
-        raw = path.read_bytes()
-    except OSError:
-        return lines
-    data = bytearray()
-    while raw:
-        decoder = zlib.decompressobj(16 + zlib.MAX_WBITS)
-        try:
-            part = decoder.decompress(raw)
-        except zlib.error:
-            break
-        if not decoder.eof:
-            break  # a member cut short
-        data += part
-        raw = decoder.unused_data
-    for text in bytes(data).split(b"\n"):
-        if not text:
-            continue
-        try:
-            line = json.loads(text)
-        except ValueError:
-            break
-        if isinstance(line, dict):
-            lines.append(line)
-    return lines
+    return list(iter_chunk(path))
 
 
 def read_lines(folder: Path, since: float | None = None, until: float | None = None) -> list[dict]:
@@ -229,6 +261,7 @@ class TrackWriter:
         self._last_full: dict[str, float] = {}
         self._last_t: float | None = None
         self._resumed_from: float | None = None
+        self._mission: tuple[str | None, str | None] | None = None
         (folder / CHUNKS).mkdir(parents=True, exist_ok=True)
         chunks = list_chunks(folder)
         if chunks:
@@ -247,8 +280,9 @@ class TrackWriter:
         """Whether the next line at *t* opens a chunk, which must begin with the objects and the players."""
         return self._chunk_started is None or t - self._chunk_started >= self.chunk_seconds
 
-    def open_chunk(self, t: float, objects: dict, ucids: list[str]) -> None:
-        """Start a chunk at *t* with its keyframe; the lines not flushed yet still go to the chunk before."""
+    def open_chunk(self, t: float, objects: dict, ucids: list[str], mission: dict | None = None) -> None:
+        """Start a chunk at *t* with its keyframe; the lines not flushed yet still go to the chunk before. *mission*:
+        `{"name", "theatre"}` when known."""
         self._chunk_started = t
         self._chunk_path = self.folder / CHUNKS / chunk_name(t)
         self._last_full.clear()
@@ -257,6 +291,16 @@ class TrackWriter:
             self._resumed_from = None
         self._add({"t": t, "type": "objects", "data": objects})
         self._add({"t": t, "type": "presence", "ucids": sorted(ucids)})
+        self._mission = None
+        self.note_mission(t, mission)
+
+    def note_mission(self, t: float, mission: dict | None) -> None:
+        """The mission flown at *t*, written at the head of a chunk and when it changes (another mission loaded)."""
+        known = (mission.get("name"), mission.get("theatre")) if mission else (None, None)
+        if known == (None, None) or known == self._mission or self._chunk_started is None:
+            return
+        self._mission = known
+        self._add({"t": t, "type": "mission", "name": known[0], "theatre": known[1]})
 
     def _add(self, line: dict) -> None:
         with self._pending_lock:
@@ -376,21 +420,71 @@ def _lines_from(source: Path, since: float, until: float):
                 yield line
 
 
-def cut(source: Path, target: Path, since: float, until: float) -> tuple[WriterStats, set[str], float | None]:
-    """Copy the lines of *source* from *since* to *until* into a new chunk of *target*, read and written as a stream.
+class _State:
+    """What the SITAC showed at a moment, laid line after line from a keyframe: the objects, each view's last whole
+    frame with the moving parts written after it, the players present, the mission."""
+
+    def __init__(self, views: tuple[str, ...] | None = None):
+        self.views = views
+        self.objects: dict = {"zones": [], "notes": [], "cards": []}
+        self.frames: dict[str, dict] = {}
+        self.present: set[str] = set()
+        self.mission: dict | None = None
+
+    def lay(self, line: dict) -> None:
+        kind = line.get("type")
+        if kind == "objects" and isinstance(line.get("data"), dict):
+            self.objects = line["data"]
+        elif kind == "change":
+            apply_change(self.objects, line)
+        elif kind == "frame" and isinstance(line.get("data"), dict):
+            if self.views is None or line.get("view") in self.views:
+                _lay(self.frames, line)
+        elif kind == "presence":
+            self.present = set(line.get("ucids") or [])
+        elif kind == "mission":
+            self.mission = {"name": line.get("name"), "theatre": line.get("theatre")}
+
+    def keyframe(self, t: float) -> list[dict]:
+        """The head of a chunk opened at *t*: the state as whole lines."""
+        lines = [
+            {"t": t, "type": "objects", "data": self.objects},
+            {"t": t, "type": "presence", "ucids": sorted(self.present)},
+        ]
+        if self.mission:
+            lines.append({"t": t, "type": "mission", **self.mission})
+        for view in VIEWS:
+            if view in self.frames:
+                lines.append({"t": t, "type": "frame", "view": view, "full": True, "data": self.frames[view]})
+        return lines
+
+
+class Cut(NamedTuple):
+    """What `cut` wrote: its stats, the players seen, the time of its first line (None when the period holds nothing),
+    and the mission it opens on (None before the recorder wrote mission lines)."""
+
+    stats: WriterStats
+    seen: set[str]
+    first_t: float | None
+    mission: dict | None
+
+
+def cut(source: Path, target: Path, since: float, until: float, chunk_seconds: float | None = None) -> Cut:
+    """Copy the lines of *source* from *since* to *until* into *target*, read and written as a stream.
 
     The copy begins with a keyframe made at its first instant on or after *since*: the objects as they were then (the
     chunk's keyframe, and the changes since), and each view's last whole frame with the moving parts written after it
-    laid on it. Returns what was written, the players seen, and the time of the first line (None when the period holds
-    nothing).
+    laid on it. With *chunk_seconds*, it is cut in chunks of that length, each opening on a keyframe, as the recorder
+    writes them: the player reads a moment without reading what comes before its chunk (ticket 03).
     """
     stats = WriterStats()
-    ucids: set[str] = set()
-    objects: dict = {"zones": [], "notes": [], "cards": []}
-    frames: dict[str, dict] = {}
+    seen: set[str] = set()
+    state = _State()
     first_t: float | None = None
+    mission: dict | None = None
+    opened: float | None = None
     out = None
-    path = None
+    path: Path | None = None
     started = time.perf_counter()
 
     def write(line: dict) -> None:
@@ -400,58 +494,142 @@ def cut(source: Path, target: Path, since: float, until: float) -> tuple[WriterS
         if line.get("type") == "frame":
             stats.frames[line["view"]] = stats.frames.get(line["view"], 0) + 1
 
-    def head() -> None:
-        write({"t": first_t, "type": "objects", "data": objects})
-        write({"t": first_t, "type": "presence", "ucids": sorted(ucids)})
-        for view in VIEWS:
-            if view in frames:
-                write({"t": first_t, "type": "frame", "view": view, "full": True, "data": frames[view]})
+    def open_at(t: float) -> None:
+        nonlocal out, path, opened, mission
+        if out is not None:
+            out.close()
+            stats.compressed_bytes += path.stat().st_size
+        (target / CHUNKS).mkdir(parents=True, exist_ok=True)
+        path = target / CHUNKS / chunk_name(t)
+        out = gzip.open(path, "wb", compresslevel=6)
+        if opened is None:
+            mission = state.mission
+        opened = t
+        for line in state.keyframe(t):
+            write(line)
 
-    held: list[dict] = []  # the lines of the first instant that are not part of the keyframe
+    held: list[dict] = []  # the gap lines of the first instant, written after the keyframe
     try:
         for line in _lines_from(source, since, until):
             t, kind = line["t"], line.get("type")
-            if first_t is not None and t > first_t and held is not None:
-                head()
+            if t < since:
+                state.lay(line)  # the state before the period: the keyframe carries it
+                continue
+            if first_t is None:
+                first_t = t
+            if t == first_t and out is None:
+                # the state at the first instant: the keyframe carries it too
+                if kind == "gap":
+                    held.append(line)
+                else:
+                    state.lay(line)
+                if kind == "presence":
+                    seen |= state.present
+                continue
+            if out is None:
+                seen |= state.present
+                open_at(first_t)
                 for kept in held:
                     write(kept)
-                held = None
-            if t < since or (first_t is not None and t == first_t) or (first_t is None and t >= since):
-                if first_t is None and t >= since:
-                    first_t = t
-                    (target / CHUNKS).mkdir(parents=True, exist_ok=True)
-                    path = target / CHUNKS / chunk_name(first_t)
-                    out = gzip.open(path, "wb", compresslevel=6)
-                # the state at the first instant: the keyframe carries it
-                if kind == "objects" and isinstance(line.get("data"), dict):
-                    objects = line["data"]
-                elif kind == "change":
-                    apply_change(objects, line)
-                elif kind == "frame" and isinstance(line.get("data"), dict):
-                    _lay(frames, line)
-                elif kind == "presence":
-                    if t < since:
-                        ucids = set(line.get("ucids") or [])
-                    else:
-                        ucids |= set(line.get("ucids") or [])
-                elif first_t is not None and held is not None:
-                    held.append(line)  # a gap line
-                continue
-            if kind == "presence":
-                ucids |= set(line.get("ucids") or [])
+            elif chunk_seconds is not None and t - opened >= chunk_seconds and kind != "gap":
+                open_at(t)
             write(line)
-        if first_t is not None and held is not None:
-            head()
+            state.lay(line)
+            if kind == "presence":
+                seen |= state.present
+        if first_t is not None and out is None:
+            seen |= state.present
+            open_at(first_t)
             for kept in held:
                 write(kept)
     finally:
         if out is not None:
             out.close()
+            stats.compressed_bytes += path.stat().st_size
     # for a cut, the time of the whole copy: reading, decompressing and compressing again
     stats.compress_ms = (time.perf_counter() - started) * 1000
-    if path is not None:
-        stats.compressed_bytes = path.stat().st_size
-    return stats, ucids, first_t
+    return Cut(stats, seen, first_t, mission)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# What the player reads (ticket 03)
+# ---------------------------------------------------------------------------------------------------------------------
+
+
+def window(folder: Path, view: str, since: float, until: float) -> dict:
+    """A period of a folder for one view, read from the chunk that holds *since*: the state at *since* (the objects,
+    the view's whole frame, the players, the mission) and the lines after it up to *until*, the other views' frames
+    left out. Nothing after *until* is read."""
+    state = _State(views=(view,))
+    lines: list[dict] = []
+    chunks = list_chunks(folder)
+    base = 0
+    for index, (start, _path) in enumerate(chunks):
+        if start <= since:
+            base = index
+    for start, path in chunks[base:]:
+        if start > until:
+            break
+        for line in iter_chunk(path):
+            t = line.get("t")
+            if not isinstance(t, (int, float)):
+                continue
+            if t > until:
+                break
+            if t <= since:
+                state.lay(line)
+            elif line.get("type") != "frame" or line.get("view") == view:
+                lines.append(line)
+        else:
+            continue
+        break
+    return {
+        "objects": state.objects,
+        "frame": state.frames.get(view),
+        "presence": sorted(state.present),
+        "mission": state.mission,
+        "lines": lines,
+    }
+
+
+def scan(folder: Path) -> dict:
+    """What a recording holds on its time axis, read once whole as a stream: its first and last times, the `gap` lines
+    (a restart, a pause of the buffer) and the last mission named. Every line is decoded: the player's routes keep the
+    answer per folder (`sitac_replay._scans`), so a saved recording is read this way once."""
+    first: float | None = None
+    last: float | None = None
+    gaps: list[tuple[float, float]] = []
+    mission: dict | None = None
+    for _start, path in list_chunks(folder):
+        for line in iter_chunk(path):
+            t = line.get("t")
+            if not isinstance(t, (int, float)):
+                continue
+            first = t if first is None else min(first, t)
+            last = t if last is None else max(last, t)
+            kind = line.get("type")
+            if kind == "gap" and isinstance(line.get("since"), (int, float)):
+                gaps.append((line["since"], t))
+            elif kind == "mission":
+                mission = {"name": line.get("name"), "theatre": line.get("theatre")}
+    return {"first": first, "last": last, "gaps": gaps, "mission": mission}
+
+
+def flight_segments(
+    first: float | None, last: float | None, gaps: list[tuple[float, float]]
+) -> list[tuple[float, float]]:
+    """The stretches of a recording between its gaps, the short ones (under GAP_SECONDS) not counted."""
+    if first is None or last is None:
+        return []
+    out: list[list[float]] = [[first, last]]
+    for since, until in sorted(gaps):
+        if until - since < GAP_SECONDS or not (out[-1][0] <= since < out[-1][1]):
+            continue
+        end = out[-1][1]
+        out[-1][1] = since
+        if until < end:
+            out.append([until, end])
+    return [(a, b) for a, b in out if b >= a]
 
 
 def _lay(frames: dict[str, dict], line: dict) -> None:
