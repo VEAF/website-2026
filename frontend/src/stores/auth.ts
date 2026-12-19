@@ -20,6 +20,9 @@ export const useAuthStore = defineStore('auth', () => {
     const memberStatuses = [2, 3, 4, 5, 6, 7, 8]
     return memberStatuses.includes(user.value.status)
   })
+  // The replays page: every recording (ROLE_REPLAYS_ALL or admin), else a member's own flights. The backend decides.
+  const canSeeAllReplays = computed(() => isAdmin.value || (user.value?.roles.includes('ROLE_REPLAYS_ALL') ?? false))
+  const canOpenReplays = computed(() => isMember.value || canSeeAllReplays.value)
 
   async function login(email: string, password: string) {
     const data = await authApi.login(email, password)
@@ -64,5 +67,5 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  return { token, user, isAuthenticated, isAdmin, canSendRadio, canListenRadio, isMember, login, register, completeDiscord, logout, fetchUser }
+  return { token, user, isAuthenticated, isAdmin, canSendRadio, canListenRadio, isMember, canSeeAllReplays, canOpenReplays, login, register, completeDiscord, logout, fetchUser }
 })

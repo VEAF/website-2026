@@ -726,3 +726,153 @@ async def _read_campaign_live(key: str, view: str, side: str | None = None) -> d
                 campaign_sitac_cache.pop(cache_key, None)
         campaign_refresh_seen[key] = seq
     return data
+
+
+# --- Tacview replays (/api/v1/replays, bot 3.0.5.7) ---
+#
+# The bot indexes the Tacview files its servers record (kept 14 days) and serves them outside the /serverapi
+# prefix. Every answer is the bot's envelope `{status, message, [code], **data}`; a refusal keeps its HTTP status
+# (404 for an unknown recording or flight, 400 for a malformed date, 409 when the download surface is busy).
+
+REPLAYS_PATH = "/api/v1/replays"
+
+#: the bot answers a clip only once its first piece is ready, and it trims the flight out of the file first
+REPLAY_DOWNLOAD_TIMEOUT = httpx.Timeout(10.0, read=120.0)
+
+
+class ReplayBotError(Exception):
+    """The bot refused a replay read or could not be reached; `status_code` is what the site answers."""
+
+    def __init__(self, status_code: int, message: str):
+        super().__init__(f"{status_code} {message}")
+        self.status_code = status_code
+        self.message = message
+
+
+def _replay_refusal(resp: httpx.Response, path: str) -> ReplayBotError:
+    """The site's answer to a bot refusal: 404 and 400 as they are, a busy bot or a missing route as 503."""
+    try:
+        body = resp.json()
+    except ValueError:
+        body = None
+    message = body.get("message") if isinstance(body, dict) and isinstance(body.get("message"), str) else ""
+    if resp.status_code in (400, 404):
+        # a 404 without the bot's envelope is a bot that does not serve the replays at all (older than 3.0.5.7)
+        if resp.status_code == 404 and not isinstance(body, dict):
+            logger.warning("DCSServerBot does not serve %s (404)", path)
+            return ReplayBotError(503, "replays_unavailable")
+        return ReplayBotError(resp.status_code, message or "bot_refused")
+    if resp.status_code in (409, 429, 503):
+        return ReplayBotError(503, "bot_busy")
+    logger.warning("DCSServerBot %s answered HTTP %s", path, resp.status_code)
+    return ReplayBotError(503, "bot_error")
+
+
+async def _replay_get(path: str, params: dict[str, str | int] | None = None) -> dict:
+    """GET /api/v1/replays<path>: the bot's envelope as a dict. Raises ReplayBotError."""
+    url = f"{settings.API_DCSSERVERBOT_URL}{REPLAYS_PATH}{path}"
+    try:
+        async with _client() as client:
+            resp = await client.get(url, params=params)
+    except httpx.HTTPError as exc:
+        logger.warning("DCSServerBot %s%s unreachable: %r", REPLAYS_PATH, path, exc)
+        raise ReplayBotError(503, "bot_unreachable") from exc
+    if resp.status_code != 200:
+        raise _replay_refusal(resp, f"{REPLAYS_PATH}{path}")
+    try:
+        data = resp.json()
+    except ValueError as exc:
+        raise ReplayBotError(503, "bot_error") from exc
+    if not isinstance(data, dict):
+        raise ReplayBotError(503, "bot_error")
+    return data
+
+
+async def get_replays(
+    *,
+    ucid: str | None = None,
+    pilot: str | None = None,
+    server_name: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    offset: int = 0,
+    limit: int = 25,
+) -> dict:
+    """One page of the replay index, newest first: `{rows, total, offset, limit, indexed}`.
+
+    *ucid* keeps the recordings where an aircraft resolved to that DCS player (exact, bot fork VEAF/DCSServerBot);
+    *pilot* is a contains match on the pilot names of the aircraft;
+    *date_from* / *date_to* are inclusive UTC days, `YYYY-MM-DD`. Raises ReplayBotError.
+    """
+    params: dict[str, str | int] = {"offset": offset, "limit": limit}
+    for key, value in (
+        ("ucid", ucid),
+        ("pilot", pilot),
+        ("server_name", server_name),
+        ("date_from", date_from),
+        ("date_to", date_to),
+    ):
+        if value:
+            params[key] = value
+    return await _replay_get("", params)
+
+
+async def get_replay_pilots(query: str, limit: int = 25) -> dict:
+    """The pilot names the recordings carry that contain *query* (two characters at least): `{query, pilots}`."""
+    return await _replay_get("/pilots", {"query": query, "limit": limit})
+
+
+async def get_replay(recording_id: int) -> dict:
+    """One recording and its aircraft, each with its `player_ucid`: `{recording, aircraft}`. Raises ReplayBotError
+    (404 when unknown)."""
+    return await _replay_get(f"/{recording_id}")
+
+
+class ReplayDownload:
+    """An open download from the bot: its headers, and its body read piece by piece, never whole."""
+
+    def __init__(self, client: httpx.AsyncClient, resp: httpx.Response):
+        self._client = client
+        self._resp = resp
+        self.media_type = resp.headers.get("content-type") or "application/octet-stream"
+        self.content_disposition = resp.headers.get("content-disposition")
+        self.content_length = resp.headers.get("content-length")
+
+    async def body(self):
+        """The file's bytes as the bot sends them; the connection to the bot closes when the body ends or stops."""
+        try:
+            async for chunk in self._resp.aiter_bytes():
+                yield chunk
+        finally:
+            await self.aclose()
+
+    async def aclose(self) -> None:
+        await self._resp.aclose()
+        await self._client.aclose()
+
+
+async def open_replay_download(recording_id: int, flight: int | None = None) -> ReplayDownload:
+    """Start the download of a recording, or of one flight trimmed out of it (*flight*: the Tacview object id).
+
+    The status is read before returning, so a refusal is a ReplayBotError and never a truncated file.
+    """
+    url = f"{settings.API_DCSSERVERBOT_URL}{REPLAYS_PATH}/{recording_id}/download"
+    params = {"flight": str(flight)} if flight is not None else None
+    client = _client()
+    try:
+        resp = await client.send(
+            client.build_request("GET", url, params=params, timeout=REPLAY_DOWNLOAD_TIMEOUT), stream=True
+        )
+    except httpx.HTTPError as exc:
+        await client.aclose()
+        logger.warning("DCSServerBot replay download %s unreachable: %r", recording_id, exc)
+        raise ReplayBotError(503, "bot_unreachable") from exc
+    if resp.status_code != 200:
+        try:
+            await resp.aread()
+            error = _replay_refusal(resp, f"{REPLAYS_PATH}/{{id}}/download")
+        finally:
+            await resp.aclose()
+            await client.aclose()
+        raise error
+    return ReplayDownload(client, resp)

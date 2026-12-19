@@ -379,6 +379,11 @@ onMounted(async () => {
           par les utilisateurs qui peuvent envoyer (rôle Radio ou administrateur, et non bannis), quelle que soit la
           restriction choisie.
         </p>
+        <p v-if="itemForm.type === 15" class="text-sm text-gray-500" data-test="replays-type-hint">
+          <i class="fa-solid fa-circle-info mr-1"></i>Pointe vers la page « Replays » (/replays), les enregistrements
+          Tacview des serveurs. Visible par les membres (qui n'y voient que leurs vols) et par le rôle « Replays : voir tous
+          les vols », quelle que soit la restriction choisie.
+        </p>
 
         <div class="flex justify-end space-x-3">
           <button type="button" class="btn-secondary" @click="showForm = false">

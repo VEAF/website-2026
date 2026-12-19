@@ -112,6 +112,27 @@ const router = createRouter({
       },
     },
     {
+      path: '/replays',
+      name: 'replays',
+      component: () => import('@/views/ReplaysView.vue'),
+      meta: {
+        requiresAuth: true,
+        requiresReplays: true,
+        breadcrumb: [{ label: 'Replays', icon: 'fa-solid fa-film' }],
+      },
+    },
+    {
+      path: '/replays/:id(\\d+)',
+      name: 'replay-detail',
+      component: () => import('@/views/ReplayDetailView.vue'),
+      props: true,
+      meta: {
+        requiresAuth: true,
+        requiresReplays: true,
+        breadcrumb: [{ label: 'Replays', icon: 'fa-solid fa-film', to: 'replays' }, { label: 'Enregistrement' }],
+      },
+    },
+    {
       path: '/user/:nickname',
       name: 'user-profile',
       component: () => import('@/views/UserProfileView.vue'),
@@ -450,6 +471,10 @@ router.beforeEach(async (to) => {
   }
 
   if (to.meta.requiresAdmin && !auth.isAdmin) {
+    return { name: 'error-403' }
+  }
+
+  if (to.meta.requiresReplays && !auth.canOpenReplays) {
     return { name: 'error-403' }
   }
 })
