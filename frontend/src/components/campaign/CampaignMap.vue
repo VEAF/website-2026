@@ -10,6 +10,7 @@ import {
   DELIVERY_ICONS,
   KIND_ICONS,
   MISSION_ICONS,
+  SIDE_COLORS,
   buildMapModel,
   formatHeight,
   labelLevel,
@@ -531,6 +532,21 @@ function escapeHtml(value: unknown): string {
   return String(value ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 }
 
+// What goes into a marker's HTML unescaped is checked first: a replay opened from a file (VMCT
+// FEAT-SITAC-FLIGHT-RECORDING 04) hands the map frames and objects nobody vouches for, as an imported recording does.
+const CSS_COLOR = /^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20})$/
+function safeColor(value: unknown): string {
+  return typeof value === 'string' && CSS_COLOR.test(value) ? value : SIDE_COLORS.neutral
+}
+function safeNumber(value: unknown): number {
+  const n = Number(value)
+  return Number.isFinite(n) ? n : 0
+}
+const FA_CLASS = /^fa-[a-z0-9-]+$/
+function safeFa(value: unknown, fallback: string): string {
+  return typeof value === 'string' && FA_CLASS.test(value) ? value : fallback
+}
+
 // `label` shows from the middle zoom on, `detail` (a player's aircraft) up close only: see `labelLevel`.
 // `faClass` is a Font Awesome class, or an inline `<svg>` for a glyph Font Awesome has not (`unitGlyph`).
 function icon(
@@ -552,11 +568,14 @@ function icon(
   const shield = priority
     ? '<i class="fa-solid fa-shield-halved campaign-priority-badge" data-priority-base="true"></i>'
     : ''
+  // an inline <svg> comes from the glyph tables of `unitGlyph`, never from the data
+  const svg = typeof faClass === 'string' && faClass.startsWith('<svg')
+  color = safeColor(color)
   return {
     className: 'campaign-icon',
-    html: faClass.startsWith('<svg')
+    html: svg
       ? `<span style="color:${color}">${faClass}</span>${moon}${shield}${micBadge}${text}`
-      : `<i class="fa-solid ${faClass}" style="color:${color}"></i>${moon}${shield}${micBadge}${text}`,
+      : `<i class="fa-solid ${safeFa(faClass, 'fa-circle')}" style="color:${color}"></i>${moon}${shield}${micBadge}${text}`,
     iconSize: [28, 28],
     iconAnchor: [14, 14],
   }
@@ -565,6 +584,8 @@ function icon(
 // An enemy aircraft: Font Awesome's plane points to the east, turned so that its nose follows the heading (degrees
 // from the north, clockwise); no heading, no turn. The label is the type, from the middle zoom on.
 function aircraftIcon(color: string, heading: number | undefined, type: string): IconSpec {
+  heading = heading == null ? undefined : safeNumber(heading)
+  color = safeColor(color)
   const turn = heading == null ? 0 : heading - 90
   const text = type ? `<span class="campaign-label">${escapeHtml(type)}</span>` : ''
   return {
@@ -585,7 +606,7 @@ function lossIcon(glyph: { fa?: string; svg?: string }, label: string): IconSpec
     className: 'campaign-icon',
     html: glyph.svg
       ? `<span data-loss="true" style="${style}">${glyph.svg}</span>${text}`
-      : `<i data-loss="true" class="fa-solid ${glyph.fa ?? 'fa-crosshairs'}" style="${style}"></i>${text}`,
+      : `<i data-loss="true" class="fa-solid ${safeFa(glyph.fa, 'fa-crosshairs')}" style="${style}"></i>${text}`,
     iconSize: [28, 28],
     iconAnchor: [14, 14],
   }
@@ -601,8 +622,10 @@ const WEAPON_GLYPHS: Record<string, { fa: string; points: number }> = {
 }
 
 function weaponIcon(category: string, color: string, heading?: number, count = 1): IconSpec {
-  const glyph = WEAPON_GLYPHS[category] ?? WEAPON_GLYPHS.missile
-  const turn = heading == null || category === 'bomb' ? 0 : heading - glyph.points
+  const glyph = Object.hasOwn(WEAPON_GLYPHS, category) ? WEAPON_GLYPHS[category] : WEAPON_GLYPHS.missile
+  const turn = heading == null || category === 'bomb' ? 0 : safeNumber(heading) - glyph.points
+  count = Math.round(safeNumber(count))
+  color = safeColor(color)
   const text = count > 1 ? `<span class="campaign-label">×${count}</span>` : ''
   return {
     className: 'campaign-icon',
@@ -614,6 +637,7 @@ function weaponIcon(category: string, color: string, heading?: number, count = 1
 
 /** Where a weapon ended: a burst in the shooter's colour, in a pane under the living units' markers. */
 function impactIcon(category: string, color: string): IconSpec {
+  color = safeColor(color)
   return {
     className: 'campaign-icon',
     html: `<i data-impact="${escapeHtml(category)}" class="fa-solid fa-burst" style="color:${color};font-size:13px;opacity:0.85"></i>`,
@@ -1385,7 +1409,7 @@ function draw() {
       pos: [n.lat, n.lon],
       icon: {
         className: 'campaign-mission campaign-note',
-        html: `<i class="fa-solid ${MISSION_ICONS[n.kind] ?? 'fa-scroll'}" data-note="${n.id}"></i><span>${escapeHtml(n.text)}</span>`,
+        html: `<i class="fa-solid ${safeFa(MISSION_ICONS[n.kind], 'fa-scroll')}" data-note="${escapeHtml(n.id)}"></i><span>${escapeHtml(n.text)}</span>`,
         iconSize: [0, 0],
         iconAnchor: [10, 10],
       },
@@ -1406,7 +1430,7 @@ function draw() {
       pos: m.pos,
       icon: {
         className: closing ? 'campaign-mission campaign-mission-closing' : 'campaign-mission',
-        html: `<i class="fa-solid ${MISSION_ICONS[m.kind] ?? 'fa-crosshairs'}" data-mission="${id ?? ''}"></i>${reward}`,
+        html: `<i class="fa-solid ${safeFa(MISSION_ICONS[m.kind ?? ''], 'fa-crosshairs')}" data-mission="${escapeHtml(id)}"></i>${reward}`,
         iconSize: [0, 0],
         iconAnchor: [-14, 30],
       },
