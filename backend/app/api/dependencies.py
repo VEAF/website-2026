@@ -28,7 +28,9 @@ async def resolve_user(user_id: int, db: AsyncSession = Depends(get_db)) -> User
 async def resolve_user_by_nickname(nickname: str, db: AsyncSession = Depends(get_db)) -> User:
     """Resolve a User by nickname with modules eager-loaded, or raise 404."""
     result = await db.execute(
-        select(User).where(User.nickname == nickname).options(selectinload(User.modules).selectinload(UserModule.module))
+        select(User)
+        .where(User.nickname == nickname)
+        .options(selectinload(User.modules).selectinload(UserModule.module))
     )
     user = result.scalar_one_or_none()
     if user is None:

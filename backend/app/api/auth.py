@@ -58,7 +58,9 @@ async def login(data: LoginRequest, response: Response, db: AsyncSession = Depen
 
 
 @router.post("/register", response_model=TokenResponse)
-async def register(data: RegisterRequest, response: Response, background_tasks: BackgroundTasks, db: AsyncSession = Depends(get_db)):
+async def register(
+    data: RegisterRequest, response: Response, background_tasks: BackgroundTasks, db: AsyncSession = Depends(get_db)
+):
     # Check uniqueness
     existing = await db.execute(select(User).where((User.email == data.email) | (User.nickname == data.nickname)))
     if existing.scalar_one_or_none():
@@ -96,7 +98,9 @@ async def register(data: RegisterRequest, response: Response, background_tasks: 
 
 
 @router.post("/refresh", response_model=TokenResponse)
-async def refresh(response: Response, refresh_token: str | None = Cookie(default=None), db: AsyncSession = Depends(get_db)):
+async def refresh(
+    response: Response, refresh_token: str | None = Cookie(default=None), db: AsyncSession = Depends(get_db)
+):
     if not refresh_token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="No refresh token")
 
@@ -131,7 +135,9 @@ async def logout(response: Response):
 
 
 @router.post("/reset-password")
-async def reset_password(data: ResetPasswordRequest, background_tasks: BackgroundTasks, db: AsyncSession = Depends(get_db)):
+async def reset_password(
+    data: ResetPasswordRequest, background_tasks: BackgroundTasks, db: AsyncSession = Depends(get_db)
+):
     result = await db.execute(select(User).where(User.email == data.email))
     user = result.scalar_one_or_none()
 
@@ -176,8 +182,7 @@ DISCORD_USER_URL = "https://discord.com/api/users/@me"
 
 
 DISCORD_LINK_TAKEN_DETAIL = (
-    "Ce compte Discord est déjà lié à un autre compte du site. "
-    "Contactez un admin VEAF pour regrouper vos comptes."
+    "Ce compte Discord est déjà lié à un autre compte du site. Contactez un admin VEAF pour regrouper vos comptes."
 )
 DISCORD_ALREADY_LINKED_DETAIL = (
     "Votre compte est déjà lié à un autre compte Discord. Contactez un admin VEAF pour le changer."
@@ -193,13 +198,15 @@ def _discord_authorization_url(state_payload: dict, scope: str) -> str:
     state = secrets.token_urlsafe(32)
     discord_oauth_states[state] = state_payload
 
-    params = urlencode({
-        "client_id": settings.DISCORD_CLIENT_ID,
-        "redirect_uri": settings.DISCORD_REDIRECT_URI,
-        "response_type": "code",
-        "scope": scope,
-        "state": state,
-    })
+    params = urlencode(
+        {
+            "client_id": settings.DISCORD_CLIENT_ID,
+            "redirect_uri": settings.DISCORD_REDIRECT_URI,
+            "response_type": "code",
+            "scope": scope,
+            "state": state,
+        }
+    )
     return f"{DISCORD_AUTHORIZE_URL}?{params}"
 
 
@@ -277,7 +284,9 @@ async def discord_callback(
         )
 
     if token_resp.status_code != 200:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Failed to exchange Discord authorization code")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Failed to exchange Discord authorization code"
+        )
 
     discord_access_token = token_resp.json()["access_token"]
 
@@ -372,7 +381,9 @@ async def discord_callback(
     return DiscordCallbackResponse(intent="login", access_token=access_token, created=created, discord=user.discord)
 
 
-async def _link_discord(db: AsyncSession, user: User, discord_id: str, discord_username: str) -> DiscordCallbackResponse:
+async def _link_discord(
+    db: AsyncSession, user: User, discord_id: str, discord_username: str
+) -> DiscordCallbackResponse:
     """Attach a Discord account to the logged-in user, never moving it from another account."""
     owner = (await db.execute(select(User).where(User.discord_id == discord_id))).scalar_one_or_none()
     if owner is not None and owner.id != user.id:

@@ -1,5 +1,5 @@
 import re
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
@@ -15,17 +15,25 @@ class SwitchIn(SitacKeyIn):
     off: bool
 
 
+def _aware(value: datetime | None) -> datetime | None:
+    # a time without a zone is UTC, as the site gives them
+    return value.replace(tzinfo=UTC) if value is not None and value.tzinfo is None else value
+
+
 class SaveBufferIn(SitacKeyIn):
-    """All the buffer, or the period from `since` to `until`, or the last `minutes`."""
+    """D4: the period of the buffer from `since` to `until`, both inside it; one left out = the buffer's end."""
 
     since: datetime | None = None
     until: datetime | None = None
-    minutes: int | None = Field(default=None, ge=1, le=24 * 60)
+
+    _zone = field_validator("since", "until")(_aware)
 
 
 class StartIn(SitacKeyIn):
-    # the minutes of the buffer the recording begins with; none = from now
-    head_minutes: int | None = Field(default=None, ge=0, le=24 * 60)
+    # D5: the time of the buffer the recording begins with (inside the buffer); none = from now
+    since: datetime | None = None
+
+    _zone = field_validator("since")(_aware)
 
 
 class StopIn(SitacKeyIn):
@@ -79,9 +87,17 @@ class RunOut(BaseModel):
     auto_stop_from: str | None = None
 
 
-class BufferOut(BaseModel):
+class BufferSegment(BaseModel):
     since: str
     until: str
+
+
+class BufferOut(BaseModel):
+    # D2: the last SITAC_RECORDING_BUFFER_MINUTES of recorded flight, the pauses not counted
+    since: str
+    until: str
+    # the stretches of flight between them; the gaps between two are pauses (nobody on the server, a restart)
+    segments: list[BufferSegment] = Field(default_factory=list)
 
 
 class RecordingStatusOut(BaseModel):

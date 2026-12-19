@@ -204,8 +204,18 @@ class TrackWriter:
     `keyframe` is asked for the objects and the players at the head of each chunk.
     """
 
-    def __init__(self, folder: Path, *, chunk_seconds: float, slow_seconds: float, guard: DiskGuard | None = None):
+    def __init__(
+        self,
+        folder: Path,
+        *,
+        chunk_seconds: float,
+        slow_seconds: float,
+        guard: DiskGuard | None = None,
+        ends: dict[str, float] | None = None,
+    ):
         self.folder = folder
+        # chunk file name -> time of its last line, kept as the lines come; a buffer shares it with its spans
+        self.ends: dict[str, float] = ends if ends is not None else {}
         self.chunk_seconds = chunk_seconds
         self.slow_seconds = slow_seconds
         self.guard = guard
@@ -227,6 +237,7 @@ class TrackWriter:
             times = [line["t"] for line in last if isinstance(line.get("t"), (int, float))]
             self._resumed_from = max(times) if times else chunks[-1][0]
             self._last_t = self._resumed_from
+            self.ends[chunks[-1][1].name] = self._resumed_from
 
     @property
     def last_t(self) -> float | None:
@@ -251,6 +262,14 @@ class TrackWriter:
         with self._pending_lock:
             self._pending.append((self._chunk_path, line))
         self._last_t = line["t"]
+        self.ends[self._chunk_path.name] = line["t"]
+
+    def pause(self) -> None:
+        """Nothing more to write for now (D2: nobody left on the server): the next line opens a chunk, after a `gap`
+        line that says since when nothing was written."""
+        if self._chunk_started is not None:
+            self._chunk_started = None
+            self._resumed_from = self._last_t
 
     def add_frame(self, t: float, view: str, data: dict) -> None:
         """A view's live tables at *t*: whole every `slow_seconds` and at the head of a chunk, else their moving part."""
@@ -438,28 +457,78 @@ def _lay(frames: dict[str, dict], line: dict) -> None:
         frames[view] = {**frames[view], **line["data"]}
 
 
-def prune_before(folder: Path, horizon: float) -> int:
-    """Delete the chunks whose lines all end before *horizon* (the next chunk starts before it). Returns how many."""
-    chunks = list_chunks(folder)
+#: a pause shorter than this between two chunks of a buffer is not shown as a gap
+GAP_SECONDS = 30.0
+
+
+def chunk_end(path: Path) -> float | None:
+    """The time of the last line of a chunk, None when it holds none."""
+    times = [line["t"] for line in read_chunk(path) if isinstance(line.get("t"), (int, float))]
+    return max(times) if times else None
+
+
+def buffer_spans(folder: Path, ends: dict[str, float]) -> list[tuple[float, float, Path]]:
+    """Each chunk of a buffer as (start, time of its last line, path). A chunk is written without a pause: a buffer
+    paused opens a new chunk when it goes on. *ends* holds the last times known, by file name; a chunk not in it is
+    read once."""
+    spans = []
+    for start, path in list_chunks(folder):
+        end = ends.get(path.name)
+        if end is None:
+            end = chunk_end(path)  # a chunk pruned meanwhile reads as empty
+            if end is None:
+                continue
+            ends[path.name] = end
+        spans.append((start, max(start, end), path))
+    return spans
+
+
+def recorded_since(spans: list[tuple[float, float, Path]], seconds: float) -> float | None:
+    """D2: the time from which the spans hold *seconds* of recorded flight up to their last line, the pauses not
+    counted; their first time when they hold less. None when there is nothing."""
+    if not spans:
+        return None
+    left = seconds
+    following: float | None = None  # the start of the chunk after, when no pause comes between
+    for start, end, _path in reversed(spans):
+        # a chunk lasts until the next one opens, the step between its last line and it included
+        stop = following if following is not None and following - end <= GAP_SECONDS else end
+        if stop - start >= left:
+            return stop - left
+        left -= stop - start
+        following = start
+    return spans[0][0]
+
+
+def segments(spans: list[tuple[float, float, Path]], since: float) -> list[tuple[float, float]]:
+    """The stretches of flight the spans hold from *since*, split where nothing was written for GAP_SECONDS."""
+    out: list[list[float]] = []
+    for start, end, _path in spans:
+        if end <= since:
+            continue
+        start = max(start, since)
+        if out and start - out[-1][1] <= GAP_SECONDS:
+            out[-1][1] = max(out[-1][1], end)
+        else:
+            out.append([start, end])
+    return [(a, b) for a, b in out]
+
+
+def prune_recorded(folder: Path, ends: dict[str, float], seconds: float) -> int:
+    """D2: delete the chunks that end before the last *seconds* of recorded flight. Time while the buffer is paused
+    does not count: a buffer nobody wrote in for days keeps its last flight. Returns how many."""
+    spans = buffer_spans(folder, ends)
+    low = recorded_since(spans, seconds)
     removed = 0
-    for index, (_start, path) in enumerate(chunks[:-1]):
-        if chunks[index + 1][0] <= horizon:
+    for _start, end, path in spans[:-1]:
+        if low is not None and end < low:
             try:
                 path.unlink()
+                ends.pop(path.name, None)
                 removed += 1
             except OSError:
                 logger.warning("SITAC recording: could not delete %s", path)
     return removed
-
-
-def buffer_window(folder: Path) -> tuple[float, float] | None:
-    """The first and last times the buffer holds, None when it is empty."""
-    chunks = list_chunks(folder)
-    if not chunks:
-        return None
-    last_lines = read_chunk(chunks[-1][1])
-    times = [line["t"] for line in last_lines if isinstance(line.get("t"), (int, float))]
-    return chunks[0][0], max(times) if times else chunks[-1][0]
 
 
 def iso(t: float | datetime | None) -> str | None:

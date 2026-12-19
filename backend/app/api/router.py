@@ -1,6 +1,43 @@
 from fastapi import APIRouter
 
-from app.api import admin_events, admin_files, admin_menu, admin_modules, admin_pages, admin_players, admin_recruitment, admin_servers, admin_stats, admin_urls, admin_users, admin_veaf_flights, auth, calendar, campaign, campaign_control, campaign_history, dcsbot, discord_voice, files, header, map, menu, metrics, mission_maker, modules, opengraph, pages, radio, recruitment, replays, roster, servers, sitac_recording, urls, users
+from app.api import (
+    admin_events,
+    admin_files,
+    admin_menu,
+    admin_modules,
+    admin_pages,
+    admin_players,
+    admin_recruitment,
+    admin_servers,
+    admin_stats,
+    admin_urls,
+    admin_users,
+    admin_veaf_flights,
+    auth,
+    calendar,
+    campaign,
+    campaign_control,
+    campaign_history,
+    dcsbot,
+    discord_voice,
+    files,
+    header,
+    map,
+    menu,
+    metrics,
+    mission_maker,
+    modules,
+    opengraph,
+    pages,
+    radio,
+    recruitment,
+    replays,
+    roster,
+    servers,
+    sitac_recording,
+    urls,
+    users,
+)
 
 api_router = APIRouter(prefix="/api")
 

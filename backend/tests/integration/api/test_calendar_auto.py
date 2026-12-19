@@ -176,8 +176,6 @@ async def test_check_recurring_does_not_duplicate(db_session: AsyncSession):
     assert count2 == 1
 
     # AND total events should be 3 (original + 2 new)
-    result = await db_session.execute(
-        select(CalendarEvent).where(CalendarEvent.title == "No Duplicate")
-    )
+    result = await db_session.execute(select(CalendarEvent).where(CalendarEvent.title == "No Duplicate"))
     all_events = result.scalars().all()
     assert len(all_events) == 3

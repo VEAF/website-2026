@@ -147,6 +147,8 @@ class ServerState:
     # the SITAC keys whose objects are this server's: `server:<bot name>`, and the campaigns it runs
     keys: list[str] = field(default_factory=list)
     buffer: TrackWriter | None = None
+    # the buffer's chunk file name -> time of its last line (D2: what it holds is counted in recorded time)
+    chunk_ends: dict[str, float] = field(default_factory=dict)
     buffer_last_flush: float = 0.0
     buffer_stats_at: float = 0.0
     last_prune: float = 0.0
@@ -250,12 +252,14 @@ class Recorder:
     def recording_folder(self, name: str) -> Path:
         return self.root / "recordings" / name
 
-    def _writer(self, folder: Path) -> TrackWriter:
-        return TrackWriter(folder, chunk_seconds=self.chunk_seconds, slow_seconds=self.slow_seconds, guard=self.guard)
+    def _writer(self, folder: Path, ends: dict[str, float] | None = None) -> TrackWriter:
+        return TrackWriter(
+            folder, chunk_seconds=self.chunk_seconds, slow_seconds=self.slow_seconds, guard=self.guard, ends=ends
+        )
 
-    async def _new_writer(self, folder: Path) -> TrackWriter:
+    async def _new_writer(self, folder: Path, ends: dict[str, float] | None = None) -> TrackWriter:
         # in a thread: on a folder written before, the writer reads its last chunk, which can weigh a few MB
-        return await asyncio.to_thread(self._writer, folder)
+        return await asyncio.to_thread(self._writer, folder, ends)
 
     # --- the loop ----------------------------------------------------------------------------------------------------
 
@@ -408,10 +412,12 @@ class Recorder:
             state.theatre = mission.get("theatre") if isinstance(mission.get("theatre"), str) else state.theatre
 
         if state.present and state.buffer is None:
-            state.buffer = await self._new_writer(self.buffer_folder(state.id))
+            state.buffer = await self._new_writer(self.buffer_folder(state.id), state.chunk_ends)
             state.buffer_stats_at = now
-        if not state.present and state.buffer is not None and state.buffer.has_pending():
+        if not state.present and state.buffer is not None:
+            # D2: nobody left, the buffer pauses and keeps all it holds; it goes on after a `gap` line
             await self._flush_buffer(state)
+            state.buffer.pause()
 
         writers = state.writers()
         if writers:
@@ -499,13 +505,14 @@ class Recorder:
             await asyncio.to_thread(state.buffer.flush)
 
     async def _prune(self, state: ServerState, now: float) -> None:
-        """The buffer keeps its last two hours (D2); what it measured is logged every hour (ticket 01)."""
+        """The buffer keeps its last two hours of recorded flight, the pauses not counted (D2); what it measured is
+        logged every hour (ticket 01)."""
         if now - state.last_prune < PRUNE_SECONDS:
             return
         state.last_prune = now
         folder = self.buffer_folder(state.id)
         if folder.is_dir():
-            await asyncio.to_thread(sitac_store.prune_before, folder, now - self.buffer_seconds)
+            await asyncio.to_thread(sitac_store.prune_recorded, folder, state.chunk_ends, self.buffer_seconds)
         if state.buffer is not None and now - state.buffer_stats_at >= BUFFER_STATS_SECONDS:
             logger.info("SITAC recording: buffer of %s, last hour: %s", state.label, state.buffer.stats.as_dict())
             state.buffer.stats = WriterStats()
@@ -727,14 +734,52 @@ class Recorder:
 
     # --- what the routes call ----------------------------------------------------------------------------------------
 
-    async def start_recorder(self, server_id: int, user: User, head_minutes: float | None, ucid: str | None) -> int:
-        """D5: start the recorder by hand, with the last *head_minutes* of the buffer before it when asked."""
+    async def _buffer(
+        self, state: ServerState, flush: bool = True
+    ) -> tuple[float, float, list[tuple[float, float]]] | None:
+        """What the buffer holds: its first and last times, and its stretches of flight; None when empty."""
+        if flush and state.buffer is not None:
+            await self._flush_buffer(state)
+        spans = await asyncio.to_thread(sitac_store.buffer_spans, self.buffer_folder(state.id), state.chunk_ends)
+        since = sitac_store.recorded_since(spans, self.buffer_seconds)
+        if since is None or spans[-1][1] <= since:
+            return None
+        return since, spans[-1][1], sitac_store.segments(spans, since)
+
+    async def buffer(self, server_id: int) -> tuple[float, float, list[tuple[float, float]]] | None:
+        """What the buffer of a server holds, for the panel's timeline (D4): what is on disk, without waiting for the
+        pass that runs (the lines not flushed yet are at most SITAC_RECORDING_FLUSH_SECONDS old)."""
+        state = self.servers.get(server_id)
+        if state is None:
+            return None
+        return await self._buffer(state, flush=False)
+
+    async def _bounds(
+        self, state: ServerState, since: float | None, until: float | None
+    ) -> tuple[float, float, float, float]:
+        """D4: a period of the buffer, its ends inside it (a second's slack for a time rounded by the panel)."""
+        held = await self._buffer(state)
+        if held is None:
+            raise RecorderError(404, "buffer_empty")
+        low, high, _segments = held
+        since = low if since is None else since
+        until = high if until is None else until
+        if since < low - 1 or until > high + 1:
+            raise RecorderError(422, "outside_buffer")
+        since, until = max(low, since), min(high, until)
+        if until <= since:
+            raise RecorderError(422, "empty_period")
+        return since, until, low, high
+
+    async def start_recorder(self, server_id: int, user: User, since: float | None, ucid: str | None) -> int:
+        """D5: start the recorder by hand; with *since*, the buffer from that time is its head."""
         async with self._lock:
             state = await self._state(server_id)
             if state.hand is not None:
                 raise RecorderError(409, "already_recording")
-            now = self.clock()
-            head = now - head_minutes * 60 if head_minutes else None
+            head = None
+            if since is not None:
+                head, _until, _low, _high = await self._bounds(state, since, None)
             run = await self._start(state, "recorder", user, head_since=head, starter_ucid=ucid)
             return run.recording_id
 
@@ -749,15 +794,10 @@ class Recorder:
             return run.recording_id
 
     async def save_buffer(self, server_id: int, user: User, since: float | None, until: float | None) -> int:
-        """D4: keep all or part of the buffer as a recording."""
+        """D4: keep all the buffer, or the part of it from *since* to *until*."""
         async with self._lock:
             state = await self._state(server_id)
-            now = self.clock()
-            low = now - self.buffer_seconds
-            since = max(low, since) if since is not None else low
-            until = min(now, until) if until is not None else now
-            if until <= since:
-                raise RecorderError(422, "empty_period")
+            since, until, _low, _high = await self._bounds(state, since, until)
             name = sitac_store.new_recording_id()
             folder = self.recording_folder(name)
             stats, ucids, first_t = await self._cut_buffer(state, folder, since, until)

@@ -71,7 +71,9 @@ async def test_get_user_profile_not_found(client: AsyncClient, db_session: Async
 async def test_get_user_profile_with_modules(client: AsyncClient, db_session: AsyncSession):
     # GIVEN
     user = await _create_user(db_session)
-    aircraft = await _create_module(db_session, type=Module.TYPE_AIRCRAFT, long_name="F-16C Viper", period=Module.PERIOD_MODERN)
+    aircraft = await _create_module(
+        db_session, type=Module.TYPE_AIRCRAFT, long_name="F-16C Viper", period=Module.PERIOD_MODERN
+    )
     helicopter = await _create_module(db_session, type=Module.TYPE_HELICOPTER, long_name="Ka-50 Black Shark")
 
     um1 = UserModule(user_id=user.id, module_id=aircraft.id, active=True, level=UserModule.LEVEL_MISSION)
@@ -153,7 +155,9 @@ async def test_get_user_by_nickname_not_found(client: AsyncClient, db_session: A
 async def test_get_user_by_nickname_with_modules(client: AsyncClient, db_session: AsyncSession):
     # GIVEN
     user = await _create_user(db_session, nickname="ModulePilot")
-    aircraft = await _create_module(db_session, type=Module.TYPE_AIRCRAFT, long_name="F-16C Viper", period=Module.PERIOD_MODERN)
+    aircraft = await _create_module(
+        db_session, type=Module.TYPE_AIRCRAFT, long_name="F-16C Viper", period=Module.PERIOD_MODERN
+    )
 
     um = UserModule(user_id=user.id, module_id=aircraft.id, active=True, level=UserModule.LEVEL_MISSION)
     db_session.add(um)
@@ -175,7 +179,9 @@ async def test_get_user_by_nickname_with_modules(client: AsyncClient, db_session
 async def test_get_me_with_modules_returns_module_period(client: AsyncClient, db_session: AsyncSession):
     # GIVEN
     user, headers = await _create_user_with_auth(db_session)
-    aircraft = await _create_module(db_session, type=Module.TYPE_AIRCRAFT, long_name="F-16C Viper", period=Module.PERIOD_MODERN)
+    aircraft = await _create_module(
+        db_session, type=Module.TYPE_AIRCRAFT, long_name="F-16C Viper", period=Module.PERIOD_MODERN
+    )
     helicopter = await _create_module(db_session, type=Module.TYPE_HELICOPTER, long_name="Ka-50 Black Shark")
 
     um1 = UserModule(user_id=user.id, module_id=aircraft.id, active=True, level=UserModule.LEVEL_MISSION)

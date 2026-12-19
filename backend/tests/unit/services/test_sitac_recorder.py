@@ -69,12 +69,15 @@ async def test_buffer_records_while_a_player_is_on_and_keeps_two_hours(harness, 
     # THEN the site held the lease itself, and the buffer holds the last two hours, not the first half hour
     assert harness.bot.leases > 0
     folder = harness.recorder.buffer_folder(server.id)
-    window = sitac_store.buffer_window(folder)
+    window = await harness.recorder.buffer(server.id)
     assert window is not None
     now = harness.clock.now
-    assert window[0] >= now - 2 * HOUR - harness.recorder.chunk_seconds
-    assert window[0] > started + 20 * MIN
     assert window[1] >= now - 30
+    assert window[1] - window[0] == pytest.approx(2 * HOUR, abs=5 * MIN)
+    assert window[0] > started + 20 * MIN
+    assert len(window[2]) == 1
+    # what is older than the two hours is deleted, a chunk at most kept before them
+    assert sitac_store.list_chunks(folder)[0][0] >= window[0] - harness.recorder.chunk_seconds
     # every chunk opens on a keyframe: the objects, the players, a whole frame of each view
     first = sitac_store.read_chunk(sitac_store.list_chunks(folder)[0][1])
     assert [line["type"] for line in first[:2]] == ["objects", "presence"]
@@ -108,6 +111,88 @@ async def test_buffer_stops_when_the_last_player_leaves(harness, server):
     await harness.run(10 * MIN, step=10)
     # one read at most sees him gone
     assert harness.bot.reads - reads <= 3
+
+
+async def test_the_buffer_pauses_when_nobody_is_left_and_keeps_two_hours_of_flight(harness, server):
+    # GIVEN a pilot who flew an hour, then nobody for five hours
+    harness.bot.join("Zip", "ucid-zip")
+    first = harness.clock.now
+    await harness.run(1 * HOUR, step=10)
+    first_end = harness.clock.now
+    harness.bot.leave_all()
+    await harness.run(5 * HOUR, step=60)
+
+    # THEN the hour is all still there: the time of the pause does not count
+    held = await harness.recorder.buffer(server.id)
+    assert held is not None and held[0] == pytest.approx(first, abs=20)
+
+    # WHEN a pilot flies again for an hour and a half
+    harness.bot.join("Zip", "ucid-zip")
+    second = harness.clock.now
+    await harness.run(1.5 * HOUR, step=10)
+
+    # THEN the buffer holds two hours of flight: the last half hour of the first flight, the pause, the second flight
+    since, until, segments = await harness.recorder.buffer(server.id)
+    assert until - since > 6 * HOUR
+    assert since == pytest.approx(first_end - 30 * MIN, abs=2 * MIN)
+    assert len(segments) == 2
+    assert segments[0][1] < second and segments[1][0] >= second
+    # the flight goes on after a gap line, every frame at its real time (the radio of ticket 03 is read by it)
+    lines = harness.lines(harness.recorder.buffer_folder(server.id))
+    gaps = [line for line in lines if line["type"] == "gap"]
+    assert len(gaps) == 1 and gaps[0]["since"] < second <= gaps[0]["t"]
+    assert not [t for t in _times(lines) if first_end + 30 < t < second]
+
+
+async def test_a_buffer_paused_for_months_is_never_purged_by_its_age(harness, server, db_session):
+    # GIVEN a buffer written, then paused
+    harness.bot.join("Zip", "ucid-zip")
+    await harness.run(20 * MIN, step=10)
+    harness.bot.leave_all()
+    await harness.run(1 * MIN, step=10)
+    chunks = sitac_store.list_chunks(harness.recorder.buffer_folder(server.id))
+
+    # WHEN three months go by, the recorder and the retention purge running
+    harness.clock.now += 90 * 24 * HOUR
+    await harness.run(2 * MIN, step=10)
+    await purge_expired(db_session, harness.root, datetime.fromtimestamp(harness.clock.now, UTC))
+
+    # THEN the buffer still holds its flight
+    assert sitac_store.list_chunks(harness.recorder.buffer_folder(server.id)) == chunks
+    assert await harness.recorder.buffer(server.id) is not None
+
+
+async def test_a_save_takes_the_period_asked_inside_the_buffer(harness, server, member, db_session):
+    # GIVEN 30 minutes of flight, a pause, 30 minutes more
+    harness.bot.join("Zip", "ucid-zip")
+    await harness.run(30 * MIN, step=10)
+    harness.bot.leave_all()
+    await harness.run(1 * HOUR, step=60)
+    harness.bot.join("Zip", "ucid-zip")
+    await harness.run(30 * MIN, step=10)
+    since, until, segments = await harness.recorder.buffer(server.id)
+
+    # WHEN a period outside the buffer, or empty, is asked
+    for low, high, reason in (
+        (since - 10 * MIN, until, "outside_buffer"),
+        (since, until + 10 * MIN, "outside_buffer"),
+        (since + 10 * MIN, since + 10 * MIN, "empty_period"),
+    ):
+        with pytest.raises(RecorderError) as refused:
+            await harness.recorder.save_buffer(server.id, member, low, high)
+        # THEN it is refused
+        assert refused.value.reason == reason
+
+    # WHEN the end of the first flight and the start of the second are saved, across the pause
+    low, high = segments[0][1] - 10 * MIN, segments[1][0] + 10 * MIN
+    recording_id = await harness.recorder.save_buffer(server.id, member, low, high)
+
+    # THEN the recording holds that period, the pause in it, and ends on its last line
+    row = await _row(db_session, recording_id)
+    frames = _times(harness.lines(harness.recorder.recording_folder(row.folder)))
+    assert min(frames) >= low and max(frames) <= high
+    assert [t for t in frames if t < segments[0][1] + 1] and [t for t in frames if t > segments[1][0]]
+    assert row.ended_at.replace(tzinfo=UTC).timestamp() == pytest.approx(high)
 
 
 async def test_save_part_of_the_buffer(harness, server, member, db_session):
@@ -219,7 +304,7 @@ async def test_recorder_with_a_head_begins_with_the_buffer(harness, server, memb
     harness.bot.join("Zip", "ucid-zip")
     await harness.run(20 * MIN, step=10)
     start = harness.clock.now
-    recording_id = await harness.recorder.start_recorder(server.id, member, 10, "ucid-zip")
+    recording_id = await harness.recorder.start_recorder(server.id, member, start - 10 * MIN, "ucid-zip")
     await harness.run(5 * MIN, step=10)
     await harness.recorder.stop(server.id, member, "recorder")
 

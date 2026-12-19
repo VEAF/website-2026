@@ -110,9 +110,16 @@ async def upload_file(file: UploadFile, user: User = Depends(get_current_user), 
     await db.refresh(db_file)
 
     return FileOut(
-        id=db_file.id, uuid=db_file.uuid, type=db_file.type, type_as_string=db_file.type_as_string,
-        mime_type=db_file.mime_type, size=db_file.size, original_name=db_file.original_name,
-        description=db_file.description, extension=db_file.extension, created_at=db_file.created_at,
+        id=db_file.id,
+        uuid=db_file.uuid,
+        type=db_file.type,
+        type_as_string=db_file.type_as_string,
+        mime_type=db_file.mime_type,
+        size=db_file.size,
+        original_name=db_file.original_name,
+        description=db_file.description,
+        extension=db_file.extension,
+        created_at=db_file.created_at,
         owner_nickname=user.nickname,
     )
 

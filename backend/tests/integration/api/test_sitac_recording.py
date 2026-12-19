@@ -1,6 +1,8 @@
 """The SITAC's recording from the map (VMCT FEAT-SITAC-FLIGHT-RECORDING 02): who may do what (D8), the master switch
 logged (D3), the schedules (D6), the per-server setting (D1), and a zone drawn on the map going into the recording."""
 
+from datetime import UTC, datetime
+
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
@@ -116,7 +118,7 @@ async def test_each_role_sees_and_does_its_own(
     # WHEN / THEN he may act only with the recorder role
     for path, body in (
         ("/api/sitac-recording/start", {"key": KEY}),
-        ("/api/sitac-recording/save", {"key": KEY, "minutes": 2}),
+        ("/api/sitac-recording/save", {"key": KEY}),
         ("/api/sitac-recording/switch", {"key": KEY, "off": False}),
         ("/api/sitac-recording/schedules", {"key": KEY, "days": [0], "start": "20:00", "end": "22:00"}),
     ):
@@ -134,8 +136,9 @@ async def test_recorder_start_with_head_then_stop(client: AsyncClient, harness, 
     harness.bot.join("Zip", "ucid-zip")
     await harness.run(10 * 60, step=10)
 
-    # WHEN he starts the recorder with 5 minutes of head
-    resp = await client.post("/api/sitac-recording/start", json={"key": KEY, "head_minutes": 5}, headers=_auth(user))
+    # WHEN he starts the recorder with the buffer from 5 minutes ago as its head
+    head = datetime.fromtimestamp(harness.clock.now - 5 * 60, UTC).isoformat()
+    resp = await client.post("/api/sitac-recording/start", json={"key": KEY, "since": head}, headers=_auth(user))
 
     # THEN it records, once, under his name
     assert resp.status_code == 201
@@ -157,6 +160,50 @@ async def test_recorder_start_with_head_then_stop(client: AsyncClient, harness, 
     assert row.status == "saved" and row.user_id == user.id
     nothing = await client.post("/api/sitac-recording/stop", json={"key": KEY}, headers=_auth(user))
     assert nothing.status_code == 409
+
+
+async def test_the_panel_sees_the_flight_and_saves_the_period_picked(client: AsyncClient, harness, db_session, server):
+    # GIVEN 20 minutes of flight, a pause of an hour, 20 minutes more
+    user = await _user(db_session, RECORDER)
+    harness.bot.join("Zip", "ucid-zip")
+    await harness.run(20 * 60, step=10)
+    harness.bot.leave_all()
+    await harness.run(3600, step=60)
+    harness.bot.join("Zip", "ucid-zip")
+    await harness.run(20 * 60, step=10)
+
+    # WHEN the panel reads the status
+    status = (await client.get("/api/sitac-recording/status", params={"key": KEY}, headers=_auth(user))).json()
+
+    # THEN it sees the buffer's bounds and its two stretches of flight
+    buffer = status["buffer"]
+    assert len(buffer["segments"]) == 2
+    assert buffer["segments"][0]["since"] == buffer["since"] and buffer["segments"][1]["until"] == buffer["until"]
+
+    # WHEN a period starting before the buffer is asked, then one inside it
+    since = datetime.fromisoformat(buffer["segments"][1]["since"]).timestamp()
+    outside = await client.post(
+        "/api/sitac-recording/save",
+        json={"key": KEY, "since": "2020-01-01T00:00:00Z", "until": buffer["until"]},
+        headers=_auth(user),
+    )
+    resp = await client.post(
+        "/api/sitac-recording/save",
+        json={
+            "key": KEY,
+            "since": buffer["segments"][1]["since"],
+            "until": datetime.fromtimestamp(since + 600, UTC).isoformat(),
+        },
+        headers=_auth(user),
+    )
+
+    # THEN the first is refused, the second saved with its bounds
+    assert outside.status_code == 422 and outside.json()["detail"]["reason"] == "outside_buffer"
+    assert resp.status_code == 201
+    row = await db_session.get(SitacRecording, resp.json()["id"])
+    await db_session.refresh(row)
+    assert row.started_at.replace(tzinfo=UTC).timestamp() >= since
+    assert row.ended_at.replace(tzinfo=UTC).timestamp() <= since + 600
 
 
 async def test_the_master_switch_is_logged_with_who_did_it(client: AsyncClient, harness, db_session, server):

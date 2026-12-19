@@ -7,7 +7,6 @@ ROLE_SITAC_BUFFER (or an admin) sees what the buffer holds, to watch it (ticket 
 The map's key names the server: `server:<bot name>`, or a campaign's key, whose server the bot names.
 """
 
-import asyncio
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
@@ -23,6 +22,7 @@ from app.models.sitac_recording import SitacRecordingLog, SitacRecordingSchedule
 from app.models.user import User
 from app.schemas.sitac_recording import (
     BufferOut,
+    BufferSegment,
     RecordingStatusOut,
     RunOut,
     SavedOut,
@@ -119,11 +119,14 @@ async def get_status(
     if out.can_record or out.can_watch_buffer:
         out.buffering = runs["buffering"]
         out.buffer_minutes = settings.SITAC_RECORDING_BUFFER_MINUTES
-        window = await asyncio.to_thread(sitac_store.buffer_window, recorder.buffer_folder(server.id))
-        if window is not None:
-            low = max(window[0], recorder.clock() - recorder.buffer_seconds)
-            if window[1] > low:
-                out.buffer = BufferOut(since=sitac_store.iso(low), until=sitac_store.iso(window[1]))
+        held = await recorder.buffer(server.id)
+        if held is not None:
+            since, until, segments = held
+            out.buffer = BufferOut(
+                since=sitac_store.iso(since),
+                until=sitac_store.iso(until),
+                segments=[BufferSegment(since=sitac_store.iso(a), until=sitac_store.iso(b)) for a, b in segments],
+            )
     if out.can_record:
         out.auto_stop_minutes = settings.SITAC_RECORDING_AUTO_STOP_MINUTES
         out.recorder, out.schedule = _run(runs["recorder"]), _run(runs["schedule"])
@@ -164,14 +167,12 @@ async def switch(data: SwitchIn, user: User | None = Depends(get_user_if_token),
 async def save_buffer(
     data: SaveBufferIn, user: User | None = Depends(get_user_if_token), db: AsyncSession = Depends(get_db)
 ):
-    """D4: keep all the buffer, a period of it, or its last minutes."""
+    """D4: keep all the buffer, or the period of it from `since` to `until`."""
     author = _require_recorder_role(user)
     recorder = _recorder()
     server = await _recorded_server(data.key, db)
     since = data.since.timestamp() if data.since else None
     until = data.until.timestamp() if data.until else None
-    if data.minutes:
-        since = recorder.clock() - data.minutes * 60
     try:
         return SavedOut(id=await recorder.save_buffer(server.id, author, since, until))
     except RecorderError as exc:
@@ -180,14 +181,14 @@ async def save_buffer(
 
 @router.post("/start", response_model=SavedOut, status_code=status.HTTP_201_CREATED)
 async def start(data: StartIn, user: User | None = Depends(get_user_if_token), db: AsyncSession = Depends(get_db)):
-    """D5: start the recorder, with the last `head_minutes` of the buffer before it."""
+    """D5: start the recorder, with the buffer from `since` as its head."""
     author = _require_recorder_role(user)
     recorder = _recorder()
     server = await _recorded_server(data.key, db)
     player = await db.get(Player, author.player_id) if author.player_id is not None else None
     try:
         recording_id = await recorder.start_recorder(
-            server.id, author, data.head_minutes, player.ucid if player else None
+            server.id, author, data.since.timestamp() if data.since else None, player.ucid if player else None
         )
     except RecorderError as exc:
         raise _refused(exc) from exc
