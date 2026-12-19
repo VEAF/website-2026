@@ -437,6 +437,14 @@ export interface DiscordRoleMapping {
   role: string
 }
 
+// A role of the VEAF Discord server (GET /admin/discord-roles/guild): ＠everyone and the bots' roles left out
+export interface DiscordGuildRole {
+  id: string
+  name: string
+  color: number // 0xRRGGBB, 0 = no colour
+  position: number
+}
+
 // DCS's answer for a point of the map (VMCT FEAT-CAMPAIGN-SITAC-ELEVATION, the bot's `/campaign/point`): the terrain
 // elevation in whole metres, DCS's MGRS and the latitude and longitude DCS gives back for it
 export interface CampaignPoint {

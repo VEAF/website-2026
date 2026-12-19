@@ -5,6 +5,7 @@ import type {
   CampaignListItem,
   CampaignLive,
   CampaignPoint,
+  DiscordGuildRole,
   DiscordRoleMapping,
 } from '@/types/campaign'
 import type { Side } from '@/types/campaignControl'
@@ -67,6 +68,12 @@ export async function getDiscordRoleMappings(): Promise<DiscordRoleMapping[]> {
     params: { limit: 100 },
   })
   return data.items
+}
+
+// The VEAF Discord server's roles, in Discord's order; a 503 when the site cannot ask Discord
+export async function getDiscordGuildRoles(): Promise<DiscordGuildRole[]> {
+  const { data } = await apiClient.get<DiscordGuildRole[]>('/admin/discord-roles/guild')
+  return data
 }
 
 export async function createDiscordRoleMapping(payload: {
