@@ -24,6 +24,8 @@ class RecordingItemOut(BaseModel):
     by: str | None = None
     radio_status: str | None = None
     size_bytes: int = 0
+    # D15: kept past the retention by the recordings admin
+    keep: bool = False
 
 
 class BufferItemOut(BaseModel):
@@ -46,6 +48,8 @@ class ReplayListOut(BaseModel):
     see_all: bool = False
     has_player: bool = False
     can_watch_buffer: bool = False
+    # ROLE_SITAC_RECORDINGS_ADMIN (ticket 04): export, import, delete, keep
+    can_manage: bool = False
 
 
 class ReplayInfoOut(BaseModel):

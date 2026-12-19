@@ -34,7 +34,8 @@ class SitacRecording(Base):
     )
     # the server's label and the bot's name when it was recorded: the row outlives a renamed or deleted server
     server_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    # `buffer`, `recorder` or `schedule`
+    # `buffer`, `recorder`, `schedule`, or `import` (ticket 04: the importer is `user_*`, the file's own origin stays
+    # in its manifest)
     origin: Mapped[str] = mapped_column(String(16), nullable=False)
     # `recording` or `saved`
     status: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
@@ -98,7 +99,8 @@ class SitacRecordingLog(Base):
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)
     user_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("user.id", ondelete="SET NULL"), nullable=True)
     user_nickname: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    # `switch_off`, `switch_on`, `start`, `stop`, `save`, `schedule_add`, `schedule_delete`
+    # `switch_off`, `switch_on`, `start`, `stop`, `save`, `schedule_add`, `schedule_delete`; ticket 04: `import`,
+    # `delete`, `keep`, `unkeep` (`server_id` None when the server is unknown here)
     action: Mapped[str] = mapped_column(String(32), nullable=False)
     detail: Mapped[str | None] = mapped_column(String(255), nullable=True)
     duration_s: Mapped[float | None] = mapped_column(Float, nullable=True)

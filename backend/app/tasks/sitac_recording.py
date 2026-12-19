@@ -49,8 +49,12 @@ async def purge_sitac_recordings_job() -> None:
         return
     from app.database import AsyncSessionLocal
 
+    from app.api.sitac_recordings_admin import purge_stale_imports
+
+    root = Path(settings.SITAC_RECORDINGS_DIR)
     try:
+        await asyncio.to_thread(purge_stale_imports, root)
         async with AsyncSessionLocal() as db:
-            await purge_expired(db, Path(settings.SITAC_RECORDINGS_DIR))
+            await purge_expired(db, root)
     except Exception:
         logger.exception("SITAC recording: the purge failed")

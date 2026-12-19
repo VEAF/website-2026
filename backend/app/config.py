@@ -56,6 +56,9 @@ class Settings(BaseSettings):
     # can lose at most)
     SITAC_RECORDING_CHUNK_SECONDS: int = 300
     SITAC_RECORDING_FLUSH_SECONDS: float = 10.0
+    # D18: megabytes an imported recording's zip may weigh (nginx lets this much through on the import's route only);
+    # a 3 h evening of the three views with its radio is about 70 MB
+    SITAC_RECORDING_IMPORT_MAX_MB: int = 512
 
     # Discord OAuth2
     DISCORD_CLIENT_ID: str = ""
