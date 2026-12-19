@@ -689,11 +689,16 @@ async def test_a_save_from_the_buffer_is_cut_in_chunks_each_on_a_keyframe(harnes
 
 
 async def test_the_mission_is_written_again_when_another_one_loads(harness, server):
+    # GIVEN a minute of a Caucasus mission in the buffer
     harness.bot.join("Zip", "ucid-zip")
     await harness.run(1 * MIN, step=10)
+
+    # WHEN the server loads another mission
     harness.bot.read_server = _other_mission(harness.bot.read_server)
     harness.recorder.read_server = harness.bot.read_server
     await harness.run(1 * MIN, step=10)
+
+    # THEN the buffer names the new one when it comes, the player loads its map
     missions = [line for line in harness.lines(harness.recorder.buffer_folder(server.id)) if line["type"] == "mission"]
     assert [m["theatre"] for m in missions] == ["Caucasus", "Syria"]
 
@@ -745,6 +750,9 @@ def test_a_member_too_large_to_hold_is_read_as_a_stream(tmp_path, monkeypatch):
 
 
 def test_the_segments_of_a_recording_leave_out_its_pauses_and_not_its_short_gaps():
+    # GIVEN a gap of 10 s (a restart) and one of 400 s (nobody on the server)
     gaps = [(150.0, 160.0), (300.0, 700.0)]
+    # WHEN the time axis is made
+    # THEN the pause splits it, the short gap does not; an empty recording has none
     assert sitac_store.flight_segments(100.0, 1000.0, gaps) == [(100.0, 300.0), (700.0, 1000.0)]
     assert sitac_store.flight_segments(None, None, []) == []

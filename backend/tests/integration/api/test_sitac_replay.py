@@ -101,7 +101,7 @@ def _json(resp) -> dict:
 # --- who reads which recording (D10) -----------------------------------------------------------------------------------
 
 
-async def test_a_member_sees_only_the_recordings_he_flew_in(client: AsyncClient, harness, server, db_session):
+async def test_a_member_sees_only_the_recordings_they_flew_in(client: AsyncClient, harness, server, db_session):
     # GIVEN two recordings, Zip flew in the first only
     zip_ = await _user(db_session, ucid="ucid-zip")
     flown = await _recording(db_session, harness, server, ["ucid-zip", "ucid-other"])
@@ -123,7 +123,10 @@ async def test_a_member_sees_only_the_recordings_he_flew_in(client: AsyncClient,
 
 
 async def test_the_replays_all_role_and_an_admin_see_every_recording(client: AsyncClient, harness, server, db_session):
+    # GIVEN a recording someone else flew in, and one nobody flew in
     rows = [await _recording(db_session, harness, server, ["a"]), await _recording(db_session, harness, server, [])]
+    # WHEN the role ROLE_REPLAYS_ALL, then an admin, read the list
+    # THEN each sees both
     for user in (await _user(db_session, "ROLE_USER,ROLE_REPLAYS_ALL"), await _user(db_session, factory=AdminFactory)):
         resp = await client.get("/api/sitac-replay", headers=_auth(user))
         assert {item["id"] for item in resp.json()["items"]} == {r.id for r in rows}
@@ -133,10 +136,15 @@ async def test_the_replays_all_role_and_an_admin_see_every_recording(client: Asy
 async def test_a_member_without_a_dcs_player_sees_nothing_and_a_guest_is_refused(
     client: AsyncClient, harness, server, db_session
 ):
+    # GIVEN a recording Zip flew in, a member with no DCS player linked, and a guest
     await _recording(db_session, harness, server, ["ucid-zip"])
     member = await _user(db_session)
     guest = await _user(db_session, status=User.STATUS_GUEST)
+
+    # WHEN they read the list
     resp = await client.get("/api/sitac-replay", headers=_auth(member))
+
+    # THEN the member sees nothing and is told why, the guest and a visitor are refused
     assert resp.status_code == 200 and resp.json()["items"] == [] and resp.json()["has_player"] is False
     assert (await client.get("/api/sitac-replay", headers=_auth(guest))).status_code == 403
     assert (await client.get("/api/sitac-replay")).status_code == 401
@@ -146,11 +154,14 @@ async def test_a_member_without_a_dcs_player_sees_nothing_and_a_guest_is_refused
 
 
 async def test_the_info_gives_the_time_axis_with_its_pause(client: AsyncClient, harness, server, db_session):
+    # GIVEN the demo recording: 8 min of flight, a pause of 5 min, 12 min more
     row = await _recording(db_session, harness, server, ["ucid-zip"])
     admin = await _user(db_session, factory=AdminFactory)
 
+    # WHEN the player reads what it holds
     body = (await client.get(f"/api/sitac-replay/recordings/{row.id}", headers=_auth(admin))).json()
 
+    # THEN it gets its mission, its key and two stretches of flight, the pause between them
     assert body["kind"] == "recording" and body["theatre"] == "Caucasus" and body["mission"] == "Démo SITAC"
     assert body["key"] == f"server:{server.dcsbot_name}"
     # 8 min of flight, the pause of 5 min, then 12 min
@@ -192,13 +203,19 @@ async def test_a_window_holds_the_state_at_its_start_and_the_lines_of_one_view(
 
 
 async def test_a_window_too_long_or_of_an_unknown_view_is_refused(client: AsyncClient, harness, server, db_session):
+    # GIVEN a recording
     row = await _recording(db_session, harness, server, [])
     admin = await _user(db_session, factory=AdminFactory)
     url = f"/api/sitac-replay/recordings/{row.id}/window"
+    # WHEN a window is asked too long, backwards, of an unknown view, or not a number
+    # THEN it is refused
     for params in (
         {"view": "blue", "since": START, "until": START + 3600},
         {"view": "blue", "since": START + 10, "until": START},
         {"view": "purple", "since": START, "until": START + 60},
+        # NaN passes FastAPI's float and fails every comparison: it would read the whole recording
+        {"view": "blue", "since": "nan", "until": "nan"},
+        {"view": "blue", "since": START, "until": "inf"},
     ):
         assert (await client.get(url, params=params, headers=_auth(admin))).status_code == 422
 
@@ -309,6 +326,12 @@ async def test_the_buffer_radio_comes_from_the_gateway_one_transmission_at_a_tim
     monkeypatch.setattr(srs_gateway, "recorded_transmissions", recorded)
     monkeypatch.setattr(srs_gateway, "open_audio", open_audio)
 
+    # and a buffer holding ten minutes around START
+    async def buffer(server_id):
+        return (START - 300, START + 300, [(START - 300, START + 300)])
+
+    monkeypatch.setattr(harness.recorder, "buffer", buffer)
+
     # WHEN the player asks the blue radio of a period
     resp = await client.get(
         f"/api/sitac-replay/buffers/{server.id}/radio",
@@ -324,6 +347,21 @@ async def test_the_buffer_radio_comes_from_the_gateway_one_transmission_at_a_tim
     assert (
         await client.get(f"/api/sitac-replay/buffers/{server.id}/radio/8", headers=_auth(watcher))
     ).status_code == 404
+
+    # and the radio of the 30 days the gateway keeps stays out of reach: only what the buffer holds (D8)
+    asked.clear()
+    before = await client.get(
+        f"/api/sitac-replay/buffers/{server.id}/radio",
+        params={"since": START - 7200, "until": START - 6900, "side": "blue"},
+        headers=_auth(watcher),
+    )
+    assert before.json()["transmissions"] == [] and asked == []
+    await client.get(
+        f"/api/sitac-replay/buffers/{server.id}/radio",
+        params={"since": START + 200, "until": START + 500, "side": "blue"},
+        headers=_auth(watcher),
+    )
+    assert asked[0][2].timestamp() == START + 300 + 30
 
 
 async def test_a_buffer_window_streams_a_gzip_member_cut_short_without_failing(tmp_path):

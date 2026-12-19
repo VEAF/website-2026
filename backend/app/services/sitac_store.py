@@ -594,8 +594,8 @@ def window(folder: Path, view: str, since: float, until: float) -> dict:
 
 def scan(folder: Path) -> dict:
     """What a recording holds on its time axis, read once whole as a stream: its first and last times, the `gap` lines
-    (a restart, a pause of the buffer) and the last mission named. Light: only the lines' times are parsed, and the
-    lines naming a gap or a mission."""
+    (a restart, a pause of the buffer) and the last mission named. Every line is decoded: the player's routes keep the
+    answer per folder (`sitac_replay._scans`), so a saved recording is read this way once."""
     first: float | None = None
     last: float | None = None
     gaps: list[tuple[float, float]] = []

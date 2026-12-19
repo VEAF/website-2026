@@ -21,6 +21,7 @@ import asyncio
 import gzip
 import json
 import logging
+import math
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -247,10 +248,20 @@ def _key(manifest: dict) -> str | None:
     return f"{dcsbot_service.SERVER_KEY_PREFIX}{bot_name}" if bot_name else None
 
 
+# the buffer's end read a moment ago: the transmission that runs on past it is still heard
+BUFFER_RADIO_SLACK_S = 30
+
+
 def _period(view: str, since: float, until: float) -> None:
     if view not in sitac_store.VIEWS:
         raise HTTPException(status_code=422, detail={"reason": "unknown_view"})
-    if until <= since or until - since > WINDOW_MAX_S + 1:
+    _bounded(since, until)
+
+
+def _bounded(since: float, until: float) -> None:
+    """A period of WINDOW_MAX_S at most. NaN and infinity pass FastAPI's float and fail every comparison: a window from
+    `nan` would read the whole recording."""
+    if not (math.isfinite(since) and math.isfinite(until)) or until <= since or until - since > WINDOW_MAX_S + 1:
         raise HTTPException(status_code=422, detail={"reason": "bad_period"})
 
 
@@ -457,12 +468,18 @@ async def buffer_radio(
     db: AsyncSession = Depends(get_db),
 ):
     """D14a: who spoke on the server between `since` and `until` (epoch seconds), on one side's radios (the neutral
-    ones with both, as in the Tacview download), straight from the SRS gateway."""
-    if until <= since or until - since > WINDOW_MAX_S + 1:
-        raise HTTPException(status_code=422, detail={"reason": "bad_period"})
+    ones with both, as in the Tacview download), straight from the SRS gateway. Only within what the buffer holds:
+    ROLE_SITAC_BUFFER is the right to the last two hours, not to the 30 days of radio the gateway keeps (D8)."""
+    _bounded(since, until)
     server = await _buffer_server(db, user, server_id)
     if not srs_gateway.is_enabled():
         return BufferRadioOut(note="La radio enregistrée n'est pas disponible sur ce site.")
+    held = await get_recorder().buffer(server.id)
+    if held is None:
+        return BufferRadioOut()
+    since, until = max(since, held[0]), min(until, held[1] + BUFFER_RADIO_SLACK_S)
+    if until <= since:
+        return BufferRadioOut()
     port = await sitac_radio.srs_port(server.dcsbot_name)
     if isinstance(port, str):
         return BufferRadioOut(note=port)
