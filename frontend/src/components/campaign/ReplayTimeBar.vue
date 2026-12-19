@@ -2,8 +2,9 @@
 // The time bar of the SITAC's player (VMCT FEAT-SITAC-FLIGHT-RECORDING 03): one bar per stretch of flight, as wide as
 // it lasted, a small space for each pause (nobody on the server, a restart), as the buffer's timeline of the recording
 // panel. A click or the slider goes to a moment; play and pause, the speeds, a jump of 30 s, the next stretch. A
-// selection of the buffer (D4) shows on it.
-import { computed } from 'vue'
+// selection of the buffer (D4) shows on it, and the marks pilots dropped (ticket 07): a click on one, or on its line in
+// the list, goes 30 s before it, to see what led to it.
+import { computed, ref } from 'vue'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import type { Span } from '@/utils/bufferTimeline'
 import { clockLabel, SPEEDS } from '@/utils/sitacReplay'
@@ -17,6 +18,8 @@ const props = defineProps<{
   speed: number
   // a selection of the buffer, ms; null: not marked
   marks?: { since: number | null; until: number | null } | null
+  // ticket 07: the marks of the timeline, `time` in ms
+  timelineMarks?: { time: number; text: string; by: string | null }[]
 }>()
 const emit = defineEmits<{
   toggle: []
@@ -28,6 +31,24 @@ const emit = defineEmits<{
 }>()
 
 const { t, locale } = useCampaignMessages()
+
+/** How far before a mark a click on it goes: what led to it */
+const BEFORE_MARK_MS = 30_000
+const marksOpen = ref(false)
+const markList = computed(() => props.timelineMarks ?? [])
+function marksIn(span: Span) {
+  const length = span.until - span.since || 1
+  return markList.value
+    .filter((m) => m.time >= span.since && m.time <= span.until)
+    .map((m) => ({ ...m, left: `${((m.time - span.since) / length) * 100}%` }))
+}
+function markTitle(mark: { text: string; by: string | null }): string {
+  return mark.by ? `${mark.text} — ${mark.by}` : mark.text
+}
+function goToMark(mark: { time: number }) {
+  marksOpen.value = false
+  emit('seek', mark.time - BEFORE_MARK_MS)
+}
 
 // the part of a stretch played, and the part selected, as left and width in % of the stretch
 function part(span: Span, from: number | null, to: number | null) {
@@ -116,6 +137,17 @@ function when(time: number): string {
             :style="part(span, marks.since, marks.until) ?? {}"
             data-testid="replay-selection"
           ></div>
+          <button
+            v-for="(mark, m) in marksIn(span)"
+            :key="`mark-${m}`"
+            type="button"
+            class="absolute inset-y-0 z-10 w-1.5 -translate-x-1/2 bg-red-600 hover:w-2.5"
+            :style="{ left: mark.left }"
+            :title="markTitle(mark)"
+            :aria-label="t('mark.jump', { text: markTitle(mark) })"
+            data-testid="replay-mark"
+            @click.stop="goToMark(mark)"
+          ></button>
         </div>
       </div>
       <input
@@ -131,6 +163,30 @@ function when(time: number): string {
         data-testid="replay-slider"
         @input="emit('seekOffset', Number(($event.target as HTMLInputElement).value))"
       />
+    </div>
+    <div v-if="markList.length" class="relative" data-testid="replay-marks">
+      <button
+        type="button"
+        class="flex h-8 items-center gap-1 rounded-md px-2 text-xs text-gray-700 hover:bg-gray-100"
+        :aria-expanded="marksOpen"
+        data-testid="replay-marks-toggle"
+        @click="marksOpen = !marksOpen"
+      >
+        <i class="fa-solid fa-bookmark text-red-600"></i>{{ t('mark.list', { count: markList.length }) }}
+      </button>
+      <ul
+        v-if="marksOpen"
+        class="absolute bottom-full right-0 z-1200 mb-1 max-h-64 w-80 overflow-y-auto rounded-md bg-white py-1 text-xs shadow-lg ring-1 ring-black/10"
+        data-testid="replay-marks-list"
+      >
+        <li v-for="(mark, m) in markList" :key="m">
+          <button type="button" class="flex w-full gap-2 px-3 py-1.5 text-left hover:bg-veaf-50" @click="goToMark(mark)">
+            <span class="font-mono tabular-nums text-gray-500">{{ when(mark.time) }}</span>
+            <span class="min-w-0 flex-1 break-words text-gray-900">{{ mark.text }}</span>
+            <span v-if="mark.by" class="text-gray-500">{{ mark.by }}</span>
+          </button>
+        </li>
+      </ul>
     </div>
     <slot />
   </div>

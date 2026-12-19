@@ -11,6 +11,7 @@ import type {
   ReplayInfo,
   ReplayLine,
   ReplayMission,
+  ReplayMark,
   ReplayObjects,
   ReplayRadioTrack,
   ReplaySegment,
@@ -27,6 +28,8 @@ export const FORMAT_VERSION = 1
 export const LOCAL_MAX_BYTES = 1024 * 1024 * 1024
 /** The longest window the player asks (`sitac_replay.WINDOW_MAX_S`). */
 export const WINDOW_S = 600
+/** The longest text of a mark (`sitac_store.MARK_TEXT_MAX`) */
+const MARK_TEXT_MAX = 80
 /** A pause shorter than this is not a gap (`sitac_store.GAP_SECONDS`). */
 const GAP_SECONDS = 30
 
@@ -139,7 +142,13 @@ export class LocalRecording {
   private readonly radioFiles: Map<string, Uint8Array>
   private readonly transmissionsRaw: unknown
   private readonly urls: string[] = []
-  private scanned: { first: number | null; last: number | null; gaps: [number, number][]; mission: ReplayMission | null } | null =
+  private scanned: {
+    first: number | null
+    last: number | null
+    gaps: [number, number][]
+    marks: ReplayMark[]
+    mission: ReplayMission | null
+  } | null =
     null
 
   private constructor(
@@ -212,13 +221,14 @@ export class LocalRecording {
   }
 
   /** The time axis, read once whole (`sitac_store.scan`): only the time and the type of a line are decoded, but for
-   * the gaps and the missions. */
+   * the gaps, the marks and the missions. */
   private scan() {
     if (this.scanned) return this.scanned
     let first: number | null = null
     let last: number | null = null
     let mission: ReplayMission | null = null
     const gaps: [number, number][] = []
+    const marks: { t: number; text: string; by: string | null }[] = []
     const head = /^\{"t":(-?[0-9.eE+-]+),"type":"(\w+)"/
     for (const chunk of this.chunks) {
       for (const raw of chunkText(chunk.data).split('\n')) {
@@ -243,7 +253,7 @@ export class LocalRecording {
         if (!Number.isFinite(t)) continue
         first = first === null ? t : Math.min(first, t)
         last = last === null ? t : Math.max(last, t)
-        if (type === 'gap' || type === 'mission') {
+        if (type === 'gap' || type === 'mission' || type === 'mark') {
           try {
             line = line ?? (JSON.parse(raw) as ReplayLine)
           } catch {
@@ -251,10 +261,14 @@ export class LocalRecording {
           }
           if (type === 'gap' && typeof line.since === 'number') gaps.push([line.since, t])
           else if (type === 'mission') mission = { name: line.name ?? null, theatre: line.theatre ?? null }
+          else if (type === 'mark' && typeof line.text === 'string' && line.text)
+            // a file from elsewhere: the text kept at the site's length, shown escaped by the page
+            marks.push({ t, text: line.text.slice(0, MARK_TEXT_MAX), by: typeof line.by === 'string' ? line.by : null })
         }
       }
     }
-    this.scanned = { first, last, gaps, mission }
+    marks.sort((a, b) => a.t - b.t)
+    this.scanned = { first, last, gaps, marks: marks.map((m) => ({ ...m, t: iso(m.t) })), mission }
     return this.scanned
   }
 
@@ -289,6 +303,7 @@ export class LocalRecording {
       radio: tracks.length ? 'saved' : 'none',
       radio_note: null,
       can_save: false,
+      marks: found.marks,
       window_s: WINDOW_S,
     }
   }

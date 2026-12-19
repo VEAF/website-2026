@@ -28,6 +28,7 @@ import {
 } from '@/utils/campaign'
 import { mgrsAsWritten } from '@/utils/coordinates'
 import { TilePreloader, type PreloadSource } from '@/utils/tilePreload'
+import { fallbackTileLayer } from '@/utils/fallbackTiles'
 import { ESRI_IMAGERY_ATTRIBUTION, esriImageryUrl } from '@/utils/esriImagery'
 import { getSiteInfo, knownSiteInfo } from '@/api/siteInfo'
 import {
@@ -1636,11 +1637,12 @@ onMounted(() => {
     resizeObserver = new ResizeObserver(() => map?.invalidateSize())
     resizeObserver.observe(container.value)
   }
+  // A tile that fails shows the one above it, enlarged (`utils/fallbackTiles.ts`): Olympus' server may not answer.
   // OpenStreetMap and OpenTopoMap go through the site's tile cache (deploy/nginx-tiles.conf); Esri stays direct, its
   // terms grant no caching or proxying of its tiles (utils/esriImagery.ts)
   const siteInfo = knownSiteInfo()
   const imageryUrl = esriImageryUrl(siteInfo?.esri_api_key)
-  const imagery = L.tileLayer(imageryUrl, {
+  const imagery = fallbackTileLayer(imageryUrl, {
     maxZoom: 18,
     updateInterval: TILE_UPDATE_MS,
     attribution: ESRI_IMAGERY_ATTRIBUTION,
@@ -1652,12 +1654,12 @@ onMounted(() => {
       if (map && url !== imageryUrl) imagery.setUrl(url)
     })
   }
-  const streets = L.tileLayer('/tiles/osm/{z}/{x}/{y}.png', {
+  const streets = fallbackTileLayer('/tiles/osm/{z}/{x}/{y}.png', {
     maxZoom: 19,
     updateInterval: TILE_UPDATE_MS,
     attribution: '&copy; OpenStreetMap',
   })
-  const topo = L.tileLayer('/tiles/otm/{z}/{x}/{y}.png', {
+  const topo = fallbackTileLayer('/tiles/otm/{z}/{x}/{y}.png', {
     maxZoom: 18,
     maxNativeZoom: 17,
     updateInterval: TILE_UPDATE_MS,
@@ -1668,7 +1670,7 @@ onMounted(() => {
   // the Olympus tiles of this campaign's theatre, when we know some
   const olympus = olympusBasemap(props.sitac.theatre)
   if (olympus) {
-    baseLayers.olympus = L.tileLayer(olympus.url, {
+    baseLayers.olympus = fallbackTileLayer(olympus.url, {
       maxZoom: 18,
       minNativeZoom: olympus.minNativeZoom,
       maxNativeZoom: olympus.maxNativeZoom,

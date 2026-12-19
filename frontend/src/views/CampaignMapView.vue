@@ -11,11 +11,16 @@ import { applyProfile, buildMapModel, freshnessState, hasControllerTools, isServ
 import { mergeLive } from '@/utils/campaignLive'
 import RadarToggle from '@/components/campaign/RadarToggle.vue'
 import RecordingControl from '@/components/campaign/RecordingControl.vue'
+import TimeshiftBar from '@/components/campaign/TimeshiftBar.vue'
+import { useTimeshift } from '@/composables/useTimeshift'
+import { delayLabel } from '@/utils/sitacReplay'
 import { useCampaignScope } from '@/composables/useCampaignScope'
 import { useCampaignControl } from '@/composables/useCampaignControl'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
 import type { CampaignData } from '@/types/campaign'
+import type { RecordingStatus } from '@/types/sitacRecording'
+import type { ReplayView } from '@/types/sitacReplay'
 import type { Side } from '@/types/campaignControl'
 
 // One workspace, two sizes: the width of a site page, or `wide`, the whole page under the site header (route
@@ -202,6 +207,35 @@ watch(control.sideRefused, load)
 // The last theatre the server's mission gave: between two missions the bot gives none, and the map stays on the last
 // one, its notes with it. Without this the notes left the page, with the text being typed
 const theatre = ref<string | null>(null)
+
+// The timeshift (VMCT FEAT-SITAC-FLIGHT-RECORDING 08): the recording's status says whether the visitor may watch the
+// server's buffer (ROLE_SITAC_BUFFER) and which server it is. Shifted, everything the map draws is the buffer's moment:
+// the live reads go on behind, to come back to them at once
+const recordingStatus = ref<RecordingStatus | null>(null)
+const bufferServer = computed(() =>
+  recordingStatus.value?.can_watch_buffer && recordingStatus.value.server_id != null ? recordingStatus.value.server_id : null,
+)
+// the view of the past is the live one's: the game master's under Maître du jeu, the side shown else
+const shiftView = computed<ReplayView>(() => {
+  if (data.value?.view === 'full' && profile.value === 'full') return 'game_master'
+  const shownSide = side.value ?? data.value?.sitac?.player_side
+  return shownSide === 'red' ? 'red' : 'blue'
+})
+const timeshift = useTimeshift({ serverId: bufferServer, view: shiftView, liveKey: () => props.campaignKey })
+const shifted = computed(() => timeshift.shifted.value && !!timeshift.playback.sitac.value)
+const shownData = computed<CampaignData | null>(() => {
+  const live = data.value
+  const past = timeshift.playback.data.value
+  if (!live || !shifted.value || !past) return live
+  // the live map's name, key and radio stay: only what the map draws goes back in time
+  return { ...past, key: live.key, campaign: live.campaign, server_name: live.server_name, radio: live.radio }
+})
+const shownSitac = computed(() => (shifted.value ? timeshift.playback.sitac.value : sitac.value))
+const shownModel = computed(() => (shifted.value ? timeshift.playback.model.value : model.value))
+// a past moment on another theatre (the server loaded another map since) is drawn on its own: the map is built again
+const shownTheatre = computed(() => (shifted.value ? (timeshift.playback.theatre.value ?? theatre.value) : theatre.value))
+const canMark = computed(() => !!recordingStatus.value?.can_record)
+const saveKey = computed(() => (canMark.value ? (timeshift.playback.info.value?.key ?? props.campaignKey) : null))
 watch(
   () => data.value?.theatre,
   (read) => {
@@ -210,9 +244,17 @@ watch(
   { flush: 'sync' },
 )
 watch(
-  () => [props.campaignKey, started.value, data.value?.view, hasTools.value, side.value, theatre.value] as const,
-  ([key, runStarted, view, controller, workedSide, notesTheatre]) => {
+  () => [props.campaignKey, started.value, data.value?.view, hasTools.value, side.value, theatre.value, timeshift.shifted.value] as const,
+  ([key, runStarted, view, controller, workedSide, notesTheatre, shifted], before) => {
+    // shifted, the map shows the SITAC's objects as they were (`useReplayPlayback`): nothing is read nor written live,
+    // and the live binding goes at once, not when the first window of the past lands (or never, if it fails)
+    if (shifted) {
+      if (!before?.[6]) control.bind(null)
+      return
+    }
     if (!view) return
+    // back live: the binding the timeshift left (read-only, no poll) is replaced, even when its values are the same
+    if (before?.[6]) control.bind(null)
     control.bind({
       key,
       started: runStarted,
@@ -238,6 +280,8 @@ watch(
   () => props.campaignKey,
   () => {
     if (realtime.on.value) realtime.toggle()
+    timeshift.goLive()
+    recordingStatus.value = null
     // the radar's selection and BRAA lines belong to the campaign left
     useCampaignScope().clear()
     data.value = null
@@ -254,10 +298,11 @@ watch(
 <template>
   <div :class="wide ? 'h-full' : ''" data-testid="campaign-page">
     <CampaignWorkspace
-      v-if="data && sitac"
-      :data="data"
-      :sitac="sitac"
-      :model="model"
+      v-if="data && shownData && shownSitac"
+      :key="shownTheatre ?? 'none'"
+      :data="shownData"
+      :sitac="shownSitac"
+      :model="shownModel"
       :fetched-at="fetchedAt"
       :next-refresh-at="nextRefreshAt"
       :refreshing="refreshing"
@@ -265,6 +310,8 @@ watch(
       :own-side-only="profile !== 'full'"
       :profile="profile"
       :side="side"
+      :timeshift="shifted"
+      :replay-speakers="shifted ? timeshift.playback.speakers.value : undefined"
       @refresh="refreshNow"
     >
       <template #profile>
@@ -318,7 +365,7 @@ watch(
         </button>
         <RadarToggle :available="!!data.realtime && realtime.on.value" />
         <!-- the SITAC's recording (VMCT FEAT-SITAC-FLIGHT-RECORDING): its red dot for all, its panel for its roles -->
-        <RecordingControl :campaign-key="campaignKey" />
+        <RecordingControl :campaign-key="campaignKey" @status="recordingStatus = $event" @marked="timeshift.load()" />
         <RouterLink
           v-if="canSeeHistory"
           :to="{ name: 'campaign-history', params: { campaignKey } }"
@@ -332,6 +379,30 @@ watch(
         </RouterLink>
       </template>
       <template #banners>
+        <div
+          v-if="shifted"
+          class="pointer-events-auto flex items-center gap-2 rounded-sm bg-gray-900/85 px-3 py-1 text-white shadow-sm"
+          data-testid="timeshift-banner"
+        >
+          <i class="fa-solid fa-clock-rotate-left text-amber-300"></i>
+          <span class="font-mono tabular-nums">{{ t('shift.delay', { delay: delayLabel(timeshift.delayMs.value) }) }}</span>
+          <span v-if="timeshift.playback.loadingWindow.value && !timeshift.playback.moment.value" class="text-xs text-white/70">{{
+            t('shift.loading')
+          }}</span>
+          <button
+            type="button"
+            class="rounded bg-red-600 px-2 py-0.5 text-xs font-bold hover:bg-red-700"
+            :title="t('shift.liveHint')"
+            data-testid="timeshift-banner-live"
+            @click="timeshift.goLive"
+          >
+            {{ t('shift.live') }}
+          </button>
+        </div>
+        <div v-if="shifted && timeshift.playback.error.value" class="rounded-sm bg-amber-50 px-3 py-1 text-amber-800 shadow-sm">
+          {{ timeshift.playback.error.value }}
+        </div>
+        <template v-if="!shifted">
         <div v-if="realtime.error.value" class="rounded-sm bg-amber-50 px-3 py-1 text-amber-800 shadow-sm" data-testid="realtime-error">
           {{ t('realtimeError', { reason: t(realtime.error.value, {}, t('bot_error')) }) }}
         </div>
@@ -353,6 +424,10 @@ watch(
         <div v-else-if="state === 'stale'" class="rounded-sm bg-amber-50 px-3 py-1 text-amber-800 shadow-sm" data-testid="freshness">
           <i class="fa-solid fa-clock mr-1"></i>{{ t('stale', { age: formatAge(data.age_seconds) }) }}
         </div>
+        </template>
+      </template>
+      <template #timebar>
+        <TimeshiftBar :timeshift="timeshift" :save-key="saveKey" />
       </template>
     </CampaignWorkspace>
     <div v-else :class="['flex items-center justify-center', wide ? 'h-full' : 'h-64']">

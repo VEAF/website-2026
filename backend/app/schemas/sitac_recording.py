@@ -40,6 +40,19 @@ class StopIn(SitacKeyIn):
     origin: Literal["recorder", "schedule"] = "recorder"
 
 
+class MarkIn(SitacKeyIn):
+    # made one line and checked against MARK_TEXT_MAX by the route, which says what is wrong in French
+    text: str = Field(max_length=1000)
+
+
+class MarkOut(BaseModel):
+    """A mark of the timeline (ticket 07): its time (ISO), its text and who dropped it."""
+
+    t: str
+    text: str
+    by: str | None = None
+
+
 class ScheduleIn(SitacKeyIn):
     days: list[int] = Field(min_length=1, max_length=7)
     start: str

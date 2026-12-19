@@ -79,6 +79,8 @@ const props = defineProps<{
   // pilots who speak at the moment shown, from the recorded radio
   replay?: boolean
   replaySpeakers?: Speaker[]
+  // the live map shifted into its buffer (ticket 08): a moment of the past, no refresh to show
+  timeshift?: boolean
 }>()
 const emit = defineEmits<{ refresh: [] }>()
 const { t } = useCampaignMessages()
@@ -536,7 +538,7 @@ const sides = computed(() =>
         <div class="flex items-center" data-testid="toolbar-realtime-slot"><slot name="realtime" /></div>
 
         <FreshnessWidget
-          v-if="!replay"
+          v-if="!replay && !timeshift"
           :age-seconds="data.age_seconds"
           :fetched-at="fetchedAt"
           :next-refresh-at="nextRefreshAt"

@@ -330,3 +330,63 @@ def test_folder_names_do_not_leave_the_root():
 
     # THEN it is a plain name, never a path
     assert recording_id.isalnum()
+
+
+# --- marks (ticket 07) -------------------------------------------------------------------------------------------------
+
+
+async def test_a_mark_from_the_map_goes_into_the_buffer_and_the_recording_being_made(
+    client: AsyncClient, harness, db_session, server
+):
+    # GIVEN a pilot flying, a recorder recording
+    harness.bot.join("Zip", "ucid-zip")
+    await harness.run(60, step=2)
+    member = await _user(db_session, RECORDER)
+    recording_id = await harness.recorder.start_recorder(server.id, member, None, None)
+    await harness.run(20, step=2)
+
+    # WHEN he drops a mark on the map
+    resp = await client.post(
+        "/api/sitac-recording/mark", json={"key": KEY, "text": "<b>RTB</b>"}, headers=_auth(member)
+    )
+
+    # THEN it is in the buffer and in the recording, as typed (the page escapes it)
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["text"] == "<b>RTB</b>" and resp.json()["by"] == member.nickname
+    row = await db_session.get(SitacRecording, recording_id)
+    for folder in (harness.recorder.buffer_folder(server.id), harness.recorder.recording_folder(row.folder)):
+        marks = [line for line in harness.lines(folder) if line["type"] == "mark"]
+        assert [m["text"] for m in marks] == ["<b>RTB</b>"]
+
+    # AND the recording, once saved, lists it for the player
+    await harness.run(20, step=2)
+    await harness.recorder.stop(server.id, member, "recorder")
+    found = sitac_store.scan(harness.recorder.recording_folder(row.folder))
+    assert [m["text"] for m in found["marks"]] == ["<b>RTB</b>"]
+
+
+async def test_a_mark_from_the_map_needs_the_recorder_role(client: AsyncClient, harness, db_session):
+    # GIVEN a pilot flying, and a member who may only watch the buffer
+    harness.bot.join("Zip", "ucid-zip")
+    await harness.run(30, step=2)
+    watcher = await _user(db_session, BUFFER)
+
+    # WHEN he, and an anonymous visitor, drop a mark
+    refused = await client.post("/api/sitac-recording/mark", json={"key": KEY, "text": "ici"}, headers=_auth(watcher))
+    anonymous = await client.post("/api/sitac-recording/mark", json={"key": KEY, "text": "ici"})
+
+    # THEN both are refused
+    assert refused.status_code == 403 and anonymous.status_code == 403
+    assert refused.json()["detail"]["reason"] == "recorder_role_needed"
+
+
+async def test_a_mark_from_the_map_while_nobody_flies_is_refused(client: AsyncClient, harness, db_session):
+    # GIVEN a recorder, and nobody on the server: the buffer is paused
+    member = await _user(db_session, RECORDER)
+    await harness.run(10, step=2)
+
+    # WHEN he drops a mark
+    resp = await client.post("/api/sitac-recording/mark", json={"key": KEY, "text": "ici"}, headers=_auth(member))
+
+    # THEN it is refused
+    assert resp.status_code == 409 and resp.json()["detail"]["reason"] == "buffer_paused"

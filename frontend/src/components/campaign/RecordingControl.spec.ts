@@ -12,6 +12,7 @@ vi.mock('@/api/sitacRecording', () => ({
   stopRecording: vi.fn(async () => 2),
   addRecordingSchedule: vi.fn(async () => ({})),
   deleteRecordingSchedule: vi.fn(async () => undefined),
+  dropMark: vi.fn(async () => ({ t: '2026-12-21T19:00:00.000Z', text: 'merge', by: 'Zip' })),
 }))
 const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }
 vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
@@ -19,6 +20,7 @@ const confirm = vi.fn(async () => true)
 vi.mock('@/composables/useConfirm', () => ({ useConfirm: () => ({ confirm }) }))
 import {
   addRecordingSchedule,
+  dropMark,
   getRecordingStatus,
   saveRecordingBuffer,
   setRecordingOff,
@@ -230,5 +232,54 @@ describe('RecordingControl', () => {
     await wrapper.find('[data-testid="recorder-start"]').trigger('click')
     await flushPromises()
     expect(toast.error).toHaveBeenCalledWith('Le magnétoscope tourne déjà.')
+  })
+  it('offers « Marquer » to the recorder only while a player is on the server', async () => {
+    expect((await mountWith(status(RECORDER))).find('[data-testid="mark-toggle"]').exists()).toBe(true)
+    expect((await mountWith(status({ ...RECORDER, buffering: false }))).find('[data-testid="mark-toggle"]').exists()).toBe(false)
+    expect((await mountWith(status({ ...RECORDER, off: true }))).find('[data-testid="mark-toggle"]').exists()).toBe(false)
+    const watcher = await mountWith(status({ can_watch_buffer: true, buffer: RECORDER.buffer, buffering: true }))
+    expect(watcher.find('[data-testid="mark-toggle"]').exists()).toBe(false)
+  })
+
+  it('drops a mark with the text typed, then says so', async () => {
+    // GIVEN the recorder on a server with a player
+    const wrapper = await mountWith(status(RECORDER))
+    // WHEN they open the form and send a text
+    await wrapper.get('[data-testid="mark-toggle"]').trigger('click')
+    expect(wrapper.get('[data-testid="mark-send"]').attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-testid="mark-text"]').setValue('  merge  ')
+    await wrapper.get('[data-testid="mark-form"]').trigger('submit')
+    await flushPromises()
+    // THEN the mark is sent trimmed, the form closes and the map is told
+    expect(dropMark).toHaveBeenCalledWith(KEY, 'merge')
+    expect(toast.success).toHaveBeenCalledWith('Marque posée.')
+    expect(wrapper.find('[data-testid="mark-form"]').exists()).toBe(false)
+    expect(wrapper.emitted('marked')).toHaveLength(1)
+  })
+
+  it('says why a mark was refused, and keeps the text', async () => {
+    vi.mocked(dropMark).mockRejectedValueOnce(
+      Object.assign(new Error('409'), { isAxiosError: true, response: { data: { detail: { reason: 'buffer_paused' } } } }),
+    )
+    const wrapper = await mountWith(status(RECORDER))
+    await wrapper.get('[data-testid="mark-toggle"]').trigger('click')
+    await wrapper.get('[data-testid="mark-text"]').setValue('merge')
+    await wrapper.get('[data-testid="mark-form"]').trigger('submit')
+    await flushPromises()
+    expect(toast.error).toHaveBeenCalledWith('Personne n’est sur le serveur : la mémoire est en pause, la marque n’est pas posée.')
+    expect((wrapper.get('[data-testid="mark-text"]').element as HTMLInputElement).value).toBe('merge')
+    expect(wrapper.emitted('marked')).toBeUndefined()
+  })
+  it('shows a steady red dot while the memory runs, apart from the recorder’s pulsing one', async () => {
+    // GIVEN the memory running, then not, then the recorder on
+    const running = (await mountWith(status(RECORDER))).get('[data-testid="recording-dot"]')
+    const idle = (await mountWith(status({ ...RECORDER, buffering: false }))).get('[data-testid="recording-dot"]')
+    const recorder = (await mountWith(status({ ...RECORDER, recording: true }))).get('[data-testid="recording-dot"]')
+    // THEN each reads at a glance
+    expect(running.classes()).toContain('text-red-500')
+    expect(running.classes()).not.toContain('animate-pulse')
+    expect(running.attributes('data-buffering')).toBe('true')
+    expect(idle.classes()).toContain('text-white/60')
+    expect(recorder.classes()).toContain('animate-pulse')
   })
 })

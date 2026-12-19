@@ -138,3 +138,12 @@ export function controlObjects(objects: ReplayObjects, side: 'blue' | 'red' | nu
     cards: objects.cards.filter((c) => started === null || c.started === started),
   }
 }
+
+/** « −0:30 », « −12:05 », « −1:02:03 »: how far behind the real time the timeshift shows (ms). */
+export function delayLabel(ms: number): string {
+  const seconds = Math.max(0, Math.round(ms / 1000))
+  const h = Math.floor(seconds / 3600)
+  const m = Math.floor((seconds % 3600) / 60)
+  const s = String(seconds % 60).padStart(2, '0')
+  return h ? `−${h}:${String(m).padStart(2, '0')}:${s}` : `−${m}:${s}`
+}

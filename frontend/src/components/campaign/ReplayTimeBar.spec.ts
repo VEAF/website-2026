@@ -58,4 +58,34 @@ describe('ReplayTimeBar', () => {
     const wrapper = bar({ marks: { since: T0 + 8 * MIN, until: T0 + 32 * MIN } })
     expect(wrapper.findAll('[data-testid="replay-selection"]')).toHaveLength(2)
   })
+  it('draws the marks on their stretch, and a click goes 30 s before', async () => {
+    // GIVEN a mark in each stretch, and one in the pause
+    const timelineMarks = [
+      { time: T0 + 5 * MIN, text: 'merge', by: 'Zip' },
+      { time: T0 + 20 * MIN, text: 'lost', by: null },
+      { time: T0 + 32 * MIN, text: 'RTB', by: 'Rex' },
+    ]
+    const wrapper = bar({ timelineMarks })
+    // THEN only the two in the flight are drawn, named by text and author
+    const marks = wrapper.findAll('[data-testid="replay-mark"]')
+    expect(marks).toHaveLength(2)
+    expect(marks[0].attributes('title')).toBe('merge — Zip')
+    // WHEN one is clicked
+    await marks[1].trigger('click')
+    // THEN the player goes 30 s before it
+    expect(wrapper.emitted('seek')?.[0]).toEqual([T0 + 32 * MIN - 30_000])
+  })
+
+  it('lists the marks, a pick going 30 s before', async () => {
+    const wrapper = bar({ timelineMarks: [{ time: T0 + 5 * MIN, text: 'merge', by: 'Zip' }] })
+    await wrapper.get('[data-testid="replay-marks-toggle"]').trigger('click')
+    const list = wrapper.get('[data-testid="replay-marks-list"]')
+    expect(list.text()).toContain('merge')
+    await list.get('button').trigger('click')
+    expect(wrapper.emitted('seek')?.[0]).toEqual([T0 + 5 * MIN - 30_000])
+  })
+
+  it('shows no list of marks when there is none', () => {
+    expect(bar().find('[data-testid="replay-marks"]').exists()).toBe(false)
+  })
 })
