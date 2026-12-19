@@ -36,7 +36,7 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 │   │   │   ├── router.py              # Mounts all routes
 │   │   │   ├── auth.py                # Login, register, refresh, password reset
 │   │   │   ├── users.py, calendar.py, modules.py, pages.py, servers.py, ...
-│   │   │   ├── replays.py             # Tacview replays for members: list, detail, signed download link, streamed file
+│   │   │   ├── replays.py             # Tacview replays: a member sees only their own flights (UCID), ROLE_REPLAYS_ALL everything; signed link, streamed file
 │   │   │   ├── admin_users.py, admin_events.py, admin_modules.py, ...
 │   │   │   └── admin/                 # (sub-package, currently empty)
 │   │   ├── auth/                      # Auth layer
