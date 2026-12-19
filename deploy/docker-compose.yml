@@ -24,6 +24,9 @@ services:
     env_file: ./backend.env
     volumes:
       - ./uploads:/app/uploads
+      # The SITAC's recordings and the rolling buffers (SITAC_RECORDINGS_DIR=/app/sitac-recordings in backend.env),
+      # written by the backend's user (uid 1000): see README.md, « SITAC recordings »
+      - ./sitac-recordings:/app/sitac-recordings
       # Campaign save history written by the bot, read-only (CAMPAIGN_SAVES_DIR=/campaign-saves in backend.env):
       # the folder cdn/campaign-saves of the CDN's Storage Box volume, never cdn/public.
       - type: volume

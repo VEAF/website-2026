@@ -82,6 +82,7 @@ All backend configuration is in `backend.env`. See `backend.env.dist` for the fu
 | `SRS_GATEWAY_URL` | No | VEAF SRS gateway base URL, for radio messages (see below); empty = disabled |
 | `SRS_GATEWAY_KEY` | No | VEAF SRS gateway API key, sent as `X-API-Key`; empty = disabled |
 | `RADIO_RATE_LIMIT_PER_MINUTE` | No | Radio messages a non-admin may send per minute; default `5`, `0` = no limit |
+| `SITAC_RECORDINGS_DIR` | No | Folder of the SITAC's recordings (see below); empty = nothing is recorded |
 
 ### Compose Variables
 
@@ -192,6 +193,23 @@ The volume and its credentials belong to the CDN: nothing about the Storage Box 
 The compose file needs that volume, and the folder `cdn/campaign-saves` in it: `docker compose up` fails on a host without them ("external volume not found", or a missing subpath).
 `subpath` needs Docker Engine 26 or later; docker2 has it, since the CDN's nginx mounts the same volume that way.
 The steps on docker2 and on the bot's machine are in the VEAF-Servers repository, `docs/HISTORIQUE-CAMPAGNES.md`.
+
+### SITAC recordings
+
+The backend records the campaign map (SITAC) of the servers the admin ticks (« Enregistrer la SITAC de ce serveur », admin page Serveurs): a rolling memory of the last two hours while a player is on the server, a recorder started from the map, and schedules (VMCT FEAT-SITAC-FLIGHT-RECORDING).
+It writes into `SITAC_RECORDINGS_DIR`, mounted from `./sitac-recordings` next to `docker-compose.yml`, which must survive an update: never delete it.
+The backend runs as uid 1000: create the folder before the first start and give it to that user.
+
+```bash
+mkdir -p sitac-recordings && sudo chown 1000:1000 sitac-recordings
+```
+
+Its layout: `buffer/<server id>/chunks/` (the rolling memory, pruned by itself), and `recordings/<id>/` (one folder per saved recording: `manifest.json`, `chunks/*.jsonl.gz`, `radio/*.ogg`).
+A saved recording is deleted after `SITAC_RECORDING_RETENTION_DAYS` (30) unless kept.
+Under `SITAC_RECORDING_MIN_FREE_MB` (2048) of free space, nothing more is written and the backend log says so.
+The other settings (cadences, durations) are in `backend.env.dist`; their defaults are the ones decided, to be tuned after a first real evening (ticket 01).
+The radio of a saved recording is copied from the SRS gateway (`SRS_GATEWAY_URL`, recorded servers only): nothing more to set.
+The three roles `ROLE_SITAC_RECORDER`, `ROLE_SITAC_BUFFER` and `ROLE_SITAC_RECORDINGS_ADMIN` are tied to Discord roles in the admin page Rôles Discord.
 
 ### Map tile cache
 
