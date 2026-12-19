@@ -10,13 +10,24 @@ import { MARKPOINTS_KEY, PREFS_KEY } from '@/utils/campaignPrefs'
 import type { CampaignData, CampaignSitac, LatLon } from '@/types/campaign'
 import realFull from '@/utils/fixtures/northern-syria-full.json'
 import { getDcsBotServer } from '@/api/servers'
-import { useCampaignScope } from '@/composables/useCampaignScope'
+import { resetCampaignScope, useCampaignScope } from '@/composables/useCampaignScope'
+import { resetCampaignControl, useCampaignControl } from '@/composables/useCampaignControl'
+import { SHEET_FIELDS } from '@/utils/campaignScope'
 
 // the radio tool shows for the users the radio is open to: none here
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ canSendRadio: false }) }))
 // the weather panel reads the server's weather from the bot
 vi.mock('@/api/servers', () => ({
   getDcsBotServer: vi.fn(async () => ({ server: { weather: { wind_speed: 12, wind_direction: 270, pressure: 760 } } })),
+}))
+
+// a controller's profile reads the cards, zones, notes and flights of the campaign: none here
+vi.mock('@/api/campaignControl', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/campaignControl')>()),
+  getContactCards: vi.fn(async () => []),
+  getCampaignZones: vi.fn(async () => []),
+  getMapNotes: vi.fn(async () => ({ notes: [] })),
+  getVeafFlights: vi.fn(async () => []),
 }))
 
 // Node's own (empty) `localStorage` global shadows the DOM one here: a plain in-memory one instead
@@ -301,6 +312,45 @@ describe('CampaignWorkspace', () => {
     // THEN
     expect(wrapper.find('[data-testid="map-settings"]').exists()).toBe(true)
     expect(useCampaignScope().sheetSettingsRequest.value).toBe(false)
+  })
+
+  it('sends a controller whose radar is off to the fields in « Réglages », never to the absent « Fiches » tab', async () => {
+    // GIVEN a controller's profile, real time on, the radar off: the map offers no Radar panel, so no « Fiches » tab
+    resetCampaignScope()
+    resetCampaignControl()
+    const scope = useCampaignScope()
+    scope.available.value = true
+    scope.change({ radar: false })
+    await useCampaignControl().bind({ key: DATA.key, started: 1765648800, controller: true, advanced: true })
+    try {
+      wrapper = await mountWorkspace()
+      expect(wrapper.find('[data-testid="rail-scope"]').exists()).toBe(false)
+
+      // WHEN « Réglages » opens
+      await wrapper.find('[data-testid="tool-settings"]').trigger('click')
+
+      // THEN no link to the tab (it did nothing, 2026-12-18), and every field of the controller's sheet is here
+      expect(wrapper.find('[data-testid="scope-open-cards"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="scope-block-fields"]').exists()).toBe(true)
+      const fields = wrapper.findAll('[data-testid="map-settings"] [data-sheet-field]').map((i) => i.attributes('data-sheet-field'))
+      expect(fields).toEqual([...SHEET_FIELDS])
+
+      // WHEN the radar comes on: the tab exists, « Réglages » links to it, and the link opens it
+      scope.change({ radar: true })
+      await flushPromises()
+      expect(wrapper.find('[data-testid="map-settings"] [data-sheet-field]').exists()).toBe(false)
+      await wrapper.find('[data-testid="scope-open-cards"]').trigger('click')
+      await flushPromises()
+
+      // THEN
+      expect(wrapper.find('[data-testid="drawer-scope"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="scope-cards"]').exists()).toBe(true)
+      expect(scope.sheetSettingsRequest.value).toBe(false)
+    } finally {
+      await useCampaignControl().bind(null)
+      resetCampaignScope()
+      resetCampaignControl()
+    }
   })
 
   it('keeps the settings in the browser and hands the format and unit to the map', async () => {
