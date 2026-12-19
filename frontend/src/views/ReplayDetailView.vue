@@ -5,10 +5,15 @@ import type { ReplayDetail } from '@/types/replays'
 import { aircraftLabel, formatBotDateTime, formatDuration } from '@/utils/dcsStats'
 import { formatFileSize, formatOffset } from '@/utils/replays'
 import { useToast } from '@/composables/useToast'
+import { useAuthStore } from '@/stores/auth'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
 
 const props = defineProps<{ id: string }>()
 const toast = useToast()
+const auth = useAuthStore()
+// a member gets only their own aircraft from the backend and may take only their own flight; ROLE_REPLAYS_ALL takes
+// the whole file too. The backend refuses what this hides.
+const seeAll = computed(() => auth.canSeeAllReplays)
 
 const data = ref<ReplayDetail | null>(null)
 const loading = ref(true)
@@ -25,7 +30,7 @@ async function load() {
     const status = (e as { response?: { status?: number } }).response?.status
     error.value =
       status === 404
-        ? "Cet enregistrement n'existe plus : les fichiers sont gardés 14 jours."
+        ? "Cet enregistrement n'existe plus (les fichiers sont gardés 14 jours), ou tu n'y voles pas."
         : 'Impossible de charger cet enregistrement.'
   } finally {
     loading.value = false
@@ -75,6 +80,7 @@ async function download(flight?: number) {
         </p>
         <div class="flex flex-wrap gap-2">
           <button
+            v-if="seeAll"
             type="button"
             class="btn-primary"
             :disabled="preparing !== null"
@@ -87,7 +93,7 @@ async function download(flight?: number) {
           <button
             v-if="myFlights.length === 1"
             type="button"
-            class="btn-secondary"
+            :class="seeAll ? 'btn-secondary' : 'btn-primary'"
             :disabled="preparing !== null"
             data-test="download-mine"
             @click="download(myFlights[0].object_id)"
@@ -104,14 +110,15 @@ async function download(flight?: number) {
           liste.
         </p>
         <p class="text-sm text-gray-500 mt-2">
-          « Mon vol seul » découpe le fichier autour de ton vol : il pèse moins lourd, mais sa préparation peut prendre
-          quelques secondes.
+          « Mon vol seul » garde la période de ton vol, de ton apparition à ta disparition (10 secondes de marge) : le
+          fichier pèse moins lourd, et sa préparation peut prendre quelques secondes. Il contient tout ce qui vole pendant
+          ce temps-là, pas seulement ton avion.
         </p>
       </div>
 
       <div class="card">
         <h2 class="text-lg font-semibold mb-3">
-          <i class="fa-solid fa-jet-fighter mr-2"></i>Avions ({{ data.aircraft.length }})
+          <i class="fa-solid fa-jet-fighter mr-2"></i>{{ seeAll ? 'Avions' : 'Tes vols' }} ({{ data.aircraft.length }})
         </h2>
         <p v-if="data.aircraft.length === 0" class="text-gray-500">Aucun avion dans cet enregistrement.</p>
         <div v-else class="overflow-x-auto">

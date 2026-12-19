@@ -117,7 +117,7 @@ const router = createRouter({
       component: () => import('@/views/ReplaysView.vue'),
       meta: {
         requiresAuth: true,
-        requiresMember: true,
+        requiresReplays: true,
         breadcrumb: [{ label: 'Replays', icon: 'fa-solid fa-film' }],
       },
     },
@@ -128,7 +128,7 @@ const router = createRouter({
       props: true,
       meta: {
         requiresAuth: true,
-        requiresMember: true,
+        requiresReplays: true,
         breadcrumb: [{ label: 'Replays', icon: 'fa-solid fa-film', to: 'replays' }, { label: 'Enregistrement' }],
       },
     },
@@ -474,7 +474,7 @@ router.beforeEach(async (to) => {
     return { name: 'error-403' }
   }
 
-  if (to.meta.requiresMember && !auth.isMember) {
+  if (to.meta.requiresReplays && !auth.canOpenReplays) {
     return { name: 'error-403' }
   }
 })

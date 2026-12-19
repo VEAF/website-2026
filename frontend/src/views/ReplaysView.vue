@@ -7,8 +7,9 @@ import { formatBotDateTime, formatDuration } from '@/utils/dcsStats'
 import { formatFileSize } from '@/utils/replays'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
 
-// The Tacview files the VEAF servers recorded (kept 14 days), for the members. The filters live in the address, so a
-// search can be shared.
+// The Tacview files the VEAF servers recorded (kept 14 days). A member sees only the recordings they flew in (matched on
+// their DCS player's UCID by the backend); ROLE_REPLAYS_ALL sees them all, with the pilot filter and « Mes vols ». The
+// filters live in the address, so a search can be shared. The backend enforces all of it: the page only hides.
 const PAGE_SIZE = 25
 
 const route = useRoute()
@@ -41,8 +42,8 @@ async function load() {
       server_name: server.value,
       date_from: dateFrom.value,
       date_to: dateTo.value,
-      pilot: mine.value ? undefined : pilot.value,
-      mine: mine.value,
+      pilot: seeAll.value && !mine.value ? pilot.value : undefined,
+      mine: seeAll.value && mine.value,
       offset: (page.value - 1) * PAGE_SIZE,
       limit: PAGE_SIZE,
     })
@@ -59,14 +60,21 @@ async function load() {
   }
 }
 
-watch([server, dateFrom, dateTo, pilot, mine, page], load, { immediate: true })
+const seeAll = computed(() => context.value?.can_see_all ?? false)
+// a member without a linked DCS player has no flight to see: the page says how to link the account instead
+const unlinked = computed(() => !!context.value && !context.value.can_see_all && !context.value.has_player)
 
 onMounted(async () => {
   try {
     context.value = await getReplayContext()
   } catch {
-    context.value = { servers: [], has_player: false, pilot_name: null }
+    context.value = { servers: [], has_player: true, can_see_all: false }
   }
+})
+
+// the list waits for the context: what it asks depends on what the visitor may see
+watch([context, server, dateFrom, dateTo, pilot, mine, page], () => {
+  if (context.value && !unlinked.value) load()
 })
 
 function setQuery(change: Record<string, string | undefined>) {
@@ -98,13 +106,14 @@ watch(pilotInput, (value) => {
 })
 
 const pageCount = computed(() => (data.value ? Math.max(Math.ceil(data.value.total / PAGE_SIZE), 1) : 1))
-const hasFilters = computed(() => !!(server.value || dateFrom.value || dateTo.value || pilot.value || mine.value))
-const mineTitle = computed(() => {
-  if (!context.value) return ''
-  if (!context.value.has_player) return "Ton compte n'est pas encore relié à ton pilote DCS."
-  if (!context.value.pilot_name) return 'Le nom de ton pilote DCS est inconnu.'
-  return `Les enregistrements où vole « ${context.value.pilot_name} »`
-})
+const hasFilters = computed(
+  () => !!(server.value || dateFrom.value || dateTo.value || (seeAll.value && (pilot.value || mine.value))),
+)
+const mineTitle = computed(() =>
+  context.value?.has_player
+    ? 'Les enregistrements où vole ton pilote DCS'
+    : "Ton compte n'est pas encore relié à ton pilote DCS.",
+)
 </script>
 
 <template>
@@ -113,9 +122,13 @@ const mineTitle = computed(() => {
 
     <div class="card mb-6">
       <h1 class="text-2xl font-bold mb-2"><i class="fa-solid fa-film mr-2"></i>Replays Tacview</h1>
-      <p class="text-sm text-gray-600 mb-4">
+      <p v-if="seeAll" class="text-sm text-gray-600 mb-4">
         Les enregistrements Tacview de nos serveurs, gardés 14 jours. Ouvre un enregistrement pour télécharger le fichier
-        entier ou ton vol seul.
+        entier ou un vol seul.
+      </p>
+      <p v-else class="text-sm text-gray-600 mb-4" data-test="own-only">
+        Tes vols enregistrés par Tacview sur nos serveurs, gardés 14 jours. Ouvre un enregistrement pour télécharger ton
+        vol.
       </p>
 
       <div class="flex flex-wrap items-end gap-3" data-test="filters">
@@ -154,7 +167,7 @@ const mineTitle = computed(() => {
             @change="setQuery({ to: ($event.target as HTMLInputElement).value })"
           />
         </div>
-        <div>
+        <div v-if="seeAll">
           <label for="replay-pilot" class="block text-sm text-gray-600"><i class="fa-solid fa-user mr-1"></i>Pilote</label>
           <input
             id="replay-pilot"
@@ -171,9 +184,10 @@ const mineTitle = computed(() => {
           </datalist>
         </div>
         <button
+          v-if="seeAll"
           type="button"
           :class="mine ? 'btn-primary' : 'btn-secondary'"
-          :disabled="!context?.pilot_name"
+          :disabled="!context?.has_player"
           :title="mineTitle"
           data-test="filter-mine"
           @click="setQuery({ mine: mine ? undefined : '1' })"
@@ -190,14 +204,20 @@ const mineTitle = computed(() => {
           <i class="fa-solid fa-xmark mr-1"></i>Effacer les filtres
         </button>
       </div>
-      <p v-if="mine && context?.pilot_name" class="text-sm text-gray-500 mt-2">
-        <i class="fa-solid fa-circle-info mr-1"></i>Recherche sur ton nom de pilote, « {{ context.pilot_name }} » : un
-        autre pilote dont le nom le contient apparaît aussi.
-      </p>
     </div>
 
     <div class="card">
-      <div v-if="loading && !data" class="text-center py-8 text-gray-500">
+      <div v-if="unlinked" class="py-6 text-gray-700" data-test="unlinked">
+        <p class="mb-2">
+          <i class="fa-solid fa-link-slash mr-2"></i>Ton compte du site n'est pas encore relié à ton pilote DCS : il n'y a
+          donc aucun vol à te montrer.
+        </p>
+        <p class="text-sm text-gray-600">
+          Pour le relier, connecte-toi au site avec Discord, puis tape <code>/linkme</code> sur le Discord VEAF. Le lien se
+          fait tout seul dans l'heure. Si ça ne marche pas, demande à un administrateur.
+        </p>
+      </div>
+      <div v-else-if="loading && !data" class="text-center py-8 text-gray-500">
         <i class="fa-solid fa-spinner fa-spin mr-2"></i>Chargement…
       </div>
       <div v-else-if="error" class="text-center py-8 text-red-600" data-test="error">
@@ -207,7 +227,7 @@ const mineTitle = computed(() => {
         Le bot n'indexe pas encore les enregistrements Tacview.
       </div>
       <div v-else-if="data && data.rows.length === 0" class="text-center py-8 text-gray-500" data-test="empty">
-        Aucun enregistrement{{ hasFilters ? ' pour ces filtres' : '' }}.
+        {{ seeAll ? 'Aucun enregistrement' : 'Aucun vol enregistré' }}{{ hasFilters ? ' pour ces filtres' : '' }}.
       </div>
       <template v-else-if="data">
         <p class="text-sm text-gray-600 mb-3">{{ data.total }} enregistrement{{ data.total > 1 ? 's' : '' }}</p>

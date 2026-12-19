@@ -381,7 +381,8 @@ onMounted(async () => {
         </p>
         <p v-if="itemForm.type === 15" class="text-sm text-gray-500" data-test="replays-type-hint">
           <i class="fa-solid fa-circle-info mr-1"></i>Pointe vers la page « Replays » (/replays), les enregistrements
-          Tacview des serveurs. Visible seulement par les membres, quelle que soit la restriction choisie.
+          Tacview des serveurs. Visible par les membres (qui n'y voient que leurs vols) et par le rôle « Replays : voir tous
+          les vols », quelle que soit la restriction choisie.
         </p>
 
         <div class="flex justify-end space-x-3">

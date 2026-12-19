@@ -76,7 +76,7 @@ function getItemLink(item: MenuItem): string | null {
       return '/leaderboard'
     case 14: // TYPE_RADIO (the backend only sends it to users who may send radio messages)
       return '/radio'
-    case 15: // TYPE_REPLAYS (the backend only sends it to members)
+    case 15: // TYPE_REPLAYS (the backend only sends it to who may open the page)
       return '/replays'
     default:
       return null

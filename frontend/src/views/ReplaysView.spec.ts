@@ -34,7 +34,7 @@ async function mountAt(query: Record<string, string> = {}, context: Partial<Repl
   vi.mocked(getReplayContext).mockResolvedValue({
     servers: ['VEAF - Public 1', 'VEAF - Public 2'],
     has_player: true,
-    pilot_name: 'Zip',
+    can_see_all: true,
     ...context,
   })
   vi.mocked(getReplays).mockResolvedValue(LIST)
@@ -121,15 +121,31 @@ describe('ReplaysView', () => {
 
     expect(router.currentRoute.value.query).toMatchObject({ mine: '1' })
     expect(lastCall()).toMatchObject({ mine: true, pilot: undefined })
-    expect(wrapper.text()).toContain('« Zip »')
   })
 
   it('« Mes vols » is off without a linked DCS player', async () => {
-    const { wrapper } = await mountAt({}, { has_player: false, pilot_name: null })
+    const { wrapper } = await mountAt({}, { has_player: false })
 
     const button = wrapper.find('[data-test="filter-mine"]')
     expect(button.attributes('disabled')).toBeDefined()
     expect(button.attributes('title')).toContain("n'est pas encore relié")
+  })
+
+  it('a member sees their own flights only: no pilot filter, no « Mes vols »', async () => {
+    const { wrapper } = await mountAt({ pilot: 'Viper', mine: '1', server: 'VEAF - Public 1' }, { can_see_all: false })
+
+    expect(wrapper.find('[data-test="filter-pilot"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="filter-mine"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="own-only"]').exists()).toBe(true)
+    // a pilot name left in the address is not sent: the backend would refuse it
+    expect(lastCall()).toMatchObject({ server_name: 'VEAF - Public 1', pilot: undefined, mine: false })
+  })
+
+  it('a member without a linked DCS player is told how to link it, and nothing is asked', async () => {
+    const { wrapper } = await mountAt({}, { can_see_all: false, has_player: false })
+
+    expect(wrapper.find('[data-test="unlinked"]').text()).toContain('/linkme')
+    expect(getReplays).not.toHaveBeenCalled()
   })
 
   it('says the bot is down on a 503', async () => {

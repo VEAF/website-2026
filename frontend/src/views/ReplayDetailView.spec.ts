@@ -8,6 +8,8 @@ import type { ReplayAircraft, ReplayDetail } from '@/types/replays'
 vi.mock('@/api/replays', () => ({ getReplay: vi.fn(), downloadReplay: vi.fn() }))
 const toast = { error: vi.fn() }
 vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
+const auth = { canSeeAllReplays: true }
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
 import { downloadReplay, getReplay } from '@/api/replays'
 
 const aircraft = (object_id: number, pilot: string, mine: boolean): ReplayAircraft => ({
@@ -52,7 +54,10 @@ async function mountWith(answer: ReplayDetail | Error | { response: { status: nu
 }
 
 describe('ReplayDetailView', () => {
-  beforeEach(() => vi.clearAllMocks())
+  beforeEach(() => {
+    vi.clearAllMocks()
+    auth.canSeeAllReplays = true
+  })
 
   it('lists the aircraft and marks my flight', async () => {
     const wrapper = await mountWith(detail([aircraft(1025, 'Viper', false), aircraft(2049, 'Zip', true)]))
@@ -108,6 +113,16 @@ describe('ReplayDetailView', () => {
 
     expect(toast.error).toHaveBeenCalled()
     expect(wrapper.find('[data-test="download-all"]').attributes('disabled')).toBeUndefined()
+  })
+
+  it('a member gets « Mon vol seul » and never « Tout le fichier »', async () => {
+    auth.canSeeAllReplays = false
+    const wrapper = await mountWith(detail([aircraft(2049, 'Zip', true)]))
+
+    expect(wrapper.find('[data-test="download-all"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Tes vols (1)')
+    await wrapper.find('[data-test="download-mine"]').trigger('click')
+    expect(downloadReplay).toHaveBeenCalledWith(46, 2049)
   })
 
   it('says a recording past its 14 days is gone', async () => {

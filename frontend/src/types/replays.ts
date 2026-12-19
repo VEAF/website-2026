@@ -32,7 +32,7 @@ export interface ReplayAircraft {
   group_name: string
   created_offset: number
   deleted_offset: number
-  /** flown under one of the visitor's pilot names */
+  /** flown by the visitor's linked DCS player (matched on its UCID by the backend) */
   mine: boolean
 }
 
@@ -43,9 +43,10 @@ export interface ReplayDetail {
 
 export interface ReplayContext {
   servers: string[]
+  /** a linked DCS player: without one, a member sees no replay */
   has_player: boolean
-  /** the name « Mes vols » searches for */
-  pilot_name: string | null
+  /** ROLE_REPLAYS_ALL or admin: every recording and aircraft, the whole file, the pilot filter */
+  can_see_all: boolean
 }
 
 export interface ReplayFilters {
