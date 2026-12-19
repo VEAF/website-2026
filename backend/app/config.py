@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     # SITAC recordings (VMCT FEAT-SITAC-FLIGHT-RECORDING): the folder of the recordings and of the rolling buffers, on a
     # persistent volume. Empty = nothing is recorded.
     SITAC_RECORDINGS_DIR: str = ""
+    # Key of the bot's SITAC plugin (X-API-Key on /api/sitac-bot/*: Discord and DCS chat commands, ticket 05).
+    # Empty = those routes are closed.
+    SITAC_BOT_KEY: SecretStr = ""
     # D12, tuned by ticket 01: seconds between two frames (aircraft, weapons), and between two whole frames (ground
     # units, airfields, weather)
     SITAC_RECORDING_FAST_SECONDS: float = 2.0
