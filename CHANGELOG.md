@@ -1,5 +1,9 @@
 ## next release
 
+- ADDED campaign - the recorded radio of the SITAC's player and of the timeshift plays through the live radio's engine (VMCT FEAT-SITAC-FLIGHT-RECORDING 10): filters, noise, NATO tone, clicks and automatic gain, with the live radio's « Effets radio » and « Gain automatique » settings, and a volume. A panel at the top left of the map lists the frequencies heard in the period and lights the one that speaks, with who speaks; the speaking pilot pulses on the map.
+- ADDED campaign - « Marquer » at the shown time (VMCT FEAT-SITAC-FLIGHT-RECORDING 09): while shifted on the live map and in the memory's player, the mark goes at the time shown, which the dialog says; in a saved recording's player, it is added to that recording. Same rights as before: `ROLE_SITAC_RECORDER`.
+- CHANGED campaign - the site's messages name the bot's new commands, `-rec mark` and `/rec` (VEAF/DCSServerBot#42).
+- FIXED campaign - the « Marquer » dialog of the map's top bar opens above the panel rail, which hid its right end and the « Poser » button.
 - ADDED campaign - the timeshift on a live map (VMCT FEAT-SITAC-FLIGHT-RECORDING 08): `ROLE_SITAC_BUFFER` goes back 30 s and further in the SITAC's memory with « ◀◀ », plays it at ×1 (« Différé −0:30 »), and comes back with « DIRECT ». While shifted, nothing live is drawn and the SITAC's objects cannot be edited.
 - ADDED campaign - marks on the timeline (VMCT FEAT-SITAC-FLIGHT-RECORDING 07): « Marquer » on the map, `-sitac mark <texte>` in the DCS chat and `/sitac mark` on Discord (`POST /api/sitac-bot/mark`) drop a mark in the memory and in the recordings being made; the time bars draw them, a click goes 30 s before. Rights: `ROLE_SITAC_RECORDER`.
 - ADDED campaign - a base-map tile that fails shows the tile of a lower zoom level, enlarged, instead of an empty square.

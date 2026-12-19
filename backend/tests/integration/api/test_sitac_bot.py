@@ -500,6 +500,10 @@ async def test_a_mark_without_text_or_too_long_is_refused(client: AsyncClient, h
     assert resp.status_code == 422
     assert resp.json()["detail"]["reason"] == reason
     assert resp.json()["detail"]["message"]
+    # the bot's commands are `-rec` / `/rec` (DCSServerBot#42): never the old `-sitac`
+    assert "-sitac" not in resp.json()["detail"]["message"]
+    if reason == "mark_empty":
+        assert "-rec mark" in resp.json()["detail"]["message"]
 
 
 async def test_a_mark_is_refused_while_the_buffer_is_paused(client: AsyncClient, harness, db_session):

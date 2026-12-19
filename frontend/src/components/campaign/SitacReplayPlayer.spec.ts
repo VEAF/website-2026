@@ -11,12 +11,16 @@ vi.mock('@/api/sitacReplay', () => ({
   getRecordingRadio: vi.fn(),
   getBufferRadio: vi.fn(async () => ({ transmissions: [], note: null })),
   getBufferAudio: vi.fn(),
+  addRecordingMark: vi.fn(async () => ({ t: SINCE, text: 'x', by: 'Zip' })),
 }))
-vi.mock('@/api/sitacRecording', () => ({ saveRecordingBuffer: vi.fn(async () => 9) }))
+vi.mock('@/api/sitacRecording', () => ({
+  saveRecordingBuffer: vi.fn(async () => 9),
+  dropMark: vi.fn(async () => ({ t: SINCE, text: 'x', by: 'Zip' })),
+}))
 const toast = { success: vi.fn(), warning: vi.fn(), error: vi.fn(), info: vi.fn() }
 vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
-import { getRecordingRadio, getReplayInfo, getReplayWindow } from '@/api/sitacReplay'
-import { saveRecordingBuffer } from '@/api/sitacRecording'
+import { addRecordingMark, getRecordingRadio, getReplayInfo, getReplayWindow } from '@/api/sitacReplay'
+import { dropMark, saveRecordingBuffer } from '@/api/sitacRecording'
 
 const SINCE = '2026-12-19T12:00:00Z'
 const T0 = Date.parse(SINCE) / 1000
@@ -96,7 +100,7 @@ const Workspace = defineComponent({
   setup(props, { slots }) {
     return () => {
       shownSitac = props.sitac as typeof shownSitac
-      return h('div', { 'data-testid': 'workspace', 'data-side': props.side ?? 'all' }, [slots.profile?.(), slots.banners?.(), slots.timebar?.()])
+      return h('div', { 'data-testid': 'workspace', 'data-side': props.side ?? 'all' }, [slots.profile?.(), slots.banners?.(), slots.overlay?.(), slots.timebar?.()])
     }
   },
 })
@@ -144,6 +148,23 @@ describe('SitacReplayPlayer', () => {
     expect(getReplayWindow).toHaveBeenCalledWith({ kind: 'recording', id: 1 }, 'red', T0, T0 + 120)
     expect(wrapper.get('[data-testid="workspace"]').attributes('data-side')).toBe('red')
     expect((wrapper.get('[data-testid="replay-radio-side"]').element as HTMLSelectElement).value).toBe('red')
+  })
+
+  it("shows the recorded radio's panel, the frequencies of the period read-only", async () => {
+    vi.mocked(getRecordingRadio).mockResolvedValue({
+      tracks: [{ side: 'blue', since: SINCE, until: '2026-12-19T12:20:00Z', url: '/blue.ogg' }],
+      transmissions: [
+        { id: 1, started_at: SINCE, ended_at: '2026-12-19T12:00:20Z', coalition: 2, sender: 'Paluche', unit: 'F-16C_50', frequency_mhz: 290, kind: 'srs' },
+      ],
+    })
+    vi.mocked(getReplayInfo).mockResolvedValue(info('recording'))
+    const wrapper = mountPlayer('recording')
+    await flushPromises()
+    const rows = wrapper.findAll('[data-testid="replay-radio-frequency"]')
+    expect(rows.map((r) => r.text())).toEqual([expect.stringContaining('290.000 AM')])
+    // the clock at the start: Paluche speaks, his frequency lit
+    expect(rows[0].attributes('data-speaking')).toBe('true')
+    expect(wrapper.get('[data-testid="replay-radio-speaker"]').text()).toBe('Paluche')
   })
 
   it('says a recording has no radio', async () => {
@@ -252,5 +273,37 @@ describe('SitacReplayPlayer', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('« Marquer » drops a mark at the moment shown: in the buffer, or added to the saved recording', async () => {
+    // GIVEN the buffer's player of a recorder, at its last ten minutes
+    vi.mocked(getReplayInfo).mockResolvedValue(info('buffer', { radio: 'none', can_mark: true }))
+    const buffer = mountPlayer('buffer')
+    await flushPromises()
+    await buffer.get('[data-testid="mark-toggle"]').trigger('click')
+    expect(buffer.get('[data-testid="mark-when"]').text()).toContain('le moment affiché')
+    await buffer.get('[data-testid="mark-text"]').setValue('merge')
+    await buffer.get('[data-testid="mark-form"]').trigger('submit')
+    await flushPromises()
+    // THEN it goes in the buffer, at the moment shown, and the marks are read again
+    expect(dropMark).toHaveBeenCalledWith('server:prive1', 'merge', (T0 + 600) * 1000)
+    expect(getReplayInfo).toHaveBeenCalledTimes(2)
+
+    // GIVEN a saved recording, at its start
+    vi.mocked(getReplayInfo).mockResolvedValue(info('recording', { radio: 'none', id: 4, can_mark: true }))
+    const saved = mountPlayer('recording')
+    await flushPromises()
+    await saved.get('[data-testid="mark-toggle"]').trigger('click')
+    await saved.get('[data-testid="mark-text"]').setValue('RTB')
+    await saved.get('[data-testid="mark-form"]').trigger('submit')
+    await flushPromises()
+    expect(addRecordingMark).toHaveBeenCalledWith(4, 'RTB', T0 * 1000)
+  })
+
+  it('offers no « Marquer » to whoever may not mark', async () => {
+    vi.mocked(getReplayInfo).mockResolvedValue(info('recording', { radio: 'none' }))
+    const wrapper = mountPlayer('recording')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="mark-toggle"]').exists()).toBe(false)
   })
 })

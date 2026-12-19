@@ -43,6 +43,8 @@ class StopIn(SitacKeyIn):
 class MarkIn(SitacKeyIn):
     # made one line and checked against MARK_TEXT_MAX by the route, which says what is wrong in French
     text: str = Field(max_length=1000)
+    # ticket 09: the moment shown while looking back (epoch seconds); none: now
+    at: float | None = None
 
 
 class MarkOut(BaseModel):

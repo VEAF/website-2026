@@ -289,3 +289,50 @@ export class SpeexAgc {
     return this.gain
   }
 }
+
+/**
+ * SpeexAgc on a stream that comes in blocks of any size (an AudioWorklet's 128 samples), with its gate (1 while a
+ * transmission plays): the voice comes out one 10 ms frame late, the gate delayed alike. The SITAC's player runs it on
+ * a saved recording's track, every voice of a side mixed in it (VMCT FEAT-SITAC-FLIGHT-RECORDING 10).
+ */
+export class StreamAgc {
+  private readonly agc: SpeexAgc
+  private readonly voiceIn: Float32Array
+  private readonly gateIn: Float32Array
+  private readonly voiceOut: Float32Array
+  private readonly gateOut: Float32Array
+  private pos = 0
+  private voice = new Float32Array(0)
+  private gate = new Float32Array(0)
+
+  constructor(sampleRate: number, settings: AgcSettings = SRS_AGC) {
+    this.agc = new SpeexAgc(sampleRate, settings)
+    const n = this.agc.frameSize
+    this.voiceIn = new Float32Array(n)
+    this.gateIn = new Float32Array(n)
+    this.voiceOut = new Float32Array(n)
+    this.gateOut = new Float32Array(n)
+  }
+
+  /** The block, gain applied, one frame late; the arrays returned are reused by the next call. */
+  process(voice: Float32Array, gate: Float32Array): [Float32Array, Float32Array] {
+    if (this.voice.length !== voice.length) {
+      this.voice = new Float32Array(voice.length)
+      this.gate = new Float32Array(voice.length)
+    }
+    const n = this.voiceIn.length
+    for (let i = 0; i < voice.length; i++) {
+      this.voice[i] = this.voiceOut[this.pos]
+      this.gate[i] = this.gateOut[this.pos]
+      this.voiceIn[this.pos] = voice[i]
+      this.gateIn[this.pos] = gate[i] ?? 0
+      if (++this.pos === n) {
+        this.agc.process(this.voiceIn)
+        this.voiceOut.set(this.voiceIn)
+        this.gateOut.set(this.gateIn)
+        this.pos = 0
+      }
+    }
+    return [this.voice, this.gate]
+  }
+}

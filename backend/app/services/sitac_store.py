@@ -26,6 +26,10 @@ The lines (`t` is the real UTC time, seconds since the epoch, to the millisecond
     {"t", "type": "mark", "text", "by"}                           a mark a pilot dropped on the timeline (ticket 07):
                                                                   its text (MARK_TEXT_MAX at most) and who dropped it
 
+The lines of a chunk come in time order, but for a `mark` dropped at a moment of the past (ticket 09: the time shown
+while looking back): it goes at the end of the chunk that holds that moment. Every reader of marks reads every line of a
+chunk, and a cut takes a chunk's lines up to its end whatever their order.
+
 Views: `blue` and `red` (what a pilot of that side sees), `game_master` (everything).
 A new version number is a new FORMAT_VERSION; an older file must stay readable (ticket 01 may tune the format). A
 reader skips a line whose type it does not know: the `mark` lines came in version 1, and an older reader passes them by.
@@ -345,6 +349,17 @@ class TrackWriter:
     def add_line(self, line: dict) -> None:
         """Any other line, in the chunk open (`needs_keyframe` false)."""
         self._add(line)
+
+    @property
+    def chunk_path(self) -> Path | None:
+        """The chunk the lines go to, written or not yet."""
+        return self._chunk_path
+
+    def add_past_line(self, line: dict) -> None:
+        """A line of a moment already written (ticket 09: a mark at the time shown), in the chunk open, after lines
+        later than it: neither the chunk's end nor the time of the last line move back."""
+        with self._pending_lock:
+            self._pending.append((self._chunk_path, line))
 
     def has_pending(self) -> bool:
         return bool(self._pending)
@@ -770,6 +785,28 @@ def prune_recorded(folder: Path, ends: dict[str, float], seconds: float) -> int:
             except OSError:
                 logger.warning("SITAC recording: could not delete %s", path)
     return removed
+
+
+def chunk_holding(chunks: list[tuple[float, Path]], t: float) -> Path | None:
+    """The chunk that holds the moment *t*: the last one opened at or before it, else the first one."""
+    found = None
+    for start, path in sorted(chunks):
+        if start <= t or found is None:
+            found = path
+        if start > t:
+            break
+    return found
+
+
+def append_line(path: Path, line: dict) -> int:
+    """One line appended to a chunk as a gzip member of its own (ticket 09: a mark at a moment of the past, in a chunk
+    no writer writes any more); returns the bytes written."""
+    member = gzip.compress(_dumps(line), compresslevel=6, mtime=0)
+    with open(path, "ab") as out:
+        out.write(member)
+        out.flush()
+        os.fsync(out.fileno())
+    return len(member)
 
 
 def iso(t: float | datetime | None) -> str | None:

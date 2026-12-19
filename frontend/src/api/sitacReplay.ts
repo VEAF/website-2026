@@ -2,6 +2,7 @@ import apiClient from './client'
 import type {
   ReplayInfo,
   ReplayList,
+  ReplayMark,
   ReplayRadioTrack,
   ReplayTransmission,
   ReplayView,
@@ -58,14 +59,20 @@ export async function getBufferRadio(
 }
 
 /** One transmission of a buffer, a few seconds of Ogg Opus. */
-export async function getBufferAudio(serverId: number, transmissionId: number): Promise<Blob> {
-  const { data } = await apiClient.get<Blob>(`/sitac-replay/buffers/${serverId}/radio/${transmissionId}`, {
-    responseType: 'blob',
+export async function getBufferAudio(serverId: number, transmissionId: number): Promise<ArrayBuffer> {
+  const { data } = await apiClient.get<ArrayBuffer>(`/sitac-replay/buffers/${serverId}/radio/${transmissionId}`, {
+    responseType: 'arraybuffer',
   })
   return data
 }
 
 // --- the recordings managed (ticket 04), ROLE_SITAC_RECORDINGS_ADMIN
+
+/** Ticket 09: a mark added to a saved recording, at *at* (ms), the moment shown in its player. */
+export async function addRecordingMark(id: number, text: string, at: number): Promise<ReplayMark> {
+  const { data } = await apiClient.post<ReplayMark>(`/sitac-replay/recordings/${id}/marks`, { text, at: at / 1000 })
+  return data
+}
 
 /** A link that downloads the recording's zip, signed for a few minutes: the browser saves it straight to the disk. */
 export async function getRecordingExportLink(id: number): Promise<string> {

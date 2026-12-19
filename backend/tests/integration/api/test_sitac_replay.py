@@ -415,3 +415,120 @@ async def test_the_buffer_gives_its_marks_and_a_saved_selection_keeps_them(
     # THEN the recording holds that mark, not the other
     assert saved.status_code == 200, saved.text
     assert [m["text"] for m in saved.json()["marks"]] == ["merge"]
+
+
+# --- a mark at the time shown (ticket 09) ------------------------------------------------------------------------------
+
+
+async def test_a_mark_at_a_past_moment_of_the_buffer_goes_where_it_belongs(
+    client: AsyncClient, harness, server, db_session
+):
+    # GIVEN a pilot who flew 12 min, a recorder started 4 min ago (chunks of 5 min: the first ones are closed)
+    harness.bot.join("Zip", "ucid-zip")
+    await harness.run(8 * 60, step=2)
+    member = await _user(db_session, "ROLE_USER,ROLE_SITAC_RECORDER,ROLE_SITAC_BUFFER,ROLE_REPLAYS_ALL")
+    recording_id = await harness.recorder.start_recorder(server.id, member, None, None)
+    await harness.run(4 * 60, step=2)
+    now = harness.clock.now
+    before = (await client.get(f"/api/sitac-replay/buffers/{server.id}", headers=_auth(member))).json()
+    key = before["key"]
+    assert before["can_mark"] is True
+
+    # WHEN he marks a moment 10 min back, then 30 s back, from the map shifted or the buffer's player
+    old = await client.post(
+        "/api/sitac-recording/mark", json={"key": key, "text": "merge", "at": now - 600}, headers=_auth(member)
+    )
+    recent = await client.post(
+        "/api/sitac-recording/mark", json={"key": key, "text": "kill", "at": now - 30}, headers=_auth(member)
+    )
+
+    # THEN both are at the time shown, with his name
+    assert old.status_code == 201, old.text
+    assert recent.status_code == 201, recent.text
+    assert datetime.fromisoformat(old.json()["t"]).timestamp() == pytest.approx(now - 600)
+    assert old.json()["by"] == member.nickname
+    buffer = harness.recorder.buffer_folder(server.id)
+    marks = sorted((line["t"], line["text"]) for line in harness.lines(buffer) if line["type"] == "mark")
+    assert marks == [(pytest.approx(now - 600), "merge"), (pytest.approx(now - 30), "kill")]
+    # each in the chunk that holds its moment
+    chunks = sitac_store.list_chunks(buffer)
+    for t, text in marks:
+        holder = sitac_store.chunk_holding(chunks, t)
+        assert any(line.get("text") == text for line in sitac_store.read_chunk(holder))
+
+    # AND the recording being made holds only the one after its start
+    row = await db_session.get(SitacRecording, recording_id)
+    in_recording = [line.get("text") for line in harness.lines(harness.recorder.recording_folder(row.folder))]
+    assert "kill" in in_recording and "merge" not in in_recording
+
+    # AND the buffer's time axis did not move back, and its player lists them in time order
+    after = (await client.get(f"/api/sitac-replay/buffers/{server.id}", headers=_auth(member))).json()
+    assert after["since"] == before["since"] and after["until"] >= before["until"]
+    assert len(after["segments"]) == len(before["segments"])
+    assert [m["text"] for m in after["marks"]] == ["merge", "kill"]
+
+    # AND a selection saved around the old mark keeps it
+    saved_id = await harness.recorder.save_buffer(server.id, member, now - 660, now - 540)
+    saved = (await client.get(f"/api/sitac-replay/recordings/{saved_id}", headers=_auth(member))).json()
+    assert [m["text"] for m in saved["marks"]] == ["merge"]
+
+
+async def test_a_mark_at_a_past_moment_while_nobody_flies_and_outside_the_buffer(
+    client: AsyncClient, harness, server, db_session
+):
+    # GIVEN a pilot who flew 3 min and left: the buffer is paused
+    harness.bot.join("Zip", "ucid-zip")
+    await harness.run(3 * 60, step=2)
+    harness.bot.leave_all()
+    await harness.run(60, step=2)
+    member = await _user(db_session, "ROLE_USER,ROLE_SITAC_RECORDER,ROLE_SITAC_BUFFER")
+    key = (await client.get(f"/api/sitac-replay/buffers/{server.id}", headers=_auth(member))).json()["key"]
+    now = harness.clock.now
+
+    # WHEN he marks a moment of that flight, and one long before the buffer
+    flown = await client.post(
+        "/api/sitac-recording/mark", json={"key": key, "text": "ici", "at": now - 120}, headers=_auth(member)
+    )
+    outside = await client.post(
+        "/api/sitac-recording/mark", json={"key": key, "text": "ici", "at": now - 3 * 3600}, headers=_auth(member)
+    )
+
+    # THEN the first is written, the second refused
+    assert flown.status_code == 201, flown.text
+    marks = [line for line in harness.lines(harness.recorder.buffer_folder(server.id)) if line["type"] == "mark"]
+    assert [m["t"] for m in marks] == [pytest.approx(now - 120)]
+    assert outside.status_code == 422 and outside.json()["detail"]["reason"] == "outside_buffer"
+
+
+async def test_a_mark_added_to_a_saved_recording(client: AsyncClient, harness, server, db_session):
+    # GIVEN a saved recording, a recorder, and a member who may only read it
+    row = await _recording(db_session, harness, server, ["ucid-zip"])
+    recorder_user = await _user(db_session, "ROLE_USER,ROLE_SITAC_RECORDER,ROLE_REPLAYS_ALL")
+    reader = await _user(db_session, "ROLE_USER,ROLE_REPLAYS_ALL")
+    url = f"/api/sitac-replay/recordings/{row.id}"
+    info = (await client.get(url, headers=_auth(recorder_user))).json()
+    assert info["can_mark"] is True
+    assert (await client.get(url, headers=_auth(reader))).json()["can_mark"] is False
+    at = START + 90
+    size = row.size_bytes
+
+    # WHEN the recorder marks the moment shown, the reader tries, and a moment outside it is asked
+    added = await client.post(f"{url}/marks", json={"text": " RTB\n ", "at": at}, headers=_auth(recorder_user))
+    refused = await client.post(f"{url}/marks", json={"text": "RTB", "at": at}, headers=_auth(reader))
+    outside = await client.post(f"{url}/marks", json={"text": "RTB", "at": START - 600}, headers=_auth(recorder_user))
+    empty = await client.post(f"{url}/marks", json={"text": "  ", "at": at}, headers=_auth(recorder_user))
+
+    # THEN the mark is in the recording at that moment, with his name; the others are refused
+    assert added.status_code == 201, added.text
+    assert added.json()["text"] == "RTB" and added.json()["by"] == recorder_user.nickname
+    assert refused.status_code == 403
+    assert outside.status_code == 422 and outside.json()["detail"]["reason"] == "outside_recording"
+    assert empty.status_code == 422 and empty.json()["detail"]["reason"] == "mark_empty"
+    again = (await client.get(url, headers=_auth(recorder_user))).json()
+    times = [(m["text"], datetime.fromisoformat(m["t"]).timestamp()) for m in again["marks"]]
+    assert ("RTB", at) in times and len(times) == len(info["marks"]) + 1
+    assert times == sorted(times, key=lambda m: m[1])  # in time order among the demo's own
+    # its time axis did not change, its size did
+    assert again["since"] == info["since"] and again["until"] == info["until"]
+    await db_session.refresh(row)
+    assert row.size_bytes > size

@@ -223,13 +223,14 @@ def mark_text_or_refuse(raw: str) -> str:
 @router.post("/mark", response_model=MarkOut, status_code=status.HTTP_201_CREATED)
 async def mark(data: MarkIn, user: User | None = Depends(get_user_if_token), db: AsyncSession = Depends(get_db)):
     """Ticket 07: a mark on the timeline, now, in the buffer and in the recordings being made; refused while the
-    buffer is paused (nobody on the server)."""
+    buffer is paused (nobody on the server). Ticket 09: with `at`, at that moment of the buffer, the time shown to
+    someone looking back (the live map shifted, the buffer's player)."""
     author = _require_recorder_role(user)
     text = mark_text_or_refuse(data.text)
     recorder = _recorder()
     server = await _recorded_server(data.key, db)
     try:
-        dropped = await recorder.mark(server.id, author, text)
+        dropped = await recorder.mark(server.id, author, text, data.at)
     except RecorderError as exc:
         raise _refused(exc) from exc
     return MarkOut(t=sitac_store.iso(dropped["t"]), text=dropped["text"], by=dropped["by"])

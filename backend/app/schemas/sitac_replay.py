@@ -76,6 +76,8 @@ class ReplayInfoOut(BaseModel):
     radio: str | None = None
     radio_note: str | None = None
     can_save: bool = False
+    # ticket 09: the visitor may drop a mark at the time shown (ROLE_SITAC_RECORDER; a saved recording, once ended)
+    can_mark: bool = False
     # ticket 07: the marks dropped on the timeline, in time order
     marks: list[MarkOut] = Field(default_factory=list)
     # the longest period one window may span, in seconds
@@ -97,6 +99,8 @@ class TransmissionOut(BaseModel):
     sender: str | None = None
     unit: str | None = None
     frequency_mhz: float | None = None
+    #: AM or FM: the replayed radio's noise and NATO tone follow it (ticket 10)
+    modulation: str | None = None
     kind: str | None = None
 
 
@@ -109,3 +113,11 @@ class BufferRadioOut(BaseModel):
     transmissions: list[TransmissionOut] = Field(default_factory=list)
     # why there is none: no gateway, server not recorded, the gateway down
     note: str | None = None
+
+
+class RecordingMarkIn(BaseModel):
+    """Ticket 09: a mark added to a saved recording, at the time shown in its player."""
+
+    # made one line and checked against MARK_TEXT_MAX by the route, which says what is wrong in French
+    text: str = Field(max_length=1000)
+    at: float

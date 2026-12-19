@@ -372,6 +372,7 @@ export class LocalRecording {
         sender: stringOr(t.sender),
         unit: stringOr(t.unit),
         frequency_mhz: typeof t.frequency_mhz === 'number' ? t.frequency_mhz : null,
+        modulation: stringOr(t.modulation),
         kind: stringOr(t.kind),
       })
     }

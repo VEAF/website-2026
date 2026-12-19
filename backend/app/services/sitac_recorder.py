@@ -22,6 +22,7 @@ but the lines not yet flushed (SITAC_RECORDING_FLUSH_SECONDS at most).
 
 import asyncio
 import logging
+import math
 import shutil
 import time
 from collections.abc import Awaitable, Callable
@@ -548,11 +549,16 @@ class Recorder:
 
     # --- marks (ticket 07) --------------------------------------------------------------------------------------------
 
-    async def mark(self, server_id: int, user: User, text: str) -> dict:
+    async def mark(self, server_id: int, user: User, text: str, at: float | None = None) -> dict:
         """Drop a mark now in the buffer and in every recording being made on the server. Refused while the buffer is
-        paused (D2: nobody on the server): a mark on a stretch with no flight would show nowhere."""
+        paused (D2: nobody on the server): a mark on a stretch with no flight would show nowhere.
+
+        Ticket 09: with *at* (epoch seconds), at that moment of the past, the time shown to someone looking back: it
+        must be in what the buffer holds, and goes in the buffer and in the recordings being made that hold it."""
         async with self._lock:
             state = await self._state(server_id)
+            if at is not None:
+                return await self._mark_past(state, user, text[: sitac_store.MARK_TEXT_MAX], at)
             if not state.present or state.buffer is None:
                 raise RecorderError(409, "buffer_paused")
             now = self.clock()
@@ -567,6 +573,57 @@ class Recorder:
             state.new_marks.append(mark)
             logger.info("SITAC recording: %s dropped a mark on %s", user.nickname, state.label)
             return mark
+
+    async def _mark_past(self, state: ServerState, user: User, text: str, at: float) -> dict:
+        held = await self._buffer(state, flush=False)
+        if held is None:
+            raise RecorderError(404, "buffer_empty")
+        low, high, _segments = held
+        now = self.clock()
+        if not math.isfinite(at) or at < low - BOUND_SLACK_SECONDS or at > max(high, now) + BOUND_SLACK_SECONDS:
+            raise RecorderError(422, "outside_buffer")
+        at = round(max(low, min(at, now)), 3)
+        line = {"t": at, "type": "mark", "text": text, "by": user.nickname}
+        targets = [(self.buffer_folder(state.id), state.buffer)]
+        targets += [(run.folder, run.writer) for run in state.runs() if run.started_at <= at]
+        for folder, writer in targets:
+            await self._add_past_line(folder, writer, line)
+        if state.buffer is not None and not state.present:
+            # a paused buffer is not flushed by the passes: its mark is written now
+            await self._flush_buffer(state)
+        mark = sitac_store.mark_of(line)
+        state.new_marks.append(mark)
+        logger.info("SITAC recording: %s dropped a mark at %s on %s", user.nickname, sitac_store.iso(at), state.label)
+        return mark
+
+    @staticmethod
+    async def _add_past_line(folder: Path, writer: TrackWriter | None, line: dict) -> None:
+        """A line of the past in the chunk of a folder that holds its moment: through the writer when it is the chunk
+        it writes, else appended to the file under the writer's lock (a flush or a cut may be at work)."""
+        chunks = await asyncio.to_thread(sitac_store.list_chunks, folder)
+        current = writer.chunk_path if writer is not None else None
+        if current is not None and all(path != current for _start, path in chunks):
+            start = sitac_store.chunk_start(current.name)
+            if start is not None:
+                chunks.append((start, current))
+        path = sitac_store.chunk_holding(chunks, line["t"])
+        if path is None:
+            return
+        if writer is not None and path == current:
+            writer.add_past_line(line)
+            return
+
+        def append() -> None:
+            if writer is None:
+                sitac_store.append_line(path, line)
+                return
+            with writer.lock:
+                sitac_store.append_line(path, line)
+
+        try:
+            await asyncio.to_thread(append)
+        except OSError:
+            logger.exception("SITAC recording: could not write a mark in %s", path)
 
     async def buffer_marks(self, server_id: int, since: float) -> list[dict]:
         """The marks of a server's buffer from *since* (its first time), in time order. Its files are read once, the

@@ -64,6 +64,8 @@ export interface ReplayInfo {
   radio: string | null
   radio_note: string | null
   can_save: boolean
+  // ticket 09: « Marquer » at the moment shown (absent from an older backend and from a file opened from the PC)
+  can_mark?: boolean
   // ticket 07: the marks dropped on the timeline, in time order (absent from an older backend)
   marks?: ReplayMark[]
   window_s: number
@@ -122,6 +124,8 @@ export interface ReplayTransmission {
   sender: string | null
   unit: string | null
   frequency_mhz: number | null
+  // AM or FM; absent from an older backend
+  modulation?: string | null
   kind: string | null
 }
 

@@ -351,7 +351,7 @@ async def bot_mark(data: MarkIn, db: AsyncSession = Depends(get_db)):
     author = await _recorder_author(data, db)
     text = sitac_store.mark_text(data.text)
     if not text:
-        raise _refuse(422, "mark_empty", "Il manque le texte de la marque : -sitac mark <texte>.")
+        raise _refuse(422, "mark_empty", "Il manque le texte de la marque : -rec mark <texte>.")
     if len(text) > sitac_store.MARK_TEXT_MAX:
         raise _refuse(
             422,

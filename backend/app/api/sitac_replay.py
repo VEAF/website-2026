@@ -47,8 +47,10 @@ from app.database import get_db
 from app.models.dcs import Player, Server
 from app.models.sitac_recording import SitacRecording
 from app.models.user import User
+from app.api.sitac_recording import mark_text_or_refuse
 from app.schemas.sitac_recording import MarkOut
 from app.schemas.sitac_replay import (
+    RecordingMarkIn,
     BufferItemOut,
     BufferRadioOut,
     RadioTrackOut,
@@ -266,8 +268,49 @@ async def recording_info(recording_id: int, user: User = Depends(get_current_use
         radio=radio,
         radio_note=row.radio_note,
         marks=_marks(found.get("marks") or []),
+        can_mark=can_record_sitac(user) and row.ended_at is not None,
         window_s=WINDOW_MAX_S,
     )
+
+
+@router.post("/recordings/{recording_id}/marks", response_model=MarkOut, status_code=status.HTTP_201_CREATED)
+async def recording_mark(
+    recording_id: int, data: RecordingMarkIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+):
+    """Ticket 09: a mark added to a saved recording at the time shown in its player, with the visitor's name. The same
+    rights and text as a mark dropped live (ticket 07, ROLE_SITAC_RECORDER); the moment must be in the recording. It
+    goes at the end of the chunk that holds it (`sitac_store`: the readers of marks read every line)."""
+    if not can_record_sitac(user):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail={"reason": "recorder_role_needed"})
+    text = mark_text_or_refuse(data.text)
+    row = await _readable(db, user, recording_id)
+    if row.ended_at is None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail={"reason": "recording_running"})
+    folder = _folder(row)
+    found = await asyncio.to_thread(_scan, folder)
+    first, last = found["first"], found["last"]
+    if first is None or last is None or not math.isfinite(data.at) or not first <= data.at <= last:
+        raise HTTPException(status_code=422, detail={"reason": "outside_recording"})
+    line = {"t": round(data.at, 3), "type": "mark", "text": text, "by": user.nickname}
+
+    def write() -> int:
+        path = sitac_store.chunk_holding(sitac_store.list_chunks(folder), line["t"])
+        if path is None:
+            raise FileNotFoundError(folder)
+        return sitac_store.append_line(path, line)
+
+    try:
+        written = await asyncio.to_thread(write)
+    except OSError as exc:
+        logger.exception("SITAC recording %s: could not write a mark", row.id)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail={"reason": "mark_not_written"}
+        ) from exc
+    row.size_bytes = (row.size_bytes or 0) + written
+    await db.commit()
+    logger.info("SITAC recording %s: %s added a mark at %s", row.id, user.nickname, sitac_store.iso(line["t"]))
+    mark = sitac_store.mark_of(line)
+    return MarkOut(t=sitac_store.iso(mark["t"]), text=mark["text"], by=mark["by"])
 
 
 def _key(manifest: dict) -> str | None:
@@ -394,6 +437,7 @@ def _transmissions(read: list) -> list[TransmissionOut]:
                 sender=t.get("sender") if isinstance(t.get("sender"), str) else None,
                 unit=t.get("unit") if isinstance(t.get("unit"), str) else None,
                 frequency_mhz=t.get("frequency_mhz") if isinstance(t.get("frequency_mhz"), (int, float)) else None,
+                modulation=t.get("modulation") if isinstance(t.get("modulation"), str) else None,
                 kind=t.get("kind") if isinstance(t.get("kind"), str) else None,
             )
         )
@@ -450,6 +494,7 @@ async def buffer_info(server_id: int, user: User = Depends(get_current_user), db
         radio="gateway" if gateway else "none",
         radio_note=None if gateway else "La radio enregistrée n'est pas disponible sur ce site.",
         can_save=can_record_sitac(user) and not server.sitac_recording_off,
+        can_mark=can_record_sitac(user) and not server.sitac_recording_off,
         marks=_marks(await recorder.buffer_marks(server.id, held[0])) if held else [],
         window_s=WINDOW_MAX_S,
     )

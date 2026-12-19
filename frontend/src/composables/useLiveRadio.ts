@@ -129,6 +129,9 @@ function store(key: string, on: boolean) {
   }
 }
 
+// The SITAC's replayed radio keeps the same « Effets radio » and automatic gain choices (FEAT-SITAC-FLIGHT-RECORDING 10)
+export { stored as readRadioChoice, store as writeRadioChoice }
+
 export function useLiveRadio(deps: LiveRadioDeps = {}) {
   const createSocket = deps.createSocket ?? ((url: string) => new WebSocket(url))
   const createAudio = deps.createAudio ?? (() => new WebAudioRadio())
