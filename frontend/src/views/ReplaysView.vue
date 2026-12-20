@@ -54,9 +54,10 @@ const tab = computed<Tab | null>(() => {
 })
 
 // the tab shown goes into the address (a link to the page gives the same tab) and is remembered for the next visit
+// (the address too: the menu's link to the page has no tab, and the tab shown may not change)
 watch(
-  tab,
-  (value) => {
+  [tab, () => route.query.tab],
+  ([value]) => {
     if (!value) return
     try {
       localStorage.setItem(STORED_TAB, value)

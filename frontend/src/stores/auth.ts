@@ -20,7 +20,8 @@ export const useAuthStore = defineStore('auth', () => {
     const memberStatuses = [2, 3, 4, 5, 6, 7, 8]
     return memberStatuses.includes(user.value.status)
   })
-  // The replays page: every recording (ROLE_REPLAYS_ALL or admin), else a member's own flights. The backend decides.
+  // The Tacview replays (the Tacview tab of the Replays page): every recording (ROLE_REPLAYS_ALL or admin), else a
+  // member's own flights. The backend decides.
   const canSeeAllReplays = computed(() => isAdmin.value || (user.value?.roles.includes('ROLE_REPLAYS_ALL') ?? false))
   const canOpenReplays = computed(() => isMember.value || canSeeAllReplays.value)
   const hasRole = (role: string) => isAdmin.value || (user.value?.roles.includes(role) ?? false)

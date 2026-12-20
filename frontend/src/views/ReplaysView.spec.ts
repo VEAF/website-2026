@@ -81,6 +81,17 @@ describe('ReplaysView', () => {
     expect(localStorage.getItem('veaf-replays-tab')).toBe('missions')
   })
 
+  it('the menu link (no tab) on the page puts the tab shown back in the address', async () => {
+    signIn(MEMBER)
+    const { wrapper, router } = await mountAt({ tab: 'sitac' })
+
+    await router.push({ name: 'replays' })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="body-sitac"]').exists()).toBe(true)
+    expect(router.currentRoute.value.query).toEqual({ tab: 'sitac' })
+  })
+
   it('an unknown tab in the address falls back to Tacview', async () => {
     signIn(MEMBER)
 
