@@ -77,7 +77,7 @@ async def _radio_menu(db: AsyncSession) -> None:
 
 
 @pytest.mark.asyncio
-async def test_radio_item_is_shown_to_whoever_may_speak_on_a_public_server(
+async def test_radio_item_is_shown_to_whoever_may_listen_on_a_public_server(
     client: AsyncClient, db_session: AsyncSession
 ):
     # GIVEN: a public server takes every logged-in account (VMCT FEAT-CAMPAIGN-SITAC-ACCESS)
@@ -93,18 +93,24 @@ async def test_radio_item_is_shown_to_whoever_may_speak_on_a_public_server(
 
 
 @pytest.mark.asyncio
-async def test_radio_item_is_hidden_from_visitors_and_the_banned_even_at_level_all(
-    client: AsyncClient, db_session: AsyncSession
-):
+async def test_radio_item_is_hidden_from_visitors_even_at_level_all(client: AsyncClient, db_session: AsyncSession):
     # GIVEN
+    await _radio_menu(db_session)
+
+    # WHEN / THEN
+    assert await _labels(client) == ["Serveurs"]
+
+
+@pytest.mark.asyncio
+async def test_radio_item_is_shown_to_the_banned_who_may_still_listen(client: AsyncClient, db_session: AsyncSession):
+    # GIVEN: a radio ban takes sending away, not listening (FIX-SITE-DOC-REVIEW-6-44 01)
     await _radio_menu(db_session)
     banned = await _user(db_session, roles="ROLE_USER,ROLE_RADIO")
     db_session.add(RadioBan(user_id=banned.id, reason="Spam radio", created_by_nickname="admin"))
     await db_session.commit()
 
     # WHEN / THEN
-    assert await _labels(client) == ["Serveurs"]
-    assert await _labels(client, banned) == ["Serveurs"]
+    assert await _labels(client, banned) == ["Serveurs", "Radio"]
 
 
 @pytest.mark.asyncio

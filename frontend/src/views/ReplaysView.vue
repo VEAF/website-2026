@@ -8,7 +8,7 @@ import SitacRecordingsTab from '@/components/replays/SitacRecordingsTab.vue'
 import MissionReplaysTab from '@/components/replays/MissionReplaysTab.vue'
 
 // The Replays page (VMCT FEAT-REPLAYS-ONE-PAGE): « revoir mon vol » in one place, three tabs. Tacview (the servers'
-// Tacview files, 14 days), SITAC (the campaign map's recordings, 30 days) and « Par mission » (both, grouped by mission
+// Tacview files, kept as long as the bot's `delete_after` says), SITAC (the campaign map's recordings, 30 days) and « Par mission » (both, grouped by mission
 // run). The tab is in the address (`?tab=`); without it, the last tab chosen in this browser, else Tacview. Each tab
 // keeps its own right: one the visitor may not see is not shown, and the backend refuses it anyway.
 type Tab = 'tacview' | 'sitac' | 'missions'

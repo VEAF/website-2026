@@ -156,6 +156,20 @@ def _segments(segments: list[tuple[float, float]]) -> list[SegmentOut]:
     return [SegmentOut(since=sitac_store.iso(a), until=sitac_store.iso(b)) for a, b in segments]
 
 
+async def _buffer_mission(recorder, server_id: int, held) -> tuple[str | None, str | None]:
+    """The mission and theatre a buffer recorded, from its own `mission` lines (FIX-SITE-DOC-REVIEW-6-44 06): the
+    missions in order when it spans several, the last one's theatre. The mission flying now only for a buffer written
+    before those lines; nothing for an empty buffer."""
+    if held is None:
+        return None, None
+    missions = await recorder.buffer_missions(server_id, held[0], held[1])
+    if not missions:
+        state = recorder.servers.get(server_id)
+        return (state.mission, state.theatre) if state else (None, None)
+    names = [m["name"] for m in missions if m["name"]]
+    return (" → ".join(names) or None), missions[-1]["theatre"]
+
+
 async def _buffer_items(db: AsyncSession) -> list[BufferItemOut]:
     recorder = get_recorder()
     if recorder is None:
@@ -167,14 +181,9 @@ async def _buffer_items(db: AsyncSession) -> list[BufferItemOut]:
     for server in servers:
         if not server.dcsbot_name:
             continue
-        state = recorder.servers.get(server.id)
         held = await recorder.buffer(server.id)
-        item = BufferItemOut(
-            server_id=server.id,
-            server_name=server.name,
-            mission=state.mission if state else None,
-            theatre=state.theatre if state else None,
-        )
+        mission, theatre = await _buffer_mission(recorder, server.id, held)
+        item = BufferItemOut(server_id=server.id, server_name=server.name, mission=mission, theatre=theatre)
         if held is not None:
             item.since, item.until = sitac_store.iso(held[0]), sitac_store.iso(held[1])
             item.segments = _segments(held[2])
@@ -478,15 +487,15 @@ async def buffer_info(server_id: int, user: User = Depends(get_current_user), db
     server = await _buffer_server(db, user, server_id)
     recorder = _recorder()
     held = await recorder.buffer(server.id)
-    state = recorder.servers.get(server.id)
+    mission, theatre = await _buffer_mission(recorder, server.id, held)
     gateway = srs_gateway.is_enabled()
     return ReplayInfoOut(
         kind="buffer",
         id=server.id,
         server_name=server.name,
         key=f"{dcsbot_service.SERVER_KEY_PREFIX}{server.dcsbot_name}",
-        mission=state.mission if state else None,
-        theatre=state.theatre if state else None,
+        mission=mission,
+        theatre=theatre,
         since=sitac_store.iso(held[0]) if held else None,
         until=sitac_store.iso(held[1]) if held else None,
         segments=_segments(held[2]) if held else [],

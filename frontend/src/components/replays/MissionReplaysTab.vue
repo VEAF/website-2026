@@ -13,7 +13,7 @@ import { SITAC_ORIGINS, SITAC_RADIO } from '@/utils/sitacRecordings'
 
 // The « Par mission » tab of the Replays page (VMCT FEAT-REPLAYS-ONE-PAGE 03): one row per Tacview file (one mission run
 // of one server), with under it the SITAC's recordings whose time overlaps it; the SITAC recordings whose Tacview file
-// is gone (kept 14 days, the SITAC 30) under their server and day. Both lists are read whole, each with its own right
+// is gone (kept as long as the bot's `delete_after` says, the SITAC 30 days) under their server and day. Both lists are read whole, each with its own right
 // (the backend's): the page only groups what it is given, so a row holds only what the visitor may see.
 const props = defineProps<{
   /** the visitor may read the Tacview list (a member, ROLE_REPLAYS_ALL) */
@@ -103,9 +103,9 @@ function iso(ms: number | null): string | null {
   <div>
     <div class="card mb-6">
       <p class="text-sm text-gray-600">
-        Chaque mission jouée sur un serveur : son fichier Tacview (gardé 14 jours) et, dessous, les enregistrements de la
-        SITAC faits pendant ce temps (gardés 30 jours). Passé 14 jours, les enregistrements de la SITAC restent, rangés
-        par serveur et par jour.
+        Chaque mission jouée sur un serveur : son fichier Tacview et, dessous, les enregistrements de la SITAC faits
+        pendant ce temps (gardés 30 jours). Le fichier Tacview est effacé plus tôt : les enregistrements de la SITAC
+        restent alors, rangés par serveur et par jour.
       </p>
       <div v-if="serverNames.length > 1" class="mt-3 flex">
         <div>
@@ -164,7 +164,7 @@ function iso(ms: number | null): string | null {
                 <template v-else>
                   <span class="text-gray-700" data-testid="mission-day">{{ run.start === null ? '—' : dayOf(run.start) }}</span>
                   <span class="text-sm text-gray-500" :title="formatReplayPeriod(iso(run.start), iso(run.end))">
-                    Plus de fichier Tacview (gardé 14 jours)
+                    Plus de fichier Tacview (effacé par le serveur)
                   </span>
                 </template>
               </div>

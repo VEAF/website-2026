@@ -6,7 +6,7 @@ import type { ReplayContext, ReplayList, ReplayPilot } from '@/types/replays'
 import { formatDuration } from '@/utils/dcsStats'
 import { formatFileSize, formatReplayPeriod } from '@/utils/replays'
 
-// The Tacview tab of the Replays page: the Tacview files the VEAF servers recorded (kept 14 days). A member sees only the recordings they flew in (matched on
+// The Tacview tab of the Replays page: the Tacview files the VEAF servers recorded (kept as long as the bot's `delete_after` says). A member sees only the recordings they flew in (matched on
 // their DCS player's UCID by the backend); ROLE_REPLAYS_ALL sees them all, with the pilot filter and « Mes vols ». The
 // filters live in the address, so a search can be shared. The backend enforces all of it: the page only hides.
 const PAGE_SIZE = 25
@@ -127,11 +127,11 @@ const mineTitle = computed(() =>
   <div>
     <div class="card mb-6">
       <p v-if="seeAll" class="text-sm text-gray-600 mb-4">
-        Les enregistrements Tacview de nos serveurs, gardés 14 jours. Ouvre un enregistrement pour télécharger le fichier
+        Les enregistrements Tacview de nos serveurs, gardés quelques jours. Ouvre un enregistrement pour télécharger le fichier
         entier ou un vol seul.
       </p>
       <p v-else class="text-sm text-gray-600 mb-4" data-test="own-only">
-        Tes vols enregistrés par Tacview sur nos serveurs, gardés 14 jours. Ouvre un enregistrement pour télécharger ton
+        Tes vols enregistrés par Tacview sur nos serveurs, gardés quelques jours. Ouvre un enregistrement pour télécharger ton
         vol.
       </p>
 

@@ -64,6 +64,8 @@ describe('TacviewReplaysTab', () => {
     expect(wrapper.findAll('[data-test="replay-row"]')).toHaveLength(1)
     expect(wrapper.text()).toContain('60 enregistrements')
     expect(wrapper.text()).toContain('Foothold')
+    // the retention is the bot's setting: no figure written in the page (FIX-SITE-DOC-REVIEW-6-44 04)
+    expect(wrapper.text()).not.toMatch(/\d+ jours/)
   })
 
   it('says when each recording ran, start and end, and that its time leaves the pauses out', async () => {

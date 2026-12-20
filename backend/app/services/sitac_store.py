@@ -687,6 +687,32 @@ def marks_of(folder: Path) -> list[dict]:
     return sorted(found, key=lambda m: m["t"])
 
 
+def missions_of(folder: Path) -> list[dict]:
+    """The `mission` lines of a folder (`{"t", "name", "theatre"}`), in time order. As `marks_of`, only those lines are
+    decoded as JSON."""
+    found: list[dict] = []
+    needle = b'"type":"mission"'
+    for _start, path in list_chunks(folder):
+        try:
+            with gzip.open(path, "rb") as source:
+                for raw in source:
+                    if needle not in raw:
+                        continue
+                    try:
+                        line = json.loads(raw)
+                    except ValueError:
+                        continue
+                    if (
+                        isinstance(line, dict)
+                        and line.get("type") == "mission"
+                        and isinstance(line.get("t"), (int, float))
+                    ):
+                        found.append({"t": line["t"], "name": line.get("name"), "theatre": line.get("theatre")})
+        except (OSError, EOFError, zlib.error):
+            continue
+    return sorted(found, key=lambda m: m["t"])
+
+
 def flight_segments(
     first: float | None, last: float | None, gaps: list[tuple[float, float]]
 ) -> list[tuple[float, float]]:

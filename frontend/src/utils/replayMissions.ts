@@ -5,7 +5,7 @@ import { botDate } from '@/utils/replays'
 // The « Par mission » tab of the Replays page (VMCT FEAT-REPLAYS-ONE-PAGE 03): the Tacview files and the SITAC's
 // recordings grouped by mission run. A Tacview file is one mission run of one server; a SITAC recording goes under each
 // run of its server its time overlaps, so one that spans two runs shows under both. A SITAC recording with no Tacview
-// file left (Tacview is kept 14 days, the SITAC 30) goes under its server and its day. The match is by server and time
+// file left (Tacview is kept as long as the bot's `delete_after` says, the SITAC 30 days) goes under its server and its day. The match is by server and time
 // only. The two lists are what the visitor may see: a group holds nothing else, so none is empty.
 
 /** A server as the site knows it: the SITAC names it `name`, Tacview (the bot) `dcsbot_name`. */

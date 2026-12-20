@@ -8,7 +8,7 @@ import type { CampaignListItem } from '@/types/campaign'
 
 vi.mock('@/api/servers', () => ({ getDcsBotServers: vi.fn() }))
 vi.mock('@/api/campaign', () => ({ getCampaigns: vi.fn() }))
-const auth = { canSendRadio: false }
+const auth = { canSendRadio: false, canListenRadio: false }
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
 import { getDcsBotServers } from '@/api/servers'
 import { getCampaigns } from '@/api/campaign'
@@ -100,8 +100,8 @@ describe('ServersView radio button', () => {
     } as never)
   })
 
-  async function radioLinks(canSendRadio: boolean) {
-    auth.canSendRadio = canSendRadio
+  async function radioLinks(canListenRadio: boolean, canSendRadio = canListenRadio) {
+    Object.assign(auth, { canListenRadio, canSendRadio })
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [
@@ -125,7 +125,11 @@ describe('ServersView radio button', () => {
     ])
   })
 
-  it('is hidden from a user who may not send (no role, or banned)', async () => {
+  it('shows to a user who may listen but not send (banned): the page lets them listen', async () => {
+    expect(await radioLinks(true, false)).toHaveLength(2)
+  })
+
+  it('is hidden from a user who may not listen (a visitor)', async () => {
     expect(await radioLinks(false)).toHaveLength(0)
   })
 })

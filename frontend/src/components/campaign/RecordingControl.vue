@@ -313,7 +313,7 @@ watch(
             <p class="text-gray-600" data-testid="recorder-running">
               {{ t('rec.running', { time: time(status.recorder.started_at), by: status.recorder.by ?? '' }) }}
             </p>
-            <p class="text-gray-500">
+            <p class="text-gray-500" data-testid="recorder-auto-stop">
               {{ t('rec.autoStop', { minutes: status.auto_stop_minutes ?? 30, by: status.recorder.by ?? '', time: autoStopAt }) }}
             </p>
             <button

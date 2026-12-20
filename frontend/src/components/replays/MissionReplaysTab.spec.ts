@@ -81,6 +81,8 @@ describe('MissionReplaysTab', () => {
     expect(runs[0].find('[data-testid="mission-sitac-radio"]').text()).toBe('Avec la radio')
     expect(runs[1].find('[data-testid="mission-tacview"]').exists()).toBe(false)
     expect(runs[1].text()).toContain('Plus de fichier Tacview')
+    // the Tacview retention is the bot's setting: no figure for it (FIX-SITE-DOC-REVIEW-6-44 04)
+    expect(wrapper.text()).not.toContain('14 jours')
     expect(runs[1].find('[data-testid="mission-sitac-radio"]').text()).toBe('Sans radio')
   })
 

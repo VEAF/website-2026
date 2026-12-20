@@ -177,6 +177,8 @@ describe('RecordingControl', () => {
     expect(wrapper.find('[data-testid="recording-dot"]').attributes('data-recording')).toBe('true')
     await wrapper.find('[data-testid="recording-toggle"]').trigger('click')
     expect(wrapper.find('[data-testid="recorder-running"]').text()).toContain('Zip')
+    // the stop by itself follows the starter's slot, not the server (FIX-SITE-DOC-REVIEW-6-44 03)
+    expect(wrapper.find('[data-testid="recorder-auto-stop"]').text()).toContain('après que Zip a quitté son slot')
     await wrapper.find('[data-testid="recorder-stop"]').trigger('click')
     await flushPromises()
     expect(stopRecording).toHaveBeenCalledWith(KEY, 'recorder')

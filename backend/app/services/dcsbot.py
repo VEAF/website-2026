@@ -597,7 +597,9 @@ campaign_refresh_seen: dict[str, int] = {}
 
 #: seconds a live answer serves every viewer of that campaign and view: the browsers read every second
 LIVE_SECONDS = 1.0
-#: seconds between two leases forwarded to the bot for a campaign: well under its 60 s lease, above the browsers' 30 s
+#: seconds between two leases forwarded to the bot for a campaign: well under its 60 s lease, and under the browsers'
+#: 30 s (`LEASE_RENEW_MS`) so a lone viewer's renewal always goes through. The SITAC recorder asks at every read, so
+#: while it records the bot gets a lease every 20 s; a viewer alone, every 30 s (FIX-SITE-DOC-REVIEW-6-44 05)
 LEASE_FORWARD_SECONDS = 20.0
 
 
@@ -730,7 +732,7 @@ async def _read_campaign_live(key: str, view: str, side: str | None = None) -> d
 
 # --- Tacview replays (/api/v1/replays, bot 3.0.5.7) ---
 #
-# The bot indexes the Tacview files its servers record (kept 14 days) and serves them outside the /serverapi
+# The bot indexes the Tacview files its servers record (kept as long as its `delete_after` says) and serves them outside the /serverapi
 # prefix. Every answer is the bot's envelope `{status, message, [code], **data}`; a refusal keeps its HTTP status
 # (404 for an unknown recording or flight, 400 for a malformed date, 409 when the download surface is busy).
 

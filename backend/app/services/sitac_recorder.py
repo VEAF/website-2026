@@ -168,6 +168,10 @@ class ServerState:
     # ticket 07: the buffer's marks read from its files once (None: not yet), and those dropped since the start
     disk_marks: list[dict] | None = None
     new_marks: list[dict] = field(default_factory=list)
+    # FIX-SITE-DOC-REVIEW-6-44 06: the missions the buffer recorded, as its `mission` lines say: read from its files
+    # once (None: not yet), and those the buffer wrote since the start ({"t", "name", "theatre"}, a change each)
+    disk_missions: list[dict] | None = None
+    new_missions: list[dict] = field(default_factory=list)
 
     @property
     def key(self) -> str:
@@ -444,6 +448,8 @@ class Recorder:
                 for view in sitac_store.VIEWS:
                     if view in frames:
                         writer.add_frame(now, view, frames[view])
+            if state.buffer in writers:
+                self._note_buffer_mission(state, now, mission)
             for run in state.runs():
                 run.ucids |= state.ucids
 
@@ -624,6 +630,36 @@ class Recorder:
             await asyncio.to_thread(append)
         except OSError:
             logger.exception("SITAC recording: could not write a mark in %s", path)
+
+    @staticmethod
+    def _note_buffer_mission(state: ServerState, now: float, mission: dict) -> None:
+        """Keep the mission the buffer just wrote, when it is another one than the last kept."""
+        if mission["name"] is None and mission["theatre"] is None:
+            return
+        last = state.new_missions[-1] if state.new_missions else None
+        if last is None or (last["name"], last["theatre"]) != (mission["name"], mission["theatre"]):
+            state.new_missions.append({"t": now, **mission})
+
+    async def buffer_missions(self, server_id: int, since: float, until: float) -> list[dict]:
+        """The missions a server's buffer recorded from *since* to *until*, in time order, one per change: the one
+        flown at *since*, then each loaded after it. Its files are read once, the first time they are asked; the
+        missions written since are kept in memory. Empty for a buffer written before the `mission` lines."""
+        state = self.servers.get(server_id)
+        if state is None:
+            return []
+        if state.disk_missions is None:
+            state.disk_missions = await asyncio.to_thread(sitac_store.missions_of, self.buffer_folder(state.id))
+        read_until = state.disk_missions[-1]["t"] if state.disk_missions else float("-inf")
+        found: list[dict] = []
+        for m in state.disk_missions + [m for m in state.new_missions if m["t"] > read_until]:
+            if found and (found[-1]["name"], found[-1]["theatre"]) == (m["name"], m["theatre"]):
+                continue
+            found.append(m)
+        before = [m for m in found if m["t"] <= since]
+        # what was flown before the buffer's start is forgotten, but for the mission flown at its start
+        state.disk_missions = [m for m in state.disk_missions if m["t"] >= (before[-1]["t"] if before else since)]
+        state.new_missions = [m for m in state.new_missions if m["t"] >= (before[-1]["t"] if before else since)]
+        return before[-1:] + [m for m in found if since < m["t"] <= until]
 
     async def buffer_marks(self, server_id: int, since: float) -> list[dict]:
         """The marks of a server's buffer from *since* (its first time), in time order. Its files are read once, the
