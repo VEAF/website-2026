@@ -2,6 +2,7 @@
 // in the toolbar, the layer drawn on the map, its settings and its panel. The page shows one campaign map at a time,
 // so the state is a module singleton; `resetCampaignScope` gives the tests a fresh one.
 import { computed, ref, shallowRef } from 'vue'
+import type { CampaignSitac } from '@/types/campaign'
 import type { BraaLine, ContactBlock, ScopeContact, ScopePlace, ScopeRef } from '@/utils/campaignScope'
 import { followAfter, refLabel } from '@/utils/campaignScope'
 import { readPrefs, writeControllerPrefs } from '@/utils/campaignPrefs'
@@ -12,6 +13,17 @@ import {
   writeScopeSettings,
   type ScopeSettings,
 } from '@/utils/campaignScopePrefs'
+
+/** A replay feeding the radar (FEAT-SITAC-REPLAY-LIVE-TOOLS 01): the SITAC's player, or the live map's timeshift. Its
+ * clock is the radar's time, and the trails are built from the pictures of its recorded past. */
+export interface ScopeReplay {
+  /** the moment shown (ms) */
+  now(): number
+  /** the pictures at these times (ms, ascending); null for a time not read */
+  past(times: number[]): (CampaignSitac | null)[]
+  /** how many windows were read: a new one may hold a past the trail did not have when it was built */
+  reads(): number
+}
 
 function createState() {
   // real time is on: the switch shows, and the scope draws when switched on
@@ -36,8 +48,15 @@ function createState() {
   // a request of a sheet's « some fields are hidden » line: open where its fields are set (the workspace, then the
   // Radar panel when it opens on its « Fiches » tab, clear it)
   const sheetSettingsRequest = ref(false)
+  // null live: the radar's time is the real one
+  const replay = shallowRef<ScopeReplay | null>(null)
   let nextLine = 1
   return {
+    replay,
+    /** The radar's time (ms): the replay's clock, or now. */
+    now(): number {
+      return replay.value ? replay.value.now() : Date.now()
+    },
     available,
     settings,
     blocks,

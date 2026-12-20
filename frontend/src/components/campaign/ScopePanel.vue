@@ -37,7 +37,13 @@ const scope = useCampaignScope()
 const control = useCampaignControl()
 
 type Tab = 'contacts' | 'filters' | 'braa' | 'cards'
-const tabs = computed<Tab[]>(() => ['contacts', 'filters', 'braa', ...(control.binding.value?.controller ? (['cards'] as const) : [])])
+// (a recording's under a controller's profile has the tab too: it chooses what the labels and sheets show)
+const tabs = computed<Tab[]>(() => [
+  'contacts',
+  'filters',
+  'braa',
+  ...(control.binding.value?.controller || control.binding.value?.reviews ? (['cards'] as const) : []),
+])
 const picked = ref<Tab>('contacts')
 // the cards go with the controller's profiles: their tab does not stay open under another
 const tab = computed<Tab>({ get: () => (tabs.value.includes(picked.value) ? picked.value : 'contacts'), set: (name) => (picked.value = name) })

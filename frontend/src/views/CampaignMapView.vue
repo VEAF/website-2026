@@ -222,7 +222,12 @@ const shiftView = computed<ReplayView>(() => {
   const shownSide = side.value ?? data.value?.sitac?.player_side
   return shownSide === 'red' ? 'red' : 'blue'
 })
-const timeshift = useTimeshift({ serverId: bufferServer, view: shiftView, liveKey: () => props.campaignKey })
+const timeshift = useTimeshift({
+  serverId: bufferServer,
+  view: shiftView,
+  liveKey: () => props.campaignKey,
+  controllerView: () => hasTools.value,
+})
 const shifted = computed(() => timeshift.shifted.value && !!timeshift.playback.sitac.value)
 const shownData = computed<CampaignData | null>(() => {
   const live = data.value
@@ -364,7 +369,8 @@ watch(
           <!-- the word only where the bar has room for it (`.bar-label`, CampaignWorkspace) -->
           <span class="bar-label">{{ t('realtime') }}</span>
         </button>
-        <RadarToggle :available="!!data.realtime && realtime.on.value" />
+        <!-- in the timeshift, the radar draws the moment shown (FEAT-SITAC-REPLAY-LIVE-TOOLS 10), the real time on or not -->
+        <RadarToggle :available="(!!data.realtime && realtime.on.value) || shifted" />
         <!-- the SITAC's recording (VMCT FEAT-SITAC-FLIGHT-RECORDING): its red dot for all, its panel for its roles -->
         <RecordingControl
           :campaign-key="campaignKey"

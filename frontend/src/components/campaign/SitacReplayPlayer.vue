@@ -11,18 +11,29 @@
 //
 // A file opened from the PC (ticket 04, D19) plays here too: `local` reads it in the tab (`utils/sitacLocal.ts`) and
 // answers what the backend answers for a recording; nothing of it goes to the site.
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+//
+// The live map's tools that make sense on a past moment (VMCT FEAT-SITAC-REPLAY-LIVE-TOOLS): the radar and all it
+// carries (sheets, follow, BRAA, its panel, the fuel and Winchester alerts), fed by the recorded frame at the clock;
+// the profile menu, whose profile chooses the view (Maître de jeu: the game master's; else the side chosen). Nothing
+// is sent to DCS.
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import CampaignProfileMenu from '@/components/campaign/CampaignProfileMenu.vue'
 import CampaignWorkspace from '@/components/campaign/CampaignWorkspace.vue'
+import RadarToggle from '@/components/campaign/RadarToggle.vue'
 import MarkButton from '@/components/campaign/MarkButton.vue'
 import ReplayRadioPanel from '@/components/campaign/ReplayRadioPanel.vue'
 import ReplaySelectionTools from '@/components/campaign/ReplaySelectionTools.vue'
 import ReplayTimeBar from '@/components/campaign/ReplayTimeBar.vue'
 import { useCampaignControl } from '@/composables/useCampaignControl'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
+import { useCampaignProfile } from '@/composables/useCampaignProfile'
+import { useCampaignScope } from '@/composables/useCampaignScope'
 import { useReplayPlayback } from '@/composables/useReplayPlayback'
 import { addRecordingMark } from '@/api/sitacReplay'
 import { dropMark } from '@/api/sitacRecording'
 import { spansOf } from '@/utils/bufferTimeline'
+import { applyProfile, buildMapModel, hasControllerTools } from '@/utils/campaign'
+import { useAuthStore } from '@/stores/auth'
 import type { ReplayView } from '@/types/sitacReplay'
 import type { LocalRecording } from '@/utils/sitacLocal'
 
@@ -33,12 +44,52 @@ const BUFFER_REFRESH_MS = 30_000
 
 const { t } = useCampaignMessages()
 
-// --- the view (D9) and the radio's side: a side's view hears its side; the game master chooses
-const view = ref<ReplayView>('game_master')
-const playback = useReplayPlayback({ kind: props.kind, id: () => Number(props.id), local: props.local, view })
-const { info, error, spans, marks, clock, side, radioSide, moment, theatre, data, sitac, model, loadingWindow, radio } =
-  playback
+// --- the view (D9), chosen by the profile (ticket 08): Maître de jeu sees the game master's view, the other profiles
+// the side chosen. The radio's side: a side's view hears its side; the game master chooses
+const auth = useAuthStore()
+const isController = computed(() =>
+  ['ROLE_CAMPAIGN_CONTROLLER', 'ROLE_CAMPAIGN_GAMEMASTER'].some((role) => (auth.user?.roles ?? []).includes(role)),
+)
+const views = ref<ReplayView[]>([])
+// the level the views give: the game master's view is the full one
+const level = computed(() => (views.value.length ? (views.value.includes('game_master') ? 'full' : 'advanced') : null))
+const profiles = useCampaignProfile(level, ref(true), isController)
+const { profile, allowed, capabilities, disabled } = profiles
+const sideViews = computed(() => views.value.filter((v): v is 'blue' | 'red' => v !== 'game_master'))
+const chosenSide = ref<'blue' | 'red'>('blue')
+const view = computed<ReplayView>(() => {
+  if ((profile.value === 'full' || !sideViews.value.length) && views.value.includes('game_master')) return 'game_master'
+  return sideViews.value.includes(chosenSide.value) ? chosenSide.value : (sideViews.value[0] ?? 'game_master')
+})
+// the side seen is chosen under every profile but Maître de jeu, when the views give both
+const choosesSide = computed(() => view.value !== 'game_master' && sideViews.value.length > 1)
+const playback = useReplayPlayback({
+  kind: props.kind,
+  id: () => Number(props.id),
+  local: props.local,
+  view,
+  controllerView: () => hasControllerTools(profile.value),
+})
+const { info, error, spans, marks, clock, side, radioSide, moment, theatre, data, loadingWindow, radio } = playback
 const { radioNote, hasRadio, radioFast, radioGroups, speakers } = playback
+watch(info, (read) => (views.value = read?.views ?? []), { immediate: true })
+// what the map draws: the moment's picture, filtered by the profile as live
+const sitac = computed(() => {
+  const read = playback.sitac.value
+  return read && allowed.value.length ? applyProfile(read, profile.value, disabled.value) : read
+})
+const model = computed(() => buildMapModel(sitac.value))
+
+// the radar's own switch under Contrôleur, as live. Its switch is there from the start (`RadarToggle` also says it):
+// the first window is read with the trail's past when the radar was left on
+const scope = useCampaignScope()
+scope.available.value = true
+watch(
+  () => profile.value === 'controller',
+  (on) => (scope.controller.value = on),
+  { immediate: true },
+)
+watch(view, () => scope.clear())
 
 // --- the selection of the buffer (D4)
 const selected = ref<{ since: number | null; until: number | null }>({ since: null, until: null })
@@ -64,6 +115,8 @@ onBeforeUnmount(() => {
   if (refresh) clearInterval(refresh)
   window.removeEventListener('keydown', onKey)
   useCampaignControl().bind(null)
+  scope.controller.value = false
+  scope.available.value = false
 })
 
 // --- ticket 09: « Marquer » at the moment shown: in the buffer (through its map key), or added to the saved recording
@@ -91,22 +144,36 @@ const empty = computed(() => !!info.value && spans.value.length === 0)
       wide
       replay
       :replay-speakers="speakers"
-      :own-side-only="view !== 'game_master'"
-      :profile="view === 'game_master' ? 'full' : 'advanced'"
+      :own-side-only="profile !== 'full'"
+      :profile="profile"
       :side="side"
     >
+      <template #realtime>
+        <!-- the radar, fed by the recorded frame at the clock (FEAT-SITAC-REPLAY-LIVE-TOOLS 01) -->
+        <RadarToggle :available="true" />
+      </template>
       <template #profile>
+        <!-- the side seen, under every profile but Maître de jeu (ticket 08) -->
         <select
-          v-model="view"
+          v-if="choosesSide"
+          v-model="chosenSide"
           class="bar-select ml-1"
-          :aria-label="t('play.view')"
-          :title="t('play.view')"
+          :aria-label="t('side.label')"
+          :title="t('side.label')"
           autocomplete="off"
           data-1p-ignore
-          data-testid="replay-view"
+          data-testid="replay-side"
         >
-          <option v-for="v in info?.views ?? []" :key="v" :value="v" class="text-gray-900">{{ t(`play.view.${v}`) }}</option>
+          <option v-for="s in sideViews" :key="s" :value="s" class="text-gray-900">{{ t(`side.${s}`) }}</option>
         </select>
+        <CampaignProfileMenu
+          :profile="profile"
+          :allowed="allowed"
+          :capabilities="capabilities"
+          :disabled="disabled"
+          @select="profiles.setProfile"
+          @toggle="profiles.toggle"
+        />
         <template v-if="hasRadio">
           <select
             v-model="radioSide"

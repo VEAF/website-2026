@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyChange, delayLabel, controlObjects, layFrame, ReplayCursor, settle, spanAt, windowFor } from '@/utils/sitacReplay'
+import { applyChange, delayLabel, controlObjects, framesAt, layFrame, ReplayCursor, settle, spanAt, windowFor } from '@/utils/sitacReplay'
 import type { ReplayLine, ReplayWindow } from '@/types/sitacReplay'
 
 const MIN = 60_000
@@ -106,6 +106,32 @@ describe('the stretches of flight', () => {
   it('reads a window no longer than its stretch, in seconds', () => {
     expect(windowFor(spans, 9 * MIN, 2 * MIN)).toEqual({ since: 540, until: 600 })
     expect(windowFor(spans, 0, 2 * MIN)).toEqual({ since: 0, until: 120 })
+  })
+
+  it("starts a window as far back as the radar's trail, never before its stretch (FEAT-SITAC-REPLAY-LIVE-TOOLS 01)", () => {
+    expect(windowFor(spans, 5 * MIN, 2 * MIN, MIN)).toEqual({ since: 240, until: 420 })
+    // the stretch began 30 s before: the window starts with it
+    expect(windowFor(spans, 30.5 * MIN, 2 * MIN, MIN)).toEqual({ since: 1800, until: 1950 })
+    // in a pause, the clock waits for the next stretch: nothing to read before it
+    expect(windowFor(spans, 20 * MIN, 2 * MIN, MIN)).toEqual({ since: 1200, until: 1320 })
+  })
+})
+
+describe('framesAt', () => {
+  const frame = (lon: number) => ({ players: [], units: [], aircraft: [{ name: 'Magic', lon }] })
+  const window = (since: number, until: number): ReplayWindow => ({
+    since,
+    until,
+    objects: { zones: [], notes: [], cards: [] },
+    frame: frame(since),
+    mission: null,
+    lines: [since + 5, since + 10].map((t) => ({ t, type: 'frame', full: true, data: frame(t) }) as ReplayLine),
+  })
+
+  it('lays the frame of each time from the window that holds it, null where none does', () => {
+    const frames = framesAt([window(100, 110), window(110, 120)], [99_000, 104_000, 105_000, 112_000, 121_000])
+    const lon = (f: Record<string, unknown> | null) => (f ? (f.aircraft as { lon: number }[])[0].lon : null)
+    expect(frames.map(lon)).toEqual([null, 100, 105, 110, null])
   })
 })
 

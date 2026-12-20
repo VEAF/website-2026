@@ -222,6 +222,17 @@ function onMapClick(pos: LatLon) {
   } else if (!menuWasOpen && asksDcs.value) {
     // an empty point of the map: its coordinates and terrain elevation, from DCS (a visitor's click does nothing)
     void map.value?.showPoint(pos[0], pos[1], getCampaignPoint(props.data.key, pos[0], pos[1]))
+  } else if (!menuWasOpen && (props.replay || props.timeshift)) {
+    // a past moment (FEAT-SITAC-REPLAY-LIVE-TOOLS 07): nothing is asked of DCS; the site's coordinates, and the bearing
+    // and range from the players' side bullseye
+    const fromBullseye = bullseyeReadout(
+      ownBullseye(props.sitac),
+      pos,
+      settings.value.unit,
+      magneticVariation(props.sitac),
+      scope.settings.value.magnetic,
+    )
+    map.value?.showSitePoint(pos[0], pos[1], fromBullseye ? [fromBullseye] : [])
   }
 }
 function onMarkpointClick(index: number) {
@@ -245,7 +256,7 @@ watch(
   () => scope.sheetSettingsRequest.value,
   (asked) => {
     if (!asked) return
-    if (control.binding.value?.controller && panels.value.includes('scope')) {
+    if ((control.binding.value?.controller || control.binding.value?.reviews) && panels.value.includes('scope')) {
       settingsOpen.value = false
       highlightedMission.value = null
       open.value = 'scope'

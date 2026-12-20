@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest'
 import type { CampaignSitac, LatLon } from '@/types/campaign'
 import { bearingDegrees, distanceMeters } from '@/utils/mapTools'
 import {
+  trailJumped,
+  trailTimes,
+  trailsFrom,
   ageBraaLines,
   braaLinesOf,
   refLabel,
@@ -452,5 +455,32 @@ describe('braaLinesOf and refLabel (FEAT-SITAC-BRAA-ON-SHEET)', () => {
     expect(refLabel(mig, contacts, [], 'Bullseye')).toBe('Flanker CAP')
     expect(refLabel({ kind: 'contact', id: 'gone' }, contacts, [], 'Bullseye', 'Su-27')).toBe('Su-27')
     expect(refLabel({ kind: 'bullseye' }, contacts, [], 'Bullseye')).toBe('Bullseye')
+  })
+})
+
+describe('the trail of a replay (FEAT-SITAC-REPLAY-LIVE-TOOLS 01)', () => {
+  it('tells a seek or a step back from a play', () => {
+    expect(trailJumped(null, 1000, 5)).toBe(true)
+    expect(trailJumped(10_000, 11_000, 5)).toBe(false)
+    // ×8: a draw every second of flight still plays
+    expect(trailJumped(10_000, 18_000, 5)).toBe(false)
+    expect(trailJumped(10_000, 9_000, 5)).toBe(true)
+    expect(trailJumped(10_000, 25_000, 5)).toBe(true)
+    // a long interval allows a longer step
+    expect(trailJumped(10_000, 25_000, 10)).toBe(false)
+  })
+
+  it('samples the past of the trail, oldest first, without the moment shown', () => {
+    expect(trailTimes(100_000, 20, 5)).toEqual([80_000, 85_000, 90_000, 95_000])
+    expect(trailTimes(100_000, 0, 5)).toEqual([])
+  })
+
+  it("builds each contact's trail from the pictures it was in", () => {
+    const trails = trailsFrom([
+      { at: 1, contacts: [{ id: 'a', pos: [1, 1] }] },
+      { at: 2, contacts: [{ id: 'a', pos: [2, 2] }, { id: 'b', pos: [5, 5] }] },
+    ])
+    expect(trails.get('a')).toEqual([{ at: 1, pos: [1, 1] }, { at: 2, pos: [2, 2] }])
+    expect(trails.get('b')).toEqual([{ at: 2, pos: [5, 5] }])
   })
 })

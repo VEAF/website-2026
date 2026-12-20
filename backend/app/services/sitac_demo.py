@@ -65,6 +65,8 @@ def _frames(t: float, start: float) -> dict[str, dict]:
                 "callsign": callsign,
                 "spawnedAt": 120 + index,
                 "fuel": max(0.2, 0.9 - s / 7200),
+                # Zip fires his two AMRAAMs ten minutes in: « Winchester » on the radar's label (VMCT FEAT-SITAC-REPLAY-LIVE-TOOLS)
+                "weapons": [{"name": "AIM-120C", "count": 2 if index or s < 600 else 0, "kind": "missile"}],
             }
         )
     # a red pilot crossing from the north-east, back and forth
@@ -121,20 +123,32 @@ def _frames(t: float, start: float) -> dict[str, dict]:
         "received": True,
         "refresh": {"seq": 1, "age_seconds": None, "captures": []},
     }
+    # the mission's weather, as `veafWeather.sitacMissionWeather` writes it (VMCT FEAT-SITAC-LIVE-WEATHER)
+    common["weather"] = {
+        "qnh_hpa": 1013,
+        "qnh_inhg": 29.92,
+        "temperature_c": 15,
+        "wind_from_true": 276,
+        "wind_from_mag": 270,
+        "wind_kt": 12,
+        "wind_mps": 6,
+        "visibility_m": 10000,
+        "clouds": {"coverage": "FEW", "base_ft": 3000},
+    }
     airfields = [{"id": 25, "name": "Kutaisi", "side": "blue"}, {"id": 29, "name": "Nalchik", "side": "red"}]
     detected = red_ai | {"detected": True}
     return {
         "blue": common
         | {"key": "server:demo", "side": "blue", "players": blue, "aircraft": [detected], "weapons": weapons}
         | {"units": own + [u | {"detected": True} for u in sam[:1]], "airfields": airfields[:1]}
-        | {"bullseye": {"blue": {"lat": 42.3, "lon": 42.7}}},
+        | {"bullseye": {"blue": {"latitude": 42.3, "longitude": 42.7}}},
         "red": common
         | {"key": "server:demo", "side": "red", "players": [red], "aircraft": [], "weapons": []}
-        | {"units": sam, "airfields": airfields[1:], "bullseye": {"red": {"lat": 42.8, "lon": 43.2}}},
+        | {"units": sam, "airfields": airfields[1:], "bullseye": {"red": {"latitude": 42.8, "longitude": 43.2}}},
         "game_master": common
         | {"key": "server:demo", "players": [*blue, red], "aircraft": [red_ai], "weapons": weapons}
         | {"units": own + sam, "airfields": airfields}
-        | {"bullseye": {"blue": {"lat": 42.3, "lon": 42.7}, "red": {"lat": 42.8, "lon": 43.2}}},
+        | {"bullseye": {"blue": {"latitude": 42.3, "longitude": 42.7}, "red": {"latitude": 42.8, "longitude": 43.2}}},
     }
 
 

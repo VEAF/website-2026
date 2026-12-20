@@ -44,6 +44,9 @@ export interface ControlBinding {
   // for, and the theatre the notes belong to; a campaign has neither
   side?: Side | null
   theatre?: string | null
+  // a recording shown under a controller's profile (VMCT FEAT-SITAC-REPLAY-LIVE-TOOLS 04): what his profile shows, the
+  // Radar panel's « Fiches » tab among it, but never a tool (`controller` stays false)
+  reviews?: boolean
 }
 
 function createState() {
@@ -194,7 +197,7 @@ function createState() {
     objects: { zones: CampaignZone[]; notes: MapNote[]; cards: ContactCard[] },
   ) {
     stop()
-    binding.value = { ...next, controller: false }
+    binding.value = { ...next, controller: false, reviews: next.controller }
     zones.value = objects.zones
     notes.value = objects.notes
     cards.value = objects.cards

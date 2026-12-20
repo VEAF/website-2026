@@ -51,7 +51,7 @@ import { filterVerdict, formatHeading, formatSpeed, ownBullseye, threatCircles, 
 import CampaignScopeLayer from './CampaignScopeLayer.vue'
 import CampaignZonesTool from './CampaignZonesTool.vue'
 import { useCampaignControl } from '@/composables/useCampaignControl'
-import { callsignOf } from '@/utils/campaignControl'
+import { callsignOf, latLonToMgrs } from '@/utils/campaignControl'
 import { hasTimers, missionNow, timeLeftText, zoneTimerLines, type MissionClock } from '@/utils/campaignTimers'
 import { AIRFIELDS_MIN_ZOOM, airfieldAt, airfieldCardLines, ilsLine, loadAirfields, shownFromAfar, type Airfield, type AirfieldFile } from '@/utils/airfields'
 import { drawAirfields } from '@/utils/airfieldsLayer'
@@ -488,6 +488,12 @@ async function showPoint(lat: number, lon: number, answer: Promise<CampaignPoint
   } else {
     selected.value = { ...selected.value, height: { kind: 'elevation', text: null }, siteCoords: true }
   }
+}
+
+/** An empty point of a replay (VMCT FEAT-SITAC-REPLAY-LIVE-TOOLS 07): no DCS behind it, the site computes its
+ * coordinates and MGRS; `lines` say more (its bearing and range from the bullseye). No altitude: the site has none. */
+function showSitePoint(lat: number, lon: number, lines: string[] = []): void {
+  select(t('pointTitle'), '', lat, lon, latLonToMgrs(lat, lon), null, lines)
 }
 
 watch(
@@ -1860,7 +1866,7 @@ watch(
 function focus(pos: [number, number], minZoom = 10) {
   map?.setView(pos, Math.max(map.getZoom(), minZoom))
 }
-defineExpose({ focus, showPoint })
+defineExpose({ focus, showPoint, showSitePoint })
 
 onBeforeUnmount(() => {
   if (timerTick) clearInterval(timerTick)

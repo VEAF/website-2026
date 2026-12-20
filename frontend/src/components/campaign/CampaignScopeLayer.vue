@@ -33,6 +33,7 @@ import {
   hiddenOn,
   magneticVariation,
   minuteMarks,
+  missilesOf,
   nearestRef,
   NAUTICAL_MILE,
   ownBullseye,
@@ -41,6 +42,9 @@ import {
   refLabel,
   resolveRef,
   sameRef,
+  trailJumped,
+  trailsFrom,
+  trailTimes,
   scopeContacts,
   SHEET_FIELDS,
   updateTrails,
@@ -281,10 +285,41 @@ function placeBlocks(blocks: { c: ScopeContact; e: Entry; opacity: number }[]) {
   })
 }
 
+// --- the replay (FEAT-SITAC-REPLAY-LIVE-TOOLS 01): the radar's time is the replay's clock. Played, the trails grow as
+// live; after a seek or a step back they are built again from the recorded pictures before the moment shown, and again
+// when a window read lands: the one read with the radar on starts as far back as the trail, and lands after the jump
+let drawnAt: number | null = null
+let readsAt = -1
+function pastTrails(now: number) {
+  const replay = scope.replay.value
+  if (!replay) {
+    drawnAt = null
+    return
+  }
+  const s = scope.settings.value
+  const before = drawnAt
+  const landed = replay.reads() !== readsAt
+  const jumped = trailJumped(drawnAt, now, s.trailInterval)
+  drawnAt = now
+  readsAt = replay.reads()
+  if (!jumped && !landed) return
+  const times = trailTimes(now, s.trailSeconds, s.trailInterval)
+  const pictures = replay.past(times)
+  const samples = times.flatMap((at, i) => (pictures[i] ? [{ at, contacts: scopeContacts(pictures[i]) }] : []))
+  trails.clear()
+  for (const [id, trail] of trailsFrom(samples)) trails.set(id, trail)
+  identSeen.clear()
+  // Winchester is « carried missiles once »: back in time, what was carried later is forgotten; the recorded past read
+  // for the trail says who carried some then (ticket 05)
+  if (before === null || now < before) hadMissiles.clear()
+  for (const { contacts } of samples) for (const c of contacts) if ((missilesOf(c) ?? 0) > 0) hadMissiles.add(c.id)
+}
+
 function draw() {
   const s = scope.settings.value
   const contacts = scope.contacts.value
-  const now = Date.now()
+  const now = scope.now()
+  pastTrails(now)
   updateTrails(trails, contacts, now, s.trailSeconds, s.trailInterval)
   const lit = identLit(identSeen, contacts, now)
   const present = new Set<string>()
@@ -412,7 +447,7 @@ function braaText(from: ScopeRef, to: ScopeRef): string | null {
 const lastEnds = new Map<number, { a: LatLon; b: LatLon; text: string }>()
 
 function drawBraa(age = true) {
-  if (age) scope.braaLines.value = ageBraaLines(scope.braaLines.value, scope.contacts.value, scope.places.value, Date.now())
+  if (age) scope.braaLines.value = ageBraaLines(scope.braaLines.value, scope.contacts.value, scope.places.value, scope.now())
   braaLayer.begin()
   const kept = new Set<number>()
   for (const line of scope.braaLines.value) {
@@ -702,6 +737,12 @@ watch(control.cards, feed)
 // the profile changes: the contact cards, and their circles, go or come back with it
 watch(editsCards, draw)
 watch(() => props.speakers, applySpeaking, { deep: true })
+// a replay's trail of another length is read again from the recorded past, not grown from the one drawn
+watch(
+  () => [scope.settings.value.trailSeconds, scope.settings.value.trailInterval],
+  () => (drawnAt = null),
+  { flush: 'sync' },
+)
 watch(() => [scope.settings.value, scope.blocks.value, scope.selected.value, scope.ringsOn.value, props.unit], draw, { deep: true })
 watch(scope.focusRequest, (id) => {
   const c = id ? byId(id) : null
