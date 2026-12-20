@@ -320,6 +320,8 @@ async def test_start_then_stop_from_the_chat(client: AsyncClient, harness, db_se
     # THEN it records, followed by his UCID for the stop by itself (D5)
     assert start.status_code == 201, start.text
     assert "magnétoscope en marche" in start.json()["message"]
+    # AND it says what stops it: the slot left, not the server (FIX-SITE-DOC-REVIEW-6-44 03)
+    assert "après que tu as quitté ton slot" in start.json()["message"]
     state = harness.recorder.servers[next(iter(harness.recorder.servers))]
     assert state.hand is not None and state.hand.starter_ucid == UCID
 

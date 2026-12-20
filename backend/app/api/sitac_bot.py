@@ -302,7 +302,7 @@ async def bot_save(data: SaveIn, db: AsyncSession = Depends(get_db)):
 )
 async def bot_start(data: StartIn, db: AsyncSession = Depends(get_db)):
     """D5: start the recorder, optionally with the last N minutes of the buffer as its head; it stops by itself
-    SITAC_RECORDING_AUTO_STOP_MINUTES after its starter left the server."""
+    SITAC_RECORDING_AUTO_STOP_MINUTES after its starter last held a slot (after the start when he never takes one)."""
     author = await _recorder_author(data, db)
     server, recorder = await _recorded(data, db)
     since = kept = None
@@ -322,7 +322,8 @@ async def bot_start(data: StartIn, db: AsyncSession = Depends(get_db)):
     return BotAnswer(
         id=recording_id,
         message=f"{server.name} : magnétoscope en marche{head}. Il s'arrête tout seul "
-        f"{settings.SITAC_RECORDING_AUTO_STOP_MINUTES} min après ton départ du serveur.",
+        f"{settings.SITAC_RECORDING_AUTO_STOP_MINUTES} min après que tu as quitté ton slot "
+        "(après le démarrage si tu n'en prends pas).",
     )
 
 
