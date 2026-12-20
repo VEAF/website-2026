@@ -7,9 +7,10 @@ import { useConfirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
 import { flightOf, lengthLabel, spansOf } from '@/utils/bufferTimeline'
 import { formatFileSize } from '@/utils/replays'
-import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
+import { SITAC_ORIGINS as ORIGINS, SITAC_RADIO as RADIO } from '@/utils/sitacRecordings'
 
-// The SITAC's recordings (VMCT FEAT-SITAC-FLIGHT-RECORDING 03): the rule of the Replays page (D10), a member sees the
+// The SITAC tab of the Replays page (VMCT FEAT-REPLAYS-ONE-PAGE 01), the SITAC's recordings (VMCT
+// FEAT-SITAC-FLIGHT-RECORDING 03): the rule of the Replays page (D10), a member sees the
 // recordings where one of their aircraft flew, ROLE_REPLAYS_ALL all of them; ROLE_SITAC_BUFFER sees the memory of the
 // last two hours of each recorded server. The backend enforces all of it: the page only shows what it is given.
 // Ticket 04: ROLE_SITAC_RECORDINGS_ADMIN sees them all, exports, imports, deletes and keeps them; anyone opens an
@@ -131,28 +132,12 @@ function flight(segments: { since: string; until: string }[]): string {
   return lengthLabel(flightOf(spansOf(segments)))
 }
 
-const ORIGINS: Record<string, string> = {
-  buffer: 'Mémoire',
-  recorder: 'Magnétoscope',
-  schedule: 'Programmation',
-  import: 'Importé',
-}
-const RADIO: Record<string, string> = {
-  saved: 'Avec la radio',
-  pending: 'Radio en cours de copie',
-  none: 'Sans radio',
-  failed: 'Radio non copiée',
-}
-
 onMounted(load)
 </script>
 
 <template>
   <div>
-    <AppBreadcrumb :show-title="false" />
-
     <div class="card mb-6">
-      <h1 class="mb-2 text-2xl font-bold"><i class="fa-solid fa-map-location-dot mr-2"></i>Enregistrements de la SITAC</h1>
       <p class="text-sm text-gray-600">
         La carte de campagne telle qu'elle a été vue : chaque camp, le maître du jeu, les zones, les tâches et les fiches
         des contrôleurs, avec la radio. Un enregistrement est gardé 30 jours.

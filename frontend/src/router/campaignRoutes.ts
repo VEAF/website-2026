@@ -1,4 +1,5 @@
 import type { RouteRecordRaw } from 'vue-router'
+import { SITAC_RECORDINGS_LIST } from './links'
 
 // The campaign pages, apart from the main router so their records can be tested without a browser history
 export const campaignRoutes: RouteRecordRaw[] = [
@@ -40,15 +41,10 @@ export const campaignRoutes: RouteRecordRaw[] = [
     meta: { wide: true },
   },
   {
-    // the SITAC's recordings (VMCT FEAT-SITAC-FLIGHT-RECORDING 03): those the visitor flew in, all of them for
-    // ROLE_REPLAYS_ALL, and the buffers for ROLE_SITAC_BUFFER (the backend decides)
+    // the SITAC's recordings are a tab of the Replays page (VMCT FEAT-REPLAYS-ONE-PAGE 02): the old address stays for
+    // the links already given (doc, Discord, the bot's messages)
     path: '/sitac/recordings',
-    name: 'sitac-recordings',
-    component: () => import('@/views/SitacRecordingsView.vue'),
-    meta: {
-      requiresAuth: true,
-      breadcrumb: [{ label: 'Enregistrements de la SITAC', icon: 'fa-solid fa-map-location-dot' }],
-    },
+    redirect: SITAC_RECORDINGS_LIST,
   },
   {
     // a saved recording replayed on the map, the whole page under the site header

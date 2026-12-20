@@ -7,6 +7,7 @@
 // status read here is given to the map (`status`): its timeshift (ticket 08) follows it.
 // The backend checks every role again.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { SITAC_RECORDINGS_LIST } from '@/router/links'
 import axios from 'axios'
 import {
   addRecordingSchedule,
@@ -424,7 +425,7 @@ watch(
         </section>
       </template>
       <!-- the saved recordings, in the player (ticket 03) -->
-      <RouterLink :to="{ name: 'sitac-recordings' }" class="block text-veaf-700 hover:underline" data-testid="recording-list-link">
+      <RouterLink :to="SITAC_RECORDINGS_LIST" class="block text-veaf-700 hover:underline" data-testid="recording-list-link">
         <i class="fa-solid fa-list mr-1"></i>{{ t('play.list') }}
       </RouterLink>
     </div>

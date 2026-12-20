@@ -17,6 +17,7 @@
 // the profile menu, whose profile chooses the view (Maître de jeu: the game master's; else the side chosen). Nothing
 // is sent to DCS.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { SITAC_RECORDINGS_LIST } from '@/router/links'
 import CampaignProfileMenu from '@/components/campaign/CampaignProfileMenu.vue'
 import CampaignWorkspace from '@/components/campaign/CampaignWorkspace.vue'
 import RadarToggle from '@/components/campaign/RadarToggle.vue'
@@ -235,11 +236,11 @@ const empty = computed(() => !!info.value && spans.value.length === 0)
     <div v-else class="flex h-full items-center justify-center">
       <div v-if="error" class="card bg-red-50 text-red-700" data-testid="replay-load-error">
         {{ error }}
-        <RouterLink :to="{ name: 'sitac-recordings' }" class="ml-2 text-sm text-veaf-600 hover:underline">{{ t('back') }}</RouterLink>
+        <RouterLink :to="SITAC_RECORDINGS_LIST" class="ml-2 text-sm text-veaf-600 hover:underline">{{ t('back') }}</RouterLink>
       </div>
       <div v-else-if="empty" class="card text-gray-600" data-testid="replay-empty">
         {{ t('play.empty') }}
-        <RouterLink :to="{ name: 'sitac-recordings' }" class="ml-2 text-sm text-veaf-600 hover:underline">{{ t('back') }}</RouterLink>
+        <RouterLink :to="SITAC_RECORDINGS_LIST" class="ml-2 text-sm text-veaf-600 hover:underline">{{ t('back') }}</RouterLink>
       </div>
       <span v-else class="text-gray-500">{{ t('play.loading') }}</span>
     </div>

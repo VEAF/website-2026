@@ -115,9 +115,11 @@ const router = createRouter({
       path: '/replays',
       name: 'replays',
       component: () => import('@/views/ReplaysView.vue'),
+      // the Tacview files, the SITAC's recordings and both by mission run (VMCT FEAT-REPLAYS-ONE-PAGE): each tab
+      // follows its own right, the page opens to whoever may see one
       meta: {
         requiresAuth: true,
-        requiresReplays: true,
+        requiresReplaysPage: true,
         breadcrumb: [{ label: 'Replays', icon: 'fa-solid fa-film' }],
       },
     },
@@ -475,6 +477,10 @@ router.beforeEach(async (to) => {
   }
 
   if (to.meta.requiresReplays && !auth.canOpenReplays) {
+    return { name: 'error-403' }
+  }
+
+  if (to.meta.requiresReplaysPage && !auth.canOpenReplaysPage) {
     return { name: 'error-403' }
   }
 })
