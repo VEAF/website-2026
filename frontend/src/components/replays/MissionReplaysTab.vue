@@ -107,12 +107,14 @@ function iso(ms: number | null): string | null {
         SITAC faits pendant ce temps (gardés 30 jours). Passé 14 jours, les enregistrements de la SITAC restent, rangés
         par serveur et par jour.
       </p>
-      <div v-if="serverNames.length > 1" class="mt-3">
-        <label for="mission-server" class="block text-sm text-gray-600"><i class="fa-solid fa-server mr-1"></i>Serveur</label>
-        <select id="mission-server" v-model="server" class="input" data-testid="mission-filter-server">
-          <option value="">Tous les serveurs</option>
-          <option v-for="name in serverNames" :key="name" :value="name">{{ name }}</option>
-        </select>
+      <div v-if="serverNames.length > 1" class="mt-3 flex">
+        <div>
+          <label for="mission-server" class="block text-sm text-gray-600"><i class="fa-solid fa-server mr-1"></i>Serveur</label>
+          <select id="mission-server" v-model="server" class="input" data-testid="mission-filter-server">
+            <option value="">Tous les serveurs</option>
+            <option v-for="name in serverNames" :key="name" :value="name">{{ name }}</option>
+          </select>
+        </div>
       </div>
     </div>
 

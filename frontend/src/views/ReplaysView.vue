@@ -90,7 +90,7 @@ function choose(value: Tab) {
         :class="
           tab === t.id
             ? 'border-gray-200 border-b-white bg-white text-veaf-700'
-            : 'border-transparent text-gray-600 hover:text-veaf-700'
+            : 'border-transparent bg-white/70 text-gray-700 hover:bg-white hover:text-veaf-700'
         "
         :data-testid="`tab-${t.id}`"
         @click="choose(t.id)"
