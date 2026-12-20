@@ -122,8 +122,14 @@ def can_see_all_replays(user: User) -> bool:
 
 
 def can_open_replays(user: User) -> bool:
-    """The replays page: a member (their own flights), or whoever sees them all."""
+    """The Tacview replays (the Tacview tab of the Replays page): a member (their own flights), or whoever sees them all."""
     return user.is_member or can_see_all_replays(user)
+
+
+def can_open_replays_page(user: User) -> bool:
+    """The Replays page (VMCT FEAT-REPLAYS-ONE-PAGE): whoever may see one of its tabs, the Tacview replays or the SITAC's
+    recordings (their readers, the recordings admin, ROLE_SITAC_BUFFER). Each tab keeps its own rule."""
+    return can_open_replays(user) or can_admin_sitac_recordings(user) or can_watch_sitac_buffer(user)
 
 
 def radio_by_status(user: User, *, private: bool) -> bool:
