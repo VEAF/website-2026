@@ -302,7 +302,7 @@ async def bot_save(data: SaveIn, db: AsyncSession = Depends(get_db)):
 )
 async def bot_start(data: StartIn, db: AsyncSession = Depends(get_db)):
     """D5: start the recorder, optionally with the last N minutes of the buffer as its head; it stops by itself
-    SITAC_RECORDING_AUTO_STOP_MINUTES after its starter last held a slot (after the start when he never takes one)."""
+    SITAC_RECORDING_AUTO_STOP_MINUTES after its starter last held a slot (after the start when they never take one)."""
     author = await _recorder_author(data, db)
     server, recorder = await _recorded(data, db)
     since = kept = None
