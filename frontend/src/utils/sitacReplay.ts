@@ -90,6 +90,16 @@ export class ReplayCursor {
   }
 }
 
+/** The frame at each time (ms, ascending), laid from the windows read; null for a time none of them holds. Fresh
+ * cursors: the one the map shows keeps its place. */
+export function framesAt(windows: ReplayWindow[], times: number[]): (Record<string, unknown> | null)[] {
+  const cursors = windows.map((w) => new ReplayCursor(w))
+  return times.map((time) => {
+    const s = time / 1000
+    return cursors.find((c) => c.holds(s))?.at(s).frame ?? null
+  })
+}
+
 /** The span that holds *time* (ms), or the next one when it falls in a pause; null past the last. */
 export function spanAt(spans: Span[], time: number): Span | null {
   for (const s of spans) if (time < s.until || (time === s.until && s === spans[spans.length - 1])) return s
@@ -108,10 +118,12 @@ export function settle(spans: Span[], time: number): number {
 
 /** The window to read for a moment (ms): from it, `length` ms long, never longer than its span (the pause after a
  * span holds nothing to read). Returned in seconds, as the backend reads them. */
-export function windowFor(spans: Span[], time: number, length: number): { since: number; until: number } {
+export function windowFor(spans: Span[], time: number, length: number, lead = 0): { since: number; until: number } {
   const span = spanAt(spans, time)
   const end = span ? Math.min(span.until, time + length) : time + length
-  return { since: time / 1000, until: Math.max(end, time + 1000) / 1000 }
+  // `lead` (ms): the window starts that much earlier, inside the span, so the radar's trail is there after a seek
+  const since = span && lead > 0 ? Math.min(time, Math.max(span.since, time - lead)) : time
+  return { since: since / 1000, until: Math.max(end, time + 1000) / 1000 }
 }
 
 /** The speeds of the time bar. */

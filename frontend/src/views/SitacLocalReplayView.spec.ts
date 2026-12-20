@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import SitacLocalReplayView from '@/views/SitacLocalReplayView.vue'
 
 // D19: a recording opened from the PC is read by the browser; nothing of it goes to the site
@@ -54,6 +55,7 @@ describe('SitacLocalReplayView', () => {
   let xhrSend: ReturnType<typeof vi.spyOn>
 
   beforeEach(() => {
+    setActivePinia(createPinia())
     vi.clearAllMocks()
     fetchSpy = vi.fn(async () => new Response('{}'))
     vi.stubGlobal('fetch', fetchSpy)

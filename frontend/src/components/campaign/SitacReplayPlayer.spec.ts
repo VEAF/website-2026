@@ -2,7 +2,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import SitacReplayPlayer from '@/components/campaign/SitacReplayPlayer.vue'
+import { resetCampaignScope, useCampaignScope } from '@/composables/useCampaignScope'
 import type { ReplayInfo, ReplayWindow } from '@/types/sitacReplay'
 
 vi.mock('@/api/sitacReplay', () => ({
@@ -100,7 +102,7 @@ const Workspace = defineComponent({
   setup(props, { slots }) {
     return () => {
       shownSitac = props.sitac as typeof shownSitac
-      return h('div', { 'data-testid': 'workspace', 'data-side': props.side ?? 'all' }, [slots.profile?.(), slots.banners?.(), slots.overlay?.(), slots.timebar?.()])
+      return h('div', { 'data-testid': 'workspace', 'data-side': props.side ?? 'all' }, [slots.realtime?.(), slots.profile?.(), slots.banners?.(), slots.overlay?.(), slots.timebar?.()])
     }
   },
 })
@@ -117,6 +119,9 @@ function mountPlayer(kind: 'recording' | 'buffer') {
 
 describe('SitacReplayPlayer', () => {
   beforeEach(() => {
+    setActivePinia(createPinia())
+    localStorage.clear()
+    resetCampaignScope()
     vi.clearAllMocks()
     vi.mocked(getReplayWindow).mockImplementation(async (_source, _view, since, until) => windowOf(since, until))
     vi.mocked(getRecordingRadio).mockResolvedValue({
@@ -137,17 +142,64 @@ describe('SitacReplayPlayer', () => {
     expect(wrapper.get('[data-testid="replay-clock"]').text()).not.toBe('')
   })
 
-  it('reads the window again for the view chosen, and the radio follows a side', async () => {
+  it('reads the window again for the view the profile and the side choose, and the radio follows a side', async () => {
     vi.mocked(getReplayInfo).mockResolvedValue(info('recording'))
     const wrapper = mountPlayer('recording')
     await flushPromises()
+    // Maître de jeu first: no side to choose
+    expect((wrapper.get('[data-testid="profile-select"]').element as HTMLSelectElement).value).toBe('full')
+    expect(wrapper.find('[data-testid="replay-side"]').exists()).toBe(false)
     vi.mocked(getReplayWindow).mockClear()
 
-    await wrapper.get('[data-testid="replay-view"]').setValue('red')
+    // GIVEN Pilote: the blue view
+    await wrapper.get('[data-testid="profile-select"]').setValue('advanced')
+    await flushPromises()
+    expect(getReplayWindow).toHaveBeenCalledWith({ kind: 'recording', id: 1 }, 'blue', T0, T0 + 120)
+    // WHEN the red side is chosen
+    await wrapper.get('[data-testid="replay-side"]').setValue('red')
     await flushPromises()
     expect(getReplayWindow).toHaveBeenCalledWith({ kind: 'recording', id: 1 }, 'red', T0, T0 + 120)
     expect(wrapper.get('[data-testid="workspace"]').attributes('data-side')).toBe('red')
     expect((wrapper.get('[data-testid="replay-radio-side"]').element as HTMLSelectElement).value).toBe('red')
+  })
+
+  it('feeds the radar from the recorded frames: the window read from as far back as the trail, the past at hand', async () => {
+    // GIVEN the radar switched on, a buffer opening on its last ten minutes
+    const scope = useCampaignScope()
+    scope.setRadar(true)
+    slowWindows()
+    vi.mocked(getReplayInfo).mockResolvedValue(info('buffer', { radio: 'none' }))
+    const wrapper = mountPlayer('buffer')
+    await flushPromises()
+    // THEN the switch shows, and the window starts a trail (60 s) before the clock
+    expect(wrapper.find('[data-testid="radar-toggle"]').exists()).toBe(true)
+    expect(scope.on.value).toBe(true)
+    expect(waiting.map((w) => w.since - T0)).toEqual([540])
+    await answer(T0 + 540)
+    // the radar's time is the clock's, and the pictures before it are read from the window
+    const replay = scope.replay.value!
+    expect(replay.now()).toBe((T0 + 600) * 1000)
+    const [before, earlier] = replay.past([(T0 + 590) * 1000, (T0 + 500) * 1000])
+    expect((before?.units ?? []).find((u) => u.name === 'Magic 1-1')?.lon).toBeCloseTo(lonAt(T0 + 590))
+    expect(earlier).toBeNull()
+    wrapper.unmount()
+    expect(scope.replay.value).toBeNull()
+  })
+
+  it("reads the window again from the trail's past when the radar is switched on, the map kept meanwhile", async () => {
+    slowWindows()
+    vi.mocked(getReplayInfo).mockResolvedValue(info('buffer', { radio: 'none' }))
+    mountPlayer('buffer')
+    await flushPromises()
+    await answer(T0 + 600)
+    expect(shownLon()).toBeCloseTo(lonAt(T0 + 600))
+
+    useCampaignScope().setRadar(true)
+    await flushPromises()
+    expect(waiting.map((w) => w.since - T0)).toEqual([540])
+    expect(shownLon()).toBeCloseTo(lonAt(T0 + 600))
+    await answer(T0 + 540)
+    expect(shownLon()).toBeCloseTo(lonAt(T0 + 600))
   })
 
   it("shows the recorded radio's panel, the frequencies of the period read-only", async () => {

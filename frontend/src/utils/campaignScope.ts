@@ -175,6 +175,33 @@ export function updateTrails(
   }
 }
 
+/** In a replay, the clock moved by more than a play would (a seek, a step back): the trail kept no longer leads to
+ * where the contacts are, and is built again from the recorded past (FEAT-SITAC-REPLAY-LIVE-TOOLS 01). */
+export const TRAIL_JUMP_S = 10
+export function trailJumped(last: number | null, now: number, intervalSeconds: number): boolean {
+  return last === null || now < last || now - last > Math.max(TRAIL_JUMP_S, 2 * intervalSeconds) * 1000
+}
+
+/** The times (ms) a trail is sampled at before *now*, oldest first: one every `intervalSeconds` over `keepSeconds`. */
+export function trailTimes(now: number, keepSeconds: number, intervalSeconds: number): number[] {
+  if (keepSeconds <= 0 || intervalSeconds <= 0) return []
+  const times: number[] = []
+  for (let k = Math.floor(keepSeconds / intervalSeconds); k >= 1; k--) times.push(now - k * intervalSeconds * 1000)
+  return times
+}
+
+/** The trails of the contacts seen at each sampled time (the pictures of the recorded past, oldest first). */
+export function trailsFrom(samples: { at: number; contacts: Pick<ScopeContact, 'id' | 'pos'>[] }[]): Map<string, TrailPoint[]> {
+  const trails = new Map<string, TrailPoint[]>()
+  for (const { at, contacts } of samples)
+    for (const c of contacts) {
+      const trail = trails.get(c.id) ?? []
+      trail.push({ at, pos: c.pos })
+      trails.set(c.id, trail)
+    }
+  return trails
+}
+
 // --- the data block
 
 export const BLOCK_FIELDS = ['name', 'type', 'altitude', 'speed', 'heading', 'transponder', 'fuel', 'weapons'] as const

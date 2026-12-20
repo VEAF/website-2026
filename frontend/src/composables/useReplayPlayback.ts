@@ -10,6 +10,7 @@ import { computed, onBeforeUnmount, ref, shallowRef, watch, type Ref } from 'vue
 import axios from 'axios'
 import { getBufferAudio, getBufferRadio, getRecordingRadio, getReplayInfo, getReplayWindow, type ReplaySource } from '@/api/sitacReplay'
 import { useCampaignControl } from '@/composables/useCampaignControl'
+import { useCampaignScope, type ScopeReplay } from '@/composables/useCampaignScope'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import { useReplayClock } from '@/composables/useReplayClock'
 import { useReplayRadio } from '@/composables/useReplayRadio'
@@ -17,7 +18,7 @@ import { buildMapModel } from '@/utils/campaign'
 import { mergeLive } from '@/utils/campaignLive'
 import { spansOf } from '@/utils/bufferTimeline'
 import { groupTransmissions } from '@/utils/radioTimeline'
-import { controlObjects, ReplayCursor, settle, windowFor, RADIO_MAX_SPEED } from '@/utils/sitacReplay'
+import { controlObjects, framesAt, ReplayCursor, settle, windowFor, RADIO_MAX_SPEED } from '@/utils/sitacReplay'
 import type { CampaignData, CampaignLive, CampaignSitac } from '@/types/campaign'
 import type { CampaignZone, ContactCard, MapNote } from '@/types/campaignControl'
 import type { ReplayInfo, ReplayRadioTrack, ReplayTransmission, ReplayView, ReplayWindow } from '@/types/sitacReplay'
@@ -51,6 +52,7 @@ export interface PlaybackOptions {
 export function useReplayPlayback(options: PlaybackOptions) {
   const { t } = useCampaignMessages()
   const active = options.active ?? ref(true)
+  const scope = useCampaignScope()
   const local = options.local ?? null
   const source = (): ReplaySource => ({ kind: options.kind === 'buffer' ? 'buffer' : 'recording', id: Number(options.id()) })
 
@@ -90,6 +92,8 @@ export function useReplayPlayback(options: PlaybackOptions) {
   // forth (2026-12-19, the buffer of Privé 2: 567 windows asked in 3 minutes by one visitor, answered in any order).
   const current = shallowRef<ReplayCursor | null>(null)
   let ahead: ReplayCursor | null = null
+  // the window shown before the one ahead took over: the radar's trail reads the recorded past in it
+  let behind: ReplayCursor | null = null
   // the reads on their way: their period (s) and the generation they were asked in
   let asking: { since: number; until: number; generation: number } | null = null
   let askingAhead: { since: number; until: number; generation: number } | null = null
@@ -107,24 +111,29 @@ export function useReplayPlayback(options: PlaybackOptions) {
 
   /** Keep a window on the clock: the one ahead becomes the one shown, a jump elsewhere reads a new one once the read
    * on its way is back. */
-  async function follow(time: number) {
+  async function follow(time: number, again = false) {
     if (!active.value || !spans.value.length) return
     const s = time / 1000
-    if (current.value?.holds(s)) {
-      readAhead()
-      return
+    // `again`: read once more for the clock, the window shown kept on the map until the new one lands
+    if (!again) {
+      if (current.value?.holds(s)) {
+        readAhead()
+        return
+      }
+      if (ahead?.holds(s)) {
+        behind = current.value
+        current.value = ahead
+        ahead = null
+        readAhead()
+        return
+      }
+      // the window ahead, or one already asked, will hold the clock: wait for it
+      if (covers(askingAhead, s) || covers(asking, s)) return
     }
-    if (ahead?.holds(s)) {
-      current.value = ahead
-      ahead = null
-      readAhead()
-      return
-    }
-    // the window ahead, or one already asked, will hold the clock: wait for it
-    if (covers(askingAhead, s) || covers(asking, s)) return
     // one read at a time: the clock is looked at again when it is back
     if (asking && asking.generation === generation) return
-    const range = windowFor(spans.value, time, WINDOW_MS)
+    // with the radar on, the window starts as far back as its trail: right at once after a seek (FEAT-SITAC-REPLAY-LIVE-TOOLS)
+    const range = windowFor(spans.value, time, WINDOW_MS, scope.on.value ? scope.settings.value.trailSeconds * 1000 : 0)
     const gen = generation
     const mine = { ...range, generation: gen }
     asking = mine
@@ -135,6 +144,7 @@ export function useReplayPlayback(options: PlaybackOptions) {
       landed = true
       // the clock may have gone elsewhere meanwhile (a jump, the slider): a window that no longer holds it is dropped
       if (cursor && cursor.holds(clock.time.value / 1000)) {
+        behind = null
         current.value = cursor
         if (ahead && ahead.window.since < cursor.window.since) ahead = null
         error.value = null
@@ -180,6 +190,7 @@ export function useReplayPlayback(options: PlaybackOptions) {
     generation++
     current.value = null
     ahead = null
+    behind = null
     asking = null
     askingAhead = null
     loadingWindow.value = false
@@ -187,6 +198,19 @@ export function useReplayPlayback(options: PlaybackOptions) {
   }
   watch(view, restart)
   watch(active, restart)
+  // the radar switched on: the window is read again from as far back as its trail
+  watch(
+    () => scope.on.value,
+    (on) => {
+      if (!on || !current.value) return
+      generation++
+      ahead = null
+      behind = null
+      asking = null
+      askingAhead = null
+      void follow(clock.time.value, true)
+    },
+  )
   watch(clock.time, (time) => void follow(time))
 
   // what the map shows now; the same object while no line passes. A jump back before the window shown keeps the map
@@ -224,10 +248,9 @@ export function useReplayPlayback(options: PlaybackOptions) {
     } as CampaignData
   })
 
-  const sitac = computed<CampaignSitac | null>(() => {
-    if (!data.value) return null
+  function sitacOf(read: Record<string, unknown> | null | undefined): CampaignSitac {
     const base: CampaignSitac = { theatre: theatre.value ?? undefined, player_side: side.value ?? 'blue', live_only: true, zones: [] } as CampaignSitac
-    const frame = moment.value?.frame as Partial<CampaignLive> | null | undefined
+    const frame = read as Partial<CampaignLive> | null | undefined
     if (!frame) return base
     // a recorded frame was fresh when it was written: its tables are the moment's
     const live = {
@@ -238,9 +261,28 @@ export function useReplayPlayback(options: PlaybackOptions) {
       units_age_seconds: frame.units_age_seconds ?? 0,
     } as CampaignLive
     return mergeLive(base, live)
-  })
+  }
+  const sitac = computed<CampaignSitac | null>(() => (data.value ? sitacOf(moment.value?.frame) : null))
   const model = computed(() => buildMapModel(sitac.value))
   const started = computed(() => (typeof sitac.value?.started === 'number' ? sitac.value.started : null))
+
+  // --- the radar (FEAT-SITAC-REPLAY-LIVE-TOOLS 01): its time is the clock, its trails the pictures of the windows read.
+  // Nothing of it is sent anywhere: it draws what was recorded
+  const scopeReplay: ScopeReplay = {
+    now: () => clock.time.value,
+    past(times) {
+      const windows = [behind, current.value].flatMap((c) => (c ? [c.window] : []))
+      return framesAt(windows, times).map((frame) => (frame ? sitacOf(frame) : null))
+    },
+  }
+  watch(
+    active,
+    (on) => {
+      if (on) scope.replay.value = scopeReplay
+      else if (scope.replay.value === scopeReplay) scope.replay.value = null
+    },
+    { immediate: true },
+  )
 
   // --- the SITAC's objects as they were, through the map's own state (read-only: no tool, nothing written)
   const control = useCampaignControl()
@@ -380,6 +422,7 @@ export function useReplayPlayback(options: PlaybackOptions) {
   }
 
   onBeforeUnmount(() => {
+    if (scope.replay.value === scopeReplay) scope.replay.value = null
     generation++
     radioGeneration++
     disposed = true
