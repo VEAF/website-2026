@@ -49,3 +49,15 @@ describe('campaign save history route', () => {
     expect(resolved.meta.requiresAuth).toBe(true)
   })
 })
+
+describe('SITAC recordings list', () => {
+  it('the old address goes to the SITAC tab of the Replays page; the player keeps its own address', () => {
+    const r = router()
+    // (the Replays page is not among the campaign routes: the redirect is read from the record)
+    const old = r.getRoutes().find((route) => route.path === '/sitac/recordings')
+    expect(old?.redirect).toEqual({ path: '/replays', query: { tab: 'sitac' } })
+
+    expect(r.resolve('/sitac/recordings/12').name).toBe('sitac-replay')
+    expect(r.resolve('/sitac/recordings/local').name).toBe('sitac-local-replay')
+  })
+})

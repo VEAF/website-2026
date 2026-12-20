@@ -131,6 +131,7 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 │       │   ├── home/                 # HeroBanner, ModuleCard
 │       │   ├── admin/                # MenuTreeView, MenuTreeNode, MenuListView
 │       │   ├── roster/               # RosterModuleList, RosterModuleDetail, RosterPilotsList
+│       │   ├── replays/              # The Replays page's tabs: Tacview, SITAC, « Par mission » (ReplaysView holds them)
 │       │   └── recruitment/          # AddActivityModal
 │       ├── views/                    # Page-level components
 │       │   ├── HomeView, LoginView, RegisterView, CalendarView, ...

@@ -153,10 +153,15 @@ async def test_replays_item_follows_the_page_rule_whatever_the_level(client: Asy
     cadet = await _user(db_session, roles="ROLE_USER", status=User.STATUS_CADET)
     guest = await _user(db_session, roles="ROLE_USER", status=User.STATUS_GUEST)
     guest_all = await _user(db_session, roles="ROLE_USER,ROLE_REPLAYS_ALL", status=User.STATUS_GUEST)
+    # the SITAC tab of the page (VMCT FEAT-REPLAYS-ONE-PAGE): the buffers' role, the recordings admin
+    guest_buffer = await _user(db_session, roles="ROLE_USER,ROLE_SITAC_BUFFER", status=User.STATUS_GUEST)
+    guest_admin = await _user(db_session, roles="ROLE_USER,ROLE_SITAC_RECORDINGS_ADMIN", status=User.STATUS_GUEST)
 
     # WHEN / THEN
     assert await _labels(client, member) == ["Serveurs", "Replays"]
     assert await _labels(client, guest_all) == ["Serveurs", "Replays"]
+    assert await _labels(client, guest_buffer) == ["Serveurs", "Replays"]
+    assert await _labels(client, guest_admin) == ["Serveurs", "Replays"]
     assert await _labels(client, cadet) == ["Serveurs"]
     assert await _labels(client, guest) == ["Serveurs"]
     assert await _labels(client) == ["Serveurs"]

@@ -20,9 +20,17 @@ export const useAuthStore = defineStore('auth', () => {
     const memberStatuses = [2, 3, 4, 5, 6, 7, 8]
     return memberStatuses.includes(user.value.status)
   })
-  // The replays page: every recording (ROLE_REPLAYS_ALL or admin), else a member's own flights. The backend decides.
+  // The Tacview replays (the Tacview tab of the Replays page): every recording (ROLE_REPLAYS_ALL or admin), else a
+  // member's own flights. The backend decides.
   const canSeeAllReplays = computed(() => isAdmin.value || (user.value?.roles.includes('ROLE_REPLAYS_ALL') ?? false))
   const canOpenReplays = computed(() => isMember.value || canSeeAllReplays.value)
+  const hasRole = (role: string) => isAdmin.value || (user.value?.roles.includes(role) ?? false)
+  // The SITAC's recordings (the backend's `/sitac-replay` list): the replays' readers, the recordings admin (who reads
+  // them all) and ROLE_SITAC_BUFFER (the last two hours of each server). The backend decides.
+  const canReadSitacRecordings = computed(() => canOpenReplays.value || hasRole('ROLE_SITAC_RECORDINGS_ADMIN'))
+  const canOpenSitacRecordings = computed(() => canReadSitacRecordings.value || hasRole('ROLE_SITAC_BUFFER'))
+  // The Replays page (VMCT FEAT-REPLAYS-ONE-PAGE): open to whoever may see one of its tabs
+  const canOpenReplaysPage = computed(() => canOpenReplays.value || canOpenSitacRecordings.value)
 
   async function login(email: string, password: string) {
     const data = await authApi.login(email, password)
@@ -67,5 +75,5 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  return { token, user, isAuthenticated, isAdmin, canSendRadio, canListenRadio, isMember, canSeeAllReplays, canOpenReplays, login, register, completeDiscord, logout, fetchUser }
+  return { token, user, isAuthenticated, isAdmin, canSendRadio, canListenRadio, isMember, canSeeAllReplays, canOpenReplays, canReadSitacRecordings, canOpenSitacRecordings, canOpenReplaysPage, login, register, completeDiscord, logout, fetchUser }
 })

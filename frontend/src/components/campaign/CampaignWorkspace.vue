@@ -5,6 +5,7 @@
 // button of the bar switches between them in the same tab.
 // The tools (ruler, markpoints, settings) and their settings live here; the map only draws them.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { SITAC_RECORDINGS_LIST } from '@/router/links'
 import ActionMenu from './ActionMenu.vue'
 import CampaignMap from './CampaignMap.vue'
 import FreshnessWidget from './FreshnessWidget.vue'
@@ -447,7 +448,7 @@ const sides = computed(() =>
       style="background: linear-gradient(#04519b, #033c73 60%, #02325f)"
     >
       <RouterLink
-        :to="{ name: replay ? 'sitac-recordings' : 'campaigns' }"
+        :to="replay ? SITAC_RECORDINGS_LIST : { name: 'campaigns' }"
         class="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-white/80 hover:bg-white/10 hover:text-white"
         :title="t('back')"
         :aria-label="t('back')"

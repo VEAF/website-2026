@@ -3,6 +3,7 @@
 // by the browser alone and played by the same player as the recordings of the site. Nothing of the file is sent to the
 // site nor stored; no role is needed, having the file is enough.
 import { onBeforeUnmount, ref, shallowRef } from 'vue'
+import { SITAC_RECORDINGS_LIST } from '@/router/links'
 import SitacReplayPlayer from '@/components/campaign/SitacReplayPlayer.vue'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import { LocalRecording, LocalRecordingError } from '@/utils/sitacLocal'
@@ -71,7 +72,7 @@ onBeforeUnmount(() => recording.value?.dispose())
         <p v-if="error" class="mt-4 rounded-sm bg-red-50 px-3 py-2 text-sm text-red-700" data-testid="local-error">
           <i class="fa-solid fa-triangle-exclamation mr-1"></i>{{ error }}
         </p>
-        <RouterLink :to="{ name: 'sitac-recordings' }" class="mt-4 inline-block text-sm text-veaf-600 hover:underline">
+        <RouterLink :to="SITAC_RECORDINGS_LIST" class="mt-4 inline-block text-sm text-veaf-600 hover:underline">
           Enregistrements de la SITAC
         </RouterLink>
       </div>

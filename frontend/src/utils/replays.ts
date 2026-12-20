@@ -14,7 +14,7 @@ export function formatOffset(seconds: number): string {
 }
 
 /** A bot timestamp (naive ISO, in UTC) as a Date; null when it cannot be read. */
-function botDate(value: string | null | undefined): Date | null {
+export function botDate(value: string | null | undefined): Date | null {
   if (!value) return null
   const date = new Date(/(Z|[+-]\d\d:?\d\d)$/i.test(value) ? value : `${value}Z`)
   return Number.isNaN(date.getTime()) ? null : date

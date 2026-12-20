@@ -1,196 +1,142 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { createMemoryHistory, createRouter, type Router } from 'vue-router'
+import { createPinia, setActivePinia } from 'pinia'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import ReplaysView from '@/views/ReplaysView.vue'
-import type { ReplayContext, ReplayList } from '@/types/replays'
+import { useAuthStore } from '@/stores/auth'
+import type { UserMe } from '@/types/user'
 
-vi.mock('@/api/replays', () => ({
-  getReplayContext: vi.fn(),
-  getReplays: vi.fn(),
-  searchReplayPilots: vi.fn(),
-}))
-import { getReplayContext, getReplays, searchReplayPilots } from '@/api/replays'
+const MEMBER = 2
+const GUEST = 9
 
-const LIST: ReplayList = {
-  rows: [
-    {
-      id: 46,
-      server_name: 'VEAF - Public 1',
-      title: 'Foothold',
-      size: 12_345_678,
-      duration: 5400,
-      recorded_at: '2026-12-18T20:30:00',
-      aircraft: 3,
-    },
-  ],
-  total: 60,
-  offset: 0,
-  limit: 25,
-  indexed: true,
+function signIn(status: number, roles: string[] = []) {
+  useAuthStore().user = { status, roles } as unknown as UserMe
 }
 
-async function mountAt(query: Record<string, string> = {}, context: Partial<ReplayContext> = {}) {
-  vi.mocked(getReplayContext).mockResolvedValue({
-    servers: ['VEAF - Public 1', 'VEAF - Public 2'],
-    has_player: true,
-    can_see_all: true,
-    ...context,
-  })
-  vi.mocked(getReplays).mockResolvedValue(LIST)
-  const router: Router = createRouter({
+async function mountAt(query: Record<string, string> = {}) {
+  const router = createRouter({
     history: createMemoryHistory(),
-    routes: [
-      { path: '/replays', name: 'replays', component: ReplaysView },
-      { path: '/replays/:id', name: 'replay-detail', component: { template: '<div />' } },
-      { path: '/sitac/recordings', name: 'sitac-recordings', component: { template: '<div />' } },
-    ],
+    routes: [{ path: '/replays', name: 'replays', component: ReplaysView }],
   })
   await router.push({ name: 'replays', query })
-  const wrapper = mount(ReplaysView, { global: { plugins: [router], stubs: { AppBreadcrumb: true } } })
+  const wrapper = mount(ReplaysView, {
+    global: {
+      plugins: [router],
+      stubs: {
+        AppBreadcrumb: true,
+        TacviewReplaysTab: { template: '<div data-testid="body-tacview" />' },
+        SitacRecordingsTab: { template: '<div data-testid="body-sitac" />' },
+        MissionReplaysTab: { props: ['tacview'], template: '<div data-testid="body-missions" :data-tacview="tacview" />' },
+      },
+    },
+  })
   await flushPromises()
   return { wrapper, router }
 }
 
-const lastCall = () => vi.mocked(getReplays).mock.lastCall?.[0]
+const tabNames = (wrapper: Awaited<ReturnType<typeof mountAt>>['wrapper']) =>
+  wrapper.findAll('[role="tab"]').map((t) => t.attributes('data-testid'))
 
 describe('ReplaysView', () => {
-  beforeEach(() => vi.clearAllMocks())
-  afterEach(() => vi.useRealTimers())
-
-  it('lists the recordings of the first page', async () => {
-    const { wrapper } = await mountAt()
-
-    expect(lastCall()).toMatchObject({ offset: 0, limit: 25, mine: false })
-    expect(wrapper.findAll('[data-test="replay-row"]')).toHaveLength(1)
-    expect(wrapper.text()).toContain('60 enregistrements')
-    expect(wrapper.text()).toContain('Foothold')
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    localStorage.clear()
   })
 
-  it('says when each recording ran, start and end, and that its time leaves the pauses out', async () => {
-    // GIVEN a run of 12:01 → 18:02 UTC whose flight time is 1 h 20
-    vi.mocked(getReplays).mockResolvedValueOnce({
-      ...LIST,
-      rows: [{ ...LIST.rows[0], duration: 4800, recorded_at: '2026-12-19T12:01:00', ended_at: '2026-12-19T18:02:00' }],
-    })
-    // WHEN the list opens
-    const { wrapper } = await mountAt()
-    // THEN the row gives both ends, and the column says what its time is
-    const row = wrapper.get('[data-test="replay-row"]').text()
-    expect(row).toContain('→')
-    expect(row).toContain(new Date('2026-12-19T18:02:00Z').toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }))
-    expect(wrapper.text()).toContain('Temps de vol enregistré')
-    expect(wrapper.text()).not.toContain('Durée')
-  })
+  it('opens a member on Tacview, the three tabs shown and the tab written in the address', async () => {
+    signIn(MEMBER)
 
-  it('reads the filters from the address and sends them', async () => {
-    await mountAt({ server: 'VEAF - Public 1', from: '2026-12-01', to: '2026-12-18', pilot: 'Viper', page: '2' })
-
-    expect(lastCall()).toEqual({
-      server_name: 'VEAF - Public 1',
-      date_from: '2026-12-01',
-      date_to: '2026-12-18',
-      pilot: 'Viper',
-      mine: false,
-      show_empty: false,
-      offset: 25,
-      limit: 25,
-    })
-  })
-
-  it('a new server filter goes back to the first page', async () => {
-    const { wrapper, router } = await mountAt({ page: '2' })
-
-    await wrapper.find('[data-test="filter-server"]').setValue('VEAF - Public 2')
-    await flushPromises()
-
-    expect(router.currentRoute.value.query).toEqual({ server: 'VEAF - Public 2' })
-    expect(lastCall()).toMatchObject({ server_name: 'VEAF - Public 2', offset: 0 })
-  })
-
-  it('a date filter is sent as the day typed', async () => {
-    const { wrapper } = await mountAt()
-
-    await wrapper.find('[data-test="filter-from"]').setValue('2026-12-10')
-    await flushPromises()
-
-    expect(lastCall()).toMatchObject({ date_from: '2026-12-10' })
-  })
-
-  it('the pilot box filters once typing pauses, and suggests names', async () => {
-    vi.useFakeTimers()
-    vi.mocked(searchReplayPilots).mockResolvedValue([{ name: 'Viper', hits: 4 }])
     const { wrapper, router } = await mountAt()
 
-    await wrapper.find('[data-test="filter-pilot"]').setValue('Vip')
-    await vi.advanceTimersByTimeAsync(300)
+    expect(tabNames(wrapper)).toEqual(['tab-tacview', 'tab-sitac', 'tab-missions'])
+    expect(wrapper.find('[data-testid="body-tacview"]').exists()).toBe(true)
+    expect(router.currentRoute.value.query).toEqual({ tab: 'tacview' })
+  })
+
+  it('shows the tab of the address, and remembers it for the next visit', async () => {
+    signIn(MEMBER)
+
+    const first = await mountAt({ tab: 'sitac' })
+    expect(first.wrapper.find('[data-testid="body-sitac"]').exists()).toBe(true)
+    expect(first.wrapper.find('[data-testid="tab-sitac"]').attributes('aria-selected')).toBe('true')
+
+    // WHEN the page is opened again without a tab
+    const again = await mountAt()
+
+    // THEN it opens on the last tab chosen
+    expect(again.wrapper.find('[data-testid="body-sitac"]').exists()).toBe(true)
+    expect(again.router.currentRoute.value.query).toEqual({ tab: 'sitac' })
+  })
+
+  it('a click on a tab shows it, without the filters of the other tab', async () => {
+    signIn(MEMBER)
+    const { wrapper, router } = await mountAt({ tab: 'tacview', server: 'VEAF - Public 1' })
+
+    await wrapper.find('[data-testid="tab-missions"]').trigger('click')
     await flushPromises()
 
-    expect(router.currentRoute.value.query).toEqual({ pilot: 'Vip' })
-    expect(searchReplayPilots).toHaveBeenCalledWith('Vip')
-    expect(wrapper.find('datalist option').attributes('value')).toBe('Viper')
+    expect(router.currentRoute.value.query).toEqual({ tab: 'missions' })
+    expect(wrapper.find('[data-testid="body-missions"]').attributes('data-tacview')).toBe('true')
+    expect(localStorage.getItem('veaf-replays-tab')).toBe('missions')
   })
 
-  it('« Mes vols » asks for the visitor\'s own flights, without the pilot filter', async () => {
-    const { wrapper, router } = await mountAt({ pilot: 'Viper' })
+  it('the menu link (no tab) on the page puts the tab shown back in the address', async () => {
+    signIn(MEMBER)
+    const { wrapper, router } = await mountAt({ tab: 'sitac' })
 
-    await wrapper.find('[data-test="filter-mine"]').trigger('click')
+    await router.push({ name: 'replays' })
     await flushPromises()
 
-    expect(router.currentRoute.value.query).toMatchObject({ mine: '1' })
-    expect(lastCall()).toMatchObject({ mine: true, pilot: undefined })
+    expect(wrapper.find('[data-testid="body-sitac"]').exists()).toBe(true)
+    expect(router.currentRoute.value.query).toEqual({ tab: 'sitac' })
   })
 
-  it('« Mes vols » is off without a linked DCS player', async () => {
-    const { wrapper } = await mountAt({}, { has_player: false })
+  it('an unknown tab in the address falls back to Tacview', async () => {
+    signIn(MEMBER)
 
-    const button = wrapper.find('[data-test="filter-mine"]')
-    expect(button.attributes('disabled')).toBeDefined()
-    expect(button.attributes('title')).toContain("n'est pas encore relié")
+    const { wrapper, router } = await mountAt({ tab: 'nope' })
+
+    expect(wrapper.find('[data-testid="body-tacview"]').exists()).toBe(true)
+    expect(router.currentRoute.value.query).toEqual({ tab: 'tacview' })
   })
 
-  it('a member sees their own flights only: no pilot filter, no « Mes vols »', async () => {
-    const { wrapper } = await mountAt({ pilot: 'Viper', mine: '1', server: 'VEAF - Public 1' }, { can_see_all: false })
+  it('ROLE_SITAC_BUFFER alone sees the SITAC tab only, even when the address asks for Tacview', async () => {
+    signIn(GUEST, ['ROLE_SITAC_BUFFER'])
 
-    expect(wrapper.find('[data-test="filter-pilot"]').exists()).toBe(false)
-    expect(wrapper.find('[data-test="filter-mine"]').exists()).toBe(false)
-    expect(wrapper.find('[data-test="own-only"]').exists()).toBe(true)
-    // a pilot name left in the address is not sent: the backend would refuse it
-    expect(lastCall()).toMatchObject({ server_name: 'VEAF - Public 1', pilot: undefined, mine: false })
+    const { wrapper, router } = await mountAt({ tab: 'tacview' })
+
+    expect(tabNames(wrapper)).toEqual(['tab-sitac'])
+    expect(wrapper.find('[data-testid="body-sitac"]').exists()).toBe(true)
+    expect(router.currentRoute.value.query).toEqual({ tab: 'sitac' })
   })
 
-  it('« Afficher les enregistrements vides » asks for them, for ROLE_REPLAYS_ALL only', async () => {
-    const { wrapper, router } = await mountAt()
+  it('the recordings admin who is not a member sees SITAC and « Par mission », without Tacview in it', async () => {
+    signIn(GUEST, ['ROLE_SITAC_RECORDINGS_ADMIN'])
 
-    expect(lastCall()).toMatchObject({ show_empty: false })
-    await wrapper.find('[data-test="filter-empty"] input').setValue(true)
-    await flushPromises()
+    const { wrapper } = await mountAt({ tab: 'missions' })
 
-    expect(router.currentRoute.value.query).toMatchObject({ empty: '1' })
-    expect(lastCall()).toMatchObject({ show_empty: true, offset: 0 })
+    expect(tabNames(wrapper)).toEqual(['tab-sitac', 'tab-missions'])
+    expect(wrapper.find('[data-testid="body-missions"]').attributes('data-tacview')).toBe('false')
   })
+})
 
-  it('a member never asks for the empty recordings', async () => {
-    const { wrapper } = await mountAt({ empty: '1' }, { can_see_all: false })
+describe('the Replays page right', () => {
+  beforeEach(() => setActivePinia(createPinia()))
 
-    expect(wrapper.find('[data-test="filter-empty"]').exists()).toBe(false)
-    expect(lastCall()).toMatchObject({ show_empty: false })
-  })
-
-  it('a member without a linked DCS player is told how to link it, and nothing is asked', async () => {
-    const { wrapper } = await mountAt({}, { can_see_all: false, has_player: false })
-
-    expect(wrapper.find('[data-test="unlinked"]').text()).toContain('/linkme')
-    expect(getReplays).not.toHaveBeenCalled()
-  })
-
-  it('says the bot is down on a 503', async () => {
-    vi.mocked(getReplays).mockRejectedValue({ response: { status: 503 } })
-    const { wrapper } = await mountAt()
-    vi.mocked(getReplays).mockRejectedValue({ response: { status: 503 } })
-    await wrapper.find('[data-test="filter-to"]').setValue('2026-12-18')
-    await flushPromises()
-
-    expect(wrapper.find('[data-test="error"]').text()).toContain('ne répond pas')
+  it('opens to whoever may see one of its tabs', () => {
+    const auth = useAuthStore()
+    const cases: [number, string[], boolean][] = [
+      [MEMBER, [], true],
+      [GUEST, ['ROLE_REPLAYS_ALL'], true],
+      [GUEST, ['ROLE_SITAC_BUFFER'], true],
+      [GUEST, ['ROLE_SITAC_RECORDINGS_ADMIN'], true],
+      [GUEST, ['ROLE_ADMIN'], true],
+      [GUEST, [], false],
+    ]
+    for (const [status, roles, expected] of cases) {
+      auth.user = { status, roles } as unknown as UserMe
+      expect(auth.canOpenReplaysPage, roles.join() || String(status)).toBe(expected)
+    }
   })
 })

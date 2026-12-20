@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import SitacRecordingsView from '@/views/SitacRecordingsView.vue'
+import SitacRecordingsTab from '@/components/replays/SitacRecordingsTab.vue'
 import type { ReplayItem, ReplayList } from '@/types/sitacReplay'
 
 vi.mock('@/api/sitacReplay', () => ({
@@ -39,12 +39,12 @@ function list(extra: Partial<ReplayList> = {}): ReplayList {
 }
 
 function mountView() {
-  return mount(SitacRecordingsView, {
-    global: { stubs: { RouterLink: { template: '<a><slot /></a>' }, AppBreadcrumb: true } },
+  return mount(SitacRecordingsTab, {
+    global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
   })
 }
 
-describe('SitacRecordingsView', () => {
+describe('SitacRecordingsTab', () => {
   beforeEach(() => vi.clearAllMocks())
 
   it('offers every visitor to open a file of their PC, and no action without the role', async () => {

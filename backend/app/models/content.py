@@ -134,9 +134,8 @@ class MenuItem(Base):
     TYPE_DISCORD_VOICE = 12
     TYPE_LEADERBOARD = 13
     TYPE_RADIO = 14  # shown only to users who may send radio messages, whatever the restriction level
-    TYPE_REPLAYS = (
-        15  # the Tacview replays: shown to whoever may open them (members, ROLE_REPLAYS_ALL), whatever the level
-    )
+    # the Replays page (Tacview, SITAC, by mission): shown to whoever may open one of its tabs, whatever the level
+    TYPE_REPLAYS = 15
 
     # Types whose feature was removed: existing rows stay in the database but are no longer shown
     RETIRED_TYPES = frozenset({TYPE_TEAMSPEAK})
