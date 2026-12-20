@@ -702,7 +702,11 @@ def missions_of(folder: Path) -> list[dict]:
                         line = json.loads(raw)
                     except ValueError:
                         continue
-                    if isinstance(line, dict) and line.get("type") == "mission" and isinstance(line.get("t"), (int, float)):
+                    if (
+                        isinstance(line, dict)
+                        and line.get("type") == "mission"
+                        and isinstance(line.get("t"), (int, float))
+                    ):
                         found.append({"t": line["t"], "name": line.get("name"), "theatre": line.get("theatre")})
         except (OSError, EOFError, zlib.error):
             continue
