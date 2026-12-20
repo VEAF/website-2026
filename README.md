@@ -229,6 +229,16 @@ The `/campaign` page draws the dynamic campaign map from the DCSServerBot `campa
   Hovering one says how many messages, who spoke and on which frequencies; a click goes 2 s before its start.
   The memory's radio is listed once for the whole bar (`GET /api/sitac-replay/buffers/{id}/radio`, which takes a period as long as the memory, its pauses included, and cuts it to what the memory holds), then, at each read of the memory's time axis, only from a minute before the end of the last read; the whole of it again every 30 min, the backend letting a transmission be heard for an hour after it was listed to the visitor (`HEARD_SECONDS`).
   The live map's timeshift reads that list while live too, to draw it on the slim bar: one small call to the SRS gateway per visitor holding `ROLE_SITAC_BUFFER` every 30 s live, every 5 s shifted, one at a time.
+- **The live map's tools in the player and the timeshift** (VMCT FEAT-SITAC-REPLAY-LIVE-TOOLS; `useReplayPlayback.ts`, `useCampaignScope.ts` `replay`, `CampaignScopeLayer.vue`): the « Radar » switch is offered in the player, and in the timeshift with the real time on or off.
+  The radar draws the recorded frame at the player's clock: speed vector and minute marks, trail, label, sheet, pin, range rings, « Suivre », BRAA lines and tab, the bullseye under the cursor, the Radar panel, the low fuel and Winchester alerts.
+  Its time is the clock (`scope.now()`), not the real time.
+  With the radar on, a window is read from as far back as the trail (`windowFor`'s `lead`), and after a seek or a step back the trail is built at once from the recorded pictures before the moment shown (`trailsFrom`); played, it grows as live.
+  Winchester (« carried missiles once ») remembers what was played or read for the trail: back in time it forgets what came later.
+  The profile menu replaces the « Vue » select: Maître de jeu shows the game master's view, the other profiles the side chosen beside it, and the radio follows as before.
+  Under Contrôleur or Maître de jeu the Radar panel has its « Fiches » tab (`ControlBinding.reviews`), the zones, notes and cards stay read-only (`controller` false: no tool, nothing written).
+  A click on an empty point gives its lat/lon, MGRS and bearing and range from the bullseye, computed by the browser (`CampaignMap.showSitePoint`): no DCS behind a past moment, so no altitude.
+  The Météo and Pilotes panels read the recorded frame (`weather`, `players`).
+  Nothing in the player nor in the timeshift sends anything to DCS.
 
 ---
 
