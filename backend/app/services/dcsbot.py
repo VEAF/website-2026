@@ -597,7 +597,9 @@ campaign_refresh_seen: dict[str, int] = {}
 
 #: seconds a live answer serves every viewer of that campaign and view: the browsers read every second
 LIVE_SECONDS = 1.0
-#: seconds between two leases forwarded to the bot for a campaign: well under its 60 s lease, above the browsers' 30 s
+#: seconds between two leases forwarded to the bot for a campaign: well under its 60 s lease, and under the browsers'
+#: 30 s (`LEASE_RENEW_MS`) so a lone viewer's renewal always goes through. The SITAC recorder asks at every read, so
+#: while it records the bot gets a lease every 20 s; a viewer alone, every 30 s (FIX-SITE-DOC-REVIEW-6-44 05)
 LEASE_FORWARD_SECONDS = 20.0
 
 
