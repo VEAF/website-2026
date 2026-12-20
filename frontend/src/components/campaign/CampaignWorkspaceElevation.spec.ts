@@ -30,15 +30,16 @@ vi.stubGlobal('localStorage', {
 const DATA = realFull as unknown as CampaignData
 const ANSWER = { elevation: 384, mgrs: '37S BV 12345 67890', latitude: 36.20001, longitude: 37.10002, theatre: 'Syria' }
 const showPoint = vi.fn()
+const showSitePoint = vi.fn()
 const MapStub = {
   name: 'CampaignMap',
   props: ['sitac', 'fullscreen', 'tool', 'rulerPoints', 'markpoints', 'coordFormat', 'unit', 'radioReady', 'speakers'],
   emits: ['cursor', 'mapClick', 'markpointClick', 'radioTarget', 'mapMenu'],
-  methods: { focus: vi.fn(), showPoint },
+  methods: { focus: vi.fn(), showPoint, showSitePoint },
   template: '<div class="map-stub" />',
 }
 
-async function mountWorkspace(roles: string[] | null) {
+async function mountWorkspace(roles: string[] | null, extra: Record<string, unknown> = {}) {
   auth.user = roles ? { roles } : null
   // the backend's `action_role`: a base pilot for the spec's PILOT, none for a visitor
   const data = { ...DATA, action_role: roles?.includes('PILOT') ? 'pilot' : null } as CampaignData
@@ -46,7 +47,7 @@ async function mountWorkspace(roles: string[] | null) {
   await router.push(`/campaign/${encodeURIComponent(DATA.key)}/fullscreen`)
   const sitac = DATA.sitac as CampaignSitac
   const wrapper = mount(CampaignWorkspace, {
-    props: { data, sitac, model: buildMapModel(sitac), fetchedAt: Date.now(), nextRefreshAt: Date.now() + 30_000, wide: true },
+    props: { data, sitac, model: buildMapModel(sitac), fetchedAt: Date.now(), nextRefreshAt: Date.now() + 30_000, wide: true, ...extra },
     global: { plugins: [router], stubs: { CampaignMap: MapStub, RadioTool: true } },
     attachTo: document.body,
   })
@@ -167,5 +168,17 @@ describe('CampaignWorkspace elevation', () => {
     // THEN the menu closes, and no point is asked
     expect(wrapper.find('[data-testid="action-menu"]').exists()).toBe(false)
     expect(getCampaignPoint).not.toHaveBeenCalled()
+  })
+
+  it('answers a click in a replay with the site\'s coordinates and the bullseye, asking nothing of DCS (FEAT-SITAC-REPLAY-LIVE-TOOLS 07)', async () => {
+    // GIVEN a replay, whose data has no campaign role (nothing to act on in the past)
+    const sitac = { ...(DATA.sitac as CampaignSitac), player_side: 'blue', bullseye: { blue: { latitude: 36, longitude: 37 } } } as CampaignSitac
+    wrapper = await mountWorkspace(ADVANCED, { replay: true, data: { ...DATA, action_role: null }, sitac })
+    // WHEN an empty point is clicked
+    await click(wrapper, [36.2, 37.1])
+    // THEN DCS is not asked; the point says where it is from the bullseye
+    expect(getCampaignPoint).not.toHaveBeenCalled()
+    expect(showPoint).not.toHaveBeenCalled()
+    expect(showSitePoint).toHaveBeenCalledWith(36.2, 37.1, [expect.stringMatching(/^B \d{3}\/\d+ NM$/)])
   })
 })
