@@ -96,6 +96,8 @@ export function useReplayPlayback(options: PlaybackOptions) {
   let ahead: ReplayCursor | null = null
   // the window shown before the one ahead took over: the radar's trail reads the recorded past in it
   let behind: ReplayCursor | null = null
+  // the windows read and shown so far: the radar builds its trail again when one lands (FEAT-SITAC-REPLAY-LIVE-TOOLS)
+  let reads = 0
   // the reads on their way: their period (s) and the generation they were asked in
   let asking: { since: number; until: number; generation: number } | null = null
   let askingAhead: { since: number; until: number; generation: number } | null = null
@@ -147,6 +149,7 @@ export function useReplayPlayback(options: PlaybackOptions) {
       // the clock may have gone elsewhere meanwhile (a jump, the slider): a window that no longer holds it is dropped
       if (cursor && cursor.holds(clock.time.value / 1000)) {
         behind = null
+        reads++
         current.value = cursor
         if (ahead && ahead.window.since < cursor.window.since) ahead = null
         error.value = null
@@ -277,6 +280,7 @@ export function useReplayPlayback(options: PlaybackOptions) {
       const windows = [behind, current.value].flatMap((c) => (c ? [c.window] : []))
       return framesAt(windows, times).map((frame) => (frame ? sitacOf(frame) : null))
     },
+    reads: () => reads,
   }
   watch(
     active,

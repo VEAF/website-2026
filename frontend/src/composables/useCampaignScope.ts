@@ -21,6 +21,8 @@ export interface ScopeReplay {
   now(): number
   /** the pictures at these times (ms, ascending); null for a time not read */
   past(times: number[]): (CampaignSitac | null)[]
+  /** how many windows were read: a new one may hold a past the trail did not have when it was built */
+  reads(): number
 }
 
 function createState() {

@@ -286,8 +286,10 @@ function placeBlocks(blocks: { c: ScopeContact; e: Entry; opacity: number }[]) {
 }
 
 // --- the replay (FEAT-SITAC-REPLAY-LIVE-TOOLS 01): the radar's time is the replay's clock. Played, the trails grow as
-// live; after a seek or a step back they are built again from the recorded pictures before the moment shown
+// live; after a seek or a step back they are built again from the recorded pictures before the moment shown, and again
+// when a window read lands: the one read with the radar on starts as far back as the trail, and lands after the jump
 let drawnAt: number | null = null
+let readsAt = -1
 function pastTrails(now: number) {
   const replay = scope.replay.value
   if (!replay) {
@@ -296,9 +298,11 @@ function pastTrails(now: number) {
   }
   const s = scope.settings.value
   const before = drawnAt
+  const landed = replay.reads() !== readsAt
   const jumped = trailJumped(drawnAt, now, s.trailInterval)
   drawnAt = now
-  if (!jumped) return
+  readsAt = replay.reads()
+  if (!jumped && !landed) return
   const times = trailTimes(now, s.trailSeconds, s.trailInterval)
   const pictures = replay.past(times)
   const samples = times.flatMap((at, i) => (pictures[i] ? [{ at, contacts: scopeContacts(pictures[i]) }] : []))

@@ -333,6 +333,38 @@ describe('the radar panel', () => {
     expect(scope.settings.value.filters.altitudeMin).toBeCloseTo(3048, 0)
   })
 
+  it('builds the trail again when a window read lands, the moment shown unchanged (FEAT-SITAC-REPLAY-LIVE-TOOLS 01)', async () => {
+    // GIVEN a replay paused, whose windows do not hold the trail's past yet
+    const scope = radarOn()
+    const NOW = 1_000_000
+    let reads = 0
+    let past: CampaignSitac | null = null
+    scope.replay.value = { now: () => NOW, past: (times) => times.map(() => past), reads: () => reads }
+    // the trail is the dashed line; happy-dom lays nothing out, so its points are read from Leaflet
+    const trails = new Map<L.Polyline, number>()
+    const setLatLngs = L.Polyline.prototype.setLatLngs
+    const spy = vi.spyOn(L.Polyline.prototype, 'setLatLngs').mockImplementation(function (this: L.Polyline, points) {
+      if (this.options.dashArray === '2, 4') trails.set(this, (points as unknown[]).length)
+      return setLatLngs.call(this, points)
+    })
+    // the moment shown alone gives two points (its own and the symbol's): a past adds more
+    const drawn = () => [...trails.values()].filter((n) => n > 2).length
+    const wrapper = mount(CampaignMap, { props: { sitac: LIVE }, attachTo: document.body })
+    await wrapper.vm.$nextTick()
+    expect(drawn()).toBe(0)
+    // WHEN the window read with the trail's past lands, the clock still on the same moment
+    const earlier = (lon: number) => ({ ...LIVE.players![0], longitude: lon })
+    past = { ...LIVE, players: [earlier(42.4)] } as unknown as CampaignSitac
+    reads = 1
+    await wrapper.setProps({ sitac: { ...LIVE } })
+    await wrapper.vm.$nextTick()
+    // THEN both trails are drawn from the recorded past
+    expect(drawn()).toBe(2)
+    spy.mockRestore()
+    scope.replay.value = null
+    wrapper.unmount()
+  })
+
   it("offers the « Fiches » tab in a replay under a controller's profile, never a tool (FEAT-SITAC-REPLAY-LIVE-TOOLS 04)", async () => {
     // GIVEN a recording's objects shown under a controller's profile
     radarOn()
