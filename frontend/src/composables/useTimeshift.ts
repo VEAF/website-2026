@@ -27,6 +27,8 @@ export interface TimeshiftOptions {
   view: Ref<ReplayView>
   /** the live map's key: the SITAC's objects of the moment are shown under it */
   liveKey: () => string
+  /** the profile shown carries the controller's tools (FEAT-SITAC-REPLAY-LIVE-TOOLS 04) */
+  controllerView?: () => boolean
   now?: () => number
 }
 
@@ -40,6 +42,7 @@ export function useTimeshift(options: TimeshiftOptions) {
     view: options.view,
     active: shifted,
     objectsKey: options.liveKey,
+    controllerView: options.controllerView,
   })
   const { clock, spans } = playback
   const end = computed(() => spans.value[spans.value.length - 1]?.until ?? null)

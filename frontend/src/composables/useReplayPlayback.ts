@@ -47,6 +47,8 @@ export interface PlaybackOptions {
   active?: Ref<boolean>
   /** the key the SITAC's objects are shown under: the live map's own for the timeshift; the recording's server else */
   objectsKey?: () => string | null
+  /** the profile shown carries the controller's tools: what it shows of the objects is shown, read-only */
+  controllerView?: () => boolean
 }
 
 export function useReplayPlayback(options: PlaybackOptions) {
@@ -287,7 +289,8 @@ export function useReplayPlayback(options: PlaybackOptions) {
   // --- the SITAC's objects as they were, through the map's own state (read-only: no tool, nothing written)
   const control = useCampaignControl()
   watch(
-    () => [moment.value?.objects, side.value, started.value, theatre.value, info.value?.key, active.value] as const,
+    () =>
+      [moment.value?.objects, side.value, started.value, theatre.value, info.value?.key, active.value, options.controllerView?.()] as const,
     () => showObjects(options.objectsKey?.() ?? info.value?.key ?? null),
   )
   function showObjects(key: string | null) {
@@ -295,7 +298,14 @@ export function useReplayPlayback(options: PlaybackOptions) {
     if (!active.value || !objects) return
     const shownObjects = controlObjects(objects, side.value, started.value)
     control.showRecorded(
-      { key: key ?? 'replay', started: started.value, controller: false, advanced: true, side: side.value, theatre: theatre.value },
+      {
+        key: key ?? 'replay',
+        started: started.value,
+        controller: options.controllerView?.() ?? false,
+        advanced: true,
+        side: side.value,
+        theatre: theatre.value,
+      },
       {
         zones: shownObjects.zones as unknown as CampaignZone[],
         notes: shownObjects.notes as unknown as MapNote[],

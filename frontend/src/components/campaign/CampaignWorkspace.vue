@@ -256,7 +256,7 @@ watch(
   () => scope.sheetSettingsRequest.value,
   (asked) => {
     if (!asked) return
-    if (control.binding.value?.controller && panels.value.includes('scope')) {
+    if ((control.binding.value?.controller || control.binding.value?.reviews) && panels.value.includes('scope')) {
       settingsOpen.value = false
       highlightedMission.value = null
       open.value = 'scope'

@@ -332,6 +332,22 @@ describe('the radar panel', () => {
     await wrapper.find('[data-testid="filter-altitude-min"]').setValue('10000')
     expect(scope.settings.value.filters.altitudeMin).toBeCloseTo(3048, 0)
   })
+
+  it("offers the « Fiches » tab in a replay under a controller's profile, never a tool (FEAT-SITAC-REPLAY-LIVE-TOOLS 04)", async () => {
+    // GIVEN a recording's objects shown under a controller's profile
+    radarOn()
+    const control = useCampaignControl()
+    control.showRecorded({ key: 'replay', started: 1, controller: true, advanced: true }, { zones: [], notes: [], cards: [] })
+    // THEN the binding writes nothing, and the panel has its « Fiches » tab
+    expect(control.binding.value?.controller).toBe(false)
+    const wrapper = mount(ScopePanel, { props: { sitac: LIVE, unit: 'nm' } })
+    expect(wrapper.find('[data-testid="scope-tab-cards"]').exists()).toBe(true)
+    // under a pilot's profile, it does not
+    control.showRecorded({ key: 'replay', started: 1, controller: false, advanced: true }, { zones: [], notes: [], cards: [] })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="scope-tab-cards"]').exists()).toBe(false)
+    control.bind(null)
+  })
 })
 
 describe('the contact sheet, from its controls', () => {

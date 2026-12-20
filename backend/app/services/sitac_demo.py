@@ -127,14 +127,14 @@ def _frames(t: float, start: float) -> dict[str, dict]:
         "blue": common
         | {"key": "server:demo", "side": "blue", "players": blue, "aircraft": [detected], "weapons": weapons}
         | {"units": own + [u | {"detected": True} for u in sam[:1]], "airfields": airfields[:1]}
-        | {"bullseye": {"blue": {"lat": 42.3, "lon": 42.7}}},
+        | {"bullseye": {"blue": {"latitude": 42.3, "longitude": 42.7}}},
         "red": common
         | {"key": "server:demo", "side": "red", "players": [red], "aircraft": [], "weapons": []}
-        | {"units": sam, "airfields": airfields[1:], "bullseye": {"red": {"lat": 42.8, "lon": 43.2}}},
+        | {"units": sam, "airfields": airfields[1:], "bullseye": {"red": {"latitude": 42.8, "longitude": 43.2}}},
         "game_master": common
         | {"key": "server:demo", "players": [*blue, red], "aircraft": [red_ai], "weapons": weapons}
         | {"units": own + sam, "airfields": airfields}
-        | {"bullseye": {"blue": {"lat": 42.3, "lon": 42.7}, "red": {"lat": 42.8, "lon": 43.2}}},
+        | {"bullseye": {"blue": {"latitude": 42.3, "longitude": 42.7}, "red": {"latitude": 42.8, "longitude": 43.2}}},
     }
 
 

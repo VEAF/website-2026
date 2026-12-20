@@ -17,7 +17,7 @@ const scope = useCampaignScope()
 const control = useCampaignControl()
 // the « Fiches » tab goes with the controller's profiles, in the Radar panel, which the map offers only with the radar
 // on (`panelsFor`): with the radar off, a link to the tab would lead nowhere
-const controller = computed(() => !!control.binding.value?.controller)
+const controller = computed(() => !!control.binding.value?.controller || !!control.binding.value?.reviews)
 const inCards = computed(() => controller.value && scope.on.value)
 
 function fuel(event: Event) {

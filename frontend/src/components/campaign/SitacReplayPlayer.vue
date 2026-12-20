@@ -32,7 +32,7 @@ import { useReplayPlayback } from '@/composables/useReplayPlayback'
 import { addRecordingMark } from '@/api/sitacReplay'
 import { dropMark } from '@/api/sitacRecording'
 import { spansOf } from '@/utils/bufferTimeline'
-import { applyProfile, buildMapModel } from '@/utils/campaign'
+import { applyProfile, buildMapModel, hasControllerTools } from '@/utils/campaign'
 import { useAuthStore } from '@/stores/auth'
 import type { ReplayView } from '@/types/sitacReplay'
 import type { LocalRecording } from '@/utils/sitacLocal'
@@ -63,7 +63,13 @@ const view = computed<ReplayView>(() => {
 })
 // the side seen is chosen under every profile but Maître de jeu, when the views give both
 const choosesSide = computed(() => view.value !== 'game_master' && sideViews.value.length > 1)
-const playback = useReplayPlayback({ kind: props.kind, id: () => Number(props.id), local: props.local, view })
+const playback = useReplayPlayback({
+  kind: props.kind,
+  id: () => Number(props.id),
+  local: props.local,
+  view,
+  controllerView: () => hasControllerTools(profile.value),
+})
 const { info, error, spans, marks, clock, side, radioSide, moment, theatre, data, loadingWindow, radio } = playback
 const { radioNote, hasRadio, radioFast, radioGroups, speakers } = playback
 watch(info, (read) => (views.value = read?.views ?? []), { immediate: true })

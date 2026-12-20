@@ -222,7 +222,12 @@ const shiftView = computed<ReplayView>(() => {
   const shownSide = side.value ?? data.value?.sitac?.player_side
   return shownSide === 'red' ? 'red' : 'blue'
 })
-const timeshift = useTimeshift({ serverId: bufferServer, view: shiftView, liveKey: () => props.campaignKey })
+const timeshift = useTimeshift({
+  serverId: bufferServer,
+  view: shiftView,
+  liveKey: () => props.campaignKey,
+  controllerView: () => hasTools.value,
+})
 const shifted = computed(() => timeshift.shifted.value && !!timeshift.playback.sitac.value)
 const shownData = computed<CampaignData | null>(() => {
   const live = data.value
