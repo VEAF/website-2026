@@ -166,9 +166,10 @@ describe('ReplayDetailView', () => {
     expect(wrapper.find('[data-test="radio-help"]').exists()).toBe(false)
   })
 
-  it('says a recording past its 14 days is gone', async () => {
+  it('says a recording past its retention is gone, without a figure the bot sets (FIX-SITE-DOC-REVIEW-6-44 04)', async () => {
     const wrapper = await mountWith({ response: { status: 404 } })
 
-    expect(wrapper.find('[data-test="error"]').text()).toContain('14 jours')
+    expect(wrapper.find('[data-test="error"]').text()).toContain("n'existe plus")
+    expect(wrapper.find('[data-test="error"]').text()).not.toMatch(/\d+ jours/)
   })
 })

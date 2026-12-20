@@ -730,7 +730,7 @@ async def _read_campaign_live(key: str, view: str, side: str | None = None) -> d
 
 # --- Tacview replays (/api/v1/replays, bot 3.0.5.7) ---
 #
-# The bot indexes the Tacview files its servers record (kept 14 days) and serves them outside the /serverapi
+# The bot indexes the Tacview files its servers record (kept as long as its `delete_after` says) and serves them outside the /serverapi
 # prefix. Every answer is the bot's envelope `{status, message, [code], **data}`; a refusal keeps its HTTP status
 # (404 for an unknown recording or flight, 400 for a malformed date, 409 when the download surface is busy).
 

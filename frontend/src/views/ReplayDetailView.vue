@@ -31,7 +31,7 @@ async function load() {
     const status = (e as { response?: { status?: number } }).response?.status
     error.value =
       status === 404
-        ? "Cet enregistrement n'existe plus (les fichiers sont gardés 14 jours), ou tu n'y voles pas."
+        ? "Cet enregistrement n'existe plus (les fichiers sont gardés quelques jours), ou tu n'y voles pas."
         : 'Impossible de charger cet enregistrement.'
   } finally {
     loading.value = false
