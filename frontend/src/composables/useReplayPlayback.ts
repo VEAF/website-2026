@@ -204,7 +204,8 @@ export function useReplayPlayback(options: PlaybackOptions) {
   watch(
     () => scope.on.value,
     (on) => {
-      if (!on || !current.value) return
+      // (a read on its way, asked without the trail, is dropped when back)
+      if (!on || !active.value || (!current.value && !asking)) return
       generation++
       ahead = null
       behind = null

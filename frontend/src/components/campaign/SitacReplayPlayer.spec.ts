@@ -96,7 +96,7 @@ async function answer(since: number) {
 }
 
 // the map itself is not drawn here: its slots and what it is given
-let shownSitac: { units?: { name?: string; lon?: number }[] } | null = null
+let shownSitac: { units?: { name?: string; lon?: number }[]; weather?: unknown; players?: unknown[] } | null = null
 const Workspace = defineComponent({
   props: { side: { type: String, default: null }, ownSideOnly: Boolean, replaySpeakers: { type: Array, default: () => [] }, sitac: { type: Object, default: null } },
   setup(props, { slots }) {
@@ -200,6 +200,20 @@ describe('SitacReplayPlayer', () => {
     expect(shownLon()).toBeCloseTo(lonAt(T0 + 600))
     await answer(T0 + 540)
     expect(shownLon()).toBeCloseTo(lonAt(T0 + 600))
+  })
+
+  it('gives the Météo and Pilotes panels what the frame recorded (FEAT-SITAC-REPLAY-LIVE-TOOLS 09)', async () => {
+    const weather = { qnh_hpa: 1013, wind_from_mag: 270, wind_kt: 12 }
+    const players = [{ name: 'Enfield 1-1', playerName: 'Zip', coalition: 'blue', unitType: 'F-16C_50', latitude: 42, longitude: 42 }]
+    vi.mocked(getReplayWindow).mockImplementation(async (_source, _view, since, until) => ({
+      ...windowOf(since, until),
+      lines: [{ t: since, type: 'frame', full: true, data: { players, units: [], weather } }],
+    }))
+    vi.mocked(getReplayInfo).mockResolvedValue(info('recording', { radio: 'none' }))
+    mountPlayer('recording')
+    await flushPromises()
+    expect(shownSitac?.weather).toEqual(weather)
+    expect(shownSitac?.players).toHaveLength(1)
   })
 
   it("shows the recorded radio's panel, the frequencies of the period read-only", async () => {

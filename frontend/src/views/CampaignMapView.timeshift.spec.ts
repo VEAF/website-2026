@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { useCampaignControl } from '@/composables/useCampaignControl'
+import { resetCampaignScope, useCampaignScope } from '@/composables/useCampaignScope'
 import CampaignMapView from '@/views/CampaignMapView.vue'
 import type { CampaignData } from '@/types/campaign'
 import type { RecordingStatus } from '@/types/sitacRecording'
@@ -150,6 +151,7 @@ async function pass(ms: number) {
 describe('CampaignMapView, timeshift', () => {
   beforeEach(() => {
     store.clear()
+    resetCampaignScope()
     vi.clearAllMocks()
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] })
     vi.setSystemTime(NOW)
@@ -221,6 +223,37 @@ describe('CampaignMapView, timeshift', () => {
     expect(unitNames()).not.toContain('Magic 1-1')
     expect(bind).toHaveBeenCalledWith(null)
     expect(bind.mock.calls.at(-1)?.[0]).toMatchObject({ key: KEY })
+  })
+
+  it('feeds the radar from the moment shown: its switch, its clock, its trail read from the past (FEAT-SITAC-REPLAY-LIVE-TOOLS 10)', async () => {
+    // GIVEN the live map without real time, the radar left on
+    const scope = useCampaignScope()
+    scope.setRadar(true)
+    const wrapper = await mountView()
+    expect(wrapper.find('[data-testid="radar-toggle"]').exists()).toBe(false)
+    expect(scope.replay.value).toBeNull()
+
+    // WHEN the visitor steps back
+    await wrapper.find('[data-testid="timeshift-back"]').trigger('click')
+    await flushPromises()
+
+    // THEN the radar is offered and draws the moment shown: its time is the timeshift's clock, the window read from a
+    // trail before it, the recorded aircraft at hand in the past
+    expect(wrapper.find('[data-testid="radar-toggle"]').exists()).toBe(true)
+    expect(scope.on.value).toBe(true)
+    const back = NOW - 30_000
+    expect(scope.replay.value?.now()).toBe(back)
+    expect(scope.contacts.value).toEqual([])
+    const asked = vi.mocked(getReplayWindow).mock.calls.map((c) => c[2])
+    expect(asked).toContain(back / 1000 - 60)
+    const [past] = scope.replay.value!.past([back - 20_000])
+    expect(past?.units?.find((u) => u.name === 'Magic 1-1')?.lon).toBeCloseTo(lonAt(back / 1000 - 20), 3)
+
+    // WHEN DIRECT: the radar is the live one again, and goes with the real time off
+    await wrapper.find('[data-testid="timeshift-go-live"]').trigger('click')
+    await flushPromises()
+    expect(scope.replay.value).toBeNull()
+    expect(wrapper.find('[data-testid="radar-toggle"]').exists()).toBe(false)
   })
 
   it('goes 30 s before a mark clicked on the bar', async () => {

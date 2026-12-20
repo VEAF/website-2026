@@ -369,7 +369,8 @@ watch(
           <!-- the word only where the bar has room for it (`.bar-label`, CampaignWorkspace) -->
           <span class="bar-label">{{ t('realtime') }}</span>
         </button>
-        <RadarToggle :available="!!data.realtime && realtime.on.value" />
+        <!-- in the timeshift, the radar draws the moment shown (FEAT-SITAC-REPLAY-LIVE-TOOLS 10), the real time on or not -->
+        <RadarToggle :available="(!!data.realtime && realtime.on.value) || shifted" />
         <!-- the SITAC's recording (VMCT FEAT-SITAC-FLIGHT-RECORDING): its red dot for all, its panel for its roles -->
         <RecordingControl
           :campaign-key="campaignKey"
