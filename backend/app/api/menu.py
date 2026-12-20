@@ -4,12 +4,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.auth.dependencies import get_optional_user
-from app.auth.permissions import can_open_replays_page, is_granted_to_level
+from app.auth.permissions import can_listen_radio, can_open_replays_page, is_granted_to_level
 from app.database import get_db
 from app.models.content import MenuItem
 from app.models.user import User
 from app.schemas.content import MenuItemOut
-from app.services import radio_rules
 from app.services.discord_roles import PageAccessChecker
 
 router = APIRouter(prefix="/menu", tags=["menu"])
@@ -18,7 +17,7 @@ router = APIRouter(prefix="/menu", tags=["menu"])
 async def build_menu_tree(
     items: list[MenuItem], user: User | None, checker: PageAccessChecker, *, radio: bool
 ) -> list[MenuItemOut]:
-    """`radio`: whether the user may send radio messages. The Radio item depends on it alone, not on its level."""
+    """`radio`: whether the user may listen to the radio. The Radio item depends on it alone, not on its level."""
     result = []
     for item in items:
         if not item.enabled or item.type in MenuItem.RETIRED_TYPES:
@@ -71,6 +70,7 @@ async def get_menu(user: User | None = Depends(get_optional_user), db: AsyncSess
         .order_by(MenuItem.position)
     )
     root_items = result.scalars().all()
-    # The Radio item: whoever may speak on a public server; the page lists the servers the user may use
-    radio = await radio_rules.may_send_radio(db, user, private=False)
+    # The Radio item: whoever may listen on a public server, a banned user too (a ban takes sending away, not
+    # listening); the page lists the servers the user may use and offers sending where the user may send
+    radio = user is not None and can_listen_radio(user, private=False)
     return await build_menu_tree(list(root_items), user, PageAccessChecker(user), radio=radio)

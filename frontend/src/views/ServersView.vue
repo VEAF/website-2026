@@ -166,9 +166,9 @@ function formatAvgPlaytime(seconds: number): string {
                 >
                   <i class="fa-solid fa-satellite-dish"></i>
                 </RouterLink>
-                <!-- Radio message on this server's SRS: only for users who may send (role, not banned) -->
+                <!-- The radio page on this server: for users who may listen (a banned user too, who listens without sending) -->
                 <RouterLink
-                  v-if="auth.canSendRadio"
+                  v-if="auth.canListenRadio"
                   :to="{ name: 'radio', query: { server: server.name } }"
                   class="ml-2 text-gray-500 hover:text-veaf-600"
                   title="Message radio"
