@@ -27,6 +27,8 @@ class FakeBot:
         self.down = False
         # campaign key -> bot server name, as /campaign/list gives it; None while the bot does not answer
         self.campaigns: dict[str, str] | None = {}
+        # the mission the server flies now
+        self.mission = {"name": "Training", "theatre": "Caucasus"}
 
     async def read_live(self, key: str, view: str, side: str | None) -> dict:
         self.reads += 1
@@ -50,7 +52,7 @@ class FakeBot:
     async def read_server(self, bot_name: str) -> dict | None:
         if self.down:
             return None
-        return {"name": bot_name, "players": self.players, "mission": {"name": "Training", "theatre": "Caucasus"}}
+        return {"name": bot_name, "players": self.players, "mission": dict(self.mission)}
 
     async def read_campaigns(self) -> dict[str, str] | None:
         return None if self.campaigns is None else dict(self.campaigns)

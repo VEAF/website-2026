@@ -278,6 +278,53 @@ async def test_the_buffer_is_for_its_role(client: AsyncClient, harness, server, 
     assert len([line for line in body["lines"] if line["type"] == "frame"]) == 30
 
 
+async def _buffer_names(client: AsyncClient, server, user) -> tuple[tuple, tuple]:
+    """The mission and theatre of the buffer, in the list and in the player."""
+    listed = (await client.get("/api/sitac-replay", headers=_auth(user))).json()["buffers"][0]
+    info = (await client.get(f"/api/sitac-replay/buffers/{server.id}", headers=_auth(user))).json()
+    return (listed["mission"], listed["theatre"]), (info["mission"], info["theatre"])
+
+
+async def test_the_buffer_is_named_after_the_mission_it_recorded(client: AsyncClient, harness, server, db_session):
+    # GIVEN a flight on the Persian Gulf, then the server restarted on another mission, nobody on it
+    # (FIX-SITE-DOC-REVIEW-6-44 06: Privé 2 on 2026-12-20)
+    harness.bot.mission = {"name": "Gulf_Training", "theatre": "PersianGulf"}
+    harness.bot.join("Zip", "ucid-zip")
+    await harness.run(5 * 60, step=2)
+    harness.bot.leave_all()
+    await harness.run(60, step=2)
+    harness.bot.mission = {"name": "VEAF_OpenTraining_GermanyCW_ICAO_ETAR", "theatre": "GermanyCW"}
+    await harness.run(60, step=2)
+    watcher = await _user(db_session, "ROLE_USER,ROLE_SITAC_BUFFER")
+
+    # WHEN the list and the player read it
+    listed, info = await _buffer_names(client, server, watcher)
+
+    # THEN both name the mission flown in it, not the one flying now
+    assert listed == info == ("Gulf_Training", "PersianGulf")
+
+    # and so does the site restarted, reading the buffer's files
+    sitac_recorder.set_recorder(harness.make_recorder())
+    await sitac_recorder.get_recorder().tick()
+    listed, info = await _buffer_names(client, server, watcher)
+    assert listed == info == ("Gulf_Training", "PersianGulf")
+
+
+async def test_a_buffer_over_two_missions_names_both(client: AsyncClient, harness, server, db_session):
+    # GIVEN a flight on one mission, then another mission loaded and flown
+    harness.bot.join("Zip", "ucid-zip")
+    await harness.run(5 * 60, step=2)
+    harness.bot.mission = {"name": "Gulf_Training", "theatre": "PersianGulf"}
+    await harness.run(5 * 60, step=2)
+    watcher = await _user(db_session, "ROLE_USER,ROLE_SITAC_BUFFER")
+
+    # WHEN the list and the player read it
+    listed, info = await _buffer_names(client, server, watcher)
+
+    # THEN both missions are named, in order; the theatre is the last one's
+    assert listed == info == ("Training → Gulf_Training", "PersianGulf")
+
+
 async def test_the_buffer_radio_comes_from_the_gateway_one_transmission_at_a_time(
     client: AsyncClient, harness, server, db_session, monkeypatch
 ):
