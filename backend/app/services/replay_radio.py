@@ -43,6 +43,13 @@ the tracks are MP3, at a constant bitrate (the gateway's `format=mp3`): the same
 MP3 syncs badly. A gateway older than `format` still sends Ogg Opus; the track is then named `.ogg`, and the
 LISEZ-MOI says Tacview will not play it.
 
+Who speaks
+----------
+
+The tracks mix every frequency. So the `.acmi` carries a bookmark per transmission of the tracks, at the telemetry
+time its track plays it (`starts_at` + its second in the track), with its frequency, its sender and its side:
+`services/acmi_bookmarks.py` writes them into the file as it streams.
+
 Assumed, to be checked in Tacview: no time acceleration (the VEAF servers run at the real pace).
 """
 

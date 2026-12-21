@@ -31,6 +31,10 @@ from datetime import UTC, datetime
 #: the sender's name, typed by the player in SRS, is cut to this many characters (the time line is narrow)
 MAX_SENDER = 32
 
+#: the rewritten text is zipped again fast rather than small: level 6 (zip's default) takes 5 to 6 times as long for
+#: some 10 % less (measured, see the PR)
+COMPRESS_LEVEL = 1
+
 SIDE_NAMES = {2: "bleus", 1: "rouges", 0: "neutres"}
 
 _ZIP_MAGIC = b"PK\x03\x04"
@@ -252,11 +256,10 @@ class Rewriter:
         name = raw_name.decode("utf-8" if flags & 0x800 else "cp437", errors="replace")
         self._inflater = zlib.decompressobj(-15) if method == 8 else None
         self._stored_left = packed
-        self._archive = zipfile.ZipFile(self._buffer, "w", zipfile.ZIP_DEFLATED)  # type: ignore[arg-type]
+        self._archive = zipfile.ZipFile(self._buffer, "w", zipfile.ZIP_DEFLATED, compresslevel=COMPRESS_LEVEL)
         big = not sized_after and unpacked > 2**30
-        info = zipfile.ZipInfo(name, date_time=datetime.now(UTC).timetuple()[:6])
-        info.compress_type = zipfile.ZIP_DEFLATED
-        self._member = self._archive.open(info, "w", force_zip64=big)
+        # by name, so the member takes the archive's compression and level
+        self._member = self._archive.open(name, "w", force_zip64=big)
         self._mode, self._head = "zip", b""
         return self._zipped(head[start:])
 

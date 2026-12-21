@@ -173,8 +173,9 @@ async function download(flight?: number) {
           <p v-if="anyRadio" class="text-gray-500 mt-1" data-test="radio-help">
             Dans Tacview (Standard ou plus) : décompresse le zip et ouvre le .acmi, puis menu Analysis, Media 1, et
             ouvre une piste .mp3 (Media 2 pour l'autre camp). Elle se cale toute seule sur l'heure écrite dans son nom.
-            Sinon, cale à la main 0:00 de la piste sur le tout début du fichier. Le zip contient un LISEZ-MOI qui redit
-            tout ça.
+            Sinon, cale à la main 0:00 de la piste sur le tout début du fichier. Chaque émission est un repère de la
+            barre de temps de Tacview : fréquence, nom SRS de celui qui parle et camp. Le zip contient un LISEZ-MOI qui
+            redit tout ça.
           </p>
         </div>
         <p class="text-sm text-gray-500 mt-2">
