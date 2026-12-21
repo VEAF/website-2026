@@ -24,16 +24,16 @@ def bot():
         yield
 
 
-async def _create_sitac_server(db: AsyncSession):
-    server = ServerFactory.build(dcsbot_name=BOT_SERVER["name"], sitac_url="http://dcs.example.org:8080")
+async def _create_campaign_server(db: AsyncSession):
+    server = ServerFactory.build(dcsbot_name=BOT_SERVER["name"], campaign_server=True)
     db.add(server)
     await db.commit()
 
 
 @pytest.mark.asyncio
-async def test_servers_list_exposes_sitac_url(client: AsyncClient, db_session: AsyncSession, bot):
+async def test_servers_list_exposes_campaign_server(client: AsyncClient, db_session: AsyncSession, bot):
     # GIVEN
-    await _create_sitac_server(db_session)
+    await _create_campaign_server(db_session)
 
     # WHEN
     response = await client.get("/api/dcsbot/servers")
@@ -41,18 +41,20 @@ async def test_servers_list_exposes_sitac_url(client: AsyncClient, db_session: A
     # THEN
     assert response.status_code == 200
     by_name = {s["name"]: s for s in response.json()["servers"]}
-    assert by_name[BOT_SERVER["name"]]["sitac_url"] == "http://dcs.example.org:8080"
-    assert by_name[OTHER_SERVER["name"]]["sitac_url"] is None
+    assert by_name[BOT_SERVER["name"]]["campaign_server"] is True
+    assert by_name[OTHER_SERVER["name"]]["campaign_server"] is False  # no admin row: not a campaign
+    assert "sitac_url" not in by_name[BOT_SERVER["name"]]
 
 
 @pytest.mark.asyncio
-async def test_server_detail_exposes_sitac_url_to_anonymous(client: AsyncClient, db_session: AsyncSession, bot):
+async def test_server_detail_exposes_campaign_server_to_anonymous(client: AsyncClient, db_session: AsyncSession, bot):
     # GIVEN
-    await _create_sitac_server(db_session)
+    await _create_campaign_server(db_session)
 
     # WHEN
     response = await client.get(f"/api/dcsbot/servers/{BOT_SERVER['name']}")
 
     # THEN
     assert response.status_code == 200
-    assert response.json()["server"]["sitac_url"] == "http://dcs.example.org:8080"
+    assert response.json()["server"]["campaign_server"] is True
+    assert "sitac_url" not in response.json()["server"]

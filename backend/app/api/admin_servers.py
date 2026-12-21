@@ -57,7 +57,7 @@ async def create_server(
         name=data.name,
         code=data.code,
         dcsbot_name=data.dcsbot_name,
-        sitac_url=data.sitac_url,
+        campaign_server=data.campaign_server,
         sitac_recording=data.sitac_recording,
     )
 
@@ -102,7 +102,7 @@ async def update_server(
     server.name = data.name
     server.code = data.code
     server.dcsbot_name = data.dcsbot_name
-    server.sitac_url = data.sitac_url
+    server.campaign_server = data.campaign_server
     server.sitac_recording = data.sitac_recording
 
     try:
