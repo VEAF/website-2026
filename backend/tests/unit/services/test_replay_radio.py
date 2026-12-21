@@ -263,7 +263,9 @@ class FakeDownload:
 
 
 class FakeMix(FakeDownload):
-    pass
+    def __init__(self, chunks, extension="mp3"):
+        super().__init__(chunks)
+        self.extension = extension
 
 
 def _plan() -> replay_radio.RadioPlan:
@@ -273,8 +275,8 @@ def _plan() -> replay_radio.RadioPlan:
         length=3600.0,
         starts_at=MISSION,
         tracks=[
-            replay_radio.RadioTrack("blue", "bleus", (2, 0), 12, "Radio bleus 20260601T120000Z.ogg"),
-            replay_radio.RadioTrack("red", "rouges", (1, 0), 3, "Radio rouges 20260601T120000Z.ogg"),
+            replay_radio.RadioTrack("blue", "bleus", (2, 0), 12, "Radio bleus 20260601T120000Z.mp3"),
+            replay_radio.RadioTrack("red", "rouges", (1, 0), 3, "Radio rouges 20260601T120000Z.mp3"),
         ],
     )
 
@@ -290,8 +292,8 @@ async def test_the_zip_holds_the_acmi_then_one_track_per_side_then_a_readme(monk
     asked = []
     mixes = []
 
-    async def open_mix(port, length, segments, coalitions):
-        asked.append((port, length, segments, coalitions))
+    async def open_mix(port, length, segments, coalitions, audio_format="ogg"):
+        asked.append((port, length, segments, coalitions, audio_format))
         mixes.append(FakeMix([b"OggS", bytes([coalitions[0]]) * 3]))
         return mixes[-1]
 
@@ -305,26 +307,50 @@ async def test_the_zip_holds_the_acmi_then_one_track_per_side_then_a_readme(monk
     assert archive.testzip() is None
     assert archive.namelist() == [
         "Tacview-46-Viper.acmi",
-        "Radio bleus 20260601T120000Z.ogg",
-        "Radio rouges 20260601T120000Z.ogg",
+        "Radio bleus 20260601T120000Z.mp3",
+        "Radio rouges 20260601T120000Z.mp3",
         "LISEZ-MOI.txt",
     ]
     assert archive.read("Tacview-46-Viper.acmi") == b"FileType=text/acmi/tacview\n#0\n"
     assert archive.getinfo("Tacview-46-Viper.acmi").compress_type == zipfile.ZIP_DEFLATED
-    assert archive.read("Radio bleus 20260601T120000Z.ogg") == b"OggS\x02\x02\x02"
-    assert archive.getinfo("Radio bleus 20260601T120000Z.ogg").compress_type == zipfile.ZIP_STORED
+    assert archive.read("Radio bleus 20260601T120000Z.mp3") == b"OggS\x02\x02\x02"
+    assert archive.getinfo("Radio bleus 20260601T120000Z.mp3").compress_type == zipfile.ZIP_STORED
     segments = _plan().segments
-    assert asked == [(5102, 3600.0, segments, (2, 0)), (5102, 3600.0, segments, (1, 0))]
+    assert asked == [(5102, 3600.0, segments, (2, 0), "mp3"), (5102, 3600.0, segments, (1, 0), "mp3")]
+    readme = archive.read("LISEZ-MOI.txt").decode()
+    assert "Radio bleus 20260601T120000Z.mp3 : 12 émission(s)" in readme
+    assert "Pistes manquantes" not in readme
+    assert "ouvrir une piste .mp3" in readme and "codecs" not in readme and ".ogg" not in readme
+    assert download.closed and all(m.closed for m in mixes)
+
+
+@pytest.mark.asyncio
+async def test_a_gateway_older_than_mp3_gives_an_ogg_track_and_the_readme_says_tacview_will_not_play_it(monkeypatch):
+    # GIVEN: the gateway ignores `format` and sends Ogg Opus
+    async def open_mix(port, length, segments, coalitions, audio_format="ogg"):
+        return FakeMix([b"OggS"], extension="ogg")
+
+    monkeypatch.setattr(srs_gateway, "open_mix", open_mix)
+
+    # WHEN
+    archive = await _unzip(replay_radio.zip_body(FakeDownload([b"x"]), "a.acmi", _plan()))
+
+    # THEN: named for what it is, the time stamp Tacview syncs on kept
+    assert archive.namelist() == [
+        "a.acmi",
+        "Radio bleus 20260601T120000Z.ogg",
+        "Radio rouges 20260601T120000Z.ogg",
+        "LISEZ-MOI.txt",
+    ]
     readme = archive.read("LISEZ-MOI.txt").decode()
     assert "Radio bleus 20260601T120000Z.ogg : 12 émission(s)" in readme
-    assert "Pistes manquantes" not in readme
-    assert download.closed and all(m.closed for m in mixes)
+    assert "Tacview ne la lit pas" in readme
 
 
 @pytest.mark.asyncio
 async def test_a_track_the_gateway_cannot_mix_is_left_out_and_the_readme_says_why(monkeypatch):
     # GIVEN
-    async def open_mix(port, length, segments, coalitions):
+    async def open_mix(port, length, segments, coalitions, audio_format="ogg"):
         if coalitions[0] == 1:
             raise srs_gateway.RecordingError("La passerelle SRS prépare déjà une autre piste.")
         return FakeMix([b"OggS"])
@@ -336,10 +362,10 @@ async def test_a_track_the_gateway_cannot_mix_is_left_out_and_the_readme_says_wh
 
     # THEN: the whole file is already an archive, stored as it is
     assert archive.getinfo("Tacview.zip.acmi").compress_type == zipfile.ZIP_STORED
-    assert "Radio rouges 20260601T120000Z.ogg" not in archive.namelist()
+    assert "Radio rouges 20260601T120000Z.mp3" not in archive.namelist()
     readme = archive.read("LISEZ-MOI.txt").decode()
     assert "Pistes manquantes" in readme
-    assert "Radio rouges 20260601T120000Z.ogg : La passerelle SRS prépare déjà une autre piste." in readme
+    assert "Radio rouges 20260601T120000Z.mp3 : La passerelle SRS prépare déjà une autre piste." in readme
 
 
 @pytest.mark.asyncio
@@ -352,7 +378,7 @@ async def test_a_mix_that_stops_half_way_leaves_a_readable_zip(monkeypatch):
 
     broken = Broken([])
 
-    async def open_mix(port, length, segments, coalitions):
+    async def open_mix(port, length, segments, coalitions, audio_format="ogg"):
         return broken if coalitions[0] == 2 else FakeMix([b"OggS"])
 
     monkeypatch.setattr(srs_gateway, "open_mix", open_mix)

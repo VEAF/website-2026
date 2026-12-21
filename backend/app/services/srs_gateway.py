@@ -249,6 +249,13 @@ class MixDownload:
         self._client = client
         self._resp = resp
 
+    @property
+    def extension(self) -> str:
+        """`mp3` when the gateway sent MP3 (`audio/mpeg`), else `ogg`: a gateway older than its `format` sends Ogg Opus
+        whatever was asked."""
+        content_type = self._resp.headers.get("content-type", "").split(";")[0].strip().lower()
+        return "mp3" if content_type == "audio/mpeg" else "ogg"
+
     async def body(self):
         async for chunk in self._resp.aiter_bytes():
             yield chunk
@@ -258,10 +265,16 @@ class MixDownload:
         await self._client.aclose()
 
 
-async def open_mix(srs_port: int, length: float, segments: list, coalitions: tuple[int, ...]) -> MixDownload:
-    """Start reading a mix (`POST /recordings/mix`), one Ogg Opus track of *length* seconds made of *segments*
+async def open_mix(
+    srs_port: int, length: float, segments: list, coalitions: tuple[int, ...], audio_format: str = "ogg"
+) -> MixDownload:
+    """Start reading a mix (`POST /recordings/mix`), one track of *length* seconds made of *segments*
     (`replay_radio.Segment`: the transmissions starting between `since` and `until` play from the track's second
     `at` + their start - `since`; the others are left out).
+
+    *audio_format* is `ogg` (Ogg Opus, for a browser) or `mp3` (constant-bitrate MP3, for Tacview, which plays only
+    what Windows decodes). A gateway older than `format` ignores it and sends Ogg Opus: `MixDownload.extension` says
+    what came.
 
     Waits while another mix runs (429), MIX_BUSY_TRIES times. Raises RecordingError.
     """
@@ -273,6 +286,8 @@ async def open_mix(srs_port: int, length: float, segments: list, coalitions: tup
         "segments": [{"since": _iso(s.since), "until": _iso(s.until), "at_s": round(s.at, 3)} for s in segments],
         "coalitions": list(coalitions),
     }
+    if audio_format != "ogg":
+        body["format"] = audio_format
     for attempt in range(MIX_BUSY_TRIES):
         client = _client()
         try:

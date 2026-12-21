@@ -169,7 +169,7 @@ The number of simultaneous listeners is limited on the gateway (`[web] max_sessi
 
 ### Recorded radio in the Tacview replays
 
-On the Replays page, a download carries the radio the SRS gateway recorded over its period: the file becomes a zip with the `.acmi`, one Ogg Opus track per side (every frequency mixed, neutral transmissions in both) and a `LISEZ-MOI.txt`. The page says, for each download offered, whether it carries the radio, and if not, why.
+On the Replays page, a download carries the radio the SRS gateway recorded over its period: the file becomes a zip with the `.acmi`, one MP3 track per side (constant bitrate, the format Tacview reads on any Windows; every frequency mixed, neutral transmissions in both) and a `LISEZ-MOI.txt`. The page says, for each download offered, whether it carries the radio, and if not, why.
 
 It needs, on top of the radio messages setup above:
 

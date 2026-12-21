@@ -600,6 +600,7 @@ class FakeGateway:
             {"id": 3, "coalition": 1, "started_at": at},
         ]
         self.mix_status = 200
+        self.mp3 = True  # False: a gateway older than `format`
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
@@ -610,7 +611,11 @@ class FakeGateway:
         if request.url.path == "/recordings/mix":
             if self.mix_status != 200:
                 return httpx.Response(self.mix_status, json={"detail": "non"})
-            side = json.loads(request.content)["coalitions"][0]
+            body = json.loads(request.content)
+            side = body["coalitions"][0]
+            if body.get("format") == "mp3" and self.mp3:
+                return httpx.Response(200, headers={"content-type": "audio/mpeg"}, content=f"MP3-{side}".encode())
+            # a gateway older than `format` ignores it
             return httpx.Response(200, headers={"content-type": "audio/ogg"}, content=f"OggS-{side}".encode())
         return httpx.Response(404, json={"detail": "inconnu"})
 
@@ -651,12 +656,12 @@ async def test_replays_all_downloads_the_whole_file_with_its_radio_in_a_zip(
     # ReferenceTime 2026-06-01T12:00:00: the tracks are named on the mission clock, Tacview's own
     assert archive.namelist() == [
         "Tacview-46.acmi",
-        "Radio bleus 20260601T120000Z.ogg",
-        "Radio rouges 20260601T120000Z.ogg",
+        "Radio bleus 20260601T120000Z.mp3",
+        "Radio rouges 20260601T120000Z.mp3",
         "LISEZ-MOI.txt",
     ]
     assert archive.read("Tacview-46.acmi") == b"".join(bot.chunks)
-    assert archive.read("Radio bleus 20260601T120000Z.ogg") == b"OggS-2"
+    assert archive.read("Radio bleus 20260601T120000Z.mp3") == b"MP3-2"
     # the period is the file's, on the real clock (RecordingTime 2026-12-18T20:30:00, 5400.5 s)
     blue, red = (json.loads(r.content) for r in gateway.mixes())
     assert gateway.mixes()[0].method == "POST"
@@ -667,7 +672,32 @@ async def test_replays_all_downloads_the_whole_file_with_its_radio_in_a_zip(
     ]
     assert blue["coalitions"] == [2, 0]
     assert red["coalitions"] == [1, 0]
+    assert blue["format"] == red["format"] == "mp3"  # Tacview reads only what Windows decodes: no Opus
     assert gateway.mixes()[0].headers["X-API-Key"] == "gateway-key"
+
+
+@pytest.mark.asyncio
+async def test_with_a_gateway_older_than_mp3_the_zip_carries_ogg_tracks_named_as_such(
+    client: AsyncClient, db_session: AsyncSession, bot: FakeBot, gateway: FakeGateway
+):
+    # GIVEN: the gateway deployed before `format` sends Ogg Opus whatever is asked
+    gateway.mp3 = False
+    headers = await _all(db_session)
+    url = (await _link(client, headers)).json()["url"]
+
+    # WHEN
+    response = await client.get(url)
+
+    # THEN
+    archive = zipfile.ZipFile(io.BytesIO(response.content))
+    assert archive.namelist() == [
+        "Tacview-46.acmi",
+        "Radio bleus 20260601T120000Z.ogg",
+        "Radio rouges 20260601T120000Z.ogg",
+        "LISEZ-MOI.txt",
+    ]
+    assert archive.read("Radio bleus 20260601T120000Z.ogg") == b"OggS-2"
+    assert "Tacview ne la lit pas" in archive.read("LISEZ-MOI.txt").decode()
 
 
 @pytest.mark.asyncio
@@ -689,7 +719,7 @@ async def test_a_members_flight_carries_the_radio_of_its_period_every_side(
         "reason": None,
     }
     archive = zipfile.ZipFile(io.BytesIO(response.content))
-    assert "Radio rouges 20260601T120010Z.ogg" in archive.namelist()
+    assert "Radio rouges 20260601T120010Z.mp3" in archive.namelist()
     # the cut starts 10 s into the file and ends at 4010 s: the segment covers the cut alone
     bodies = [json.loads(r.content) for r in gateway.mixes()]
     assert {b["length_s"] for b in bodies} == {4000.0}
