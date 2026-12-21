@@ -195,7 +195,8 @@ async def live_kick(user_id: int) -> int | None:
 
 #: the gateway mixes at most this long a period (its `max_mix_s`)
 MAX_MIX_S = 6 * 3600
-#: the gateway computes a mix whole before it answers: about 25 s of CPU for 3 h of a busy evening on docker2
+#: the gateway computes a mix whole before it answers: about 25 s of CPU for 3 h of a busy evening on docker2, plus
+#: the MP3 encoding of a Tacview track (13 s for 6 h on David's PC, about double on docker2)
 MIX_TIMEOUT = httpx.Timeout(10.0, read=180.0)
 #: the gateway mixes one period at a time and answers 429 meanwhile: wait for the other one, a little
 MIX_BUSY_TRIES = 6
