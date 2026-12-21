@@ -43,6 +43,7 @@ const toolbarActions: ToolbarAction[] = [
   { icon: 'fa-solid fa-list-ol', title: 'Liste numérotée', action: () => prefixLine('1. ') },
   { icon: 'fa-solid fa-link', title: 'Lien', action: () => insertLink() },
   { icon: 'fa-solid fa-image', title: 'Image', action: () => triggerImageUpload() },
+  { icon: 'fa-solid fa-file-pdf', title: 'PDF', action: () => triggerPdfUpload() },
   { icon: 'fa-solid fa-code', title: 'Code', action: () => wrapSelection('`', '`') },
   { icon: 'fa-solid fa-quote-left', title: 'Citation', action: () => prefixLine('> ') },
 ]
@@ -113,12 +114,21 @@ function insertAtCursor(insertion: string) {
   })
 }
 
-// --- Image upload ---
+// --- Image and PDF upload ---
+
+const MAX_UPLOAD_SIZE = 20 * 1024 * 1024
+const IMAGE_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp']
+const PDF_TYPE = 'application/pdf'
 
 const fileInput = ref<HTMLInputElement | null>(null)
+const pdfInput = ref<HTMLInputElement | null>(null)
 
 function triggerImageUpload() {
   fileInput.value?.click()
+}
+
+function triggerPdfUpload() {
+  pdfInput.value?.click()
 }
 
 async function handleFileSelect(event: Event) {
@@ -128,13 +138,20 @@ async function handleFileSelect(event: Event) {
   input.value = ''
 }
 
-async function handleImageFile(file: File) {
-  const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp']
-  if (!allowedTypes.includes(file.type)) {
-    toast.error('Format accepté : JPG, PNG ou WebP')
-    return
-  }
-  if (file.size > 20 * 1024 * 1024) {
+async function handlePdfSelect(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (file) await handlePdfFile(file)
+  input.value = ''
+}
+
+// A file name may hold brackets, which would end the link's text early.
+function escapeLinkText(text: string): string {
+  return text.replace(/([\\[\]])/g, '\\$1')
+}
+
+async function upload(file: File, toMarkdown: (uuid: string, extension: string) => string, done: string) {
+  if (file.size > MAX_UPLOAD_SIZE) {
     toast.error('La taille du fichier ne doit pas dépasser 20 Mo')
     return
   }
@@ -142,14 +159,30 @@ async function handleImageFile(file: File) {
   uploading.value = true
   try {
     const result = await uploadFile(file)
-    const markdown = `![${file.name}](/api/files/${result.uuid}.${result.extension})`
-    insertAtCursor(markdown + '\n')
-    toast.success('Image uploadée')
+    insertAtCursor(toMarkdown(result.uuid, result.extension) + '\n')
+    toast.success(done)
   } catch (e) {
     toast.error(e)
   } finally {
     uploading.value = false
   }
+}
+
+async function handleImageFile(file: File) {
+  if (!IMAGE_TYPES.includes(file.type)) {
+    toast.error('Format accepté : JPG, PNG ou WebP')
+    return
+  }
+  await upload(file, (uuid, extension) => `![${file.name}](/api/files/${uuid}.${extension})`, 'Image uploadée')
+}
+
+// A PDF goes in as a link, which opens it, not as an image.
+async function handlePdfFile(file: File) {
+  if (file.type !== PDF_TYPE) {
+    toast.error('Format accepté : PDF')
+    return
+  }
+  await upload(file, (uuid) => `[${escapeLinkText(file.name)}](/api/files/${uuid}.pdf)`, 'PDF uploadé')
 }
 
 // --- Drag & drop ---
@@ -179,7 +212,10 @@ async function onDrop(e: DragEvent) {
   e.preventDefault()
   dragging.value = false
   const file = e.dataTransfer?.files?.[0]
-  if (file && file.type.startsWith('image/')) {
+  if (!file) return
+  if (file.type === PDF_TYPE) {
+    await handlePdfFile(file)
+  } else if (file.type.startsWith('image/')) {
     await handleImageFile(file)
   }
 }
@@ -272,7 +308,7 @@ async function onPaste(e: ClipboardEvent) {
       >
         <div class="text-veaf-600 font-medium">
           <i class="fa-solid fa-cloud-arrow-up text-2xl mb-1 block text-center"></i>
-          Déposez l'image ici
+          Déposez l'image ou le PDF ici
         </div>
       </div>
     </div>
@@ -294,6 +330,15 @@ async function onPaste(e: ClipboardEvent) {
       accept="image/jpeg,image/png,image/webp"
       class="hidden"
       @change="handleFileSelect"
+    />
+    <!-- Hidden file input for PDF toolbar button -->
+    <input
+      ref="pdfInput"
+      type="file"
+      accept="application/pdf"
+      class="hidden"
+      data-testid="pdf-input"
+      @change="handlePdfSelect"
     />
   </div>
 </template>
