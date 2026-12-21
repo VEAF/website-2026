@@ -56,7 +56,8 @@ from datetime import UTC, datetime, timedelta
 from app.auth.permissions import can_listen_radio
 from app.models.user import User
 from app.services import dcsbot as dcsbot_service
-from app.services import replay_clock, srs_gateway
+from app.services import acmi_bookmarks, replay_clock, srs_gateway
+from app.services.acmi_bookmarks import Bookmark
 from app.services.replay_clock import Run
 
 logger = logging.getLogger(__name__)
@@ -121,6 +122,8 @@ class RadioPlan:
     # the telemetry time (mission clock) the tracks start at, the stamp of their names
     starts_at: datetime | None = None
     tracks: list[RadioTrack] = field(default_factory=list)
+    # one per transmission of the tracks, written into the `.acmi` (services/acmi_bookmarks.py)
+    bookmarks: list[Bookmark] = field(default_factory=list)
 
 
 def _parse_time(value: object) -> datetime | None:
@@ -247,16 +250,17 @@ async def _srs_server(server_name: object) -> dict | str:
     return "Ce serveur est arrêté, ou n'a pas de SRS : son serveur SRS est inconnu pour l'instant."
 
 
-def _plays(transmission: dict, segments: list[Segment], length: float) -> bool:
-    """Whether a transmission plays in the track: it starts in a segment, inside the track."""
+def _position(transmission: dict, segments: list[Segment], length: float) -> float | None:
+    """Where a transmission plays in the track (seconds from its start), or None if it does not: it must start in a
+    segment, inside the track."""
     started = _parse_time(transmission.get("started_at"))
     if started is None:
-        return False
+        return None
     for segment in segments:
         position = segment.position(started)
         if position is not None:
-            return 0 <= position < length
-    return False
+            return position if 0 <= position < length else None
+    return None
 
 
 async def plan(user: User, recording: dict, flight: dict | None) -> RadioPlan:
@@ -293,13 +297,20 @@ async def plan(user: User, recording: dict, flight: dict | None) -> RadioPlan:
     if transmissions is None:
         return RadioPlan(reason="La radio de ce serveur n'est pas enregistrée.")
     length = end - start
-    heard = [t for t in transmissions if _plays(t, segments, length)]
+    heard = [(t, p) for t in transmissions if (p := _position(t, segments, length)) is not None]
     found = RadioPlan(srs_port=port, segments=segments, length=length, starts_at=starts_at)
     for side, label, coalitions in SIDES:
-        count = sum(1 for t in heard if t.get("coalition") in coalitions)
+        count = sum(1 for t, _ in heard if t.get("coalition") in coalitions)
         if count:
             filename = f"Radio {label} {stamp(starts_at)}.mp3"
             found.tracks.append(RadioTrack(side, label, coalitions, count, filename))
+    # a bookmark at the telemetry time its track plays it: the track's 0:00 plays at `starts_at`
+    in_tracks = {c for t in found.tracks for c in t.coalitions}
+    found.bookmarks = sorted(
+        Bookmark(starts_at + timedelta(seconds=p), acmi_bookmarks.label(t))
+        for t, p in heard
+        if t.get("coalition") in in_tracks
+    )
     if not found.tracks:
         found.reason = "Aucune émission radio enregistrée pendant ce fichier (la radio est gardée 30 jours)."
     return found
@@ -373,6 +384,13 @@ def readme(radio: RadioPlan, acmi: str, failures: dict[str, str], written: dict[
         "   C'est l'heure de la mission (celle qu'affiche Tacview), pas l'heure réelle : la date peut sembler ancienne.",
         "Si la piste ne se cale pas, la caler à la main : 0:00 de la piste = tout début du fichier .acmi.",
     ]
+    if radio.bookmarks:
+        lines += [
+            "",
+            f"Repères : le fichier .acmi porte un repère par émission ({len(radio.bookmarks)} en tout),"
+            " dans la barre de temps et le journal des événements de Tacview :",
+            "fréquence et modulation, nom SRS de celui qui parle, camp. Exemple : 251.000 AM — Enfield 1-1 (bleus).",
+        ]
     if any(name.endswith(".ogg") for name in names.values()):
         lines += [
             "",
@@ -396,10 +414,12 @@ async def zip_body(download, acmi: str, radio: RadioPlan):
         # a whole recording is already an archive (.zip.acmi, sent as it is stored); a cut flight is text
         compress = not acmi.lower().endswith(".zip.acmi")
         size = int(download.content_length) if (download.content_length or "").isdigit() else None
+        bookmarks = acmi_bookmarks.Rewriter(radio.bookmarks)
         with archive.open(_entry(acmi, compress), "w", force_zip64=size is None or size > 2**30) as out:
             async for chunk in download.body():
-                out.write(chunk)
+                out.write(bookmarks.feed(chunk))
                 yield sink.take()
+            out.write(bookmarks.finish())
         yield sink.take()
         for track in radio.tracks:
             try:
