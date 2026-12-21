@@ -107,7 +107,9 @@ def _groups(samples: list[Sample]) -> list[tuple[str, list[Sample]]]:
     return groups
 
 
-def _place(bounds: list[tuple[datetime, datetime]], fallback: list[tuple[datetime, datetime]]) -> tuple[datetime, float]:
+def _place(
+    bounds: list[tuple[datetime, datetime]], fallback: list[tuple[datetime, datetime]]
+) -> tuple[datetime, float]:
     """The middle of the bounds, and half their width; the fallback bounds alone when they do not meet."""
     for chosen in (bounds, fallback):
         if not chosen:
@@ -179,9 +181,7 @@ def timeline(samples: list[Sample], real0: datetime, reference: datetime, durati
                 soft.append((datetime.min.replace(tzinfo=real0.tzinfo), sample.time - timedelta(seconds=span)))
             else:
                 # the value was read by DCS between LAG_MAX_S before the row and the row
-                soft.append(
-                    (sample.time - timedelta(seconds=LAG_MAX_S + ran), sample.time - timedelta(seconds=ran))
-                )
+                soft.append((sample.time - timedelta(seconds=LAG_MAX_S + ran), sample.time - timedelta(seconds=ran)))
         wall, slack = _place(soft, hard)
         if runs and wall < runs[-1].wall_end:
             wall = runs[-1].wall_end  # two runs cannot overlap on the real clock

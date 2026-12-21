@@ -69,9 +69,7 @@ def test_replay_149_finds_its_816_seconds_of_flight_in_its_3_hours_27():
 
 def test_a_server_that_never_pauses_runs_with_the_real_clock():
     # GIVEN: a full server, rows every minute, the mission time a minute late
-    rows = [
-        Sample(REAL0 + timedelta(seconds=60 * k + 30), RUNNING, 34200 + max(0, 60 * k - 30)) for k in range(1, 30)
-    ]
+    rows = [Sample(REAL0 + timedelta(seconds=60 * k + 30), RUNNING, 34200 + max(0, 60 * k - 30)) for k in range(1, 30)]
 
     # WHEN
     runs = replay_clock.timeline(rows, REAL0, REFERENCE, 1700.0)

@@ -22,7 +22,17 @@ A flight alone is cut by the bot (`core/tacview/transfer.py`): from 10 s before 
 disappears, offsets rebased on the cut's start, and `ReferenceTime` moved by the whole seconds of that start, printed
 to the second (`core/tacview/acmi.py`, `_trim_emit`). The same rule is applied here to find D0 and R0 of the cut.
 
-Assumed, to be checked in Tacview: the mission runs at the real pace (no pause, no time acceleration) during the file.
+The pauses of the server (VEAF/website-2026#347)
+------------------------------------------------
+
+An empty server pauses, and Tacview holds none of the time of a pause: the Tacview clock is the mission clock, not the
+real one. So the track is not one period of the real clock: `services/replay_clock.py` finds, from the bot's clock
+rows, the real-time ranges where the mission ran (runs), and each one becomes a segment of the mix: the transmissions
+that start in it are placed at the Tacview second they happened at (`POST /recordings/mix` of the gateway, with
+`segments`). A transmission made during a pause (nobody on the server) is left out. Around a pause the runs are known
+to some seconds only, so a segment reaches TOLERANCE_S beyond its run, without reaching into the next one.
+
+Assumed, to be checked in Tacview: no time acceleration (the VEAF servers run at the real pace).
 """
 
 import io
@@ -34,7 +44,9 @@ from datetime import UTC, datetime, timedelta
 
 from app.auth.permissions import can_listen_radio
 from app.models.user import User
-from app.services import srs_gateway
+from app.services import dcsbot as dcsbot_service
+from app.services import replay_clock, srs_gateway
+from app.services.replay_clock import Run
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +62,13 @@ SIDES: tuple[tuple[str, str, tuple[int, ...]], ...] = (
 
 NO_GATEWAY = "La radio enregistrée n'est pas disponible sur ce site."
 
+#: a segment of the mix reaches this far beyond its run on the real clock: around a pause, a run is known to some
+#: seconds only (the bot's rows are a minute apart)
+TOLERANCE_S = 60.0
+
+#: the gateway lists the transmissions of at most this long a period of the real clock
+MAX_LIST_S = 24 * 3600
+
 
 @dataclass
 class RadioTrack:
@@ -60,14 +79,30 @@ class RadioTrack:
     filename: str
 
 
+@dataclass(frozen=True)
+class Segment:
+    """A part of the mix: the transmissions starting between `since` and `until` (real clock) play from the track's
+    second `at` + their start - `since`."""
+
+    since: datetime
+    until: datetime
+    at: float
+
+    def position(self, started: datetime) -> float | None:
+        """Where a transmission starting at *started* plays in the track, or None if it is not in this segment."""
+        if not self.since <= started < self.until:
+            return None
+        return self.at + (started - self.since).total_seconds()
+
+
 @dataclass
 class RadioPlan:
     """What radio a download carries: `tracks` empty means none, and `reason` says why."""
 
     reason: str | None = None
     srs_port: int | None = None
-    since: datetime | None = None
-    until: datetime | None = None
+    segments: list[Segment] = field(default_factory=list)
+    length: float = 0.0  # the track's length in seconds: the cut's, in Tacview time
     # the telemetry time (mission clock) the tracks start at, the stamp of their names
     starts_at: datetime | None = None
     tracks: list[RadioTrack] = field(default_factory=list)
@@ -94,14 +129,14 @@ def stamp(moment: datetime) -> str:
     return moment.astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
 
 
-def period_of(recording: dict, flight: dict | None) -> tuple[datetime, datetime, datetime] | str:
-    """`(since, until, starts_at)` of the radio of a file, or the reason there is none.
+def cut_of(recording: dict, flight: dict | None) -> tuple[float, float, datetime] | str:
+    """`(start, end, starts_at)` of the radio of a file: the Tacview offsets its track starts and ends at, and the
+    telemetry time of its start (the stamp of its name); or the reason there is none.
 
     *recording* is the bot's recording row; *flight* the aircraft row of a « Mon vol seul », None for the whole file.
     """
     reference = _parse_time(recording.get("reference_time"))
-    real = _parse_time(recording.get("recording_time"))
-    if reference is None or real is None:
+    if reference is None or _parse_time(recording.get("recording_time")) is None:
         return "Ce fichier Tacview ne dit pas à quelle heure il a été enregistré : impossible d'y caler la radio."
     duration = float(recording.get("duration") or 0)
     if flight is None:
@@ -115,14 +150,69 @@ def period_of(recording: dict, flight: dict | None) -> tuple[datetime, datetime,
         # the bot's cut: ReferenceTime + whole seconds of the start, printed to the second
         shown = (reference + timedelta(seconds=int(start))).replace(microsecond=0)
     starts_at = _ceil_second(shown)
-    since = real + timedelta(seconds=start) + (starts_at - shown)
-    until = real + timedelta(seconds=end)
-    if until <= since:
+    start += (starts_at - shown).total_seconds()
+    if end <= start:
         return "Ce fichier est trop court pour y joindre la radio."
-    if (until - since).total_seconds() > srs_gateway.MAX_MIX_S:
+    if end - start > srs_gateway.MAX_MIX_S:
         hours = srs_gateway.MAX_MIX_S // 3600
         return f"Ce fichier dure plus de {hours} heures, la limite de la radio enregistrée : prends un vol seul."
-    return since, until, starts_at
+    return start, end, starts_at
+
+
+def segments_of(runs: list[Run], start: float, end: float) -> list[Segment]:
+    """The segments of the mix of the track from Tacview offset *start* to *end*, one per run that reaches it.
+
+    A segment reaches TOLERANCE_S beyond its run on the real clock, but not past the middle of the pause before or
+    after (a short pause is shared between its two runs), nor before the file's start.
+    """
+    segments: list[Segment] = []
+    for k, run in enumerate(runs):
+        if run.end + TOLERANCE_S < start or run.offset - TOLERANCE_S > end:
+            continue
+        reach = timedelta(seconds=TOLERANCE_S)
+        if k == 0 and run.offset == 0 and run.slack == 0:
+            lo = run.wall  # nothing of the file happened before it opened
+        else:
+            lo = run.wall - reach
+            if k > 0:
+                lo = max(lo, runs[k - 1].wall_end + (run.wall - runs[k - 1].wall_end) / 2)
+        hi = run.wall_end + reach
+        if k + 1 < len(runs):
+            hi = min(hi, run.wall_end + (runs[k + 1].wall - run.wall_end) / 2)
+        if hi <= lo:
+            continue
+        at = run.offset + (lo - run.wall).total_seconds() - start
+        segments.append(Segment(lo, hi, at))
+    return segments
+
+
+def _samples(clock: dict) -> list[replay_clock.Sample]:
+    """The bot's clock rows, the unreadable ones left out."""
+    found = []
+    for row in clock.get("samples") or ():
+        if not isinstance(row, dict):
+            continue
+        moment = _parse_time(row.get("time"))
+        value = row.get("mission_time")
+        if moment is None or isinstance(value, bool) or not isinstance(value, int | float):
+            continue
+        found.append(replay_clock.Sample(moment, str(row.get("status") or ""), float(value)))
+    return found
+
+
+async def _runs(recording: dict) -> list[Run] | str:
+    """The runs of a recording, from the bot's clock rows; or the reason they are unknown."""
+    try:
+        clock = await dcsbot_service.get_replay_clock(int(recording.get("id") or 0))
+    except dcsbot_service.ReplayBotError as exc:
+        if exc.status_code == 404:
+            return replay_clock.NO_CLOCK
+        return "Le bot ne donne pas l'horloge de cette mission : impossible d'y caler la radio."
+    real0 = _parse_time(recording.get("recording_time"))
+    reference = _parse_time(recording.get("reference_time"))
+    if real0 is None or reference is None:  # cut_of already said so
+        return replay_clock.NO_CLOCK
+    return replay_clock.timeline(_samples(clock), real0, reference, float(recording.get("duration") or 0))
 
 
 async def _srs_server(server_name: object) -> dict | str:
@@ -137,6 +227,18 @@ async def _srs_server(server_name: object) -> dict | str:
     return "Ce serveur est arrêté, ou n'a pas de SRS : son serveur SRS est inconnu pour l'instant."
 
 
+def _plays(transmission: dict, segments: list[Segment], length: float) -> bool:
+    """Whether a transmission plays in the track: it starts in a segment, inside the track."""
+    started = _parse_time(transmission.get("started_at"))
+    if started is None:
+        return False
+    for segment in segments:
+        position = segment.position(started)
+        if position is not None:
+            return 0 <= position < length
+    return False
+
+
 async def plan(user: User, recording: dict, flight: dict | None) -> RadioPlan:
     """The radio a download of *recording* (or of one *flight* of it) carries for *user*. Never raises.
 
@@ -145,15 +247,24 @@ async def plan(user: User, recording: dict, flight: dict | None) -> RadioPlan:
     """
     if not srs_gateway.is_enabled():
         return RadioPlan(reason=NO_GATEWAY)
-    period = period_of(recording, flight)
-    if isinstance(period, str):
-        return RadioPlan(reason=period)
-    since, until, starts_at = period
+    cut = cut_of(recording, flight)
+    if isinstance(cut, str):
+        return RadioPlan(reason=cut)
+    start, end, starts_at = cut
     server = await _srs_server(recording.get("server_name"))
     if isinstance(server, str):
         return RadioPlan(reason=server)
     if not can_listen_radio(user, private=server["private"]):
         return RadioPlan(reason="Ton compte n'a pas le droit d'écouter la radio de ce serveur.")
+    runs = await _runs(recording)
+    if isinstance(runs, str):
+        return RadioPlan(reason=runs)
+    segments = segments_of(runs, start, end)
+    if not segments:
+        return RadioPlan(reason="La mission était en pause pendant tout ce fichier : il n'a pas de radio.")
+    since, until = segments[0].since, segments[-1].until
+    if (until - since).total_seconds() > MAX_LIST_S:
+        return RadioPlan(reason="Ce fichier s'étale sur plus de 24 heures réelles : prends un vol seul.")
     port = server["srs_port"]
     try:
         transmissions = await srs_gateway.recorded_transmissions(port, since, until)
@@ -161,9 +272,11 @@ async def plan(user: User, recording: dict, flight: dict | None) -> RadioPlan:
         return RadioPlan(reason=exc.reason)
     if transmissions is None:
         return RadioPlan(reason="La radio de ce serveur n'est pas enregistrée.")
-    found = RadioPlan(srs_port=port, since=since, until=until, starts_at=starts_at)
+    length = end - start
+    heard = [t for t in transmissions if _plays(t, segments, length)]
+    found = RadioPlan(srs_port=port, segments=segments, length=length, starts_at=starts_at)
     for side, label, coalitions in SIDES:
-        count = sum(1 for t in transmissions if t.get("coalition") in coalitions)
+        count = sum(1 for t in heard if t.get("coalition") in coalitions)
         if count:
             filename = f"Radio {label} {stamp(starts_at)}.ogg"
             found.tracks.append(RadioTrack(side, label, coalitions, count, filename))
@@ -261,7 +374,7 @@ async def zip_body(download, acmi: str, radio: RadioPlan):
         yield sink.take()
         for track in radio.tracks:
             try:
-                mix = await srs_gateway.open_mix(radio.srs_port, radio.since, radio.until, track.coalitions)
+                mix = await srs_gateway.open_mix(radio.srs_port, radio.length, radio.segments, track.coalitions)
             except srs_gateway.RecordingError as exc:
                 failures[track.filename] = exc.reason
                 continue

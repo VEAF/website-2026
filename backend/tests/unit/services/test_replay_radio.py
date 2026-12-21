@@ -6,7 +6,9 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from app.services import replay_radio, srs_gateway
+from app.services import dcsbot, replay_radio, srs_gateway
+from app.services.replay_clock import PAUSED, RUNNING, Run
+from tests.factories import UserFactory
 
 REAL = datetime(2026, 12, 18, 20, 30, tzinfo=UTC)  # RecordingTime: the real time of offset 0
 MISSION = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)  # ReferenceTime: the mission time of offset 0
@@ -19,15 +21,14 @@ RECORDING = {
 }
 
 
-def test_the_whole_file_takes_its_whole_period_and_is_named_on_the_mission_clock():
-    # GIVEN: RECORDING, offset 0 at 20:30 real time and 12:00 mission time
+def test_the_whole_file_takes_its_whole_length_and_is_named_on_the_mission_clock():
+    # GIVEN: RECORDING, offset 0 at 12:00 mission time
 
     # WHEN
-    since, until, starts_at = replay_radio.period_of(RECORDING, None)
+    start, end, starts_at = replay_radio.cut_of(RECORDING, None)
 
     # THEN
-    assert since == REAL
-    assert until == REAL + timedelta(seconds=5400.5)
+    assert (start, end) == (0.0, 5400.5)
     assert starts_at == MISSION
     assert replay_radio.stamp(starts_at) == "20260601T120000Z"
 
@@ -37,31 +38,31 @@ def test_a_reference_time_between_two_seconds_moves_the_radio_start_to_the_next_
     recording = {**RECORDING, "reference_time": "2026-06-01T12:00:00.400"}
 
     # WHEN
-    since, _, starts_at = replay_radio.period_of(recording, None)
+    start, _, starts_at = replay_radio.cut_of(recording, None)
 
     # THEN: 0:00 of the track is the frame Tacview shows at 12:00:01, 0.6 s into the file
     assert starts_at == MISSION + timedelta(seconds=1)
-    assert since == REAL + timedelta(seconds=0.6)
+    assert start == pytest.approx(0.6)
 
 
 @pytest.mark.parametrize(
-    ("created", "deleted", "since_s", "until_s", "shown_s"),
+    ("created", "deleted", "start_s", "end_s", "shown_s"),
     [
         (20.0, 4000.0, 10.0, 4010.0, 10),  # the bot's 10 s margin on each side
         (25.7, 900.0, 15.7, 910.0, 15),  # the cut's ReferenceTime moves by whole seconds only
         (4.0, 5398.0, 0.0, 5400.5, 0),  # the margin stops at the file's ends
     ],
 )
-def test_a_flight_takes_the_period_of_the_bots_cut(created, deleted, since_s, until_s, shown_s):
+def test_a_flight_takes_the_offsets_of_the_bots_cut(created, deleted, start_s, end_s, shown_s):
     # GIVEN
     flight = {"object_id": 2049, "created_offset": created, "deleted_offset": deleted}
 
     # WHEN
-    since, until, starts_at = replay_radio.period_of(RECORDING, flight)
+    start, end, starts_at = replay_radio.cut_of(RECORDING, flight)
 
-    # THEN: the cut's offset 0 is the frame at `since_s` of the file, shown at ReferenceTime + int(since_s)
-    assert since == REAL + timedelta(seconds=since_s)
-    assert until == REAL + timedelta(seconds=until_s)
+    # THEN: the cut's offset 0 is the frame at `start_s` of the file, shown at ReferenceTime + int(start_s)
+    assert start == pytest.approx(start_s)
+    assert end == pytest.approx(end_s)
     assert starts_at == MISSION + timedelta(seconds=shown_s)
 
 
@@ -74,9 +75,9 @@ def test_a_flight_takes_the_period_of_the_bots_cut(created, deleted, since_s, un
         ({"duration": 0}, "trop court"),
     ],
 )
-def test_no_radio_period_says_why(change, reason):
+def test_no_radio_cut_says_why(change, reason):
     # WHEN
-    result = replay_radio.period_of({**RECORDING, **change}, None)
+    result = replay_radio.cut_of({**RECORDING, **change}, None)
 
     # THEN
     assert isinstance(result, str) and reason in result
@@ -87,10 +88,136 @@ def test_a_long_file_still_gives_the_radio_of_a_flight():
     recording = {**RECORDING, "duration": 10 * 3600}
 
     # WHEN
-    result = replay_radio.period_of(recording, {"created_offset": 100.0, "deleted_offset": 3700.0})
+    result = replay_radio.cut_of(recording, {"created_offset": 100.0, "deleted_offset": 3700.0})
 
     # THEN
     assert not isinstance(result, str)
+
+
+# --- the segments of the mix ---
+
+
+def _run(offset, length, wall_s, slack=5.0):
+    return Run(offset, length, REAL + timedelta(seconds=wall_s), slack)
+
+
+# the file opens at REAL, runs 100 s, pauses 1 h, runs 600 s, pauses 90 s, runs 300 s
+RUNS = [_run(0, 100, 0, slack=0), _run(100, 600, 3700), _run(700, 300, 4390)]
+
+
+def test_each_run_is_a_segment_placed_at_its_tacview_time_reaching_a_minute_beyond_it():
+    # WHEN
+    segments = replay_radio.segments_of(RUNS, 0.0, 1000.0)
+
+    # THEN: the first starts with the file; a long pause is a minute wide on each side; a short pause is shared
+    first, second, third = segments
+    assert (first.since, first.until, first.at) == (REAL, REAL + timedelta(seconds=160), 0.0)
+    assert (second.since, second.until, second.at) == (
+        REAL + timedelta(seconds=3640),
+        REAL + timedelta(seconds=4345),
+        40.0,
+    )
+    assert (third.since, third.until, third.at) == (
+        REAL + timedelta(seconds=4345),
+        REAL + timedelta(seconds=4750),
+        655.0,
+    )
+    # a transmission keeps its place in Tacview, whatever the pauses before it
+    assert second.position(REAL + timedelta(seconds=3710)) == 110.0
+    assert third.position(REAL + timedelta(seconds=4400)) == 710.0
+    # one made during the long pause is in no segment
+    assert all(s.position(REAL + timedelta(seconds=1800)) is None for s in segments)
+
+
+def test_a_flight_keeps_only_the_segments_it_reaches_in_its_own_time():
+    # GIVEN: a flight cut from 200 s to 500 s of the file
+
+    # WHEN
+    segments = replay_radio.segments_of(RUNS, 200.0, 500.0)
+
+    # THEN: the second run alone; its place counts from the cut's start
+    assert len(segments) == 1
+    assert segments[0].position(REAL + timedelta(seconds=3800)) == 0.0
+
+
+# --- the plan ---
+
+
+def _rows(*rows):
+    return {"samples": [{"time": t.isoformat(), "status": status, "mission_time": value} for t, status, value in rows]}
+
+
+@pytest.fixture
+def radio_world(monkeypatch):
+    """A recorded server, the bot's clock of RECORDING (2 h 30 runs with a 1 h pause after 30 min), the gateway's
+    transmissions."""
+    world = type("World", (), {})()
+    # mission time 12:00 at offset 0 (UTC map): 43200
+    world.clock = _rows(
+        (REAL + timedelta(seconds=60), RUNNING, 43200 + 0),
+        (REAL + timedelta(seconds=1830), PAUSED, 43200 + 1800),
+        (REAL + timedelta(seconds=5370), PAUSED, 43200 + 1800),
+        (REAL + timedelta(seconds=5430), RUNNING, 43200 + 1800),
+        (REAL + timedelta(seconds=5490), RUNNING, 43200 + 1850),
+    )
+    world.transmissions = [
+        {"id": 1, "coalition": 2, "started_at": "2026-12-18T20:40:00Z"},  # 600 s into the file
+        {"id": 2, "coalition": 0, "started_at": "2026-12-18T21:15:00Z"},  # during the pause
+        {"id": 3, "coalition": 1, "started_at": "2026-12-18T22:00:00Z"},  # 25 min after the resume
+    ]
+    world.listed = []
+
+    async def servers():
+        return [{"name": RECORDING["server_name"], "srs_port": 5102, "private": False}]
+
+    async def clock(recording_id):
+        if world.clock is None:
+            raise dcsbot.ReplayBotError(404, "no clock")
+        return world.clock
+
+    async def recorded(port, since, until):
+        world.listed.append((port, since, until))
+        return world.transmissions
+
+    monkeypatch.setattr(srs_gateway, "is_enabled", lambda: True)
+    monkeypatch.setattr(srs_gateway, "srs_servers", servers)
+    monkeypatch.setattr(srs_gateway, "recorded_transmissions", recorded)
+    monkeypatch.setattr(dcsbot, "get_replay_clock", clock)
+    return world
+
+
+def _member():
+    return UserFactory.build(roles="ROLE_USER", status=2)
+
+
+@pytest.mark.asyncio
+async def test_the_plan_places_the_radio_on_the_runs_and_leaves_the_pause_out(radio_world):
+    # WHEN
+    found = await replay_radio.plan(_member(), RECORDING, None)
+
+    # THEN: the transmission made during the pause is in no track
+    assert found.reason is None
+    assert [(t.side, t.transmissions) for t in found.tracks] == [("blue", 1), ("red", 1)]
+    assert found.length == 5400.5 and found.starts_at == MISSION
+    first, second = found.segments
+    assert first.position(REAL + timedelta(seconds=600)) == 600.0
+    # resumed between 5370 and 5430 s of real time, at 1800 s of Tacview: the middle, 5400
+    assert second.position(REAL + timedelta(seconds=5400 + 1500)) == pytest.approx(1800 + 1500, abs=31)
+    # the gateway lists the whole real period of the file
+    assert radio_world.listed == [(5102, REAL, second.until)]
+
+
+@pytest.mark.asyncio
+async def test_without_the_bots_clock_there_is_no_radio_rather_than_a_wrong_one(radio_world):
+    # GIVEN
+    radio_world.clock = None
+
+    # WHEN
+    found = await replay_radio.plan(_member(), RECORDING, None)
+
+    # THEN
+    assert found.tracks == [] and "n'a pas gardé l'horloge" in found.reason
+    assert radio_world.listed == []
 
 
 @pytest.mark.parametrize(
@@ -142,8 +269,8 @@ class FakeMix(FakeDownload):
 def _plan() -> replay_radio.RadioPlan:
     return replay_radio.RadioPlan(
         srs_port=5102,
-        since=REAL,
-        until=REAL + timedelta(hours=1),
+        segments=[replay_radio.Segment(REAL, REAL + timedelta(hours=1), 0.0)],
+        length=3600.0,
         starts_at=MISSION,
         tracks=[
             replay_radio.RadioTrack("blue", "bleus", (2, 0), 12, "Radio bleus 20260601T120000Z.ogg"),
@@ -163,8 +290,8 @@ async def test_the_zip_holds_the_acmi_then_one_track_per_side_then_a_readme(monk
     asked = []
     mixes = []
 
-    async def open_mix(port, since, until, coalitions):
-        asked.append((port, since, until, coalitions))
+    async def open_mix(port, length, segments, coalitions):
+        asked.append((port, length, segments, coalitions))
         mixes.append(FakeMix([b"OggS", bytes([coalitions[0]]) * 3]))
         return mixes[-1]
 
@@ -186,7 +313,8 @@ async def test_the_zip_holds_the_acmi_then_one_track_per_side_then_a_readme(monk
     assert archive.getinfo("Tacview-46-Viper.acmi").compress_type == zipfile.ZIP_DEFLATED
     assert archive.read("Radio bleus 20260601T120000Z.ogg") == b"OggS\x02\x02\x02"
     assert archive.getinfo("Radio bleus 20260601T120000Z.ogg").compress_type == zipfile.ZIP_STORED
-    assert asked == [(5102, REAL, REAL + timedelta(hours=1), (2, 0)), (5102, REAL, REAL + timedelta(hours=1), (1, 0))]
+    segments = _plan().segments
+    assert asked == [(5102, 3600.0, segments, (2, 0)), (5102, 3600.0, segments, (1, 0))]
     readme = archive.read("LISEZ-MOI.txt").decode()
     assert "Radio bleus 20260601T120000Z.ogg : 12 émission(s)" in readme
     assert "Pistes manquantes" not in readme
@@ -196,7 +324,7 @@ async def test_the_zip_holds_the_acmi_then_one_track_per_side_then_a_readme(monk
 @pytest.mark.asyncio
 async def test_a_track_the_gateway_cannot_mix_is_left_out_and_the_readme_says_why(monkeypatch):
     # GIVEN
-    async def open_mix(port, since, until, coalitions):
+    async def open_mix(port, length, segments, coalitions):
         if coalitions[0] == 1:
             raise srs_gateway.RecordingError("La passerelle SRS prépare déjà une autre piste.")
         return FakeMix([b"OggS"])
@@ -224,7 +352,7 @@ async def test_a_mix_that_stops_half_way_leaves_a_readable_zip(monkeypatch):
 
     broken = Broken([])
 
-    async def open_mix(port, since, until, coalitions):
+    async def open_mix(port, length, segments, coalitions):
         return broken if coalitions[0] == 2 else FakeMix([b"OggS"])
 
     monkeypatch.setattr(srs_gateway, "open_mix", open_mix)

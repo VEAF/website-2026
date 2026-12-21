@@ -835,6 +835,13 @@ async def get_replay(recording_id: int) -> dict:
     return await _replay_get(f"/{recording_id}")
 
 
+async def get_replay_clock(recording_id: int) -> dict:
+    """The clock rows of a recording's mission (`serverstats`, one a minute, kept 30 days), from the file's start:
+    `{samples: [{time, status, mission_time}]}`. Raises ReplayBotError (404 when the bot has none, or is older than
+    the route, VEAF/DCSServerBot `GET /api/v1/replays/{id}/clock`)."""
+    return await _replay_get(f"/{recording_id}/clock")
+
+
 class ReplayDownload:
     """An open download from the bot: its headers, and its body read piece by piece, never whole."""
 

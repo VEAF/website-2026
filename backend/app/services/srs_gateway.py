@@ -260,19 +260,26 @@ class MixDownload:
         await self._client.aclose()
 
 
-async def open_mix(srs_port: int, since: datetime, until: datetime, coalitions: tuple[int, ...]) -> MixDownload:
-    """Start reading the mix of a period (`GET /recordings/mix`), one Ogg Opus track: second n is `since` + n.
+async def open_mix(srs_port: int, length: float, segments: list, coalitions: tuple[int, ...]) -> MixDownload:
+    """Start reading a mix (`POST /recordings/mix`), one Ogg Opus track of *length* seconds made of *segments*
+    (`replay_radio.Segment`: the transmissions starting between `since` and `until` play from the track's second
+    `at` + their start - `since`; the others are left out).
 
     Waits while another mix runs (429), MIX_BUSY_TRIES times. Raises RecordingError.
     """
     url = f"{settings.SRS_GATEWAY_URL.rstrip('/')}/recordings/mix"
     headers = {"X-API-Key": settings.SRS_GATEWAY_KEY.get_secret_value()}
-    params = _recording_params(srs_port, since, until, coalitions)
+    body = {
+        "srs_port": srs_port,
+        "length_s": round(length, 3),
+        "segments": [{"since": _iso(s.since), "until": _iso(s.until), "at_s": round(s.at, 3)} for s in segments],
+        "coalitions": list(coalitions),
+    }
     for attempt in range(MIX_BUSY_TRIES):
         client = _client()
         try:
             resp = await client.send(
-                client.build_request("GET", url, params=params, headers=headers, timeout=MIX_TIMEOUT), stream=True
+                client.build_request("POST", url, json=body, headers=headers, timeout=MIX_TIMEOUT), stream=True
             )
         except httpx.HTTPError as exc:
             await client.aclose()
@@ -282,6 +289,10 @@ async def open_mix(srs_port: int, since: datetime, until: datetime, coalitions: 
             return MixDownload(client, resp)
         await resp.aclose()
         await client.aclose()
+        if resp.status_code == 405:
+            # a gateway older than the segments (VEAF/VEAF-SRS-Gateway, POST /recordings/mix)
+            logger.warning("SRS gateway does not mix segments yet (405)")
+            raise RecordingError("La passerelle SRS est trop ancienne pour caler la radio sur les pauses du serveur.")
         if resp.status_code != 429:
             logger.warning("SRS gateway refused the mix of %s: %s", srs_port, resp.status_code)
             raise RecordingError(f"La passerelle SRS refuse de préparer la piste (HTTP {resp.status_code}).")
