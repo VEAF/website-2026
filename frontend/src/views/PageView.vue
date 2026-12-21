@@ -132,7 +132,6 @@ onUnmounted(clearCountdown)
           class="shrink-0 mt-1 p-2 rounded-sm text-gray-400 hover:text-gray-700 hover:bg-gray-100 max-md:hidden"
           :title="width === 'wide' ? 'Réduire la largeur de la page' : 'Élargir la page'"
           :aria-label="width === 'wide' ? 'Réduire la largeur de la page' : 'Élargir la page'"
-          :aria-pressed="width === 'narrow'"
           @click="toggleWidth"
         >
           <i class="fa-solid" :class="width === 'wide' ? 'fa-compress' : 'fa-expand'"></i>
