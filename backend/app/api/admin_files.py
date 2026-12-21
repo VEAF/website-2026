@@ -84,12 +84,7 @@ async def list_files(
     order_clause = ALLOWED_SORTS.get(sort, File.created_at.desc())
 
     # Fetch page
-    query = (
-        query.options(selectinload(File.owner))
-        .order_by(order_clause)
-        .offset(skip)
-        .limit(limit)
-    )
+    query = query.options(selectinload(File.owner)).order_by(order_clause).offset(skip).limit(limit)
     result = await db.execute(query)
     files = result.scalars().all()
 

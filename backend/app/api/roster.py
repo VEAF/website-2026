@@ -34,7 +34,9 @@ def _apply_group_filter(query: Select, group: str) -> Select:
 async def get_roster_stats(db: AsyncSession = Depends(get_db)):
     active_users = User.disabled.is_(False)
     all_count = await db.scalar(select(func.count()).select_from(User).where(active_users))
-    cadets_count = await db.scalar(select(func.count()).select_from(User).where(active_users, User.status == User.STATUS_CADET))
+    cadets_count = await db.scalar(
+        select(func.count()).select_from(User).where(active_users, User.status == User.STATUS_CADET)
+    )
     members_count = await db.scalar(
         select(func.count()).select_from(User).where(active_users, User.status.in_(User.STATUSES_MEMBER))
     )
@@ -143,9 +145,7 @@ async def get_roster_bms(group: str = "all", db: AsyncSession = Depends(get_db))
 @router.get("/modules/{module_id}", response_model=RosterModuleDetailOut)
 async def get_roster_module_detail(module_id: int, group: str = "all", db: AsyncSession = Depends(get_db)):
     # Get module
-    result = await db.execute(
-        select(Module).options(selectinload(Module.image_header)).where(Module.id == module_id)
-    )
+    result = await db.execute(select(Module).options(selectinload(Module.image_header)).where(Module.id == module_id))
     module = result.scalar_one_or_none()
     if module is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)

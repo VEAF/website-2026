@@ -364,3 +364,15 @@ async def test_a_mix_that_stops_half_way_leaves_a_readable_zip(monkeypatch):
     assert archive.testzip() is None
     assert "piste incomplète" in archive.read("LISEZ-MOI.txt").decode()
     assert broken.closed
+
+
+def test_a_segment_stops_at_the_cut_so_the_gateway_reads_only_the_flight():
+    # GIVEN: a flight cut from 300 s to 400 s, inside the second run (100 s to 700 s, from REAL + 3700)
+
+    # WHEN
+    [segment] = replay_radio.segments_of(RUNS, 300.0, 400.0)
+
+    # THEN: the segment covers the cut on the real clock, not the whole run
+    assert segment.since == REAL + timedelta(seconds=3900)
+    assert segment.until == REAL + timedelta(seconds=4000)
+    assert segment.at == 0.0

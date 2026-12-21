@@ -67,7 +67,9 @@ class CalendarEvent(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
-    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC))
+    updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC)
+    )
     start_date: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     end_date: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     type: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -96,9 +98,13 @@ class CalendarEvent(Base):
     server: Mapped["Server | None"] = relationship("Server", foreign_keys=[server_id])
     modules: Mapped[list["Module"]] = relationship("Module", secondary=event_module_table)
     votes: Mapped[list["Vote"]] = relationship("Vote", back_populates="event", cascade="all, delete-orphan")
-    notifications: Mapped[list["Notification"]] = relationship("Notification", back_populates="event", cascade="all, delete-orphan")
+    notifications: Mapped[list["Notification"]] = relationship(
+        "Notification", back_populates="event", cascade="all, delete-orphan"
+    )
     choices: Mapped[list["Choice"]] = relationship("Choice", back_populates="event", cascade="all, delete-orphan")
-    flights: Mapped[list["Flight"]] = relationship("Flight", back_populates="event", cascade="all, delete-orphan", order_by="Flight.name")
+    flights: Mapped[list["Flight"]] = relationship(
+        "Flight", back_populates="event", cascade="all, delete-orphan", order_by="Flight.name"
+    )
 
     @property
     def type_as_string(self) -> str:
@@ -185,7 +191,9 @@ class Choice(Base):
     priority: Mapped[int] = mapped_column(Integer, default=1)
     comment: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
-    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC))
+    updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC)
+    )
 
     event_id: Mapped[int] = mapped_column(Integer, ForeignKey("calendar_event.id"), nullable=False)
     user_id: Mapped[int] = mapped_column(Integer, ForeignKey("user.id"), nullable=False)
@@ -205,7 +213,9 @@ class Vote(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
-    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC))
+    updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC)
+    )
     vote: Mapped[bool | None] = mapped_column(Boolean, nullable=True)  # True=yes, False=no, None=maybe
     comment: Mapped[str | None] = mapped_column(String(255), nullable=True)  # Deprecated: no longer used in the UI
 

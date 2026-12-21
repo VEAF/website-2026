@@ -68,7 +68,9 @@ class TestResetPasswordTemplate:
         reset_url = "https://veaf.org/reset-password?token=abc123"
 
         # WHEN
-        result = _render("reset_password.html", nickname=nickname, reset_url=reset_url, app_url="https://veaf.org", year=2026)
+        result = _render(
+            "reset_password.html", nickname=nickname, reset_url=reset_url, app_url="https://veaf.org", year=2026
+        )
 
         # THEN
         assert "TestPilot" in result

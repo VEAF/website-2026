@@ -690,10 +690,12 @@ async def test_a_members_flight_carries_the_radio_of_its_period_every_side(
     }
     archive = zipfile.ZipFile(io.BytesIO(response.content))
     assert "Radio rouges 20260601T120010Z.ogg" in archive.namelist()
-    # the cut starts 10 s into the file: the segment of the file is placed 10 s before the track's start
+    # the cut starts 10 s into the file and ends at 4010 s: the segment covers the cut alone
     bodies = [json.loads(r.content) for r in gateway.mixes()]
     assert {b["length_s"] for b in bodies} == {4000.0}
-    assert {b["segments"][0]["at_s"] for b in bodies} == {-10.0}
+    assert {(b["segments"][0]["since"], b["segments"][0]["until"], b["segments"][0]["at_s"]) for b in bodies} == {
+        ("2026-12-18T20:30:10.000000Z", "2026-12-18T21:36:50.000000Z", 0.0)
+    }
 
 
 @pytest.mark.asyncio

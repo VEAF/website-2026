@@ -130,3 +130,36 @@ def test_a_map_half_an_hour_off_utc_still_finds_the_start():
     # THEN
     assert not isinstance(runs, str)
     assert [(r.offset, r.length) for r in runs] == [(0, 4)]
+
+
+def test_rows_that_start_half_an_hour_after_the_file_cannot_place_it():
+    # GIVEN: the first rows of the file are gone (the bot's 30 days purge the oldest first): the mission time of the
+    # first row left is half an hour, or a whole number of them, away from any start
+    rows = [Sample(REAL0 + timedelta(minutes=45), PAUSED, 34200 + 1800 + 4)]
+
+    # WHEN
+    result = replay_clock.timeline(rows, REAL0, REFERENCE, DURATION)
+
+    # THEN: no timeline, rather than one 30 minutes off
+    assert isinstance(result, str) and "n'a pas gardé l'horloge" in result
+
+
+def test_a_pause_seen_by_one_row_only_widens_the_resume_by_the_lag():
+    # GIVEN: a 90 s pause seen by one PAUSED row, whose value is the poll before the pause (40 s low)
+    rows = [
+        Sample(REAL0 + timedelta(seconds=30), RUNNING, 34200 + 0),
+        Sample(REAL0 + timedelta(seconds=90), RUNNING, 34200 + 30),
+        Sample(REAL0 + timedelta(seconds=150), PAUSED, 34200 + 90),  # paused at 130 s of mission, 40 s before
+        Sample(REAL0 + timedelta(seconds=210), RUNNING, 34200 + 130),  # resumed at REAL0 + 200
+        Sample(REAL0 + timedelta(seconds=270), RUNNING, 34200 + 190),
+        Sample(REAL0 + timedelta(seconds=330), RUNNING, 34200 + 250),
+    ]
+
+    # WHEN
+    runs = replay_clock.timeline(rows, REAL0, REFERENCE, 400.0)
+
+    # THEN: the run after the pause starts at offset 90 (the stale value), so at REAL0 + 160 on the real clock, and
+    # the row of the pause does not hold it after REAL0 + 150
+    assert not isinstance(runs, str)
+    assert runs[1].offset == 90
+    assert abs((runs[1].wall - (REAL0 + timedelta(seconds=160))).total_seconds()) <= runs[1].slack + 1

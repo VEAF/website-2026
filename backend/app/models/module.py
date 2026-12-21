@@ -65,9 +65,15 @@ class Module(Base):
     image: Mapped["File | None"] = relationship("File", foreign_keys=[image_id])
 
     # Relationships
-    users: Mapped[list["UserModule"]] = relationship("UserModule", back_populates="module", cascade="all, delete-orphan")
-    roles: Mapped[list["ModuleRole"]] = relationship("ModuleRole", secondary=module_role_table, back_populates="modules", order_by="ModuleRole.position")
-    systems: Mapped[list["ModuleSystem"]] = relationship("ModuleSystem", secondary=module_system_table, back_populates="modules", order_by="ModuleSystem.position")
+    users: Mapped[list["UserModule"]] = relationship(
+        "UserModule", back_populates="module", cascade="all, delete-orphan"
+    )
+    roles: Mapped[list["ModuleRole"]] = relationship(
+        "ModuleRole", secondary=module_role_table, back_populates="modules", order_by="ModuleRole.position"
+    )
+    systems: Mapped[list["ModuleSystem"]] = relationship(
+        "ModuleSystem", secondary=module_system_table, back_populates="modules", order_by="ModuleSystem.position"
+    )
 
     @property
     def type_as_string(self) -> str:

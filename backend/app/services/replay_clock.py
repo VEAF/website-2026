@@ -79,6 +79,8 @@ class _Plateau:
     value: float
     first: datetime
     last: datetime
+    # one row only: its value may still be the poll before the pause, up to LAG_MAX_S low
+    alone: bool = False
 
 
 def _seconds_of_day(moment: datetime) -> float:
@@ -132,7 +134,9 @@ def timeline(samples: list[Sample], real0: datetime, reference: datetime, durati
     """
     rows = sorted((s for s in samples if s.status in (RUNNING, PAUSED)), key=lambda s: s.time)
     rows = [s for s in rows if s.time >= real0]
-    if not rows:
+    # the mission time of offset 0 is found modulo half an hour: the first row must come before the next half hour
+    # (the bot purges the oldest rows first, so a file near the end of the 30 days may have lost its first ones)
+    if not rows or (rows[0].time - real0).total_seconds() > ZONE_STEP_S - LAG_MAX_S:
         return NO_CLOCK
     start = _start_value(rows[0], real0, reference)
     if start is None:
@@ -144,7 +148,7 @@ def timeline(samples: list[Sample], real0: datetime, reference: datetime, durati
     plateaus: list[_Plateau] = []
     for status, group in _groups(rows):
         if status == PAUSED:
-            plateaus.append(_Plateau(group[-1].mission_time, group[0].time, group[-1].time))
+            plateaus.append(_Plateau(group[-1].mission_time, group[0].time, group[-1].time, len(group) == 1))
 
     runs: list[Run] = []
     # each run goes from the file's start or a pause (`before`) to a pause or the file's end (`after`)
@@ -164,7 +168,9 @@ def timeline(samples: list[Sample], real0: datetime, reference: datetime, durati
         # resumed after the last row of the pause, by the next row
         following = next((s for s in rows if s.time > before.last), None)
         upper = following.time if following else before.last + timedelta(seconds=LAG_MAX_S)
-        hard: list[tuple[datetime, datetime]] = [(before.last, upper)]
+        # a pause seen by one row may carry a value up to LAG_MAX_S low: the run then starts that much earlier
+        lower = before.last - timedelta(seconds=LAG_MAX_S) if before.alone else before.last
+        hard: list[tuple[datetime, datetime]] = [(lower, upper)]
         if after is not None:
             # paused after the last row before the pause, by its first row
             preceding = [s for s in rows if s.time < after.first]

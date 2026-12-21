@@ -165,7 +165,7 @@ def segments_of(runs: list[Run], start: float, end: float) -> list[Segment]:
     """The segments of the mix of the track from Tacview offset *start* to *end*, one per run that reaches it.
 
     A segment reaches TOLERANCE_S beyond its run on the real clock, but not past the middle of the pause before or
-    after (a short pause is shared between its two runs), nor before the file's start.
+    after (a short pause is shared between its two runs), nor before the file's start, nor beyond the cut.
     """
     segments: list[Segment] = []
     for k, run in enumerate(runs):
@@ -181,6 +181,11 @@ def segments_of(runs: list[Run], start: float, end: float) -> list[Segment]:
         hi = run.wall_end + reach
         if k + 1 < len(runs):
             hi = min(hi, run.wall_end + (runs[k + 1].wall - run.wall_end) / 2)
+        # not beyond the cut: the gateway decodes every transmission of a segment, heard or not
+        if start > run.offset:
+            lo = max(lo, run.wall + timedelta(seconds=start - run.offset))
+        if end < run.end:
+            hi = min(hi, run.wall + timedelta(seconds=end - run.offset))
         if hi <= lo:
             continue
         at = run.offset + (lo - run.wall).total_seconds() - start
