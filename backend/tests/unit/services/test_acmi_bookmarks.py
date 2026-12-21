@@ -167,8 +167,13 @@ def test_a_zip_it_cannot_read_as_a_stream_stays_as_it_is():
     header = struct.pack("<4s5H3L2H", b"PK\x03\x04", 20, 0x08, 0, 0, 0, 0, 0, 0, 5, 0) + b"a.txt"
     data = header + ACMI
 
-    # WHEN / THEN
-    assert _rewrite(data, [Bookmark(_at(5), "a")], 7) == data
+    # WHEN
+    rewriter = acmi_bookmarks.Rewriter([Bookmark(_at(5), "a")])
+    out = b"".join(rewriter.feed(data[i : i + 7]) for i in range(0, len(data), 7)) + rewriter.finish()
+
+    # THEN: and the LISEZ-MOI will not promise bookmarks
+    assert out == data
+    assert rewriter.placed == 0
 
 
 # --- the text of a bookmark ---

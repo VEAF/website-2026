@@ -185,16 +185,31 @@ class TestCloneEvent:
     def test_clone_carries_content_and_not_history(self):
         # GIVEN
         source = EventFactory.build(
-            title="Mission", type=CalendarEvent.EVENT_TYPE_MISSION, sim_dcs=True, sim_bms=True, description="desc",
-            restrictions="1,2", registration=True, ato="ato", map_id=3, server_id=4, image_id=5,
-            debrief="debrief", owner_id=1, repeat_event=CalendarEvent.REPEAT_DAY_OF_WEEK, deleted=True,
+            title="Mission",
+            type=CalendarEvent.EVENT_TYPE_MISSION,
+            sim_dcs=True,
+            sim_bms=True,
+            description="desc",
+            restrictions="1,2",
+            registration=True,
+            ato="ato",
+            map_id=3,
+            server_id=4,
+            image_id=5,
+            debrief="debrief",
+            owner_id=1,
+            repeat_event=CalendarEvent.REPEAT_DAY_OF_WEEK,
+            deleted=True,
         )
         source.modules = []
         start = datetime(2026, 11, 1, 20, 0, tzinfo=UTC)
 
         # WHEN
         clone = clone_event(
-            source, start_date=start, end_date=start + timedelta(hours=2), owner_id=2,
+            source,
+            start_date=start,
+            end_date=start + timedelta(hours=2),
+            owner_id=2,
             repeat_event=CalendarEvent.REPEAT_NONE,
         )
 

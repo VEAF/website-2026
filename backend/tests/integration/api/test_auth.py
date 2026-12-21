@@ -21,11 +21,14 @@ async def test_register(client: AsyncClient):
     # WHEN
     with patch("app.services.email._get_fastmail") as mock_fm:
         mock_fm.return_value.send_message = AsyncMock()
-        response = await client.post("/api/auth/register", json={
-            "email": "test@veaf.org",
-            "password": "Password123!",
-            "nickname": "TestPilot",
-        })
+        response = await client.post(
+            "/api/auth/register",
+            json={
+                "email": "test@veaf.org",
+                "password": "Password123!",
+                "nickname": "TestPilot",
+            },
+        )
 
     # THEN
     assert response.status_code == 200
@@ -54,10 +57,13 @@ async def test_reset_password_sends_email(client: AsyncClient, db_session: Async
 
 @pytest.mark.asyncio
 async def test_login_wrong_password(client: AsyncClient):
-    response = await client.post("/api/auth/login", json={
-        "email": "nonexistent@veaf.org",
-        "password": "wrong",
-    })
+    response = await client.post(
+        "/api/auth/login",
+        json={
+            "email": "nonexistent@veaf.org",
+            "password": "wrong",
+        },
+    )
     assert response.status_code == 401
 
 
@@ -191,10 +197,13 @@ async def test_discord_authorize_disabled_without_config(client: AsyncClient):
 @pytest.mark.asyncio
 async def test_discord_callback_invalid_state(client: AsyncClient):
     # WHEN
-    response = await client.post("/api/auth/discord/callback", json={
-        "code": "some_code",
-        "state": "invalid_state",
-    })
+    response = await client.post(
+        "/api/auth/discord/callback",
+        json={
+            "code": "some_code",
+            "state": "invalid_state",
+        },
+    )
 
     # THEN
     assert response.status_code == 400
@@ -220,10 +229,13 @@ async def test_discord_callback_creates_new_user(client: AsyncClient, db_session
 
     # WHEN
     with patch("app.api.auth.httpx.AsyncClient", return_value=mock_client):
-        response = await client.post("/api/auth/discord/callback", json={
-            "code": "auth_code_123",
-            "state": state,
-        })
+        response = await client.post(
+            "/api/auth/discord/callback",
+            json={
+                "code": "auth_code_123",
+                "state": state,
+            },
+        )
 
     # THEN
     assert response.status_code == 200
@@ -261,10 +273,13 @@ async def test_discord_callback_links_existing_user_by_email(client: AsyncClient
 
     # WHEN
     with patch("app.api.auth.httpx.AsyncClient", return_value=mock_client):
-        response = await client.post("/api/auth/discord/callback", json={
-            "code": "auth_code_123",
-            "state": state,
-        })
+        response = await client.post(
+            "/api/auth/discord/callback",
+            json={
+                "code": "auth_code_123",
+                "state": state,
+            },
+        )
 
     # THEN
     assert response.status_code == 200
@@ -299,10 +314,13 @@ async def test_discord_callback_logs_in_existing_linked_user(client: AsyncClient
 
     # WHEN
     with patch("app.api.auth.httpx.AsyncClient", return_value=mock_client):
-        response = await client.post("/api/auth/discord/callback", json={
-            "code": "auth_code_123",
-            "state": state,
-        })
+        response = await client.post(
+            "/api/auth/discord/callback",
+            json={
+                "code": "auth_code_123",
+                "state": state,
+            },
+        )
 
     # THEN
     assert response.status_code == 200
@@ -333,10 +351,13 @@ async def test_discord_callback_rejects_unverified_email(client: AsyncClient):
 
     # WHEN
     with patch("app.api.auth.httpx.AsyncClient", return_value=mock_client):
-        response = await client.post("/api/auth/discord/callback", json={
-            "code": "auth_code_123",
-            "state": state,
-        })
+        response = await client.post(
+            "/api/auth/discord/callback",
+            json={
+                "code": "auth_code_123",
+                "state": state,
+            },
+        )
 
     # THEN
     assert response.status_code == 400
@@ -354,10 +375,13 @@ async def test_login_rejects_user_without_password(client: AsyncClient, db_sessi
     await db_session.flush()
 
     # WHEN
-    response = await client.post("/api/auth/login", json={
-        "email": "discord_only@veaf.org",
-        "password": "any_password",
-    })
+    response = await client.post(
+        "/api/auth/login",
+        json={
+            "email": "discord_only@veaf.org",
+            "password": "any_password",
+        },
+    )
 
     # THEN
     assert response.status_code == 401

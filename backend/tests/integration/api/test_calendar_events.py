@@ -73,20 +73,32 @@ async def test_list_events_with_date_range(client: AsyncClient, db_session: Asyn
     # GIVEN — Feb 2026 month view shows Jan 26 to Mar 9 (exclusive)
     user = await _create_user(db_session)
     await _create_event(
-        db_session, owner_id=user.id, title="Jan Event",
-        start_date=datetime(2026, 1, 27, 20, 0), end_date=datetime(2026, 1, 27, 23, 0),
+        db_session,
+        owner_id=user.id,
+        title="Jan Event",
+        start_date=datetime(2026, 1, 27, 20, 0),
+        end_date=datetime(2026, 1, 27, 23, 0),
     )
     await _create_event(
-        db_session, owner_id=user.id, title="Feb Event",
-        start_date=datetime(2026, 2, 10, 20, 0), end_date=datetime(2026, 2, 10, 23, 0),
+        db_session,
+        owner_id=user.id,
+        title="Feb Event",
+        start_date=datetime(2026, 2, 10, 20, 0),
+        end_date=datetime(2026, 2, 10, 23, 0),
     )
     await _create_event(
-        db_session, owner_id=user.id, title="Mar Event",
-        start_date=datetime(2026, 3, 7, 20, 0), end_date=datetime(2026, 3, 7, 23, 0),
+        db_session,
+        owner_id=user.id,
+        title="Mar Event",
+        start_date=datetime(2026, 3, 7, 20, 0),
+        end_date=datetime(2026, 3, 7, 23, 0),
     )
     await _create_event(
-        db_session, owner_id=user.id, title="Dec Event",
-        start_date=datetime(2025, 12, 15, 20, 0), end_date=datetime(2025, 12, 15, 23, 0),
+        db_session,
+        owner_id=user.id,
+        title="Dec Event",
+        start_date=datetime(2025, 12, 15, 20, 0),
+        end_date=datetime(2025, 12, 15, 23, 0),
     )
 
     # WHEN
@@ -107,12 +119,19 @@ async def test_list_events_excludes_deleted(client: AsyncClient, db_session: Asy
     # GIVEN
     user = await _create_user(db_session)
     await _create_event(
-        db_session, owner_id=user.id, title="Active",
-        start_date=datetime(2026, 2, 10, 20, 0), end_date=datetime(2026, 2, 10, 23, 0),
+        db_session,
+        owner_id=user.id,
+        title="Active",
+        start_date=datetime(2026, 2, 10, 20, 0),
+        end_date=datetime(2026, 2, 10, 23, 0),
     )
     await _create_event(
-        db_session, owner_id=user.id, title="Deleted", deleted=True,
-        start_date=datetime(2026, 2, 11, 20, 0), end_date=datetime(2026, 2, 11, 23, 0),
+        db_session,
+        owner_id=user.id,
+        title="Deleted",
+        deleted=True,
+        start_date=datetime(2026, 2, 11, 20, 0),
+        end_date=datetime(2026, 2, 11, 23, 0),
     )
 
     # WHEN
@@ -131,8 +150,12 @@ async def test_get_event_deleted_not_found(client: AsyncClient, db_session: Asyn
     # GIVEN
     user = await _create_user(db_session)
     event = await _create_event(
-        db_session, owner_id=user.id, title="Deleted", deleted=True,
-        start_date=datetime(2026, 2, 11, 20, 0), end_date=datetime(2026, 2, 11, 23, 0),
+        db_session,
+        owner_id=user.id,
+        title="Deleted",
+        deleted=True,
+        start_date=datetime(2026, 2, 11, 20, 0),
+        end_date=datetime(2026, 2, 11, 23, 0),
     )
 
     # WHEN
@@ -147,8 +170,12 @@ async def test_get_event_member_restricted_stays_public(client: AsyncClient, db_
     # GIVEN
     user = await _create_user(db_session)
     event = await _create_event(
-        db_session, owner_id=user.id, title="Members only", restrictions=str(CalendarEvent.RESTRICTION_MEMBER),
-        start_date=datetime(2026, 2, 12, 20, 0), end_date=datetime(2026, 2, 12, 23, 0),
+        db_session,
+        owner_id=user.id,
+        title="Members only",
+        restrictions=str(CalendarEvent.RESTRICTION_MEMBER),
+        start_date=datetime(2026, 2, 12, 20, 0),
+        end_date=datetime(2026, 2, 12, 23, 0),
     )
 
     # WHEN
@@ -164,12 +191,18 @@ async def test_list_events_from_date_only(client: AsyncClient, db_session: Async
     # GIVEN
     user = await _create_user(db_session)
     await _create_event(
-        db_session, owner_id=user.id, title="Old",
-        start_date=datetime(2025, 6, 1, 10, 0), end_date=datetime(2025, 6, 1, 12, 0),
+        db_session,
+        owner_id=user.id,
+        title="Old",
+        start_date=datetime(2025, 6, 1, 10, 0),
+        end_date=datetime(2025, 6, 1, 12, 0),
     )
     await _create_event(
-        db_session, owner_id=user.id, title="Recent",
-        start_date=datetime(2026, 2, 10, 20, 0), end_date=datetime(2026, 2, 10, 23, 0),
+        db_session,
+        owner_id=user.id,
+        title="Recent",
+        start_date=datetime(2026, 2, 10, 20, 0),
+        end_date=datetime(2026, 2, 10, 23, 0),
     )
 
     # WHEN
@@ -188,12 +221,18 @@ async def test_list_events_to_date_only(client: AsyncClient, db_session: AsyncSe
     # GIVEN
     user = await _create_user(db_session)
     await _create_event(
-        db_session, owner_id=user.id, title="Early",
-        start_date=datetime(2026, 1, 5, 10, 0), end_date=datetime(2026, 1, 5, 12, 0),
+        db_session,
+        owner_id=user.id,
+        title="Early",
+        start_date=datetime(2026, 1, 5, 10, 0),
+        end_date=datetime(2026, 1, 5, 12, 0),
     )
     await _create_event(
-        db_session, owner_id=user.id, title="Late",
-        start_date=datetime(2026, 12, 20, 20, 0), end_date=datetime(2026, 12, 20, 23, 0),
+        db_session,
+        owner_id=user.id,
+        title="Late",
+        start_date=datetime(2026, 12, 20, 20, 0),
+        end_date=datetime(2026, 12, 20, 23, 0),
     )
 
     # WHEN
@@ -266,7 +305,9 @@ async def test_get_event_without_map(client: AsyncClient, db_session: AsyncSessi
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("status,expected", [(User.STATUS_CADET, 200), (User.STATUS_MEMBER, 200), (User.STATUS_UNKNOWN, 403)])
+@pytest.mark.parametrize(
+    "status,expected", [(User.STATUS_CADET, 200), (User.STATUS_MEMBER, 200), (User.STATUS_UNKNOWN, 403)]
+)
 async def test_vote_event_open_to_cadets_and_members(
     client: AsyncClient, db_session: AsyncSession, status: int, expected: int
 ):
@@ -280,9 +321,13 @@ async def test_vote_event_open_to_cadets_and_members(
     start = datetime.now(UTC) + timedelta(days=2)
     # Not refreshed: SQLite would hand the dates back without their time zone
     event = EventFactory.build(
-        owner_id=owner.id, registration=True, sim_dcs=True, sim_bms=False,
+        owner_id=owner.id,
+        registration=True,
+        sim_dcs=True,
+        sim_bms=False,
         restrictions=f"{CalendarEvent.RESTRICTION_CADET},{CalendarEvent.RESTRICTION_MEMBER}",
-        start_date=start, end_date=start + timedelta(hours=3),
+        start_date=start,
+        end_date=start + timedelta(hours=3),
     )
     db_session.add(event)
     await db_session.commit()
@@ -301,8 +346,12 @@ async def test_copy_event_keeps_image(client: AsyncClient, db_session: AsyncSess
     headers = {"Authorization": f"Bearer {create_access_token(owner.id, owner.get_roles_list())}"}
     image = await _create_file(db_session)
     event = await _create_event(
-        db_session, owner_id=owner.id, title="Illustrated", image_id=image.id,
-        start_date=datetime(2026, 3, 1, 20, 0), end_date=datetime(2026, 3, 1, 23, 0),
+        db_session,
+        owner_id=owner.id,
+        title="Illustrated",
+        image_id=image.id,
+        start_date=datetime(2026, 3, 1, 20, 0),
+        end_date=datetime(2026, 3, 1, 23, 0),
     )
 
     # WHEN

@@ -100,6 +100,7 @@ class _Text:
         self._carry = b""  # the last line, not complete yet
         self._continued = False  # whether the line before the carry ends with a backslash
         self._ends_line = True  # whether what was given out ends with a new line
+        self.placed = 0  # the bookmarks written so far
 
     @property
     def _active(self) -> bool:
@@ -127,8 +128,8 @@ class _Text:
             self._ends_line = data.endswith(b"\n")
         return data
 
-    @staticmethod
-    def _event(offset: float, text: str) -> bytes:
+    def _event(self, offset: float, text: str) -> bytes:
+        self.placed += 1
         return f"#{_seconds(offset)}\n0,Event=Bookmark|{text}\n".encode()
 
     def _start(self, reference: datetime) -> None:
@@ -139,9 +140,24 @@ class _Text:
                 self._pending.append((offset, bookmark.text))
         self._waiting = []
 
+    def _before_next(self, data: bytes) -> bool:
+        """Whether every frame of *data* comes no later than the next bookmark, read from its last frame alone: then
+        nothing goes in it, and its frames need not be read one by one (a file can have a frame every 20 ms)."""
+        where = data.rfind(b"\n#")
+        if where < 0 or _continues(data[max(where - 2, 0) : where + 1]):
+            return False
+        frame = _FRAME.match(data, where + 1)
+        try:
+            return frame is not None and float(frame.group(1)) <= self._pending[0][0]
+        except ValueError:
+            return False
+
     def _lines(self, data: bytes) -> bytes:
         """Complete lines (or the file's last one), the bookmarks inserted before the frames that come after them."""
         if not data:
+            return data
+        if self._pending and self._before_next(data):
+            self._continued = _continues(data)
             return data
         parts = []
         done = 0
@@ -149,7 +165,8 @@ class _Text:
             if not self._active:
                 break
             begin = frame.start()
-            if _continues(data[:begin]) if begin else self._continued:
+            # the three bytes before the frame, not all of them: a copy per frame would be quadratic
+            if _continues(data[max(begin - 3, 0) : begin]) if begin else self._continued:
                 continue  # the rest of a value written on several lines
             if self._reference is None:
                 found = _REFERENCE.search(data, done, begin)
@@ -212,6 +229,12 @@ class Rewriter:
         self._buffer = _Buffer()
         self._archive: zipfile.ZipFile | None = None
         self._member = None
+
+    @property
+    def placed(self) -> int:
+        """How many bookmarks went into the file: none when it could not be read (no ReferenceTime, a zip it cannot
+        read as a stream)."""
+        return self._text.placed if self._text is not None and self._mode != "pass" else 0
 
     def feed(self, data: bytes) -> bytes:
         if self._mode == "pass":

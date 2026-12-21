@@ -369,10 +369,13 @@ def _entry(name: str, compress: bool) -> zipfile.ZipInfo:
     return info
 
 
-def readme(radio: RadioPlan, acmi: str, failures: dict[str, str], written: dict[str, str] | None = None) -> str:
+def readme(
+    radio: RadioPlan, acmi: str, failures: dict[str, str], written: dict[str, str] | None = None, placed: int = 0
+) -> str:
     """The LISEZ-MOI.txt of the zip: what it holds, how to open it in Tacview, and the tracks that failed.
 
-    *written* maps a track's planned file name to the name it got in the zip (`.ogg` from an older gateway)."""
+    *written* maps a track's planned file name to the name it got in the zip (`.ogg` from an older gateway); *placed*
+    is how many bookmarks went into the `.acmi`."""
     written = written or {}
     names = {t.filename: written.get(t.filename, t.filename) for t in radio.tracks if t.filename not in failures}
     lines = [
@@ -391,10 +394,10 @@ def readme(radio: RadioPlan, acmi: str, failures: dict[str, str], written: dict[
         "   C'est l'heure de la mission (celle qu'affiche Tacview), pas l'heure réelle : la date peut sembler ancienne.",
         "Si la piste ne se cale pas, la caler à la main : 0:00 de la piste = tout début du fichier .acmi.",
     ]
-    if radio.bookmarks:
+    if placed:
         lines += [
             "",
-            f"Repères : le fichier .acmi porte un repère par émission ({len(radio.bookmarks)} en tout),"
+            f"Repères : le fichier .acmi porte un repère par émission ({placed} en tout),"
             " dans la barre de temps et le journal des événements de Tacview :",
             "fréquence et modulation, nom SRS de celui qui parle, camp. Exemple : 251.000 AM — Enfield 1-1 (bleus).",
         ]
@@ -448,7 +451,7 @@ async def zip_body(download, acmi: str, radio: RadioPlan):
             finally:
                 await mix.aclose()
             yield sink.take()
-        archive.writestr(_entry("LISEZ-MOI.txt", True), readme(radio, acmi, failures, written))
+        archive.writestr(_entry("LISEZ-MOI.txt", True), readme(radio, acmi, failures, written, bookmarks.placed))
         archive.close()
         yield sink.take()
     finally:
