@@ -201,7 +201,7 @@ onMounted(loadServers)
             <p class="text-xs text-gray-500 mt-1">
               À cocher si ce serveur fait tourner une campagne persistante : la page Serveurs affiche alors l'icône de la
               carte de campagne au lieu de celle de la carte temps réel. Réglage manuel, en attendant que la mission dise
-              elle-même qu'elle est une campagne.
+              elle-même qu'elle est une campagne (#356).
             </p>
           </div>
           <div>
