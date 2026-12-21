@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 
 from app.models.sitac_recording import SitacRecording
 from app.services import sitac_store, srs_gateway
-from app.services.replay_radio import SIDES
+from app.services.replay_radio import SIDES, Segment
 
 if TYPE_CHECKING:
     from app.services.sitac_recorder import Recorder
@@ -38,6 +38,18 @@ TRANSMISSION_FIELDS = (
     "unit",
     "kind",
 )
+
+
+#: a transmission lasts at most this long (the gateway's `max_transmission_s`): one that began this much before a part
+#: may still be heard in it
+LONGEST_TRANSMISSION_S = 300.0
+
+
+def part_segment(start: datetime, end: datetime) -> tuple[float, list[Segment]]:
+    """`(length, segments)` of the mix of one part: second n is the real time *start* + n. A transmission that began
+    before *start* and goes on into the part is heard from 0, as the gateway's period mix did."""
+    reach = timedelta(seconds=LONGEST_TRANSMISSION_S)
+    return (end - start).total_seconds(), [Segment(start - reach, end, -LONGEST_TRANSMISSION_S)]
 
 
 def parts(since: datetime, until: datetime) -> list[tuple[datetime, datetime]]:
@@ -109,7 +121,9 @@ async def _fetch(folder, bot_name: str | None, since: datetime, until: datetime)
         for index, (start, end) in enumerate(parts(since, until)):
             name = f"{sitac_store.RADIO}/{side}-{index:02d}.ogg"
             try:
-                mix = await srs_gateway.open_mix(port, start, end, coalitions)
+                length, segments = part_segment(start, end)
+                # Ogg Opus, the default: the browser plays these copies
+                mix = await srs_gateway.open_mix(port, length, segments, coalitions)
             except srs_gateway.RecordingError as exc:
                 return "failed", exc.reason, tracks
             try:

@@ -1,6 +1,6 @@
 """The recorded SRS radio inside a Tacview download (VEAF/VEAF-Servers#59, « la radio dans le Tacview »).
 
-The download becomes a zip: the `.acmi` as before (whole file or one flight), then one Ogg Opus track per side, every
+The download becomes a zip: the `.acmi` as before (whole file or one flight), then one MP3 track per side, every
 frequency mixed, made by the SRS gateway to follow the file's own clock. Without radio (gateway not configured, server
 not recorded, nothing said, the bot's clock of the mission no longer kept), the download stays the plain `.acmi`, and
 the page says why.
@@ -33,6 +33,15 @@ rows, the real-time ranges where the mission ran (runs), and each one becomes a 
 that start in it are placed at the Tacview second they happened at (`POST /recordings/mix` of the gateway, with
 `segments`). A transmission made during a pause (nobody on the server) is left out. Around a pause the runs are known
 to some seconds only, so a segment reaches TOLERANCE_S beyond its run, without reaching into the next one.
+
+The format
+----------
+
+Tacview plays a media file through the decoders of Windows (Tacview doc, « Synchronized Audio/Video Playback »),
+which have none for Opus, even with the Web Media Extensions: an Ogg Opus track gave « Unsupported media file ». So
+the tracks are MP3, at a constant bitrate (the gateway's `format=mp3`): the same doc warns that a variable bitrate
+MP3 syncs badly. A gateway older than `format` still sends Ogg Opus; the track is then named `.ogg`, and the
+LISEZ-MOI says Tacview will not play it.
 
 Assumed, to be checked in Tacview: no time acceleration (the VEAF servers run at the real pace).
 """
@@ -78,7 +87,11 @@ class RadioTrack:
     label: str  # "bleus" or "rouges"
     coalitions: tuple[int, ...]
     transmissions: int
-    filename: str
+    filename: str  # with `.mp3`; `.ogg` instead when the gateway sends Ogg Opus (`named`)
+
+    def named(self, extension: str) -> str:
+        """The track's file name for the format the gateway sent."""
+        return f"{self.filename.rsplit('.', 1)[0]}.{extension}"
 
 
 @dataclass(frozen=True)
@@ -285,7 +298,7 @@ async def plan(user: User, recording: dict, flight: dict | None) -> RadioPlan:
     for side, label, coalitions in SIDES:
         count = sum(1 for t in heard if t.get("coalition") in coalitions)
         if count:
-            filename = f"Radio {label} {stamp(starts_at)}.ogg"
+            filename = f"Radio {label} {stamp(starts_at)}.mp3"
             found.tracks.append(RadioTrack(side, label, coalitions, count, filename))
     if not found.tracks:
         found.reason = "Aucune émission radio enregistrée pendant ce fichier (la radio est gardée 30 jours)."
@@ -338,26 +351,34 @@ def _entry(name: str, compress: bool) -> zipfile.ZipInfo:
     return info
 
 
-def readme(radio: RadioPlan, acmi: str, failures: dict[str, str]) -> str:
-    """The LISEZ-MOI.txt of the zip: what it holds, how to open it in Tacview, and the tracks that failed."""
+def readme(radio: RadioPlan, acmi: str, failures: dict[str, str], written: dict[str, str] | None = None) -> str:
+    """The LISEZ-MOI.txt of the zip: what it holds, how to open it in Tacview, and the tracks that failed.
+
+    *written* maps a track's planned file name to the name it got in the zip (`.ogg` from an older gateway)."""
+    written = written or {}
+    names = {t.filename: written.get(t.filename, t.filename) for t in radio.tracks if t.filename not in failures}
     lines = [
         "Radio enregistrée par la passerelle SRS de la VEAF, jointe à ce fichier Tacview.",
         "",
         f"Fichier Tacview : {acmi}",
         "Pistes radio (toutes fréquences mêlées, une par camp ; les messages neutres sont dans les deux) :",
     ]
-    lines += [f"- {t.filename} : {t.transmissions} émission(s)" for t in radio.tracks if t.filename not in failures]
+    lines += [f"- {names[t.filename]} : {t.transmissions} émission(s)" for t in radio.tracks if t.filename in names]
     lines += [
         "",
         "Dans Tacview (Standard ou plus) :",
         "1. Décompresser le zip, puis ouvrir le fichier .acmi.",
-        "2. Menu Analysis, puis Media 1 : cliquer sur le dossier et ouvrir une piste .ogg. Media 2 pour l'autre camp.",
+        "2. Menu Analysis, puis Media 1 : cliquer sur le dossier et ouvrir une piste .mp3. Media 2 pour l'autre camp.",
         "3. Tacview cale la piste tout seul, sur l'heure écrite dans son nom.",
         "   C'est l'heure de la mission (celle qu'affiche Tacview), pas l'heure réelle : la date peut sembler ancienne.",
         "Si la piste ne se cale pas, la caler à la main : 0:00 de la piste = tout début du fichier .acmi.",
-        "Si Tacview ne lit pas le .ogg, il manque à Windows le décodeur Opus : installer un pack de codecs"
-        " (K-Lite Basic, conseillé par la doc de Tacview).",
     ]
+    if any(name.endswith(".ogg") for name in names.values()):
+        lines += [
+            "",
+            "Une piste .ogg vient d'une passerelle SRS pas encore à jour : Tacview ne la lit pas."
+            " Retélécharge le fichier plus tard pour l'avoir en .mp3.",
+        ]
     if failures:
         lines += ["", "Pistes manquantes :"] + [f"- {name} : {why}" for name, why in failures.items()]
     return "\r\n".join(lines) + "\r\n"
@@ -370,6 +391,7 @@ async def zip_body(download, acmi: str, radio: RadioPlan):
     sink = _Sink()
     archive = zipfile.ZipFile(sink, "w")
     failures: dict[str, str] = {}
+    written: dict[str, str] = {}
     try:
         # a whole recording is already an archive (.zip.acmi, sent as it is stored); a cut flight is text
         compress = not acmi.lower().endswith(".zip.acmi")
@@ -381,12 +403,15 @@ async def zip_body(download, acmi: str, radio: RadioPlan):
         yield sink.take()
         for track in radio.tracks:
             try:
-                mix = await srs_gateway.open_mix(radio.srs_port, radio.length, radio.segments, track.coalitions)
+                mix = await srs_gateway.open_mix(
+                    radio.srs_port, radio.length, radio.segments, track.coalitions, audio_format="mp3"
+                )
             except srs_gateway.RecordingError as exc:
                 failures[track.filename] = exc.reason
                 continue
+            written[track.filename] = track.named(mix.extension)
             try:
-                with archive.open(_entry(track.filename, False), "w") as out:
+                with archive.open(_entry(written[track.filename], False), "w") as out:
                     async for chunk in mix.body():
                         out.write(chunk)
                         yield sink.take()
@@ -396,7 +421,7 @@ async def zip_body(download, acmi: str, radio: RadioPlan):
             finally:
                 await mix.aclose()
             yield sink.take()
-        archive.writestr(_entry("LISEZ-MOI.txt", True), readme(radio, acmi, failures))
+        archive.writestr(_entry("LISEZ-MOI.txt", True), readme(radio, acmi, failures, written))
         archive.close()
         yield sink.take()
     finally:
