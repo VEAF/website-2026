@@ -525,6 +525,14 @@
   @apply block text-sm font-medium text-gray-700 mb-1;
 }
 
+/* A content page's markdown, wide by default: its text keeps lines of about 110 characters, where tables, the PDF
+   viewer, code blocks and images take all the width. */
+@utility page-text {
+  & > div > :not(table, .pdf-embed, pre, figure, hr) {
+    max-width: 85ch;
+  }
+}
+
 @utility page-container {
   @apply w-full max-w-7xl mx-auto px-4;
 }
