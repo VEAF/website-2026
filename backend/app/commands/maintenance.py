@@ -13,7 +13,9 @@ maintenance_app = typer.Typer(help="Maintenance commands", no_args_is_help=True)
 @maintenance_app.command("import-yaml")
 def import_yaml(
     filepath: str = typer.Option("var/website.yml", help="Path to the YAML fixture file"),
-    migrations: bool = typer.Option(True, "--migrations/--no-migrations", help="Use Alembic migrations (default) or create_all"),
+    migrations: bool = typer.Option(
+        True, "--migrations/--no-migrations", help="Use Alembic migrations (default) or create_all"
+    ),
 ) -> None:
     """Drop tables, recreate schema, and import data from Symfony YAML export."""
     if not os.path.isfile(filepath):
@@ -21,7 +23,9 @@ def import_yaml(
         raise typer.Exit(1)
 
     if asyncio.run(_has_data()):
-        typer.confirm("Users already exist in the database. This will DROP all data and import from YAML. Continue?", abort=True)
+        typer.confirm(
+            "Users already exist in the database. This will DROP all data and import from YAML. Continue?", abort=True
+        )
     else:
         typer.confirm("This will DROP all tables and import from YAML. Continue?", abort=True)
     asyncio.run(_drop_tables())
@@ -80,7 +84,9 @@ async def _fix_filenames(dry_run: bool) -> None:
             rprint(f"  [bold yellow]\\[missing][/bold yellow] file not found on disk for {uuid}")
             missing += 1
 
-    rprint(f"\n[bold]Done.[/bold] already_ok=[green]{already_ok}[/green], renamed=[cyan]{renamed}[/cyan], missing=[yellow]{missing}[/yellow]")
+    rprint(
+        f"\n[bold]Done.[/bold] already_ok=[green]{already_ok}[/green], renamed=[cyan]{renamed}[/cyan], missing=[yellow]{missing}[/yellow]"
+    )
     if dry_run and renamed > 0:
         rprint("[bold]Run with --no-dry-run to apply changes.[/bold]")
 
@@ -146,7 +152,9 @@ async def _fix_event_timezones(dry_run: bool) -> None:
             await session.commit()
             rprint(f"[bold green]Fixed {fixed} events, skipped {skipped}.[/bold green]")
         else:
-            rprint(f"\n[bold]Dry run complete. {len(events) - skipped} events would be updated, {skipped} skipped.[/bold]")
+            rprint(
+                f"\n[bold]Dry run complete. {len(events) - skipped} events would be updated, {skipped} skipped.[/bold]"
+            )
 
     await engine.dispose()
 
@@ -172,9 +180,7 @@ async def _convert_images_to_webp(dry_run: bool) -> None:
     from app.models.content import File
 
     async with AsyncSessionLocal() as session:
-        result = await session.execute(
-            select(File).where(File.type == File.TYPE_IMAGE, File.mime_type != "image/webp")
-        )
+        result = await session.execute(select(File).where(File.type == File.TYPE_IMAGE, File.mime_type != "image/webp"))
         files = result.scalars().all()
 
         if not files:
@@ -200,7 +206,9 @@ async def _convert_images_to_webp(dry_run: bool) -> None:
 
             if dry_run:
                 old_size = os.path.getsize(old_path)
-                rprint(f"  [bold cyan]\\[dry-run][/bold cyan] would convert {f.uuid}.{f.extension} ({old_size} bytes) -> .webp")
+                rprint(
+                    f"  [bold cyan]\\[dry-run][/bold cyan] would convert {f.uuid}.{f.extension} ({old_size} bytes) -> .webp"
+                )
                 converted += 1
                 continue
 
@@ -238,7 +246,9 @@ async def _convert_images_to_webp(dry_run: bool) -> None:
 
     await engine.dispose()
 
-    rprint(f"\n[bold]Done.[/bold] converted=[green]{converted}[/green], missing=[yellow]{missing}[/yellow], errors=[red]{errors}[/red]")
+    rprint(
+        f"\n[bold]Done.[/bold] converted=[green]{converted}[/green], missing=[yellow]{missing}[/yellow], errors=[red]{errors}[/red]"
+    )
     if dry_run and converted > 0:
         rprint("[bold]Run with --no-dry-run to apply changes.[/bold]")
 

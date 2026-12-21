@@ -86,7 +86,9 @@ def create() -> None:
 
 @database_app.command()
 def fixtures(
-    migrations: bool = typer.Option(True, "--migrations/--no-migrations", help="Use Alembic migrations (default) or create_all"),
+    migrations: bool = typer.Option(
+        True, "--migrations/--no-migrations", help="Use Alembic migrations (default) or create_all"
+    ),
     data: bool = typer.Option(True, "--data/--no-data", help="Load seed data after creating schema"),
 ) -> None:
     """Drop tables, recreate schema, and optionally load seed data."""

@@ -1,6 +1,7 @@
 """Integration tests for the Tacview replays page (/api/replays), relayed from the bot's /api/v1/replays."""
 
 import io
+import json
 import zipfile
 from unittest.mock import AsyncMock, patch
 from urllib.parse import parse_qs, urlparse
@@ -91,6 +92,17 @@ class FakeBot:
         if path == "/api/v1/replays/46":
             recording = {**BOT_ROW, "root": "C:\\Users\\veaf\\Documents\\Tacview", "has_checkpoint": True}
             return httpx.Response(200, json={"status": "ok", "recording": recording, "aircraft": BOT_AIRCRAFT})
+        if path == "/api/v1/replays/46/clock":
+            # a full server: running from the start, mission time 12:00 (43200 s) at offset 0, a minute late
+            rows = [
+                {
+                    "time": f"2026-12-18T{20 + (30 + k) // 60}:{(30 + k) % 60:02d}:30",
+                    "status": "RUNNING",
+                    "mission_time": 43200 + 60 * k - 30 if k else 43200,
+                }
+                for k in range(0, 91)
+            ]
+            return httpx.Response(200, json={"status": "ok", "recording_id": 46, "samples": rows})
         if path == "/api/v1/replays/46/download":
             return httpx.Response(
                 200,
@@ -581,7 +593,12 @@ class FakeGateway:
     def __init__(self):
         self.requests: list[httpx.Request] = []
         self.recording = True
-        self.transmissions = [{"id": 1, "coalition": 2}, {"id": 2, "coalition": 0}, {"id": 3, "coalition": 1}]
+        at = "2026-12-18T20:35:00Z"  # 300 s into the file
+        self.transmissions = [
+            {"id": 1, "coalition": 2, "started_at": at},
+            {"id": 2, "coalition": 0, "started_at": at},
+            {"id": 3, "coalition": 1, "started_at": at},
+        ]
         self.mix_status = 200
 
     def handler(self, request: httpx.Request) -> httpx.Response:
@@ -593,7 +610,7 @@ class FakeGateway:
         if request.url.path == "/recordings/mix":
             if self.mix_status != 200:
                 return httpx.Response(self.mix_status, json={"detail": "non"})
-            side = request.url.params.get_list("coalitions")[0]
+            side = json.loads(request.content)["coalitions"][0]
             return httpx.Response(200, headers={"content-type": "audio/ogg"}, content=f"OggS-{side}".encode())
         return httpx.Response(404, json={"detail": "inconnu"})
 
@@ -641,13 +658,16 @@ async def test_replays_all_downloads_the_whole_file_with_its_radio_in_a_zip(
     assert archive.read("Tacview-46.acmi") == b"".join(bot.chunks)
     assert archive.read("Radio bleus 20260601T120000Z.ogg") == b"OggS-2"
     # the period is the file's, on the real clock (RecordingTime 2026-12-18T20:30:00, 5400.5 s)
-    blue, red = gateway.mixes()
-    assert blue.url.params["srs_port"] == "5102"
-    assert blue.url.params["since"] == "2026-12-18T20:30:00.000000Z"
-    assert blue.url.params["until"] == "2026-12-18T22:00:00.500000Z"
-    assert blue.url.params.get_list("coalitions") == ["2", "0"]
-    assert red.url.params.get_list("coalitions") == ["1", "0"]
-    assert blue.headers["X-API-Key"] == "gateway-key"
+    blue, red = (json.loads(r.content) for r in gateway.mixes())
+    assert gateway.mixes()[0].method == "POST"
+    assert blue["srs_port"] == 5102 and blue["length_s"] == 5400.5
+    # the server never paused: one segment, from the file's start, a minute beyond its end
+    assert blue["segments"] == [
+        {"since": "2026-12-18T20:30:00.000000Z", "until": "2026-12-18T22:01:00.500000Z", "at_s": 0.0}
+    ]
+    assert blue["coalitions"] == [2, 0]
+    assert red["coalitions"] == [1, 0]
+    assert gateway.mixes()[0].headers["X-API-Key"] == "gateway-key"
 
 
 @pytest.mark.asyncio
@@ -670,8 +690,12 @@ async def test_a_members_flight_carries_the_radio_of_its_period_every_side(
     }
     archive = zipfile.ZipFile(io.BytesIO(response.content))
     assert "Radio rouges 20260601T120010Z.ogg" in archive.namelist()
-    assert {r.url.params["since"] for r in gateway.mixes()} == {"2026-12-18T20:30:10.000000Z"}
-    assert {r.url.params["until"] for r in gateway.mixes()} == {"2026-12-18T21:36:50.000000Z"}
+    # the cut starts 10 s into the file and ends at 4010 s: the segment covers the cut alone
+    bodies = [json.loads(r.content) for r in gateway.mixes()]
+    assert {b["length_s"] for b in bodies} == {4000.0}
+    assert {(b["segments"][0]["since"], b["segments"][0]["until"], b["segments"][0]["at_s"]) for b in bodies} == {
+        ("2026-12-18T20:30:10.000000Z", "2026-12-18T21:36:50.000000Z", 0.0)
+    }
 
 
 @pytest.mark.asyncio
