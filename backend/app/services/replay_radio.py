@@ -404,7 +404,7 @@ async def zip_body(download, acmi: str, radio: RadioPlan):
         for track in radio.tracks:
             try:
                 mix = await srs_gateway.open_mix(
-                    radio.srs_port, radio.length, radio.segments, track.coalitions, audio_format="mp3"
+                    radio.srs_port, radio.length, radio.segments, track.coalitions, audio_format="mp3", effects="radio"
                 )
             except srs_gateway.RecordingError as exc:
                 failures[track.filename] = exc.reason

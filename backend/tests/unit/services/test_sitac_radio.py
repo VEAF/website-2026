@@ -68,6 +68,7 @@ async def test_the_copy_asks_the_gateway_one_ogg_track_per_part_on_the_real_cloc
     ]
     assert mix["coalitions"] == [2, 0]
     assert "format" not in mix
+    assert "effects" not in mix  # the raw voice: the SITAC plays it for the debriefing
 
 
 def test_a_part_segment_places_second_n_at_the_real_time_start_plus_n():

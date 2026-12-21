@@ -673,6 +673,7 @@ async def test_replays_all_downloads_the_whole_file_with_its_radio_in_a_zip(
     assert blue["coalitions"] == [2, 0]
     assert red["coalitions"] == [1, 0]
     assert blue["format"] == red["format"] == "mp3"  # Tacview reads only what Windows decodes: no Opus
+    assert blue["effects"] == red["effects"] == "radio"  # the voice as an SRS client plays it, not the raw voice
     assert gateway.mixes()[0].headers["X-API-Key"] == "gateway-key"
 
 
