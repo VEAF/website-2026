@@ -344,7 +344,7 @@ async def test_the_zip_holds_the_acmi_then_one_track_per_side_then_a_readme(monk
 @pytest.mark.asyncio
 async def test_the_acmi_of_the_zip_carries_a_bookmark_per_transmission(monkeypatch):
     # GIVEN: a transmission 90 s after the track's start; the file's offset 0 is 30 s before it
-    async def open_mix(port, length, segments, coalitions, audio_format="ogg"):
+    async def open_mix(port, length, segments, coalitions, audio_format="ogg", effects="none"):
         return FakeMix([b"ID3"])
 
     monkeypatch.setattr(srs_gateway, "open_mix", open_mix)
