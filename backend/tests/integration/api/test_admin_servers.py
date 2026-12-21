@@ -145,10 +145,14 @@ async def test_create_server_success(client: AsyncClient, db_session: AsyncSessi
     _, headers = await _create_admin(db_session)
 
     # WHEN
-    response = await client.post("/api/admin/servers", json={
-        "name": "Combat Server",
-        "code": "combat",
-    }, headers=headers)
+    response = await client.post(
+        "/api/admin/servers",
+        json={
+            "name": "Combat Server",
+            "code": "combat",
+        },
+        headers=headers,
+    )
 
     # THEN
     assert response.status_code == 201
@@ -164,10 +168,14 @@ async def test_create_server_defaults(client: AsyncClient, db_session: AsyncSess
     _, headers = await _create_admin(db_session)
 
     # WHEN
-    response = await client.post("/api/admin/servers", json={
-        "name": "Test Server",
-        "code": "test",
-    }, headers=headers)
+    response = await client.post(
+        "/api/admin/servers",
+        json={
+            "name": "Test Server",
+            "code": "test",
+        },
+        headers=headers,
+    )
 
     # THEN
     assert response.status_code == 201
@@ -183,10 +191,14 @@ async def test_create_server_duplicate_code(client: AsyncClient, db_session: Asy
     await _create_server(db_session, code="existing")
 
     # WHEN
-    response = await client.post("/api/admin/servers", json={
-        "name": "Another Server",
-        "code": "existing",
-    }, headers=headers)
+    response = await client.post(
+        "/api/admin/servers",
+        json={
+            "name": "Another Server",
+            "code": "existing",
+        },
+        headers=headers,
+    )
 
     # THEN
     assert response.status_code == 409
@@ -197,10 +209,13 @@ async def test_create_server_unauthenticated(client: AsyncClient):
     # GIVEN - no auth headers
 
     # WHEN
-    response = await client.post("/api/admin/servers", json={
-        "name": "Nope",
-        "code": "nope",
-    })
+    response = await client.post(
+        "/api/admin/servers",
+        json={
+            "name": "Nope",
+            "code": "nope",
+        },
+    )
 
     # THEN
     assert response.status_code == 401
@@ -212,10 +227,14 @@ async def test_create_server_unauthorized(client: AsyncClient, db_session: Async
     _, headers = await _create_user(db_session)
 
     # WHEN
-    response = await client.post("/api/admin/servers", json={
-        "name": "Nope",
-        "code": "nope",
-    }, headers=headers)
+    response = await client.post(
+        "/api/admin/servers",
+        json={
+            "name": "Nope",
+            "code": "nope",
+        },
+        headers=headers,
+    )
 
     # THEN
     assert response.status_code == 403
@@ -267,10 +286,14 @@ async def test_update_server_success(client: AsyncClient, db_session: AsyncSessi
     server = await _create_server(db_session, name="Old Name", code="old")
 
     # WHEN
-    response = await client.put(f"/api/admin/servers/{server.id}", json={
-        "name": "New Name",
-        "code": "new",
-    }, headers=headers)
+    response = await client.put(
+        f"/api/admin/servers/{server.id}",
+        json={
+            "name": "New Name",
+            "code": "new",
+        },
+        headers=headers,
+    )
 
     # THEN
     assert response.status_code == 200
@@ -285,10 +308,14 @@ async def test_update_server_not_found(client: AsyncClient, db_session: AsyncSes
     _, headers = await _create_admin(db_session)
 
     # WHEN
-    response = await client.put("/api/admin/servers/9999", json={
-        "name": "Nope",
-        "code": "nope",
-    }, headers=headers)
+    response = await client.put(
+        "/api/admin/servers/9999",
+        json={
+            "name": "Nope",
+            "code": "nope",
+        },
+        headers=headers,
+    )
 
     # THEN
     assert response.status_code == 404
@@ -302,10 +329,14 @@ async def test_update_server_duplicate_code(client: AsyncClient, db_session: Asy
     server = await _create_server(db_session, code="mine")
 
     # WHEN
-    response = await client.put(f"/api/admin/servers/{server.id}", json={
-        "name": server.name,
-        "code": "taken",
-    }, headers=headers)
+    response = await client.put(
+        f"/api/admin/servers/{server.id}",
+        json={
+            "name": server.name,
+            "code": "taken",
+        },
+        headers=headers,
+    )
 
     # THEN
     assert response.status_code == 409

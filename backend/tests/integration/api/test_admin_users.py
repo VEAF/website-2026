@@ -107,10 +107,16 @@ async def test_list_users_includes_is_ready_to_promote(client: AsyncClient, db_s
     # GIVEN
     _, headers = await _create_admin(db_session)
     ready_cadet = UserFactory.build(
-        status=User.STATUS_CADET, sim_dcs=True, need_presentation=False, cadet_flights=5,
+        status=User.STATUS_CADET,
+        sim_dcs=True,
+        need_presentation=False,
+        cadet_flights=5,
     )
     not_ready_cadet = UserFactory.build(
-        status=User.STATUS_CADET, sim_dcs=True, need_presentation=True, cadet_flights=3,
+        status=User.STATUS_CADET,
+        sim_dcs=True,
+        need_presentation=True,
+        cadet_flights=3,
     )
     db_session.add_all([ready_cadet, not_ready_cadet])
     await db_session.commit()
@@ -261,17 +267,21 @@ async def test_update_user_success(client: AsyncClient, db_session: AsyncSession
     await db_session.refresh(target)
 
     # WHEN
-    response = await client.put(f"/api/admin/users/{target.id}", json={
-        "email": "updated@test.com",
-        "nickname": "hotel-updated",
-        "roles": ["ROLE_USER", "ROLE_ADMIN"],
-        "status": User.STATUS_PRESIDENT,
-        "discord": "new-discord",
-        "forum": "new-forum",
-        "sim_dcs": False,
-        "sim_bms": True,
-        "need_presentation": True,
-    }, headers=headers)
+    response = await client.put(
+        f"/api/admin/users/{target.id}",
+        json={
+            "email": "updated@test.com",
+            "nickname": "hotel-updated",
+            "roles": ["ROLE_USER", "ROLE_ADMIN"],
+            "status": User.STATUS_PRESIDENT,
+            "discord": "new-discord",
+            "forum": "new-forum",
+            "sim_dcs": False,
+            "sim_bms": True,
+            "need_presentation": True,
+        },
+        headers=headers,
+    )
 
     # THEN
     assert response.status_code == 200
@@ -302,8 +312,12 @@ async def test_update_user_drops_the_removed_roles_from_the_discord_sync(client:
     # WHEN the admin removes one
     response = await client.put(
         f"/api/admin/users/{target.id}",
-        json={"email": target.email, "nickname": target.nickname, "roles": ["ROLE_USER", "ROLE_RADIO_LISTEN"],
-              "status": target.status},
+        json={
+            "email": target.email,
+            "nickname": target.nickname,
+            "roles": ["ROLE_USER", "ROLE_RADIO_LISTEN"],
+            "status": target.status,
+        },
         headers=headers,
     )
 
@@ -318,12 +332,16 @@ async def test_update_user_not_found(client: AsyncClient, db_session: AsyncSessi
     _, headers = await _create_admin(db_session)
 
     # WHEN
-    response = await client.put("/api/admin/users/9999", json={
-        "email": "test@test.com",
-        "nickname": "test",
-        "roles": ["ROLE_USER"],
-        "status": User.STATUS_MEMBER,
-    }, headers=headers)
+    response = await client.put(
+        "/api/admin/users/9999",
+        json={
+            "email": "test@test.com",
+            "nickname": "test",
+            "roles": ["ROLE_USER"],
+            "status": User.STATUS_MEMBER,
+        },
+        headers=headers,
+    )
 
     # THEN
     assert response.status_code == 404
@@ -340,12 +358,16 @@ async def test_update_user_duplicate_email(client: AsyncClient, db_session: Asyn
     await db_session.refresh(target)
 
     # WHEN
-    response = await client.put(f"/api/admin/users/{target.id}", json={
-        "email": "taken@test.com",
-        "nickname": target.nickname,
-        "roles": ["ROLE_USER"],
-        "status": target.status,
-    }, headers=headers)
+    response = await client.put(
+        f"/api/admin/users/{target.id}",
+        json={
+            "email": "taken@test.com",
+            "nickname": target.nickname,
+            "roles": ["ROLE_USER"],
+            "status": target.status,
+        },
+        headers=headers,
+    )
 
     # THEN
     assert response.status_code == 409
@@ -362,12 +384,16 @@ async def test_update_user_duplicate_nickname(client: AsyncClient, db_session: A
     await db_session.refresh(target)
 
     # WHEN
-    response = await client.put(f"/api/admin/users/{target.id}", json={
-        "email": target.email,
-        "nickname": "taken-nick",
-        "roles": ["ROLE_USER"],
-        "status": target.status,
-    }, headers=headers)
+    response = await client.put(
+        f"/api/admin/users/{target.id}",
+        json={
+            "email": target.email,
+            "nickname": "taken-nick",
+            "roles": ["ROLE_USER"],
+            "status": target.status,
+        },
+        headers=headers,
+    )
 
     # THEN
     assert response.status_code == 409
@@ -378,12 +404,15 @@ async def test_update_user_unauthenticated(client: AsyncClient):
     # GIVEN - no auth headers
 
     # WHEN
-    response = await client.put("/api/admin/users/1", json={
-        "email": "test@test.com",
-        "nickname": "test",
-        "roles": ["ROLE_USER"],
-        "status": User.STATUS_MEMBER,
-    })
+    response = await client.put(
+        "/api/admin/users/1",
+        json={
+            "email": "test@test.com",
+            "nickname": "test",
+            "roles": ["ROLE_USER"],
+            "status": User.STATUS_MEMBER,
+        },
+    )
 
     # THEN
     assert response.status_code == 401
@@ -395,12 +424,16 @@ async def test_update_user_unauthorized(client: AsyncClient, db_session: AsyncSe
     _, headers = await _create_user(db_session)
 
     # WHEN
-    response = await client.put("/api/admin/users/1", json={
-        "email": "test@test.com",
-        "nickname": "test",
-        "roles": ["ROLE_USER"],
-        "status": User.STATUS_MEMBER,
-    }, headers=headers)
+    response = await client.put(
+        "/api/admin/users/1",
+        json={
+            "email": "test@test.com",
+            "nickname": "test",
+            "roles": ["ROLE_USER"],
+            "status": User.STATUS_MEMBER,
+        },
+        headers=headers,
+    )
 
     # THEN
     assert response.status_code == 403

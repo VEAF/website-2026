@@ -232,7 +232,14 @@ async def test_create_link_item(client: AsyncClient, db_session: AsyncSession):
     # WHEN
     response = await client.post(
         "/api/admin/menu",
-        json={"label": "External", "type": MenuItem.TYPE_LINK, "link": "https://example.com", "enabled": True, "position": 1, "restriction": 0},
+        json={
+            "label": "External",
+            "type": MenuItem.TYPE_LINK,
+            "link": "https://example.com",
+            "enabled": True,
+            "position": 1,
+            "restriction": 0,
+        },
         headers=headers,
     )
 
@@ -301,7 +308,15 @@ async def test_create_validates_parent_is_menu_type(client: AsyncClient, db_sess
     # WHEN
     response = await client.post(
         "/api/admin/menu",
-        json={"label": "Child", "type": MenuItem.TYPE_LINK, "link": "https://test.com", "enabled": True, "position": 1, "restriction": 0, "menu_id": non_menu_parent.id},
+        json={
+            "label": "Child",
+            "type": MenuItem.TYPE_LINK,
+            "link": "https://test.com",
+            "enabled": True,
+            "position": 1,
+            "restriction": 0,
+            "menu_id": non_menu_parent.id,
+        },
         headers=headers,
     )
 
@@ -321,7 +336,14 @@ async def test_create_with_url_reference(client: AsyncClient, db_session: AsyncS
     # WHEN
     response = await client.post(
         "/api/admin/menu",
-        json={"label": "Redirect", "type": MenuItem.TYPE_URL, "url_id": url.id, "enabled": True, "position": 1, "restriction": 0},
+        json={
+            "label": "Redirect",
+            "type": MenuItem.TYPE_URL,
+            "url_id": url.id,
+            "enabled": True,
+            "position": 1,
+            "restriction": 0,
+        },
         headers=headers,
     )
 
@@ -344,7 +366,14 @@ async def test_create_with_page_reference(client: AsyncClient, db_session: Async
     # WHEN
     response = await client.post(
         "/api/admin/menu",
-        json={"label": "Custom Page", "type": MenuItem.TYPE_PAGE, "page_id": page.id, "enabled": True, "position": 1, "restriction": 0},
+        json={
+            "label": "Custom Page",
+            "type": MenuItem.TYPE_PAGE,
+            "page_id": page.id,
+            "enabled": True,
+            "position": 1,
+            "restriction": 0,
+        },
         headers=headers,
     )
 
@@ -407,7 +436,14 @@ async def test_update_item_success(client: AsyncClient, db_session: AsyncSession
     # WHEN
     response = await client.put(
         f"/api/admin/menu/{item.id}",
-        json={"label": "New Label", "type": MenuItem.TYPE_LINK, "link": "https://updated.com", "enabled": True, "position": 1, "restriction": 0},
+        json={
+            "label": "New Label",
+            "type": MenuItem.TYPE_LINK,
+            "link": "https://updated.com",
+            "enabled": True,
+            "position": 1,
+            "restriction": 0,
+        },
         headers=headers,
     )
 
@@ -427,7 +463,14 @@ async def test_update_prevents_circular_parent(client: AsyncClient, db_session: 
     # WHEN
     response = await client.put(
         f"/api/admin/menu/{item.id}",
-        json={"label": "Self Parent", "type": MenuItem.TYPE_MENU, "enabled": True, "position": 1, "restriction": 0, "menu_id": item.id},
+        json={
+            "label": "Self Parent",
+            "type": MenuItem.TYPE_MENU,
+            "enabled": True,
+            "position": 1,
+            "restriction": 0,
+            "menu_id": item.id,
+        },
         headers=headers,
     )
 
@@ -444,7 +487,14 @@ async def test_update_cleans_unused_fields(client: AsyncClient, db_session: Asyn
     # WHEN — Change to TYPE_SERVERS (special type, should clear link)
     response = await client.put(
         f"/api/admin/menu/{item.id}",
-        json={"label": "Servers", "type": MenuItem.TYPE_SERVERS, "enabled": True, "position": 1, "restriction": 0, "link": "https://old.com"},
+        json={
+            "label": "Servers",
+            "type": MenuItem.TYPE_SERVERS,
+            "enabled": True,
+            "position": 1,
+            "restriction": 0,
+            "link": "https://old.com",
+        },
         headers=headers,
     )
 
@@ -464,7 +514,14 @@ async def test_update_not_found(client: AsyncClient, db_session: AsyncSession):
     # WHEN
     response = await client.put(
         "/api/admin/menu/9999",
-        json={"label": "Ghost", "type": MenuItem.TYPE_LINK, "link": "https://test.com", "enabled": True, "position": 1, "restriction": 0},
+        json={
+            "label": "Ghost",
+            "type": MenuItem.TYPE_LINK,
+            "link": "https://test.com",
+            "enabled": True,
+            "position": 1,
+            "restriction": 0,
+        },
         headers=headers,
     )
 
@@ -529,7 +586,12 @@ async def test_reorder_updates_positions(client: AsyncClient, db_session: AsyncS
     # WHEN — Swap positions
     response = await client.put(
         "/api/admin/menu/reorder",
-        json={"items": [{"id": item2.id, "menu_id": None, "position": 1}, {"id": item1.id, "menu_id": None, "position": 2}]},
+        json={
+            "items": [
+                {"id": item2.id, "menu_id": None, "position": 1},
+                {"id": item1.id, "menu_id": None, "position": 2},
+            ]
+        },
         headers=headers,
     )
 
@@ -550,7 +612,12 @@ async def test_reorder_moves_to_different_parent(client: AsyncClient, db_session
     # WHEN — Move child under parent
     response = await client.put(
         "/api/admin/menu/reorder",
-        json={"items": [{"id": parent.id, "menu_id": None, "position": 1}, {"id": child.id, "menu_id": parent.id, "position": 1}]},
+        json={
+            "items": [
+                {"id": parent.id, "menu_id": None, "position": 1},
+                {"id": child.id, "menu_id": parent.id, "position": 1},
+            ]
+        },
         headers=headers,
     )
 

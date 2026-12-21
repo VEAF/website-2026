@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from app.services import dcsbot, replay_radio, srs_gateway
+from app.services import acmi_bookmarks, dcsbot, replay_radio, srs_gateway
 from app.services.replay_clock import PAUSED, RUNNING, Run
 from tests.factories import UserFactory
 
@@ -161,7 +161,14 @@ def radio_world(monkeypatch):
         (REAL + timedelta(seconds=5490), RUNNING, 43200 + 1850),
     )
     world.transmissions = [
-        {"id": 1, "coalition": 2, "started_at": "2026-12-18T20:40:00Z"},  # 600 s into the file
+        {
+            "id": 1,
+            "coalition": 2,
+            "started_at": "2026-12-18T20:40:00Z",  # 600 s into the file
+            "frequency_mhz": 251.0,
+            "modulation": "AM",
+            "sender": "Enfield 1-1",
+        },
         {"id": 2, "coalition": 0, "started_at": "2026-12-18T21:15:00Z"},  # during the pause
         {"id": 3, "coalition": 1, "started_at": "2026-12-18T22:00:00Z"},  # 25 min after the resume
     ]
@@ -205,6 +212,12 @@ async def test_the_plan_places_the_radio_on_the_runs_and_leaves_the_pause_out(ra
     assert second.position(REAL + timedelta(seconds=5400 + 1500)) == pytest.approx(1800 + 1500, abs=31)
     # the gateway lists the whole real period of the file
     assert radio_world.listed == [(5102, REAL, second.until)]
+    # a bookmark per transmission heard, at the telemetry time its track plays it
+    assert [b.at for b in found.bookmarks] == [
+        MISSION + timedelta(seconds=600),
+        MISSION + timedelta(seconds=second.position(datetime(2026, 12, 18, 22, 0, tzinfo=UTC))),
+    ]
+    assert found.bookmarks[0].text == "251.000 AM — Enfield 1-1 (bleus)"
 
 
 @pytest.mark.asyncio
@@ -326,6 +339,28 @@ async def test_the_zip_holds_the_acmi_then_one_track_per_side_then_a_readme(monk
     assert "Pistes manquantes" not in readme
     assert "ouvrir une piste .mp3" in readme and "codecs" not in readme and ".ogg" not in readme
     assert download.closed and all(m.closed for m in mixes)
+
+
+@pytest.mark.asyncio
+async def test_the_acmi_of_the_zip_carries_a_bookmark_per_transmission(monkeypatch):
+    # GIVEN: a transmission 90 s after the track's start; the file's offset 0 is 30 s before it
+    async def open_mix(port, length, segments, coalitions, audio_format="ogg", effects="none"):
+        return FakeMix([b"ID3"])
+
+    monkeypatch.setattr(srs_gateway, "open_mix", open_mix)
+    radio = _plan()
+    radio.bookmarks = [acmi_bookmarks.Bookmark(MISSION + timedelta(seconds=90), "251.000 AM — Enfield 1-1 (bleus)")]
+    download = FakeDownload(
+        [b"FileType=text/acmi/tacview\nFileVersion=2.2\n0,ReferenceTime=2026-06-01T11:59:30Z\n#0\n", b"#200\n"]
+    )
+
+    # WHEN
+    archive = await _unzip(replay_radio.zip_body(download, "Tacview-46-Viper.acmi", radio))
+
+    # THEN
+    acmi = archive.read("Tacview-46-Viper.acmi").decode()
+    assert acmi.endswith("#0\n#120\n0,Event=Bookmark|251.000 AM — Enfield 1-1 (bleus)\n#200\n")
+    assert "Repères" in archive.read("LISEZ-MOI.txt").decode()
 
 
 @pytest.mark.asyncio
