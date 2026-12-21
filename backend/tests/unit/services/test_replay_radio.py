@@ -292,8 +292,8 @@ async def test_the_zip_holds_the_acmi_then_one_track_per_side_then_a_readme(monk
     asked = []
     mixes = []
 
-    async def open_mix(port, length, segments, coalitions, audio_format="ogg"):
-        asked.append((port, length, segments, coalitions, audio_format))
+    async def open_mix(port, length, segments, coalitions, audio_format="ogg", effects="none"):
+        asked.append((port, length, segments, coalitions, audio_format, effects))
         mixes.append(FakeMix([b"OggS", bytes([coalitions[0]]) * 3]))
         return mixes[-1]
 
@@ -316,7 +316,11 @@ async def test_the_zip_holds_the_acmi_then_one_track_per_side_then_a_readme(monk
     assert archive.read("Radio bleus 20260601T120000Z.mp3") == b"OggS\x02\x02\x02"
     assert archive.getinfo("Radio bleus 20260601T120000Z.mp3").compress_type == zipfile.ZIP_STORED
     segments = _plan().segments
-    assert asked == [(5102, 3600.0, segments, (2, 0), "mp3"), (5102, 3600.0, segments, (1, 0), "mp3")]
+    # MP3 for Tacview; the voice as an SRS client plays it
+    assert asked == [
+        (5102, 3600.0, segments, (2, 0), "mp3", "radio"),
+        (5102, 3600.0, segments, (1, 0), "mp3", "radio"),
+    ]
     readme = archive.read("LISEZ-MOI.txt").decode()
     assert "Radio bleus 20260601T120000Z.mp3 : 12 émission(s)" in readme
     assert "Pistes manquantes" not in readme
@@ -327,7 +331,7 @@ async def test_the_zip_holds_the_acmi_then_one_track_per_side_then_a_readme(monk
 @pytest.mark.asyncio
 async def test_a_gateway_older_than_mp3_gives_an_ogg_track_and_the_readme_says_tacview_will_not_play_it(monkeypatch):
     # GIVEN: the gateway ignores `format` and sends Ogg Opus
-    async def open_mix(port, length, segments, coalitions, audio_format="ogg"):
+    async def open_mix(port, length, segments, coalitions, audio_format="ogg", effects="none"):
         return FakeMix([b"OggS"], extension="ogg")
 
     monkeypatch.setattr(srs_gateway, "open_mix", open_mix)
@@ -350,7 +354,7 @@ async def test_a_gateway_older_than_mp3_gives_an_ogg_track_and_the_readme_says_t
 @pytest.mark.asyncio
 async def test_a_track_the_gateway_cannot_mix_is_left_out_and_the_readme_says_why(monkeypatch):
     # GIVEN
-    async def open_mix(port, length, segments, coalitions, audio_format="ogg"):
+    async def open_mix(port, length, segments, coalitions, audio_format="ogg", effects="none"):
         if coalitions[0] == 1:
             raise srs_gateway.RecordingError("La passerelle SRS prépare déjà une autre piste.")
         return FakeMix([b"OggS"])
@@ -378,7 +382,7 @@ async def test_a_mix_that_stops_half_way_leaves_a_readable_zip(monkeypatch):
 
     broken = Broken([])
 
-    async def open_mix(port, length, segments, coalitions, audio_format="ogg"):
+    async def open_mix(port, length, segments, coalitions, audio_format="ogg", effects="none"):
         return broken if coalitions[0] == 2 else FakeMix([b"OggS"])
 
     monkeypatch.setattr(srs_gateway, "open_mix", open_mix)

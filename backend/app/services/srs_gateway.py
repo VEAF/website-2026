@@ -267,7 +267,12 @@ class MixDownload:
 
 
 async def open_mix(
-    srs_port: int, length: float, segments: list, coalitions: tuple[int, ...], audio_format: str = "ogg"
+    srs_port: int,
+    length: float,
+    segments: list,
+    coalitions: tuple[int, ...],
+    audio_format: str = "ogg",
+    effects: str = "none",
 ) -> MixDownload:
     """Start reading a mix (`POST /recordings/mix`), one track of *length* seconds made of *segments*
     (`replay_radio.Segment`: the transmissions starting between `since` and `until` play from the track's second
@@ -276,6 +281,10 @@ async def open_mix(
     *audio_format* is `ogg` (Ogg Opus, for a browser) or `mp3` (constant-bitrate MP3, for Tacview, which plays only
     what Windows decodes). A gateway older than `format` ignores it and sends Ogg Opus: `MixDownload.extension` says
     what came.
+
+    *effects* is `none` (the raw voice, as sent) or `radio` (each transmission as an SRS client plays it: filtered,
+    saturated, with its background noise and clicks). A gateway older than `effects` ignores it and sends the raw
+    voice.
 
     Waits while another mix runs (429), MIX_BUSY_TRIES times. Raises RecordingError.
     """
@@ -289,6 +298,8 @@ async def open_mix(
     }
     if audio_format != "ogg":
         body["format"] = audio_format
+    if effects != "none":
+        body["effects"] = effects
     for attempt in range(MIX_BUSY_TRIES):
         client = _client()
         try:
