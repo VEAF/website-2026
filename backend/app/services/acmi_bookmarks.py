@@ -31,9 +31,9 @@ from datetime import UTC, datetime
 #: the sender's name, typed by the player in SRS, is cut to this many characters (the time line is narrow)
 MAX_SENDER = 32
 
-#: the rewritten text is zipped again fast rather than small: level 6 (zip's default) takes 5 to 6 times as long for
-#: some 10 % less (measured, see the PR)
-COMPRESS_LEVEL = 1
+#: the rewritten text is zipped again as small as DCS zips it (zip's default level): on the replay 126 (10.6 MB), 1.6 s
+#: against 0.5 s at level 1, which makes the file 16 % bigger (VEAF/website-2026#350)
+COMPRESS_LEVEL = 6
 
 SIDE_NAMES = {2: "bleus", 1: "rouges", 0: "neutres"}
 
