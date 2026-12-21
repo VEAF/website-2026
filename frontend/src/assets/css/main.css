@@ -529,7 +529,7 @@
    viewer, code blocks and images take all the width. */
 @utility page-text {
   & > div > :not(table, .pdf-embed, pre, figure, hr) {
-    max-width: 85ch;
+    max-width: 100ch;
   }
 }
 
