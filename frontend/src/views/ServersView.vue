@@ -8,7 +8,6 @@ import { formatMissionName, shortMissionName } from '@/utils/format'
 import { hasLiveMap, serverLiveKey } from '@/utils/campaign'
 import type { DcsBotPage } from '@/types/api'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
-import ServerMapLink from '@/components/ui/ServerMapLink.vue'
 
 const pageData = ref<DcsBotPage | null>(null)
 const loading = ref(true)
@@ -19,7 +18,7 @@ const auth = useAuthStore()
 
 // the campaign list is only needed to point a map icon at the right campaign
 function loadCampaignsIfAny() {
-  if (pageData.value?.servers.some((s) => s.sitac_url)) void loadCampaigns()
+  if (pageData.value?.servers.some((s) => s.campaign_server)) void loadCampaigns()
 }
 
 async function fetchData() {
@@ -148,16 +147,20 @@ function formatAvgPlaytime(seconds: number): string {
                 >
                   {{ shortName(server.name) }}
                 </RouterLink>
-                <ServerMapLink
-                  v-if="server.sitac_url"
-                  :link="mapLink(server.name, server.sitac_url)"
+                <!-- A single map icon (#355): a campaign server's campaign map (« Serveur de campagne », set by hand in
+                     admin), else the live map of a running server's VMCT mission (VMCT FEAT-SITAC-LIVE-ANY-MISSION) -->
+                <RouterLink
+                  v-if="server.campaign_server"
+                  :to="mapLink(server.name).to"
                   class="ml-2 text-gray-500 hover:text-veaf-600"
+                  :title="mapLink(server.name).title"
+                  :aria-label="mapLink(server.name).title"
+                  data-test="campaign-map-link"
                 >
                   <i class="fa-solid fa-map-location-dot"></i>
-                </ServerMapLink>
-                <!-- The live map of a running server's VMCT mission (VMCT FEAT-SITAC-LIVE-ANY-MISSION) -->
+                </RouterLink>
                 <RouterLink
-                  v-if="hasLiveMap(server.status)"
+                  v-else-if="hasLiveMap(server.status)"
                   :to="{ name: 'campaign', params: { campaignKey: serverLiveKey(server.name) } }"
                   class="ml-2 text-gray-500 hover:text-veaf-600"
                   title="Carte temps réel"

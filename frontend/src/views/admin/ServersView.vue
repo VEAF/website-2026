@@ -32,7 +32,7 @@ const serverForm = ref<ServerCreate>({
   name: '',
   code: '',
   dcsbot_name: null,
-  sitac_url: null,
+  campaign_server: false,
   sitac_recording: false,
 })
 
@@ -97,7 +97,7 @@ function goToPage(page: number) {
 function openNew() {
   editingServerId.value = null
   codeManuallyEdited.value = false
-  serverForm.value = { name: '', code: '', dcsbot_name: null, sitac_url: null, sitac_recording: false }
+  serverForm.value = { name: '', code: '', dcsbot_name: null, campaign_server: false, sitac_recording: false }
   showForm.value = true
 }
 
@@ -108,7 +108,7 @@ function openEdit(s: Server) {
     name: s.name,
     code: s.code,
     dcsbot_name: s.dcsbot_name,
-    sitac_url: s.sitac_url,
+    campaign_server: s.campaign_server,
     sitac_recording: s.sitac_recording,
   }
   showForm.value = true
@@ -194,9 +194,15 @@ onMounted(loadServers)
             <p class="text-xs text-gray-500 mt-1">Nom exact affiché par le bot (page Serveurs DCS), pour relier ce serveur au serveur en ligne</p>
           </div>
           <div>
-            <label class="label">Ancienne SITAC Foothold (facultatif)</label>
-            <input v-model="serverForm.sitac_url" type="url" class="input" maxlength="255" placeholder="http://dcs.veaf.org:8080" />
-            <p class="text-xs text-gray-500 mt-1">Laisser vide si le serveur n'héberge pas de campagne Foothold</p>
+            <label class="flex items-center gap-2">
+              <input v-model="serverForm.campaign_server" type="checkbox" data-testid="server-campaign" />
+              <span>Serveur de campagne</span>
+            </label>
+            <p class="text-xs text-gray-500 mt-1">
+              À cocher si ce serveur fait tourner une campagne persistante : la page Serveurs affiche alors l'icône de la
+              carte de campagne au lieu de celle de la carte temps réel. Réglage manuel, en attendant que la mission dise
+              elle-même qu'elle est une campagne.
+            </p>
           </div>
           <div>
             <label class="flex items-center gap-2">
