@@ -187,11 +187,3 @@ def timeline(samples: list[Sample], real0: datetime, reference: datetime, durati
             wall = runs[-1].wall_end  # two runs cannot overlap on the real clock
         runs.append(Run(first_value - start, length, wall, slack))
     return runs
-
-
-def wall_of(runs: list[Run], offset: float) -> datetime | None:
-    """The real time of a Tacview offset, or None if it falls in no run."""
-    for run in runs:
-        if run.offset <= offset <= run.end:
-            return run.wall + timedelta(seconds=offset - run.offset)
-    return None

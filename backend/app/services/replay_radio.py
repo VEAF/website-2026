@@ -1,8 +1,9 @@
 """The recorded SRS radio inside a Tacview download (VEAF/VEAF-Servers#59, « la radio dans le Tacview »).
 
 The download becomes a zip: the `.acmi` as before (whole file or one flight), then one Ogg Opus track per side, every
-frequency mixed, made by the SRS gateway over exactly the period of the file. Without radio (gateway not configured,
-server not recorded, nothing said), the download stays the plain `.acmi`, and the page says why.
+frequency mixed, made by the SRS gateway to follow the file's own clock. Without radio (gateway not configured, server
+not recorded, nothing said, the bot's clock of the mission no longer kept), the download stays the plain `.acmi`, and
+the page says why.
 
 How the tracks line up in Tacview
 ---------------------------------
@@ -16,11 +17,12 @@ offset 0 (the bot indexes it as `recording_time`), `ReferenceTime` the mission t
 So for a file whose offset 0 shows the mission time D0 and happened at the real time R0:
 
 * the track is named with N = D0 rounded up to the second (the name holds whole seconds only);
-* it is mixed from the real time R0 + (N - D0): its 0:00 is the frame Tacview shows at N.
+* its 0:00 is the frame Tacview shows at N, offset N - D0 of the file.
 
 A flight alone is cut by the bot (`core/tacview/transfer.py`): from 10 s before the aircraft appears to 10 s after it
 disappears, offsets rebased on the cut's start, and `ReferenceTime` moved by the whole seconds of that start, printed
-to the second (`core/tacview/acmi.py`, `_trim_emit`). The same rule is applied here to find D0 and R0 of the cut.
+to the second (`core/tacview/acmi.py`, `_trim_emit`). The same rule is applied here to find D0 and the offset of
+the cut.
 
 The pauses of the server (VEAF/website-2026#347)
 ------------------------------------------------

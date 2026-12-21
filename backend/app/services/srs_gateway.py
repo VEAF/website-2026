@@ -214,10 +214,8 @@ def _iso(moment: datetime) -> str:
     return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
-def _recording_params(srs_port: int, since: datetime, until: datetime, coalitions: tuple[int, ...]) -> list:
-    params: list[tuple[str, str | int]] = [("srs_port", srs_port), ("since", _iso(since)), ("until", _iso(until))]
-    params += [("coalitions", c) for c in coalitions]
-    return params
+def _recording_params(srs_port: int, since: datetime, until: datetime) -> list:
+    return [("srs_port", srs_port), ("since", _iso(since)), ("until", _iso(until))]
 
 
 async def recorded_transmissions(srs_port: int, since: datetime, until: datetime) -> list[dict] | None:
@@ -229,7 +227,7 @@ async def recorded_transmissions(srs_port: int, since: datetime, until: datetime
     headers = {"X-API-Key": settings.SRS_GATEWAY_KEY.get_secret_value()}
     try:
         async with _client() as client:
-            resp = await client.get(url, params=_recording_params(srs_port, since, until, ()), headers=headers)
+            resp = await client.get(url, params=_recording_params(srs_port, since, until), headers=headers)
         body = resp.json() if resp.status_code == 200 else None
     except (httpx.HTTPError, ValueError) as exc:
         logger.warning("SRS gateway recordings of %s unreadable: %r", srs_port, exc)
