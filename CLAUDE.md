@@ -127,6 +127,7 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 │       ├── composables/              # Vue composables
 │       │   ├── useConfirm.ts, useToast.ts, useMarkdown.ts, useRosterHelpers.ts
 │       │   └── useReplayPlayback.ts, useTimeshift.ts  # the SITAC player's core, and the timeshift of a live map
+│       │   └── usePageWidth.ts       # a content page's width, wide or narrow, one choice for every page kept in the browser
 │       ├── components/
 │       │   ├── layout/               # AppHeader, AppFooter, NavMenu
 │       │   ├── ui/                   # Shared: ConfirmModal, ChoiceModal, MarkdownEditor, ...

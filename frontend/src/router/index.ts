@@ -456,6 +456,8 @@ const router = createRouter({
       name: 'page',
       component: () => import('@/views/PageView.vue'),
       props: true,
+      // PageView sets its own width: a page may be wider than the site's container
+      meta: { fullWidth: true },
     },
   ],
 })
