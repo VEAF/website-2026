@@ -15,15 +15,15 @@ import { getCampaigns } from '@/api/campaign'
 
 const KEY = 'foothold2_server@Northern Syria'
 
-const server = (name: string, sitac_url: string | null) => ({
-  name, status: 'Running', num_players: 0, sitac_url, mission: null, players: [],
+const server = (name: string, campaign_server = false, status = 'Running') => ({
+  name, status, num_players: 0, campaign_server, mission: null, players: [],
 })
 const campaign = (key: string, server_name: string): CampaignListItem => ({
   key, server_name, campaign: key, theatre: 'Syria', kind: null, updated_at: null, server_status: null, server_label: null,
 })
 
-async function mapIcon(campaigns: CampaignListItem[] | Error, sitacUrl: string | null = 'https://x') {
-  vi.mocked(getDcsBotServers).mockResolvedValue({ servers: [server('Campagne', sitacUrl), server('Libre', null)], stats: null } as never)
+async function mountWith(servers: ReturnType<typeof server>[], campaigns: CampaignListItem[] | Error = []) {
+  vi.mocked(getDcsBotServers).mockResolvedValue({ servers, stats: null } as never)
   if (campaigns instanceof Error) vi.mocked(getCampaigns).mockRejectedValue(campaigns)
   else vi.mocked(getCampaigns).mockResolvedValue(campaigns)
   const router = createRouter({
@@ -35,60 +35,66 @@ async function mapIcon(campaigns: CampaignListItem[] | Error, sitacUrl: string |
   })
   const wrapper = mount(ServersView, { global: { plugins: [router], stubs: { AppBreadcrumb: true } } })
   await flushPromises()
-  const icons = wrapper.findAll('a[title="Carte de campagne"], a[title="SITAC Foothold"]')
-  expect(icons.length).toBe(sitacUrl ? 1 : 0) // only a server with a `sitac_url` has one
-  return icons[0]
+  return wrapper
 }
 
-const mapIconHref = async (campaigns: CampaignListItem[] | Error) => (await mapIcon(campaigns)).attributes('href')
+const campaignIcons = (wrapper: Awaited<ReturnType<typeof mountWith>>) => wrapper.findAll('[data-test="campaign-map-link"]')
+const liveIcons = (wrapper: Awaited<ReturnType<typeof mountWith>>) => wrapper.findAll('[data-test="live-map-link"]')
+
+async function campaignIconHref(campaigns: CampaignListItem[] | Error) {
+  const wrapper = await mountWith([server('Campagne', true), server('Libre')], campaigns)
+  const icons = campaignIcons(wrapper)
+  expect(icons).toHaveLength(1) // only the server marked « Serveur de campagne »
+  return icons[0].attributes('href')
+}
 
 describe('ServersView campaign map icon', () => {
   beforeEach(() => vi.clearAllMocks())
 
-  it('opens the map of the server\'s only campaign', async () => {
-    expect(await mapIconHref([campaign(KEY, 'Campagne'), campaign('o@x', 'Autre')])).toBe(
-      "/campaign/foothold2_server@Northern%20Syria",
+  it("opens the map of the server's only campaign", async () => {
+    expect(await campaignIconHref([campaign(KEY, 'Campagne'), campaign('o@x', 'Autre')])).toBe(
+      '/campaign/foothold2_server@Northern%20Syria',
     )
   })
 
-  it('keeps the list when the server has several campaigns', async () => {
-    expect(await mapIconHref([campaign('a@x', 'Campagne'), campaign('b@x', 'Campagne')])).toBe('/campaign')
+  it('opens the list of campaigns when the server has several campaigns, none saved yet, or the bot is down', async () => {
+    for (const campaigns of [[campaign('a@x', 'Campagne'), campaign('b@x', 'Campagne')], [campaign('o@x', 'Autre')], new Error('down')]) {
+      expect(await campaignIconHref(campaigns)).toBe('/campaign')
+    }
   })
 
-  it('opens the old Foothold SITAC in a new tab when the server has no campaign', async () => {
-    for (const campaigns of [[campaign('o@x', 'Autre')], new Error('down')]) {
-      const icon = await mapIcon(campaigns, 'https://foothold.example/sitac')
-      expect(icon.attributes('href')).toBe('https://foothold.example/sitac')
-      expect(icon.attributes('title')).toBe('SITAC Foothold')
-      expect(icon.attributes('target')).toBe('_blank')
-      expect(icon.attributes('rel')).toBe('noopener noreferrer')
-    }
+  it('never leads out of the site (the old Foothold SITAC is gone)', async () => {
+    const wrapper = await mountWith([server('Campagne', true)])
+    expect(wrapper.findAll('a[target="_blank"]')).toHaveLength(0)
+  })
+
+  it('does not load the campaigns when no server is a campaign server', async () => {
+    await mountWith([server('Libre')])
+    expect(getCampaigns).not.toHaveBeenCalled()
   })
 })
 
-describe('ServersView live map icon', () => {
+describe('ServersView: a single map icon per server', () => {
   beforeEach(() => vi.clearAllMocks())
 
-  it("opens the live map of each running server's mission, never a stopped one's", async () => {
-    // GIVEN a running server and a stopped one
-    vi.mocked(getDcsBotServers).mockResolvedValue({
-      servers: [server('VEAF - Open Training', null), { ...server('VEAF - Off', null), status: 'Shutdown' }],
-      stats: null,
-    } as never)
-    vi.mocked(getCampaigns).mockResolvedValue([])
-    const router = createRouter({
-      history: createMemoryHistory(),
-      routes: [...campaignRoutes, { path: '/servers/:serverName', name: 'server-detail', component: { template: '<div />' } }],
-    })
-
-    // WHEN
-    const wrapper = mount(ServersView, { global: { plugins: [router], stubs: { AppBreadcrumb: true } } })
-    await flushPromises()
+  it('shows the campaign map on a campaign server, the live map on any other running one, nothing on a stopped one', async () => {
+    // GIVEN a campaign server, an Open Training, a stopped server
+    const wrapper = await mountWith([
+      server('VEAF - Campagne', true),
+      server('VEAF - Open Training'),
+      server('VEAF - Off', false, 'Shutdown'),
+    ])
 
     // THEN
-    expect(wrapper.findAll('[data-test="live-map-link"]').map((l) => l.attributes('href'))).toEqual([
-      '/campaign/server:VEAF%20-%20Open%20Training',
+    const rows = wrapper.findAll('tbody tr')
+    expect(rows.map((r) => [r.findAll('[data-test="campaign-map-link"]').length, r.findAll('[data-test="live-map-link"]').length])).toEqual([
+      [1, 0],
+      [0, 1],
+      [0, 0],
     ])
+    expect(liveIcons(wrapper).map((l) => l.attributes('href'))).toEqual(['/campaign/server:VEAF%20-%20Open%20Training'])
+    expect(liveIcons(wrapper)[0].attributes('title')).toBe('Carte temps réel')
+    expect(campaignIcons(wrapper)[0].attributes('title')).toBe('Carte de campagne')
   })
 })
 
@@ -96,7 +102,7 @@ describe('ServersView radio button', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(getDcsBotServers).mockResolvedValue({
-      servers: [server('VEAF - Privé 1', null), server('VEAF - Public', null)], stats: null,
+      servers: [server('VEAF - Privé 1'), server('VEAF - Public')], stats: null,
     } as never)
   })
 

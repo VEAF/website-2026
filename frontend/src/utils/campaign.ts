@@ -992,24 +992,16 @@ export function hasLiveMap(status: string | null | undefined): boolean {
   return status === 'Running' || status === 'Paused'
 }
 
-export type ServerMapLink =
-  | { kind: 'campaign'; to: RouteLocationRaw; title: string }
-  | { kind: 'external'; href: string; title: string }
+export interface ServerMapLink {
+  to: RouteLocationRaw
+  title: string
+}
 
-// Where the map icon of a DCS server leads: the map of its campaign when the bot lists exactly one; else the
-// old Foothold SITAC (`sitacUrl`) when the server has one; else the list of campaigns.
-export function serverMapLink(
-  serverName: string,
-  sitacUrl: string | null | undefined,
-  campaigns: CampaignListItem[],
-): ServerMapLink {
+// Where the campaign map icon of a campaign server (« Serveur de campagne », #355) leads: the map of its campaign
+// when the bot lists exactly one; else the list of campaigns (several, or none saved yet).
+export function serverMapLink(serverName: string, campaigns: CampaignListItem[]): ServerMapLink {
   const key = campaignKeyForServer(serverName, campaigns)
-  if (key) return { kind: 'campaign', to: { name: 'campaign', params: { campaignKey: key } }, title: 'Carte de campagne' }
-  // several campaigns: the list is the honest answer, the old SITAC would only show one of them
-  if (sitacUrl && !campaigns.some((c) => c.server_name === serverName)) {
-    return { kind: 'external', href: sitacUrl, title: 'SITAC Foothold' }
-  }
-  return { kind: 'campaign', to: { name: 'campaigns' }, title: 'Carte de campagne' }
+  return { to: key ? { name: 'campaign', params: { campaignKey: key } } : { name: 'campaigns' }, title: 'Carte de campagne' }
 }
 
 type Translate = (key: string, params?: Record<string, string | number>, fallback?: string) => string

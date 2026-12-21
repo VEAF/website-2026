@@ -1,5 +1,4 @@
 from datetime import datetime
-from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -9,7 +8,8 @@ class ServerOut(BaseModel):
     name: str
     code: str
     dcsbot_name: str | None = None
-    sitac_url: str | None = None
+    # « Serveur de campagne », set by hand (#355): the campaign map icon on the Servers page
+    campaign_server: bool = False
     # the SITAC records this server (VMCT FEAT-SITAC-FLIGHT-RECORDING D1)
     sitac_recording: bool = False
 
@@ -20,23 +20,15 @@ class ServerCreate(BaseModel):
     name: str
     code: str
     dcsbot_name: str | None = None
-    sitac_url: str | None = None
+    campaign_server: bool = False
     sitac_recording: bool = False
 
-    @field_validator("dcsbot_name", "sitac_url", mode="before")
+    @field_validator("dcsbot_name", mode="before")
     @classmethod
     def _blank_to_none(cls, value: str | None) -> str | None:
         if isinstance(value, str):
             value = value.strip()
         return value or None
-
-    @field_validator("sitac_url")
-    @classmethod
-    def _http_url_only(cls, value: str | None) -> str | None:
-        # Rendered as a link: only web addresses, never javascript: or data: URLs
-        if value is not None and urlparse(value).scheme not in ("http", "https"):
-            raise ValueError("L'URL de la SITAC doit commencer par http:// ou https://")
-        return value
 
 
 class ServerUpdate(ServerCreate):
@@ -83,7 +75,7 @@ class DcsBotServerOut(BaseModel):
     name: str
     status: str
     num_players: int
-    sitac_url: str | None = None
+    campaign_server: bool = False
     mission: MissionInfoOut | None = None
     players: list[PlayerEntryOut] = Field(default_factory=list)
 
@@ -126,7 +118,7 @@ class DcsBotServerDetailOut(BaseModel):
     name: str
     status: str
     num_players: int
-    sitac_url: str | None = None
+    campaign_server: bool = False
     address: str | None = None
     password: str | None = None
     restart_time: str | None = None

@@ -74,14 +74,12 @@ def _enrich_mission(mission_raw: dict | None) -> MissionInfoOut | None:
     return mission
 
 
-async def _sitac_urls(db: AsyncSession) -> dict[str, str]:
-    """SITAC URL configured in admin, keyed by the DCSServerBot server name."""
+async def _campaign_servers(db: AsyncSession) -> set[str]:
+    """The DCSServerBot names of the servers the admin marked « Serveur de campagne » (#355)."""
     result = await db.execute(
-        select(Server.dcsbot_name, Server.sitac_url).where(
-            Server.dcsbot_name.is_not(None), Server.sitac_url.is_not(None)
-        )
+        select(Server.dcsbot_name).where(Server.dcsbot_name.is_not(None), Server.campaign_server.is_(True))
     )
-    return {name: url for name, url in result.all()}
+    return set(result.scalars().all())
 
 
 @router.get("/servers", response_model=DcsBotPageOut)
@@ -96,7 +94,7 @@ async def get_dcsbot_servers(force_refresh: bool = False, db: AsyncSession = Dep
     if servers_data is None:
         return DcsBotPageOut(servers=[], stats=None)
 
-    sitac_urls = await _sitac_urls(db)
+    campaign_servers = await _campaign_servers(db)
     items = []
     for s in servers_data:
         players_raw = s.get("players") or []
@@ -105,7 +103,7 @@ async def get_dcsbot_servers(force_refresh: bool = False, db: AsyncSession = Dep
                 name=s.get("name", ""),
                 status=s.get("status", "Unknown"),
                 num_players=len(players_raw),
-                sitac_url=sitac_urls.get(s.get("name", "")),
+                campaign_server=s.get("name", "") in campaign_servers,
                 mission=_enrich_mission(s.get("mission")),
                 players=[PlayerEntryOut(**p) for p in players_raw],
             )
@@ -164,7 +162,7 @@ async def get_dcsbot_server(
         name=s.get("name", ""),
         status=s.get("status", "Unknown"),
         num_players=len(players_raw),
-        sitac_url=(await _sitac_urls(db)).get(s.get("name", "")),
+        campaign_server=s.get("name", "") in await _campaign_servers(db),
         address=s.get("address"),
         password=password,
         restart_time=str(s["restart_time"]) if s.get("restart_time") else None,

@@ -14,8 +14,9 @@ class Server(Base):
     code: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
     # Server name as reported by DCSServerBot, to attach site data to a live server
     dcsbot_name: Mapped[str | None] = mapped_column(String(255), nullable=True, unique=True)
-    # Foothold SITAC (situation map) of the campaign hosted on this server
-    sitac_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # « Serveur de campagne » (#355): the Servers page shows its campaign map icon rather than the live map's. Set by
+    # hand by the admin, until the mission itself says it is a persistent campaign (#356)
+    campaign_server: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
     # The SITAC records this server (VMCT FEAT-SITAC-FLIGHT-RECORDING D1): the admin's setting
     sitac_recording: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
     # « Désactiver l'enregistrement » on its SITAC (D3): buffer, recorder and schedules stopped while true

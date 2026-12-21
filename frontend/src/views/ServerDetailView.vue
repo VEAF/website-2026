@@ -5,7 +5,6 @@ import { useServerCampaigns } from '@/composables/useServerCampaigns'
 import { formatMissionName, shortMissionName } from '@/utils/format'
 import type { DcsBotServerDetailPage } from '@/types/api'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
-import ServerMapLink from '@/components/ui/ServerMapLink.vue'
 import ServerSiteStats from '@/components/stats/ServerSiteStats.vue'
 
 const POLL_INTERVAL = 60_000
@@ -24,7 +23,7 @@ async function fetchData() {
   error.value = false
   try {
     pageData.value = await getDcsBotServer(props.serverName)
-    if (pageData.value.server.sitac_url) void loadCampaigns()
+    if (pageData.value.server.campaign_server) void loadCampaigns()
   } catch {
     error.value = true
   } finally {
@@ -191,17 +190,17 @@ function visNm(m: number): string {
                   <span>{{ showPassword ? pageData.server.password : '******' }}</span>
                 </td>
               </tr>
-              <tr v-if="pageData.server.sitac_url">
+              <tr v-if="pageData.server.campaign_server">
                 <th class="text-left py-1.5 pr-4 text-gray-600 w-40">
                   <i class="fa-solid fa-map-location-dot mr-1"></i> Campagne
                 </th>
                 <td>
-                  <ServerMapLink
-                    :link="mapLink(props.serverName, pageData.server.sitac_url)"
+                  <RouterLink
+                    :to="mapLink(props.serverName).to"
                     class="text-veaf-600 hover:text-veaf-800 hover:underline"
                   >
-                    {{ mapLink(props.serverName, pageData.server.sitac_url).title }}
-                  </ServerMapLink>
+                    {{ mapLink(props.serverName).title }}
+                  </RouterLink>
                 </td>
               </tr>
               <tr v-if="pageData.server.restart_time">

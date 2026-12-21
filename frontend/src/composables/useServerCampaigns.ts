@@ -3,8 +3,8 @@ import { getCampaigns } from '@/api/campaign'
 import type { CampaignListItem } from '@/types/campaign'
 import { serverMapLink, type ServerMapLink } from '@/utils/campaign'
 
-// Where the map icon of a DCS server leads (see `serverMapLink`): its campaign map, else its old Foothold SITAC,
-// else the list of campaigns.
+// Where the campaign map icon of a campaign server leads (see `serverMapLink`): its campaign map, else the list of
+// campaigns.
 export function useServerCampaigns() {
   const campaigns = ref<CampaignListItem[]>([])
   let loaded = false
@@ -19,8 +19,8 @@ export function useServerCampaigns() {
     }
   }
 
-  function mapLink(serverName: string, sitacUrl: string | null | undefined): ServerMapLink {
-    return serverMapLink(serverName, sitacUrl, campaigns.value)
+  function mapLink(serverName: string): ServerMapLink {
+    return serverMapLink(serverName, campaigns.value)
   }
 
   return { loadCampaigns, mapLink }

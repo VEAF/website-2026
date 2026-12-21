@@ -377,20 +377,15 @@ async def test_delete_server_not_found(client: AsyncClient, db_session: AsyncSes
 
 
 # =============================================================================
-# Foothold SITAC link
+# Campaign server flag (#355)
 # =============================================================================
 
 
 @pytest.mark.asyncio
-async def test_create_server_with_sitac(client: AsyncClient, db_session: AsyncSession):
+async def test_create_server_campaign_flag(client: AsyncClient, db_session: AsyncSession):
     # GIVEN
     _, headers = await _create_admin(db_session)
-    payload = {
-        "name": "Foothold",
-        "code": "foothold2",
-        "dcsbot_name": "VEAF - Private Foothold 2",
-        "sitac_url": "http://dcs.example.org:8080",
-    }
+    payload = {"name": "Campagne", "code": "private1", "dcsbot_name": "VEAF - Private 1", "campaign_server": True}
 
     # WHEN
     response = await client.post("/api/admin/servers", json=payload, headers=headers)
@@ -398,39 +393,37 @@ async def test_create_server_with_sitac(client: AsyncClient, db_session: AsyncSe
     # THEN
     assert response.status_code == 201
     data = response.json()
-    assert data["dcsbot_name"] == "VEAF - Private Foothold 2"
-    assert data["sitac_url"] == "http://dcs.example.org:8080"
+    assert data["campaign_server"] is True
+    assert "sitac_url" not in data
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("url", ["javascript:alert(1)", "data:text/html,x", "dcs.example.org:8080"])
-async def test_create_server_rejects_non_web_sitac_url(client: AsyncClient, db_session: AsyncSession, url: str):
+async def test_create_server_campaign_flag_defaults_to_false(client: AsyncClient, db_session: AsyncSession):
     # GIVEN
     _, headers = await _create_admin(db_session)
 
     # WHEN
-    response = await client.post(
-        "/api/admin/servers", json={"name": "X", "code": "x-sitac", "sitac_url": url}, headers=headers
-    )
+    response = await client.post("/api/admin/servers", json={"name": "OT", "code": "ot"}, headers=headers)
 
     # THEN
-    assert response.status_code == 422
+    assert response.status_code == 201
+    assert response.json()["campaign_server"] is False
 
 
 @pytest.mark.asyncio
-async def test_update_server_blank_sitac_cleared(client: AsyncClient, db_session: AsyncSession):
+async def test_update_server_campaign_flag(client: AsyncClient, db_session: AsyncSession):
     # GIVEN
     _, headers = await _create_admin(db_session)
-    server = await _create_server(db_session, sitac_url="https://sitac.example.org", dcsbot_name="Bot name")
+    server = await _create_server(db_session, campaign_server=True, dcsbot_name="Bot name")
 
     # WHEN
     response = await client.put(
         f"/api/admin/servers/{server.id}",
-        json={"name": server.name, "code": server.code, "dcsbot_name": "  ", "sitac_url": ""},
+        json={"name": server.name, "code": server.code, "dcsbot_name": "  ", "campaign_server": False},
         headers=headers,
     )
 
     # THEN
     assert response.status_code == 200
-    assert response.json()["sitac_url"] is None
+    assert response.json()["campaign_server"] is False
     assert response.json()["dcsbot_name"] is None

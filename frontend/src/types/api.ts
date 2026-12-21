@@ -170,7 +170,8 @@ export interface Server {
   name: string
   code: string
   dcsbot_name: string | null
-  sitac_url: string | null
+  // « Serveur de campagne », set by hand (#355): the campaign map icon on the Servers page
+  campaign_server: boolean
   // the SITAC records this server (VMCT FEAT-SITAC-FLIGHT-RECORDING D1)
   sitac_recording: boolean
 }
@@ -179,7 +180,7 @@ export interface ServerCreate {
   name: string
   code: string
   dcsbot_name: string | null
-  sitac_url: string | null
+  campaign_server: boolean
   sitac_recording: boolean
 }
 
@@ -254,7 +255,7 @@ export interface DcsBotServer {
   name: string
   status: string
   num_players: number
-  sitac_url: string | null
+  campaign_server: boolean
   mission: MissionInfo | null
   players: PlayerEntry[]
 }
@@ -296,7 +297,7 @@ export interface DcsBotServerDetail {
   name: string
   status: string
   num_players: number
-  sitac_url: string | null
+  campaign_server: boolean
   address: string | null
   password: string | null
   restart_time: string | null
