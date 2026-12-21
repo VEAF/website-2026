@@ -137,4 +137,11 @@ async def download_file(file_uuid: str, db: AsyncSession = Depends(get_db)):
     if not os.path.exists(file_path):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found on disk")
 
-    return FileResponse(file_path, media_type=db_file.mime_type, filename=db_file.original_name)
+    # A PDF opens in the browser's tab, where every other type is downloaded; the name is kept for "Save as".
+    disposition = "inline" if db_file.mime_type == "application/pdf" else "attachment"
+    return FileResponse(
+        file_path,
+        media_type=db_file.mime_type,
+        filename=db_file.original_name,
+        content_disposition_type=disposition,
+    )

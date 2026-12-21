@@ -266,6 +266,51 @@ async def test_download_after_upload(client: AsyncClient, db_session: AsyncSessi
 
 
 @pytest.mark.asyncio
+async def test_download_pdf_opens_inline(client: AsyncClient, db_session: AsyncSession):
+    """A PDF is sent inline, so the browser shows it in the tab, with its name for "Save as"."""
+    # GIVEN
+    user, headers = await _create_user(db_session)
+    pdf_content = b"%PDF-1.4 fake pdf content"
+    upload_resp = await client.post(
+        "/api/files",
+        headers=headers,
+        files={"file": ("Dossier théâtre.pdf", pdf_content, "application/pdf")},
+    )
+    assert upload_resp.status_code == 201
+    uuid = upload_resp.json()["uuid"]
+
+    # WHEN: anonymous, through the link the editor inserts
+    response = await client.get(f"/api/files/{uuid}.pdf")
+
+    # THEN
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/pdf"
+    assert response.headers["content-disposition"] == "inline; filename*=utf-8''Dossier%20th%C3%A9%C3%A2tre.pdf"
+    assert response.content == pdf_content
+
+
+@pytest.mark.asyncio
+async def test_download_image_stays_attachment(client: AsyncClient, db_session: AsyncSession):
+    """Any other type keeps being sent as an attachment."""
+    # GIVEN
+    user, headers = await _create_user(db_session)
+    upload_resp = await client.post(
+        "/api/files",
+        headers=headers,
+        files={"file": ("photo.webp", _make_image_bytes("WEBP"), "image/webp")},
+    )
+    assert upload_resp.status_code == 201
+    uuid = upload_resp.json()["uuid"]
+
+    # WHEN
+    response = await client.get(f"/api/files/{uuid}.webp")
+
+    # THEN
+    assert response.status_code == 200
+    assert response.headers["content-disposition"] == 'attachment; filename="photo.webp"'
+
+
+@pytest.mark.asyncio
 async def test_download_not_found(client: AsyncClient):
     """Download with unknown UUID should return 404."""
     # WHEN
