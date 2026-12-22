@@ -661,6 +661,69 @@ async def test_a_radio_copy_that_breaks_says_so(harness, server, member, db_sess
     assert (row.radio_status, row.radio_note) == ("failed", "La copie de la radio a échoué.")
 
 
+async def test_the_radio_of_a_buffer_saved_over_days_is_copied_flight_by_flight(
+    harness, server, member, db_session, monkeypatch
+):
+    # GIVEN half an hour of flight, three days with nobody, half an hour of flight, all of it saved from the buffer
+    from app.services import sitac_radio, srs_gateway
+
+    for pause in (3 * 24 * HOUR, 0):
+        harness.bot.join("Zip", "ucid-zip")
+        await harness.run(30 * MIN, step=10)
+        harness.bot.leave_all()
+        await harness.run(MIN, step=10)
+        harness.clock.now += pause
+    recording_id = await harness.recorder.save_buffer(server.id, member, None, None)
+    _since, _until, segments = await harness.recorder.buffer(server.id)
+    assert len(segments) == 2
+
+    # and a gateway that lists 24 h at most, with a blue transmission in each flight
+    said = [
+        {"id": i, "coalition": 2, "started_at": sitac_store.iso(a + 60), "ended_at": sitac_store.iso(a + 65)}
+        for i, (a, _b) in enumerate(segments)
+    ]
+
+    class Mix:
+        async def body(self):
+            yield b"OggS"
+
+        async def aclose(self):
+            pass
+
+    async def recorded(port, since, until):
+        if until - since > timedelta(hours=24):
+            raise srs_gateway.RecordingError("La passerelle SRS refuse de donner la radio enregistrée.")
+        return [
+            t
+            for t in said
+            if sitac_store.iso(since.timestamp()) <= t["started_at"] <= sitac_store.iso(until.timestamp())
+        ]
+
+    async def open_mix(*_args):
+        return Mix()
+
+    async def srs_port(_name):
+        return 5302
+
+    monkeypatch.setattr(srs_gateway, "is_enabled", lambda: True)
+    monkeypatch.setattr(srs_gateway, "recorded_transmissions", recorded)
+    monkeypatch.setattr(srs_gateway, "open_mix", open_mix)
+    monkeypatch.setattr(sitac_radio, "srs_port", srs_port)
+
+    # WHEN its radio is copied
+    await sitac_radio.copy(harness.recorder, recording_id)
+
+    # THEN there is one track per flight, on the segments its player shows
+    row = await _row(db_session, recording_id)
+    assert (row.radio_status, row.radio_note) == ("saved", None)
+    folder = harness.recorder.recording_folder(row.folder)
+    tracks = sitac_store.read_manifest(folder)["radio"]
+    assert [t["file"] for t in tracks] == ["radio/blue-00.ogg", "radio/blue-01.ogg"]
+    found = sitac_store.scan(folder)
+    shown = sitac_store.flight_segments(found["first"], found["last"], found["gaps"])
+    assert [(t["since"], t["until"]) for t in tracks] == [(sitac_store.iso(a), sitac_store.iso(b)) for a, b in shown]
+
+
 # --- what the player reads (ticket 03) ---------------------------------------------------------------------------------
 
 
