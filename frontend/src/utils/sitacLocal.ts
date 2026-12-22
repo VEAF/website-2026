@@ -24,7 +24,7 @@ import { REPLAY_VIEWS } from '@/types/sitacReplay'
 export const FORMAT = 'veaf-sitac-recording'
 /** The newest version of the format this page reads (`sitac_store.FORMAT_VERSION` of the backend). */
 export const FORMAT_VERSION = 1
-/** A file larger than this would not fit in the tab's memory: a 3 h evening with its radio is about 70 MB. */
+/** A file larger than this would not fit in the tab's memory: a 3 h evening with its radio is about 100 MB. */
 export const LOCAL_MAX_BYTES = 1024 * 1024 * 1024
 /** The longest window the player asks (`sitac_replay.WINDOW_MAX_S`). */
 export const WINDOW_S = 600

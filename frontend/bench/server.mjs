@@ -120,6 +120,41 @@ const SCENARIOS = {
 }
 const ticks = {}
 
+// --- the recordings of the SITAC's player: 20 minutes of flight, read every `every` seconds
+
+const RECORDINGS = {
+  // an evening on the Open Training: recorded every second, then every two, as before December 2026
+  1: { every: 1, scenario: SCENARIOS['server:bench'] },
+  2: { every: 2, scenario: SCENARIOS['server:bench'] },
+  // the most to move: a hundred aircraft
+  3: { every: 1, scenario: campaign({ ground: 1000, players: 40, aircraft: 60, weapons: 20, losses: 0, impacts: 0 }) },
+}
+const T0 = 1790000000
+const FLIGHT_S = 1200
+const iso = (t) => new Date(t * 1000).toISOString()
+
+function recordingInfo(id) {
+  const span = { since: iso(T0), until: iso(T0 + FLIGHT_S) }
+  return {
+    kind: 'recording', id, server_name: 'Bench', key: 'server:bench', mission: 'Bench', theatre: 'Syria', status: 'saved', origin: 'recorder', by: 'Bench',
+    ...span, segments: [span], views: ['blue', 'red', 'game_master'], radio: 'none', radio_note: null, can_save: false, marks: [], window_s: 600,
+  }
+}
+
+/** A window as the backend serves it: whole tables every ten seconds, the players, aircraft and weapons else. */
+function recordingWindow({ every, scenario }, since, until) {
+  const tables = (t, full) => {
+    const { players, players_age_seconds, aircraft, weapons, ...rest } = liveTables(scenario, 'server:', t - T0)
+    return { players, players_age_seconds, aircraft, weapons, ...(full ? rest : {}) }
+  }
+  const lines = []
+  for (let t = T0 + Math.floor((since - T0) / every) * every + every; t <= until; t += every) {
+    const full = (t - T0) % 10 === 0
+    lines.push({ t, type: 'frame', view: 'game_master', full, data: tables(t, full) })
+  }
+  return { since, until, objects: { zones: [], notes: [], cards: [] }, frame: tables(since, true), frame_t: since, mission: { name: 'Bench', theatre: 'Syria' }, lines }
+}
+
 function campaignData(key, view) {
   const scenario = SCENARIOS[key]
   const live = key.startsWith('server:')
@@ -140,13 +175,14 @@ function campaignData(key, view) {
 }
 
 function liveData(key) {
-  const { units, flights } = SCENARIOS[key]
   // frozen: the same picture again (`/bench/freeze`), to measure an update that changes nothing
   const t = frozen ? (ticks[key] ?? 1) : (ticks[key] = (ticks[key] ?? 0) + 1)
+  return { key, side: 'blue', ...liveTables(SCENARIOS[key], key, t) }
+}
+
+function liveTables({ units, flights }, key, t) {
   const pass = Math.floor(t / 5) // the mission sends the ground units every five seconds
   return {
-    key,
-    side: 'blue',
     lease_seconds_left: 60,
     started,
     received: true,
@@ -190,6 +226,11 @@ function api(method, url) {
     if (rest === '/live/lease') return [200, {}]
     if (rest === '/live') return [200, liveData(key)]
     if (rest === '/point') return [200, { elevation: 120, mgrs: '37S BV 12345 12345', latitude: Number(url.searchParams.get('lat')), longitude: Number(url.searchParams.get('lon')) }]
+  }
+  const recording = path.match(/^\/sitac-replay\/recordings\/(\d+)(\/window)?$/)
+  if (recording && RECORDINGS[recording[1]]) {
+    if (!recording[2]) return [200, recordingInfo(Number(recording[1]))]
+    return [200, recordingWindow(RECORDINGS[recording[1]], Number(url.searchParams.get('since')), Number(url.searchParams.get('until')))]
   }
   if (path === '/users/me')
     return [200, { id: 1, nickname: 'Bench', email: '', status: 2, roles: ['ROLE_USER', 'ROLE_CAMPAIGN_GAMEMASTER'], modules: [], sim_dcs: true, sim_bms: false, discord_linked: false, need_presentation: false, cadet_flights: 0 }]

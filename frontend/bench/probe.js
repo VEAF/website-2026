@@ -131,6 +131,18 @@ window.bench = (() => {
     return stats(times)
   }
 
+  /** The SITAC's player while it plays, at a speed of its time bar: 5 s of frames. */
+  async function replay(speed = 1) {
+    document.querySelector(`[data-testid="replay-speed-${speed}"]`).click()
+    const toggle = document.querySelector('[data-testid="replay-toggle"]')
+    toggle.click()
+    await sleep(1000)
+    const start = performance.now()
+    const result = await frames(300, () => {})
+    toggle.click()
+    return { ...result, long: await longSince(start) }
+  }
+
   const counts = () => ({
     nodes: document.querySelectorAll('*').length,
     markers: document.querySelectorAll('.leaflet-marker-icon').length,
@@ -168,5 +180,5 @@ window.bench = (() => {
     if (document.querySelector('[data-testid="rail-scope"]')) result.filter = await filter()
     return result
   }
-  return { run, live, pan, zoom, filter, counts, profile, frames, sleep }
+  return { run, replay, live, pan, zoom, filter, counts, profile, frames, sleep }
 })()
