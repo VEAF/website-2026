@@ -12,7 +12,7 @@ One task of the backend (one uvicorn worker) runs `Recorder.tick` every SITAC_RE
   A schedule's recording stopped by hand does not start again before its schedules close;
 * the master switch (D3) stops all of it on a server.
 
-The frames are the ones the backend serves the viewers (`dcsbot._shared_live`, D16): a viewer and the recorder share one
+The frames are the ones the backend serves the viewers (`dcsbot.recorded_live`, D16): a viewer and the recorder share one
 read of the bot. The files are written in a thread, so a slow disk never holds a viewer back. What is written and how is
 `sitac_store`.
 
@@ -190,8 +190,10 @@ class ServerState:
 
 
 async def _bot_live(key: str, view: str, side: str | None) -> dict:
-    # the shared read of the viewers, `slots` kept (D16)
-    return await dcsbot._shared_live(key, view, side)
+    # the shared read of the viewers, `slots` kept (D16). Not an answer of the pass before: read every second, one
+    # kept a second would be written twice, and one second in two be lost
+    max_age = min(dcsbot.LIVE_SECONDS, settings.SITAC_RECORDING_FAST_SECONDS) / 2
+    return await dcsbot.recorded_live(key, view, side, max_age)
 
 
 async def _bot_lease(key: str) -> None:

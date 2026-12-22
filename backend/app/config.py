@@ -44,8 +44,8 @@ class Settings(BaseSettings):
     # Empty = those routes are closed.
     SITAC_BOT_KEY: SecretStr = ""
     # D12, tuned by ticket 01: seconds between two frames (aircraft, weapons), and between two whole frames (ground
-    # units, airfields, weather)
-    SITAC_RECORDING_FAST_SECONDS: float = 2.0
+    # units, airfields, weather). The mission sends the aircraft every second: under 1 s, the same places come twice
+    SITAC_RECORDING_FAST_SECONDS: float = 1.0
     SITAC_RECORDING_SLOW_SECONDS: float = 10.0
     # D2: minutes the rolling buffer keeps
     SITAC_RECORDING_BUFFER_MINUTES: int = 120
