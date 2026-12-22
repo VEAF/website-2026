@@ -85,9 +85,6 @@ NO_GATEWAY = "La radio enregistrée n'est pas disponible sur ce site."
 #: seconds only (the bot's rows are a minute apart)
 TOLERANCE_S = 60.0
 
-#: the gateway lists the transmissions of at most this long a period of the real clock
-MAX_LIST_S = 24 * 3600
-
 
 @dataclass
 class RadioTrack:
@@ -294,7 +291,7 @@ async def plan(user: User, recording: dict, flight: dict | None) -> RadioPlan:
     if not segments:
         return RadioPlan(reason="La mission était en pause pendant tout ce fichier : il n'a pas de radio.")
     since, until = segments[0].since, segments[-1].until
-    if (until - since).total_seconds() > MAX_LIST_S:
+    if (until - since).total_seconds() > srs_gateway.MAX_LIST_S:
         return RadioPlan(reason="Ce fichier s'étale sur plus de 24 heures réelles : prends un vol seul.")
     port = server["srs_port"]
     try:
