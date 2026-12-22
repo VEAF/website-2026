@@ -195,6 +195,9 @@ async def live_kick(user_id: int) -> int | None:
 
 #: the gateway mixes at most this long a period (its `max_mix_s`)
 MAX_MIX_S = 6 * 3600
+#: the gateway lists at most this long a period, and spreads the segments of a mix over as much (its `max_list_s`);
+#: longer, it answers 400
+MAX_LIST_S = 24 * 3600
 #: the gateway computes a mix whole before it answers: about 25 s of CPU for 3 h of a busy evening on docker2, plus
 #: the MP3 encoding of a Tacview track (13 s for 6 h on David's PC, about double on docker2)
 MIX_TIMEOUT = httpx.Timeout(10.0, read=180.0)
@@ -221,6 +224,9 @@ def _recording_params(srs_port: int, since: datetime, until: datetime) -> list:
 
 async def recorded_transmissions(srs_port: int, since: datetime, until: datetime) -> list[dict] | None:
     """The transmissions recorded on a server over a period (`GET /recordings`); None when the server is not recorded.
+
+    The transmissions that touch the period are listed, those that run across its ends included. The period is at most
+    MAX_LIST_S long: `sitac_radio.transmissions_during` reads a longer one, or one with pauses.
 
     Raises RecordingError when the gateway cannot answer.
     """

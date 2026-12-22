@@ -536,6 +536,15 @@ def _remember(server_id: int, ids: list[int]) -> None:
     _heard[server_id] = known
 
 
+def _flights_between(
+    segments: list[tuple[float, float]], since: float, until: float
+) -> list[tuple[datetime, datetime]]:
+    """The stretches of flight of a buffer inside a period, the last one of the buffer longer by the slack."""
+    ends = [end for _start, end in segments[:-1]] + [end + BUFFER_RADIO_SLACK_S for _start, end in segments[-1:]]
+    cut = [(max(start, since), min(end, until)) for (start, _end), end in zip(segments, ends, strict=True)]
+    return [(datetime.fromtimestamp(a, UTC), datetime.fromtimestamp(b, UTC)) for a, b in cut if b > a]
+
+
 def _coalitions(side: str) -> tuple[int, ...]:
     return next((c for name, _label, c in SIDES if name == side), ())
 
@@ -553,7 +562,8 @@ async def buffer_radio(
     ones with both, as in the Tacview download), straight from the SRS gateway. Only within what the buffer holds:
     ROLE_SITAC_BUFFER is the right to the last two hours, not to the 30 days of radio the gateway keeps (D8). The whole
     buffer may be asked at once (ticket 11: the radio on the time bar), whatever its length: it holds two hours of flight,
-    and its pauses (nobody on the server) can make it much longer in real time; the period is cut to it below."""
+    and its pauses (nobody on the server) can spread it over days. Only its flights are read, the pauses left out: what
+    was said meanwhile is not in the buffer, and the gateway refuses a period over 24 h."""
     _bounded(since, until, math.inf)
     server = await _buffer_server(db, user, server_id)
     if not srs_gateway.is_enabled():
@@ -561,15 +571,14 @@ async def buffer_radio(
     held = await get_recorder().buffer(server.id)
     if held is None:
         return BufferRadioOut()
-    since, until = max(since, held[0]), min(until, held[1] + BUFFER_RADIO_SLACK_S)
-    if until <= since:
+    during = _flights_between(held[2], since, until)
+    if not during:
         return BufferRadioOut()
     port = await sitac_radio.srs_port(server.dcsbot_name)
     if isinstance(port, str):
         return BufferRadioOut(note=port)
-    start, end = datetime.fromtimestamp(since, UTC), datetime.fromtimestamp(until, UTC)
     try:
-        read = await srs_gateway.recorded_transmissions(port, start, end)
+        read = await sitac_radio.transmissions_during(port, during)
     except srs_gateway.RecordingError as exc:
         return BufferRadioOut(note=exc.reason)
     if read is None:

@@ -411,7 +411,7 @@ async def test_the_buffer_radio_comes_from_the_gateway_one_transmission_at_a_tim
     assert asked[0][2].timestamp() == START + 300 + 30
 
 
-async def test_the_buffer_radio_of_the_whole_buffer_is_read_at_once(
+async def test_the_buffer_radio_of_the_whole_buffer_is_read_flight_by_flight(
     client: AsyncClient, harness, server, db_session, monkeypatch
 ):
     # GIVEN the gateway, and a buffer of two hours of flight spread over five hours by its pauses
@@ -440,9 +440,9 @@ async def test_the_buffer_radio_of_the_whole_buffer_is_read_at_once(
         headers=_auth(watcher),
     )
 
-    # THEN it is read in one go
+    # THEN its two flights are read, not the pause between; the transmission that runs past its end is still heard
     assert resp.status_code == 200
-    assert asked == [(START - 5 * 3600, START + 30)]
+    assert asked == [(START - 5 * 3600, START - 4 * 3600), (START - 3600, START + 30)]
 
     # and a longer period is still cut to what the buffer holds (D8)
     asked.clear()
@@ -451,7 +451,16 @@ async def test_the_buffer_radio_of_the_whole_buffer_is_read_at_once(
         params={"since": START - 48 * 3600, "until": START, "side": "blue"},
         headers=_auth(watcher),
     )
-    assert asked == [(START - 5 * 3600, START)]
+    assert asked == [(START - 5 * 3600, START - 4 * 3600), (START - 3600, START)]
+
+    # and nothing is asked of a period inside the pause
+    asked.clear()
+    paused = await client.get(
+        f"/api/sitac-replay/buffers/{server.id}/radio",
+        params={"since": START - 3 * 3600, "until": START - 2 * 3600, "side": "blue"},
+        headers=_auth(watcher),
+    )
+    assert paused.json() == {"transmissions": [], "note": None} and asked == []
 
     # but a period that is not one is refused
     nan = await client.get(
@@ -460,6 +469,50 @@ async def test_the_buffer_radio_of_the_whole_buffer_is_read_at_once(
         headers=_auth(watcher),
     )
     assert nan.status_code == 422
+
+
+async def test_the_buffer_radio_of_several_days_never_asks_more_than_the_gateway_lists(
+    client: AsyncClient, harness, server, db_session, monkeypatch
+):
+    # GIVEN a server that flies little: its buffer spans three days. The gateway refuses a period over 24 h, and gives
+    # every transmission that touches the period
+    watcher = await _user(db_session, "ROLE_USER,ROLE_SITAC_BUFFER")
+    monkeypatch.setattr(srs_gateway, "is_enabled", lambda: True)
+    first = START - 3 * 86400
+    said = {1: first + 10, 2: first + 86400, 3: START - 1200, 4: START - 10}
+
+    async def srs_port(bot_name):
+        return 5302
+
+    async def recorded(port, since, until):
+        if (until - since).total_seconds() > 86400:
+            raise srs_gateway.RecordingError("La passerelle SRS refuse de donner la radio enregistrée.")
+        return [
+            {"id": i, "started_at": sitac_store.iso(t), "ended_at": sitac_store.iso(t + 5), "coalition": 2}
+            for i, t in said.items()
+            if t + 5 >= since.timestamp() and t <= until.timestamp()
+        ]
+
+    async def buffer(server_id):
+        # the last pause is a quarter of an hour: transmission 3 falls in it
+        return (first, START, [(first, first + 3600), (START - 3600, START - 1800), (START - 900, START)])
+
+    monkeypatch.setattr(sitac_radio, "srs_port", srs_port)
+    monkeypatch.setattr(srs_gateway, "recorded_transmissions", recorded)
+    monkeypatch.setattr(harness.recorder, "buffer", buffer)
+
+    # WHEN the time bar asks the radio of the whole buffer
+    resp = await client.get(
+        f"/api/sitac-replay/buffers/{server.id}/radio",
+        params={"since": first, "until": START + 30, "side": "blue"},
+        headers=_auth(watcher),
+    )
+
+    # THEN it gets what was said during the flights, and nothing of the pauses, which the buffer does not hold (D8)
+    assert resp.json()["note"] is None
+    assert [t["id"] for t in resp.json()["transmissions"]] == [1, 4]
+    refused = await client.get(f"/api/sitac-replay/buffers/{server.id}/radio/3", headers=_auth(watcher))
+    assert refused.status_code == 404
 
 
 async def test_a_buffer_window_streams_a_gzip_member_cut_short_without_failing(tmp_path):
