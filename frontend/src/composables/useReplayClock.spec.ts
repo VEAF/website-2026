@@ -52,6 +52,24 @@ describe('useReplayClock', () => {
     expect(clock.time.value).toBe(9000)
   })
 
+  it('tells the moment between two ticks, at its speed, never past the end nor back at a change of speed', () => {
+    const { clock } = mountClock()
+    expect(clock.exact()).toBe(0)
+    clock.setSpeed(4)
+    clock.play()
+    pass(1000)
+    now += 50 // half a tick
+    expect(clock.time.value).toBe(4000)
+    expect(clock.exact()).toBe(4200)
+    clock.setSpeed(1)
+    expect(clock.exact()).toBe(4200)
+    clock.seek(10 * MIN - 20)
+    now += 50
+    expect(clock.exact()).toBe(10 * MIN)
+    clock.pause()
+    expect(clock.exact()).toBe(clock.time.value)
+  })
+
   it('refuses a speed the bar does not offer', () => {
     const { clock } = mountClock()
     clock.setSpeed(3)

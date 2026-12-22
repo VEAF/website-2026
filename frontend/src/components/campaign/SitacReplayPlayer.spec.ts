@@ -186,6 +186,25 @@ describe('SitacReplayPlayer', () => {
     expect(scope.replay.value).toBeNull()
   })
 
+  it('places the aircraft at the very moment shown, between two recorded frames, and so its past', async () => {
+    // GIVEN a recording made every 2 s, its feed 0.8 s old when it was read
+    vi.mocked(getReplayWindow).mockImplementation(async (_source, _view, since, until) => flightWindow(since, until))
+    vi.mocked(getReplayInfo).mockResolvedValue(info('buffer', { radio: 'none' }))
+    const wrapper = mountPlayer('buffer')
+    await flushPromises()
+    const replay = useCampaignScope().replay.value!
+    expect(replay.playing()).toBe(false)
+    // WHEN the moment is one of a frame THEN the aircraft is 0.8 s further than the feed says: the moment's own place
+    const place = () => replay.places()!.get(`24.38,${shownLon()}`)!
+    const shownAt = replay.now() / 1000
+    expect(place().pos[1]).toBeCloseTo(shownLon()! + 0.0008, 6)
+    expect(shownAt).toBe(T0 + 600)
+    const [past] = replay.past([(T0 + 603) * 1000])
+    // (recorded at 602 with the feed of 601.2)
+    expect(past!.units!.find((u) => u.name === 'Magic 1-1')!.lon).toBeCloseTo(lonAt(T0 + 603.8), 6)
+    wrapper.unmount()
+  })
+
   it("reads the window again from the trail's past when the radar is switched on, the map kept meanwhile", async () => {
     slowWindows()
     vi.mocked(getReplayInfo).mockResolvedValue(info('buffer', { radio: 'none' }))

@@ -40,13 +40,15 @@ import {
 } from '@/utils/mapTools'
 import { LOSS_WINDOWS, readLayerPrefs, readPrefs, writeLayerPrefs, writePrefs, type LayerPrefs, type LossWindow, type Markpoint } from '@/utils/campaignPrefs'
 import { setLayerOpacity } from '@/utils/layerOpacity'
-import { KeyedLayer, settleOrder, type IconSpec } from '@/utils/keyedLayer'
+import { KeyedLayer, moveMarker, settleOrder, type IconSpec } from '@/utils/keyedLayer'
 import { followTrails } from '@/utils/campaignLive'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import type { MapRadioTarget } from '@/utils/radioShortcut'
 import { applyHalo, speakingPlayers, type Speaker } from '@/utils/campaignSpeaking'
 import { airfieldWeatherLines } from '@/utils/campaignWeather'
 import { useCampaignScope } from '@/composables/useCampaignScope'
+import { useReplayGlide } from '@/composables/useReplayGlide'
+import { placeKey } from '@/utils/replayMotion'
 import { filterVerdict, formatHeading, formatSpeed, ownBullseye, threatCircles, type ScopePlace } from '@/utils/campaignScope'
 import CampaignScopeLayer from './CampaignScopeLayer.vue'
 import CampaignZonesTool from './CampaignZonesTool.vue'
@@ -688,6 +690,32 @@ function zoneHover(zone: {
 
 // the markers of the pilots by name, to light the one who talks without redrawing the map every 400 ms
 const playerMarkers = new Map<string, L.Marker>()
+
+// the aircraft and the players' as drawn: a replay moves them between two recorded frames (`useReplayGlide`)
+interface Flying {
+  marker: L.Marker
+  pos: LatLon
+  heading?: number // only for a symbol turned along it
+  glyph?: HTMLElement | null
+}
+let flying: Flying[] = []
+let glided = false // some are elsewhere than drawn
+function placeFlying() {
+  const places = scope.replay.value?.places() ?? null
+  if (!map || (!places && !glided)) return
+  glided = !!places
+  for (const f of flying) {
+    const place = places?.get(placeKey(f.pos))
+    const pos = place?.pos ?? f.pos
+    const el = f.marker.getElement()
+    // less than a pixel: nothing to see
+    if (!el || !L.DomUtil.getPosition(el)?.equals(map.latLngToLayerPoint(pos).round())) moveMarker(f.marker, pos)
+    const heading = place?.heading ?? f.heading
+    if (f.heading == null || heading == null) continue
+    if (!f.glyph?.isConnected) f.glyph = el?.querySelector('i')
+    if (f.glyph) f.glyph.style.transform = `rotate(${(heading - 90).toFixed(1)}deg)`
+  }
+}
 function applySpeaking() {
   const talking = speakingPlayers([...playerMarkers.keys()], props.speakers)
   playerMarkers.forEach((marker, name) => {
@@ -1225,6 +1253,7 @@ function draw() {
   // enemy AI aircraft: a plane pointed along its heading, in the side's colour; what it says on hover is what a
   // controller reads (type, group, altitude, speed, heading), and « Non détecté » when no radar of ours sees it
   // with the radar on, the scope draws the aircraft and the players (`CampaignScopeLayer`)
+  flying = []
   if (!scopeOn) model.aircraft.forEach((a) => {
     const color = sideColor(a.side)
     const label = [a.type, onMap(a.side, a.group)].filter(Boolean).join(' · ')
@@ -1234,7 +1263,7 @@ function draw() {
     const kt = a.speed == null ? '' : t('aircraftSpeed', { kt: Math.round(a.speed * 1.943844) })
     const deg = a.heading == null ? '' : t('aircraftHeading', { deg: Math.round(a.heading) })
     const flight = [ft, kt, deg].filter(Boolean).join(' · ')
-    paint.aircraft.marker(`${a.side}|${a.group}|${a.type}`, {
+    const marker = paint.aircraft.marker(`${a.side}|${a.group}|${a.type}`, {
       pos: a.pos,
       icon: aircraftIcon(color, a.heading, a.type),
       tooltip: [`<b>${escapeHtml(label || family)}</b>`, escapeHtml(family), escapeHtml(flight), a.detected === false ? escapeHtml(t('unitDetected')) : '']
@@ -1254,6 +1283,7 @@ function draw() {
           { kind: 'altitude', meters: a.altitude },
         ),
     })
+    flying.push({ marker, pos: a.pos, heading: a.heading })
   })
 
   // the weapons in flight (live only), each with a short trail of its last positions
@@ -1365,7 +1395,9 @@ function draw() {
         ),
     })
     playerMarkers.set(p.name, marker)
+    flying.push({ marker, pos: p.pos })
   })
+  placeFlying()
 
   // an ejected pilot on the ground: the terrain under him, when the block carries it (VMCT FEAT-CAMPAIGN-SITAC-ELEVATION);
   // he keeps his pilot's callsign
@@ -1836,6 +1868,8 @@ onMounted(() => {
     tickOpenPopup()
   }, TIMER_TICK_MS)
 })
+// after the map is made: it listens to it
+useReplayGlide(() => map, placeFlying)
 
 watch(() => [props.sitac, props.controllerLayers, props.ownSideOnly, props.closableMissions.join(), props.closingMissions.join()], draw)
 // a server's map that changes side (VMCT FEAT-SITAC-PILOT-SIDE-BY-SLOT): the open panel tells what the side left saw

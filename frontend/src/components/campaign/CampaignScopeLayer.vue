@@ -10,6 +10,8 @@ import L from 'leaflet'
 import type { CampaignSitac, LatLon } from '@/types/campaign'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import { useCampaignScope } from '@/composables/useCampaignScope'
+import { useReplayGlide } from '@/composables/useReplayGlide'
+import { placeKey } from '@/utils/replayMotion'
 import { playerSide, sideColor } from '@/utils/campaign'
 import { useCampaignControl } from '@/composables/useCampaignControl'
 import { absentCards, callsignOf, cardOf, cardSettings, identLit } from '@/utils/campaignControl'
@@ -93,6 +95,8 @@ interface Entry {
   leader: L.Polyline
   turn: number // degrees the icon is turned by, NaN before the first draw
   html: string // what the block says
+  opacity: number
+  talks: boolean
   size: { of: string; at: L.Point } | null // what the block measured, and what it said then
 }
 const entries = new Map<string, Entry>()
@@ -110,6 +114,19 @@ function escapeHtml(value: unknown): string {
 }
 
 const byId = (id: string) => scope.contacts.value.find((c) => c.id === id)
+
+// the contacts where they are drawn: a replay's move between two recorded frames, the live ones are where the feed says
+let shown: ScopeContact[] = []
+const shownById = (id: string) => shown.find((c) => c.id === id)
+function takePlaces() {
+  const places = scope.replay.value?.places()
+  shown = scope.contacts.value
+  if (!places?.size) return
+  shown = shown.map((c) => {
+    const place = places.get(placeKey(c.pos))
+    return place ? { ...c, pos: place.pos, heading: place.heading ?? c.heading, altitude: place.altitude ?? c.altitude } : c
+  })
+}
 
 // --- the icon and the block
 
@@ -185,7 +202,7 @@ function create(c: ScopeContact): Entry {
     .on('dragstart', () => (dragging = c.id))
     .on('dragend', (ev) => {
       dragging = null
-      const contact = byId(c.id)
+      const contact = shownById(c.id)
       if (!contact) return
       const at = props.map.latLngToContainerPoint((ev.target as L.Marker).getLatLng())
       offsets.set(c.id, at.subtract(props.map.latLngToContainerPoint(contact.pos)))
@@ -201,6 +218,8 @@ function create(c: ScopeContact): Entry {
     leader: L.polyline([], { color, weight: 1, opacity: 0.8, interactive: false }),
     turn: NaN,
     html: '',
+    opacity: 1,
+    talks: false,
     size: null,
   }
   for (const layer of layersOf(entry)) group.addLayer(layer)
@@ -315,9 +334,84 @@ function pastTrails(now: number) {
   for (const { contacts } of samples) for (const c of contacts) if ((missilesOf(c) ?? 0) > 0) hadMissiles.add(c.id)
 }
 
+/** What moves with a contact: its icon, vector, trail, rings and report circle. */
+function drawMoving(c: ScopeContact, e: Entry) {
+  const s = scope.settings.value
+  const opacity = e.opacity
+  // the icon: moved and turned
+  moveTo(e.icon, c.pos)
+  const turn = turnOf(c)
+  const glyph = e.turn === turn ? null : e.icon.getElement()?.querySelector('i')
+  if (glyph) {
+    glyph.style.transform = `rotate(${turn}deg)`
+    e.turn = turn
+  }
+  // the speed vector, its minute marks and the trail
+  const color = sideColor(c.side)
+  const end = vectorEnd(c.pos, c.heading, c.speed, s.vectorSeconds)
+  drawLine(e.vector, end ? [c.pos, end] : [], opacity)
+  if (s.minuteMarks)
+    minuteMarks(c.pos, c.heading, c.speed, s.vectorSeconds).forEach((at, i) =>
+      shapes.path(`${c.id}:minute ${i}`, {
+        shape: 'circleMarker',
+        at,
+        radius: 2,
+        style: { color, opacity, fillOpacity: opacity, interactive: false },
+      }),
+    )
+  const trail = s.trailSeconds ? (trails.get(c.id) ?? []).map((p) => p.pos) : []
+  drawLine(e.trail, trail.length ? [...trail, c.pos] : [], opacity * 0.5)
+  // range rings
+  if (scope.ringsOn.value.includes(c.id))
+    for (const nm of RANGE_RINGS_NM)
+      shapes.path(`${c.id}:ring ${nm}`, {
+        shape: 'circle',
+        at: c.pos,
+        radius: nm * NAUTICAL_MILE,
+        style: { color, weight: 1, dashArray: '4, 6', fill: false, interactive: false },
+      })
+  // the report circle of the pilot's contact card (part C), saved or not: where the reader can open one, and so hide it
+  const opens = hasCard(c) && control.binding.value?.started != null && c.spawnedAt != null
+  const card = opens ? cardSettings(cardOf(control.cards.value, c.name, c.spawnedAt), s.cards, c.type) : null
+  if (card?.showCircle.value)
+    shapes.path(`${c.id}:report`, {
+      shape: 'circle',
+      at: c.pos,
+      radius: card.reportDistance.value * NAUTICAL_MILE,
+      style: { color: '#facc15', weight: 1, dashArray: '2, 6', fill: false, opacity, interactive: false },
+    })
+}
+
+/** A replay between two recorded frames: what moves only, the blocks keep their text. */
+function glide() {
+  takePlaces()
+  const blocks: { c: ScopeContact; e: Entry; opacity: number }[] = []
+  shapes.begin()
+  for (const c of shown) {
+    const e = entries.get(c.id)
+    if (!e) continue
+    drawMoving(c, e)
+    if (e.talks && dragging !== c.id) blocks.push({ c, e, opacity: e.opacity })
+  }
+  shapes.end()
+  placeBlocks(blocks)
+  drawBraa(false)
+  followContact()
+}
+useReplayGlide(() => props.map, glide)
+
+/** The map centred on the contact followed; not for less than a pixel, each move of the map draws it again. */
+function followContact() {
+  const c = scope.following.value ? shownById(scope.following.value) : null
+  if (!c) return
+  const off = props.map.latLngToContainerPoint(c.pos).subtract(props.map.getSize().divideBy(2))
+  if (Math.abs(off.x) >= 1 || Math.abs(off.y) >= 1) props.map.panTo(c.pos, { animate: false })
+}
+
 function draw() {
   const s = scope.settings.value
-  const contacts = scope.contacts.value
+  takePlaces()
+  const contacts = shown
   const now = scope.now()
   pastTrails(now)
   updateTrails(trails, contacts, now, s.trailSeconds, s.trailInterval)
@@ -339,57 +433,19 @@ function draw() {
       entries.set(c.id, e)
       arrived = true
     }
-    // the icon: moved, turned, faded, ringed when selected
-    moveTo(e.icon, c.pos)
-    const turn = turnOf(c)
-    const glyph = e.turn === turn ? null : e.icon.getElement()?.querySelector('i')
-    if (glyph) {
-      glyph.style.transform = `rotate(${turn}deg)`
-      e.turn = turn
-    }
+    e.opacity = opacity
+    drawMoving(c, e)
+    // the icon faded, ringed when selected
     fade(e.icon, opacity)
     e.icon.getElement()?.classList.toggle('scope-selected', scope.selected.value === c.id)
     // IDENT: the icon pulses while the pilot squawks it, and 5 s at least
     e.icon.getElement()?.classList.toggle('scope-ident', lit.has(c.id))
-    // the speed vector, its minute marks and the trail
-    const color = sideColor(c.side)
-    const end = vectorEnd(c.pos, c.heading, c.speed, s.vectorSeconds)
-    drawLine(e.vector, end ? [c.pos, end] : [], opacity)
-    if (s.minuteMarks)
-      minuteMarks(c.pos, c.heading, c.speed, s.vectorSeconds).forEach((at, i) =>
-        shapes.path(`${c.id}:minute ${i}`, {
-          shape: 'circleMarker',
-          at,
-          radius: 2,
-          style: { color, opacity, fillOpacity: opacity, interactive: false },
-        }),
-      )
-    const trail = s.trailSeconds ? (trails.get(c.id) ?? []).map((p) => p.pos) : []
-    drawLine(e.trail, trail.length ? [...trail, c.pos] : [], opacity * 0.5)
-    // range rings
-    if (scope.ringsOn.value.includes(c.id))
-      for (const nm of RANGE_RINGS_NM)
-        shapes.path(`${c.id}:ring ${nm}`, {
-          shape: 'circle',
-          at: c.pos,
-          radius: nm * NAUTICAL_MILE,
-          style: { color, weight: 1, dashArray: '4, 6', fill: false, interactive: false },
-        })
-    // the report circle of the pilot's contact card (part C), saved or not: where the reader can open one, and so hide it
-    const opens = hasCard(c) && control.binding.value?.started != null && c.spawnedAt != null
-    const card = opens ? cardSettings(cardOf(control.cards.value, c.name, c.spawnedAt), s.cards, c.type) : null
-    if (card?.showCircle.value)
-      shapes.path(`${c.id}:report`, {
-        shape: 'circle',
-        at: c.pos,
-        radius: card.reportDistance.value * NAUTICAL_MILE,
-        style: { color: '#facc15', weight: 1, dashArray: '2, 6', fill: false, opacity, interactive: false },
-      })
     // the block's text
     const html = blockHtml(c)
     const blockEl = e.block.getElement()
     fade(e.block, html == null ? 0 : opacity)
     if (blockEl) blockEl.style.pointerEvents = html == null ? 'none' : ''
+    e.talks = html != null
     if (html == null) {
       drawLine(e.leader, [], opacity * 0.8)
       continue
@@ -408,14 +464,13 @@ function draw() {
   for (const id of [...offsets.keys()]) if (!contacts.some((c) => c.id === id)) offsets.delete(id)
   drawBraa()
   applySpeaking()
-  const followed = scope.following.value ? byId(scope.following.value) : null
-  if (followed) props.map.panTo(followed.pos, { animate: false })
+  followContact()
 }
 
 // --- BRAA
 
 function refPos(ref: ScopeRef) {
-  return resolveRef(ref, scope.contacts.value, scope.places.value)
+  return resolveRef(ref, shown, scope.places.value)
 }
 
 function refName(ref: ScopeRef, had?: string): string {
@@ -502,7 +557,7 @@ function ring(ref: ScopeRef, pos: LatLon) {
 /** The symbol a BRAA line takes at `at`, among those drawn now: the rule is `nearestRef`'s. */
 function snap(at: L.Point): { ref: ScopeRef; pos: LatLon } | null {
   const drawn: { ref: ScopeRef; pos: LatLon }[] = [
-    ...scope.contacts.value.filter((c) => opacityOf(c) != null).map((c) => ({ ref: { kind: 'contact', id: c.id } as ScopeRef, pos: c.pos })),
+    ...shown.filter((c) => opacityOf(c) != null).map((c) => ({ ref: { kind: 'contact', id: c.id } as ScopeRef, pos: c.pos })),
     ...scope.places.value.filter((p) => p.shown),
   ]
   return nearestRef(
@@ -745,7 +800,7 @@ watch(
 )
 watch(() => [scope.settings.value, scope.blocks.value, scope.selected.value, scope.ringsOn.value, props.unit], draw, { deep: true })
 watch(scope.focusRequest, (id) => {
-  const c = id ? byId(id) : null
+  const c = id ? shownById(id) : null
   if (c) props.map.setView(c.pos, Math.max(props.map.getZoom(), 9))
   scope.focusRequest.value = null
 })

@@ -112,6 +112,8 @@ export interface ReplayWindow {
   until: number
   objects: ReplayObjects
   frame: Record<string, unknown> | null
+  // when that frame was read (absent from an older backend)
+  frame_t?: number | null
   mission: ReplayMission | null
   lines: ReplayLine[]
 }

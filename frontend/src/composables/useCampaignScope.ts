@@ -2,6 +2,7 @@
 // in the toolbar, the layer drawn on the map, its settings and its panel. The page shows one campaign map at a time,
 // so the state is a module singleton; `resetCampaignScope` gives the tests a fresh one.
 import { computed, ref, shallowRef } from 'vue'
+import type { Place } from '@/utils/replayMotion'
 import type { CampaignSitac } from '@/types/campaign'
 import type { BraaLine, ContactBlock, ScopeContact, ScopePlace, ScopeRef } from '@/utils/campaignScope'
 import { followAfter, refLabel } from '@/utils/campaignScope'
@@ -14,8 +15,9 @@ import {
   type ScopeSettings,
 } from '@/utils/campaignScopePrefs'
 
-/** A replay feeding the radar (FEAT-SITAC-REPLAY-LIVE-TOOLS 01): the SITAC's player, or the live map's timeshift. Its
- * clock is the radar's time, and the trails are built from the pictures of its recorded past. */
+/** A replay feeding the map (FEAT-SITAC-REPLAY-LIVE-TOOLS 01): the SITAC's player, or the live map's timeshift. Its
+ * clock is the radar's time, the trails are built from the pictures of its recorded past, and its aircraft move
+ * between two recorded frames. */
 export interface ScopeReplay {
   /** the moment shown (ms) */
   now(): number
@@ -23,6 +25,10 @@ export interface ScopeReplay {
   past(times: number[]): (CampaignSitac | null)[]
   /** how many windows were read: a new one may hold a past the trail did not have when it was built */
   reads(): number
+  /** whether its clock runs */
+  playing(): boolean
+  /** where the aircraft of the picture shown are at this very moment, by their recorded place (`placeKey`) */
+  places(): Map<string, Place> | null
 }
 
 function createState() {

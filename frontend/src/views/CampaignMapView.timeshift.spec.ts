@@ -246,8 +246,9 @@ describe('CampaignMapView, timeshift', () => {
     expect(scope.contacts.value).toEqual([])
     const asked = vi.mocked(getReplayWindow).mock.calls.map((c) => c[2])
     expect(asked).toContain(back / 1000 - 60)
+    // (its feed was half a second old when it was read: the aircraft was that much further)
     const [past] = scope.replay.value!.past([back - 20_000])
-    expect(past?.units?.find((u) => u.name === 'Magic 1-1')?.lon).toBeCloseTo(lonAt(back / 1000 - 20), 3)
+    expect(past?.units?.find((u) => u.name === 'Magic 1-1')?.lon).toBeCloseTo(lonAt(back / 1000 - 19.5), 6)
 
     // WHEN DIRECT: the radar is the live one again, and goes with the real time off
     await wrapper.find('[data-testid="timeshift-go-live"]').trigger('click')

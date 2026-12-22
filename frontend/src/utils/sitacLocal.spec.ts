@@ -57,6 +57,8 @@ describe('LocalRecording reads an export as the backend does', () => {
       expect(read.objects).toEqual(w.objects)
       expect(read.frame).toEqual(w.frame)
       expect(read.mission).toEqual(w.mission)
+      // the frame's own time: one of the recording's, the last one before the window
+      expect(read.frame_t! <= w.since && read.frame_t! > w.since - 10).toBe(true)
       expect(read.lines).toEqual(w.lines)
       expect(read.lines.some((l) => l.type === 'presence')).toBe(false)
     }

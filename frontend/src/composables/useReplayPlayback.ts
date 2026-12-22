@@ -18,6 +18,7 @@ import { buildMapModel } from '@/utils/campaign'
 import { mergeLive } from '@/utils/campaignLive'
 import { spansOf } from '@/utils/bufferTimeline'
 import { groupTransmissions } from '@/utils/radioTimeline'
+import { placedFrame, ReplayMotion } from '@/utils/replayMotion'
 import { controlObjects, framesAt, ReplayCursor, settle, windowFor, RADIO_MAX_SPEED } from '@/utils/sitacReplay'
 import type { CampaignData, CampaignLive, CampaignSitac } from '@/types/campaign'
 import type { CampaignZone, ContactCard, MapNote } from '@/types/campaignControl'
@@ -274,13 +275,29 @@ export function useReplayPlayback(options: PlaybackOptions) {
 
   // --- the radar (FEAT-SITAC-REPLAY-LIVE-TOOLS 01): its time is the clock, its trails the pictures of the windows read.
   // Nothing of it is sent anywhere: it draws what was recorded
+  let motion: { of: (ReplayCursor | null)[]; read: ReplayMotion } | null = null
+  /** The aircraft's moves over the windows read around the clock. */
+  function motionRead(): ReplayMotion {
+    const of = [behind, current.value, ahead]
+    if (!motion || of.some((cursor, i) => cursor !== motion!.of[i]))
+      motion = { of, read: new ReplayMotion(of.flatMap((c) => (c ? [c.window] : []))) }
+    return motion.read
+  }
   const scopeReplay: ScopeReplay = {
     now: () => clock.time.value,
     past(times) {
       const windows = [behind, current.value].flatMap((c) => (c ? [c.window] : []))
-      return framesAt(windows, times).map((frame) => (frame ? sitacOf(frame) : null))
+      const moves = motionRead()
+      return framesAt(windows, times).map((frame, i) =>
+        frame ? sitacOf(placedFrame(frame, moves.places(frame, times[i] / 1000))) : null,
+      )
     },
     reads: () => reads,
+    playing: () => clock.playing.value,
+    places() {
+      const frame = moment.value?.frame
+      return frame ? motionRead().places(frame, clock.exact() / 1000) : null
+    },
   }
   watch(
     active,
