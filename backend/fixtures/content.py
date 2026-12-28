@@ -100,7 +100,6 @@ async def load_content(session: AsyncSession) -> tuple[dict[str, Page], dict[str
     top_items: dict[str, MenuItem] = {}
     top_menu_data = [
         {"key": "news", "label": "Nouvelles", "icon": "fa fa-newspaper", "type": MenuItem.TYPE_MENU, "enabled": True, "position": 1},
-        {"key": "forum", "label": "Forum", "icon": "fa fa-envelope", "type": MenuItem.TYPE_LINK, "enabled": True, "position": 2, "link": "https://community.veaf.org/"},
         {"key": "asso", "label": "Association", "icon": "fa fa-hotel", "type": MenuItem.TYPE_MENU, "enabled": True, "position": 3},
         {"key": "disabled", "label": "Désactive", "icon": "fa fa-hotel", "type": MenuItem.TYPE_LINK, "enabled": False, "position": 3},
         {"key": "servers", "label": "Serveurs", "icon": "fa fa-server", "type": MenuItem.TYPE_SERVERS, "enabled": True, "position": 4},
@@ -126,8 +125,8 @@ async def load_content(session: AsyncSession) -> tuple[dict[str, Page], dict[str
         {"label": "Le bureau", "type": MenuItem.TYPE_OFFICE, "enabled": True, "position": 2, "menu": "asso", "page_key": "status"},
         {"label": "Les statuts", "type": MenuItem.TYPE_PAGE, "enabled": True, "position": 3, "menu": "asso", "page_key": "status"},
         {"label": None, "type": MenuItem.TYPE_DIVIDER, "enabled": True, "position": 4, "menu": "asso"},
-        {"label": "Rejoindre l'association", "type": MenuItem.TYPE_LINK, "enabled": True, "position": 5, "menu": "asso", "link": "https://community.veaf.org/topic/21/nous-rejoindre"},
-        {"label": "Rejoindre l'association", "type": MenuItem.TYPE_LINK, "enabled": False, "position": 6, "menu": "asso", "link": "https://community.veaf.org/"},
+        {"label": "Rejoindre l'association", "type": MenuItem.TYPE_LINK, "enabled": True, "position": 5, "menu": "asso", "link": "https://www.veaf.org/discord"},
+        {"label": "Rejoindre l'association", "type": MenuItem.TYPE_LINK, "enabled": False, "position": 6, "menu": "asso", "link": "https://www.veaf.org/discord"},
         {"label": "Restriction Guest", "icon": "fa fa-hotel", "type": MenuItem.TYPE_PAGE, "enabled": True, "position": 6, "menu": "asso", "page_key": "guest", "restriction": MenuItem.LEVEL_GUEST},
         {"label": "Restriction Cadet", "icon": "fa fa-hotel", "type": MenuItem.TYPE_PAGE, "enabled": True, "position": 7, "menu": "asso", "page_key": "cadet", "restriction": MenuItem.LEVEL_CADET},
         {"label": "Restriction Membre", "icon": "fa fa-hotel", "type": MenuItem.TYPE_PAGE, "enabled": True, "position": 8, "menu": "asso", "page_key": "member", "restriction": MenuItem.LEVEL_MEMBER},
