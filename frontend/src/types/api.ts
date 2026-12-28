@@ -9,6 +9,7 @@ export interface DiscordCallbackResponse {
   access_token: string | null
   token_type: string
   created: boolean
+  password_removed: boolean
   discord: string | null
 }
 

@@ -44,7 +44,8 @@ class DiscordCallbackRequest(BaseModel):
 class DiscordCallbackResponse(BaseModel):
     """Outcome of the Discord OAuth callback.
 
-    intent "login": access_token is set; created tells the frontend a new account was just made.
+    intent "login": access_token is set; created tells the frontend a new account was just made,
+    password_removed that the login was linked to an existing account whose password no longer works.
     intent "link": the Discord account was linked to the logged-in user; no new token is issued.
     """
 
@@ -52,4 +53,5 @@ class DiscordCallbackResponse(BaseModel):
     access_token: str | None = None
     token_type: str = "bearer"
     created: bool = False
+    password_removed: bool = False
     discord: str | None = None

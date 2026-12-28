@@ -69,6 +69,8 @@ class User(Base):
     password: Mapped[str | None] = mapped_column(String(255), nullable=True)
     password_request_token: Mapped[str | None] = mapped_column(String(255), nullable=True)
     password_request_expired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Carried by the access and refresh tokens: raising it ends every open session (revoke_sessions)
+    token_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     nickname: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
     updated_at: Mapped[datetime] = mapped_column(
@@ -96,6 +98,10 @@ class User(Base):
     recruitment_events: Mapped[list["RecruitmentEvent"]] = relationship(
         "RecruitmentEvent", back_populates="user", foreign_keys="RecruitmentEvent.user_id"
     )
+
+    def revoke_sessions(self) -> None:
+        """Make every token issued so far invalid; the caller commits."""
+        self.token_version += 1
 
     def get_roles_list(self) -> list[str]:
         roles = [r.strip() for r in self.roles.split(",") if r.strip()] if self.roles else []
