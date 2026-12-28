@@ -1,5 +1,6 @@
 ## next release
 
+- REMOVED menu - the link to the VEAF forum, which VEAF no longer uses. The migration disables the menu item, which stays in Administration > Menu; the forum itself and the pages that mention it do not change.
 - CHANGED login - the first Discord login on an existing account found by its email removes the account's password and ends its open sessions. The site says so; the member goes on with Discord, or sets a new password with « Mot de passe oublié ». Accounts already linked to Discord do not change, and « Lier mon Discord » in the profile keeps the password.
 - CHANGED login - setting a new password with « Mot de passe oublié » ends the sessions open on the other devices.
 - IMPROVED deploy - `update.sh` removes the old images of the site after each update: each deployment left about 130 MB behind, more than 4 GB in a week on the server. Only untagged images of this repository go; tagged versions and the host's other projects stay.
