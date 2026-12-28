@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user, get_optional_user
-from app.auth.jwt import create_access_token, create_refresh_token, decode_token
+from app.auth.jwt import create_access_token, create_refresh_token, decode_token, is_token_current
 from app.auth.password import hash_password, verify_password
 from app.config import settings
 from app.database import get_db
@@ -42,8 +42,8 @@ async def login(data: LoginRequest, response: Response, db: AsyncSession = Depen
 
     if await sync_user_roles(db, user):
         await db.commit()
-    access_token = create_access_token(user.id, user.get_roles_list())
-    refresh_token = create_refresh_token(user.id)
+    access_token = create_access_token(user.id, user.get_roles_list(), user.token_version)
+    refresh_token = create_refresh_token(user.id, user.token_version)
 
     response.set_cookie(
         key="refresh_token",
@@ -82,8 +82,8 @@ async def register(
 
     background_tasks.add_task(send_welcome_email, user.email, user.nickname)
 
-    access_token = create_access_token(user.id, user.get_roles_list())
-    refresh_token = create_refresh_token(user.id)
+    access_token = create_access_token(user.id, user.get_roles_list(), user.token_version)
+    refresh_token = create_refresh_token(user.id, user.token_version)
 
     response.set_cookie(
         key="refresh_token",
@@ -112,9 +112,11 @@ async def refresh(
     user = await db.get(User, user_id)
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+    if not is_token_current(payload, user.token_version):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session revoked")
 
-    new_access = create_access_token(user.id, user.get_roles_list())
-    new_refresh = create_refresh_token(user.id)
+    new_access = create_access_token(user.id, user.get_roles_list(), user.token_version)
+    new_refresh = create_refresh_token(user.id, user.token_version)
 
     response.set_cookie(
         key="refresh_token",
@@ -168,6 +170,7 @@ async def reset_password_confirm(data: ResetPasswordConfirm, db: AsyncSession = 
     user.password = hash_password(data.password)
     user.password_request_token = None
     user.password_request_expired_at = None
+    user.revoke_sessions()
     user.updated_at = datetime.now(UTC)
     await db.commit()
 
@@ -318,6 +321,7 @@ async def discord_callback(
 
     # Find or create user
     created = False
+    password_removed = False
     # 1. Try by discord_id
     result = await db.execute(select(User).where(User.discord_id == discord_id))
     user = result.scalar_one_or_none()
@@ -328,7 +332,14 @@ async def discord_callback(
         user = result.scalar_one_or_none()
 
         if user is not None:
-            # Link discord_id to existing account
+            # Link discord_id to existing account. From here on Discord is how its owner logs in:
+            # the local credentials and the open sessions are reset. The owner may set a new password
+            # through « mot de passe oublié ».
+            password_removed = user.password is not None
+            user.password = None
+            user.password_request_token = None
+            user.password_request_expired_at = None
+            user.revoke_sessions()
             user.discord_id = discord_id
             user.discord = discord_username
             user.updated_at = datetime.now(UTC)
@@ -366,8 +377,8 @@ async def discord_callback(
     await db.refresh(user)
 
     # Issue JWT tokens
-    access_token = create_access_token(user.id, user.get_roles_list())
-    refresh_token = create_refresh_token(user.id)
+    access_token = create_access_token(user.id, user.get_roles_list(), user.token_version)
+    refresh_token = create_refresh_token(user.id, user.token_version)
 
     response.set_cookie(
         key="refresh_token",
@@ -378,7 +389,13 @@ async def discord_callback(
         max_age=7 * 24 * 60 * 60,
     )
 
-    return DiscordCallbackResponse(intent="login", access_token=access_token, created=created, discord=user.discord)
+    return DiscordCallbackResponse(
+        intent="login",
+        access_token=access_token,
+        created=created,
+        password_removed=password_removed,
+        discord=user.discord,
+    )
 
 
 async def _link_discord(

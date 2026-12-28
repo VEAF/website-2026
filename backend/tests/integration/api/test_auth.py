@@ -1,15 +1,18 @@
 """Integration tests for auth endpoints."""
 
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 from urllib.parse import parse_qs, urlparse
 
 import pytest
 from httpx import AsyncClient
+from jose import jwt
 from pydantic import SecretStr
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.jwt import create_access_token
+from app.auth.password import hash_password
 from app.config import settings
 from app.models.user import User
 from app.utils.cache import discord_oauth_states
@@ -385,6 +388,115 @@ async def test_login_rejects_user_without_password(client: AsyncClient, db_sessi
 
     # THEN
     assert response.status_code == 401
+
+
+async def _login(client: AsyncClient, email: str, password: str):
+    return await client.post("/api/auth/login", json={"email": email, "password": password})
+
+
+async def _refresh(client: AsyncClient, refresh_token: str):
+    client.cookies.clear()
+    return await client.post("/api/auth/refresh", headers={"Cookie": f"refresh_token={refresh_token}"})
+
+
+@pytest.mark.asyncio
+async def test_discord_login_by_email_drops_earlier_credentials(
+    client: AsyncClient, db_session: AsyncSession, discord_configured
+):
+    # GIVEN an account registered on the site, with an open session and a pending reset link
+    registered = await client.post(
+        "/api/auth/register",
+        json={"email": "discord@veaf.org", "password": "first-password", "nickname": "Registered"},
+    )
+    old_access = registered.json()["access_token"]
+    old_refresh = registered.cookies["refresh_token"]
+    user = (await db_session.execute(select(User).where(User.email == "discord@veaf.org"))).scalar_one()
+    user.password_request_token = "pending-token"
+    user.password_request_expired_at = datetime.now(UTC) + timedelta(hours=1)
+    await db_session.commit()
+    assert (await _refresh(client, old_refresh)).status_code == 200
+
+    # WHEN the owner of the email logs in with Discord
+    state = "test-state-drop"
+    discord_oauth_states[state] = {"intent": "login"}
+    response = await _post_callback(client, state)
+
+    # THEN the Discord session works, and nothing set before it does
+    assert response.status_code == 200
+    assert response.json()["password_removed"] is True
+    new_refresh = response.cookies["refresh_token"]
+    new_headers = {"Authorization": f"Bearer {response.json()['access_token']}"}
+    assert (await client.get("/api/users/me", headers=new_headers)).status_code == 200
+    assert (await _refresh(client, new_refresh)).status_code == 200
+
+    assert (await _login(client, "discord@veaf.org", "first-password")).status_code == 401
+    assert (await _refresh(client, old_refresh)).status_code == 401
+    old_headers = {"Authorization": f"Bearer {old_access}"}
+    assert (await client.get("/api/users/me", headers=old_headers)).status_code == 401
+    await db_session.refresh(user)
+    assert user.password_request_token is None
+    assert user.password_request_expired_at is None
+
+
+@pytest.mark.asyncio
+async def test_discord_login_on_linked_account_keeps_password_and_sessions(
+    client: AsyncClient, db_session: AsyncSession, discord_configured
+):
+    # GIVEN an account already linked to this Discord, with a password
+    user = UserFactory(
+        email="linked@veaf.org", nickname="Linked", discord_id="123456789012345678", password=hash_password("kept")
+    )
+    db_session.add(user)
+    await db_session.commit()
+    old_refresh = (await _login(client, "linked@veaf.org", "kept")).cookies["refresh_token"]
+
+    # WHEN
+    state = "test-state-keep"
+    discord_oauth_states[state] = {"intent": "login"}
+    response = await _post_callback(client, state)
+
+    # THEN
+    assert response.json()["password_removed"] is False
+    assert (await _login(client, "linked@veaf.org", "kept")).status_code == 200
+    assert (await _refresh(client, old_refresh)).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_password_reset_ends_open_sessions(client: AsyncClient, db_session: AsyncSession):
+    # GIVEN
+    user = UserFactory(
+        email="reset@veaf.org", nickname="Reset", password=hash_password("old"), password_request_token="reset-token"
+    )
+    db_session.add(user)
+    await db_session.commit()
+    old_refresh = (await _login(client, "reset@veaf.org", "old")).cookies["refresh_token"]
+
+    # WHEN
+    response = await client.post("/api/auth/reset-password/confirm", json={"token": "reset-token", "password": "new"})
+
+    # THEN
+    assert response.status_code == 200
+    assert (await _refresh(client, old_refresh)).status_code == 401
+    assert (await _login(client, "reset@veaf.org", "new")).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_token_issued_before_versions_still_works(client: AsyncClient, db_session: AsyncSession):
+    # GIVEN a refresh token without the "ver" claim, as issued before this claim existed
+    user = UserFactory(email="old-token@veaf.org", nickname="OldToken")
+    db_session.add(user)
+    await db_session.commit()
+    token = jwt.encode(
+        {"sub": str(user.id), "exp": datetime.now(UTC) + timedelta(days=1), "type": "refresh"},
+        settings.JWT_SECRET.get_secret_value(),
+        algorithm=settings.JWT_ALGORITHM,
+    )
+
+    # WHEN
+    response = await _refresh(client, token)
+
+    # THEN
+    assert response.status_code == 200
 
 
 # --- Discord account linking (profile button) ---

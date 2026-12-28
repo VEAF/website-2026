@@ -111,6 +111,7 @@ The required scopes (`identify` and `email`) are requested automatically by the 
 - **Login with Discord** (login page): the account is found by its linked Discord id, then by email.
   If a Discord user has the same email as an existing account, the accounts are automatically linked.
   If no matching account exists, a new account is created using the Discord username, and the site tells the user to log in with their password and link Discord from their profile if they already had an account.
+  When the account is found by email, its local password is removed and its open sessions end: the member logs in with Discord, or sets a new password with « Mot de passe oublié ». Linking from the profile keeps the password.
 - Users created via Discord have no local password; they must log in through Discord.
 - **Link my Discord** (profile page, logged-in user without a linked Discord): attaches the Discord account to the current account, whatever its email.
   Use it when the Discord email differs from the site email: the login flow would otherwise create a second, empty account.
