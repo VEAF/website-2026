@@ -57,7 +57,7 @@ The application is now running. The nginx service is exposed to the `webproxy` n
 |---|---|
 | `./start.sh` | Start all services |
 | `./stop.sh` | Stop all services |
-| `./update.sh` | Update the deploy files (`git pull`), pull the latest images and restart services (see [Updating](#updating)) |
+| `./update.sh` | Update the deploy files (`git pull`), pull the latest images, restart services and remove the old images (see [Updating](#updating)) |
 | `./console.sh <cmd>` | Run a backend CLI command (e.g. `./console.sh database create`) |
 
 ## Configuration
@@ -305,11 +305,12 @@ If your reverse proxy reaches nginx from a public address, add it with `set_real
 ./update.sh
 ```
 
-The script runs three steps:
+The script runs four steps:
 
 1. `git pull --ff-only` of the cloned repository, so that `nginx.conf`, `docker-compose.yml` and the scripts follow the images. If the pull fails (local changes, a branch that has diverged from `origin`, no network, or a clone not on a branch, e.g. checked out on a tag), the script stops before touching any container and says what to check. When the pull changes `update.sh` itself, the new version runs.
 2. `docker compose pull` and `docker compose up -d --remove-orphans`, as before. Migrations run automatically on startup.
 3. Recreates (`--force-recreate`) the services that mount a single file of this folder (today: `nginx` with `./nginx.conf`, `./nginx-tiles.conf` and `./nginx-tiles-http.conf`), only when that file differs from the one last applied. The mounted files are read from `docker-compose.yml` (and `docker-compose.override.yml` if present); folder mounts such as `./uploads` see changes without that.
+4. Removes the old images of the site, which lose their tag when a newer one is pulled (about 130 MB per deployment). Only untagged images carrying the label `org.opencontainers.image.source=https://github.com/VEAF/website-2026` go: tagged versions, images used by a container and those of the host's other projects stay. If this step fails, the script only warns.
 
 Step 3 is needed because a file mounted on its own is bound to its inode: `git pull` replaces the file, and the container keeps the old content, even after `nginx -s reload`.
 

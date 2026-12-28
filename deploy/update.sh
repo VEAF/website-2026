@@ -5,6 +5,8 @@
 # 2. `docker compose pull` + `docker compose up -d --remove-orphans`.
 # 3. Recreate the services that bind-mount a single file (e.g. nginx.conf) when
 #    that file differs from the one last applied by this script.
+# 4. Remove the site's images that lost their tag to the pulled ones. They pile
+#    up otherwise, about 130 MB per deployment.
 #
 # Why step 3: a file mounted on its own is bound to its inode. `git pull`
 # replaces the file (new inode), so the container keeps the old content, even
@@ -21,6 +23,8 @@ set -euo pipefail
 DEPLOY_DIR="$(cd "$(dirname "$0")" && pwd)"
 SELF="$DEPLOY_DIR/$(basename "$0")"
 STATE_FILE="$DEPLOY_DIR/.mounts.sha256"
+# Label set on the site's images by .github/workflows/docker-publish.yml.
+IMAGE_LABEL="org.opencontainers.image.source=https://github.com/VEAF/website-2026"
 
 die() {
     echo "update.sh: $*" >&2
@@ -104,6 +108,15 @@ lines_of() {
     awk -F '\t' -v s="$1" '$1 == s'
 }
 
+# Remove the untagged images of the site. The label leaves the other projects of
+# the host alone, and Docker never prunes an image that a container uses.
+# The site is already up to date here: a failure only warns.
+prune_old_images() {
+    echo "==> docker image prune (old images of the site)"
+    docker image prune --force --filter "label=$IMAGE_LABEL" \
+        || echo "update.sh: the old images could not be removed, the update itself is done." >&2
+}
+
 main() {
     cd "$DEPLOY_DIR"
 
@@ -138,6 +151,8 @@ main() {
 
     printf '%s\n' "$current" >"$STATE_FILE.tmp"
     mv "$STATE_FILE.tmp" "$STATE_FILE"
+
+    prune_old_images
 }
 
 main "$@"
