@@ -58,6 +58,8 @@ DROPPED_KEYS = ("slots", "lease_seconds_left")
 REFRESH_SECONDS = 30.0
 PRUNE_SECONDS = 60.0
 BUFFER_STATS_SECONDS = 3600.0
+#: how long after a start or a stop that failed the passes try it again
+RETRY_SECONDS = 30.0
 
 
 #: D4: how far a bound may lie outside the buffer and still be taken as its edge: the panel's refresh (15 s) and the
@@ -160,6 +162,8 @@ class ServerState:
     last_prune: float = 0.0
     hand: Run | None = None
     scheduled: Run | None = None
+    # when the passes may try again the start or the stop that failed (None: none did)
+    retry_at: float | None = None
     present: bool = False
     ucids: set[str] = field(default_factory=set)
     objects: dict = field(default_factory=lambda: {"zones": [], "notes": [], "cards": []})
@@ -409,11 +413,11 @@ class Recorder:
 
     async def _step(self, state: ServerState, now: float) -> None:
         if not state.enabled or state.off:
-            await self._stop_all(state, "switch" if state.off else "disabled")
+            await self._attempt(state, now, lambda: self._stop_all(state, "switch" if state.off else "disabled"))
             await self._prune(state, now)
             return
 
-        await self._schedules(state, now)
+        await self._attempt(state, now, lambda: self._schedules(state, now))
 
         entry = await self.read_server(state.bot_name)
         if entry is not None:
@@ -461,10 +465,22 @@ class Recorder:
                 hand.starter_seen_at = now
             seen = hand.starter_seen_at if hand.starter_seen_at is not None else hand.started_at
             if now - seen >= self.auto_stop_seconds:
-                await self._finish(state, hand, "auto")
+                await self._attempt(state, now, lambda: self._finish(state, hand, "auto"))
 
         await self._flush_due(state, now)
         await self._prune(state, now)
+
+    async def _attempt(self, state: ServerState, now: float, action: Callable[[], Awaitable[None]]) -> None:
+        """A start or a stop the passes decide. A failure (the database, the disk) does not end the pass, or the
+        buffers would miss it: it is logged, and tried again RETRY_SECONDS later."""
+        if state.retry_at is not None and now < state.retry_at:
+            return
+        state.retry_at = None
+        try:
+            await action()
+        except Exception:
+            logger.exception("SITAC recording: a start or a stop on %s failed", state.label)
+            state.retry_at = now + RETRY_SECONDS
 
     async def _stop_all(self, state: ServerState, reason: str, user: User | None = None) -> None:
         for run in state.runs():
@@ -718,6 +734,31 @@ class Recorder:
             state.hand = run
         else:
             state.scheduled = run
+        try:
+            started_at = await self._open_run(state, run, user, now, schedule_id=schedule_id, head_since=head_since)
+        except BaseException:
+            # without its row nobody would ever see this recording, nor the retention delete it
+            self._detach(state, run)
+            await asyncio.to_thread(shutil.rmtree, folder, True)
+            raise
+        self._write_manifest(
+            state, folder, origin=origin, by=run.nickname, started_at=started_at, row_status="recording", ended_at=None
+        )
+        logger.info("SITAC recording %s of %s started (%s)", run.recording_id, state.label, origin)
+        return run
+
+    async def _open_run(
+        self,
+        state: ServerState,
+        run: Run,
+        user: User | None,
+        now: float,
+        *,
+        schedule_id: int | None,
+        head_since: float | None,
+    ) -> float:
+        """Cut the head of a run from the buffer and create its row; when the recording starts."""
+        folder, origin = run.folder, run.origin
         started_at = now
         if head_since is not None and head_since < now:
             stats, ucids, first_t, _mission = await self._cut_buffer(state, folder, head_since, now)
@@ -733,7 +774,7 @@ class Recorder:
         run.started_at = started_at
         async with self.session_factory() as db:
             row = SitacRecording(
-                folder=name,
+                folder=folder.name,
                 server_id=state.id,
                 server_name=state.label,
                 origin=origin,
@@ -745,7 +786,7 @@ class Recorder:
                 user_id=user.id if user else None,
                 user_nickname=user.nickname if user else None,
                 schedule_id=schedule_id,
-                starter_ucid=starter_ucid,
+                starter_ucid=run.starter_ucid,
                 starter_seen_at=datetime.fromtimestamp(now, UTC) if origin == "recorder" else None,
                 ucids=sorted(run.ucids),
                 stats=run.base_stats.as_dict(),
@@ -762,24 +803,27 @@ class Recorder:
             )
             await db.commit()
             run.recording_id = row.id
-        self._write_manifest(
-            state, folder, origin=origin, by=run.nickname, started_at=started_at, row_status="recording", ended_at=None
-        )
-        logger.info("SITAC recording %s of %s started (%s)", run.recording_id, state.label, origin)
-        return run
+        return started_at
 
-    async def _finish(self, state: ServerState, run: Run, reason: str, user: User | None = None) -> None:
-        """Stop a run: its last lines written, its manifest and its row completed, then its radio copied (D14)."""
+    @staticmethod
+    def _detach(state: ServerState, run: Run) -> None:
         if state.hand is run:
             state.hand = None
         if state.scheduled is run:
             state.scheduled = None
+
+    async def _finish(self, state: ServerState, run: Run, reason: str, user: User | None = None) -> None:
+        """Stop a run: its last lines written, its manifest and its row completed, then its radio copied (D14).
+
+        The run leaves the state once its row is saved: if that fails, it goes on, as its row says, and the stop can
+        be asked again."""
         await asyncio.to_thread(run.writer.flush)
         ended = run.writer.last_t or self.clock()
         stats = WriterStats()
         stats.add(run.base_stats)
         stats.add(run.writer.stats)
         size = await asyncio.to_thread(sitac_store.folder_size, run.folder)
+        skip_until = state.skip_until
         async with self.session_factory() as db:
             row = await db.get(SitacRecording, run.recording_id)
             if row is not None:
@@ -794,7 +838,7 @@ class Recorder:
                         server = await db.get(Server, state.id)
                         if server is not None:
                             server.sitac_schedule_skip_until = opened[0]
-                        state.skip_until = _ts(opened[0])
+                        skip_until = _ts(opened[0])
                 db.add(
                     SitacRecordingLog(
                         server_id=state.id,
@@ -806,6 +850,8 @@ class Recorder:
                     )
                 )
                 await db.commit()
+            self._detach(state, run)
+            state.skip_until = skip_until
         self._write_manifest(
             state,
             run.folder,

@@ -1,5 +1,7 @@
 ## next release
 
+- FIXED radio, servers - one answer missed by DCSServerBot no longer makes the radio unavailable for up to 2 minutes (VEAF/website-2026#367): the site keeps a failed read of the bot 5 s, where it kept it as long as a good one. The same goes for a guest's real time on a public server's map, the servers page and the statistics.
+- FIXED campaign - a SITAC recording whose start fails, on the database or the disk, leaves nothing behind (VEAF/website-2026#366): it went on in a folder no list showed and the retention never deleted, and the recorder answered `already_recording`. Started by hand, it can be asked again at once; a scheduled one is tried again 30 s later. A stop that fails keeps the recording going until it is asked again, or tried again by itself 30 s later when it is automatic. The buffer goes on meanwhile.
 - REMOVED menu - the link to the VEAF forum, which VEAF no longer uses. The migration disables the menu item, which stays in Administration > Menu; the forum itself and the pages that mention it do not change.
 - CHANGED login - the first Discord login on an existing account found by its email removes the account's password and ends its open sessions. The site says so; the member goes on with Discord, or sets a new password with « Mot de passe oublié ». Accounts already linked to Discord do not change, and « Lier mon Discord » in the profile keeps the password.
 - CHANGED login - setting a new password with « Mot de passe oublié » ends the sessions open on the other devices.

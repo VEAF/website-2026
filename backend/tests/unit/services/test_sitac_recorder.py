@@ -17,7 +17,7 @@ from app.services.sitac_objects import zone_data
 from app.services.sitac_recorder import RecorderError, ScheduleRule, open_until
 from app.tasks.sitac_recording import purge_expired
 from tests.factories import UserFactory
-from tests.sitac_harness import KEY, MONDAY_20H, Clock, Harness, recorded_server
+from tests.sitac_harness import KEY, MONDAY_20H, Clock, DatabaseDown, Harness, recorded_server
 
 MIN = 60.0
 HOUR = 3600.0
@@ -879,3 +879,173 @@ def test_the_segments_of_a_recording_leave_out_its_pauses_and_not_its_short_gaps
     # THEN the pause splits it, the short gap does not; an empty recording has none
     assert sitac_store.flight_segments(100.0, 1000.0, gaps) == [(100.0, 300.0), (700.0, 1000.0)]
     assert sitac_store.flight_segments(None, None, []) == []
+
+
+# --- the database or the disk fails at a start or a stop (website-2026#366) ---------------------------------------------
+
+
+def _folders(harness) -> list:
+    root = harness.recorder.root / "recordings"
+    return list(root.iterdir()) if root.is_dir() else []
+
+
+@pytest.mark.parametrize("head", [False, True])
+async def test_a_start_by_hand_the_database_refuses_leaves_nothing_and_can_be_asked_again(
+    harness, server, member, db_session, head
+):
+    # GIVEN a pilot in flight, and a database that fails at the next commit
+    harness.bot.join("Zip", "ucid-zip")
+    await harness.run(10 * MIN, step=5)
+    since = harness.clock.now - 5 * MIN if head else None
+    harness.failing_sessions = 1
+
+    # WHEN the recorder is started
+    with pytest.raises(DatabaseDown):
+        await harness.recorder.start_recorder(server.id, member, since, None)
+
+    # THEN nothing is recording, no folder nor row is left
+    assert harness.recorder.status(server.id)["recorder"] is None
+    assert _folders(harness) == []
+    assert await _recordings(db_session) == []
+
+    # WHEN it is asked again, THEN it records, and its stop saves it
+    recording_id = await harness.recorder.start_recorder(server.id, member, since, None)
+    await harness.run(1 * MIN, step=5)
+    assert await harness.recorder.stop(server.id, member, "recorder") == recording_id
+    assert (await _row(db_session, recording_id)).status == "saved"
+    assert len(_folders(harness)) == 1
+
+
+async def test_a_start_whose_head_cannot_be_cut_leaves_nothing(harness, server, member, db_session, monkeypatch):
+    # GIVEN a disk that fails while the head is cut from the buffer
+    harness.bot.join("Zip", "ucid-zip")
+    await harness.run(10 * MIN, step=5)
+
+    def broken(*_args):
+        raise OSError("disk")
+
+    monkeypatch.setattr(sitac_store, "cut", broken)
+
+    # WHEN
+    with pytest.raises(OSError):
+        await harness.recorder.start_recorder(server.id, member, harness.clock.now - 5 * MIN, None)
+
+    # THEN
+    assert harness.recorder.status(server.id)["recorder"] is None
+    assert _folders(harness) == []
+    assert await _recordings(db_session) == []
+
+
+async def test_a_scheduled_start_the_database_refuses_is_tried_again_and_the_buffer_goes_on(
+    harness, server, db_session
+):
+    # GIVEN a schedule that opens at 20:01, and a pilot in flight before it
+    await _schedule(db_session, server, "20:01", "22:00")
+    harness.bot.join("Zip", "ucid-zip")
+    await harness.run(1 * MIN, step=5)
+    started = harness.clock.now
+
+    # WHEN the database fails at the schedule's start (the pass reads the settings first)
+    await harness.recorder.refresh()
+    harness.failing_sessions = 1
+    await harness.run(20, step=5)
+
+    # THEN nothing is left of that start, and the buffer has missed no pass
+    assert harness.failing_sessions == 0
+    assert harness.recorder.status(server.id)["schedule"] is None
+    assert _folders(harness) == []
+    times = _times(harness.lines(harness.recorder.buffer_folder(server.id)))
+    assert started in times and started + 5 in times
+
+    # WHEN the database is back, THEN the evening is recorded, in one row
+    await harness.run(1 * MIN, step=5)
+    [row] = await _recordings(db_session)
+    assert (row.status, row.origin) == ("recording", "schedule")
+    assert harness.recorder.status(server.id)["schedule"]["id"] == row.id
+    assert len(_folders(harness)) == 1
+
+
+async def test_a_stop_by_hand_the_database_refuses_keeps_the_recording_until_it_is_asked_again(
+    harness, server, member, db_session
+):
+    # GIVEN a recording being made
+    harness.bot.join("Zip", "ucid-zip")
+    recording_id = await harness.recorder.start_recorder(server.id, member, None, "ucid-zip")
+    await harness.run(1 * MIN, step=5)
+
+    # WHEN the database fails at its stop
+    harness.failing_sessions = 1
+    with pytest.raises(DatabaseDown):
+        await harness.recorder.stop(server.id, member, "recorder")
+
+    # THEN the recorder says what the database says: it still records
+    assert harness.recorder.status(server.id)["recorder"]["id"] == recording_id
+    assert (await _row(db_session, recording_id)).status == "recording"
+    await harness.run(1 * MIN, step=5)
+
+    # WHEN it is stopped again, THEN it is saved for good, with what was flown in between
+    await harness.recorder.stop(server.id, member, "recorder")
+    row = await _row(db_session, recording_id)
+    assert (row.status, row.stop_reason) == ("saved", "hand")
+    assert row.ended_at.replace(tzinfo=UTC).timestamp() >= harness.clock.now - 10
+    await harness.run(2 * MIN, step=5)
+    assert harness.recorder.status(server.id)["recorder"] is None
+    assert harness.radio == [recording_id]
+
+
+async def test_a_schedule_stopped_by_hand_is_not_skipped_when_the_database_refuses(harness, server, member, db_session):
+    # GIVEN a schedule's recording
+    await _schedule(db_session, server, "20:00", "22:00")
+    await harness.run(1 * MIN, step=5)
+
+    # WHEN the database fails at its stop by hand
+    harness.failing_sessions = 1
+    with pytest.raises(DatabaseDown):
+        await harness.recorder.stop(server.id, member, "schedule")
+
+    # THEN the recording goes on, and its window is not marked as skipped
+    state = harness.recorder.servers[server.id]
+    assert state.scheduled is not None
+    assert state.skip_until is None
+
+
+async def test_an_automatic_stop_the_database_refuses_is_tried_again(harness, server, db_session):
+    # GIVEN a schedule's recording that reaches its end
+    await _schedule(db_session, server, "20:00", "20:10")
+    await harness.run(10 * MIN, step=5)
+    [row] = await _recordings(db_session)
+    await harness.recorder.refresh()
+
+    # WHEN the database fails at that stop, once
+    harness.failing_sessions = 1
+    await harness.recorder.tick()
+    assert harness.failing_sessions == 0
+    assert (await _row(db_session, row.id)).status == "recording"
+    await harness.run(1 * MIN, step=5)
+
+    # THEN a later pass saves it, once
+    row = await _row(db_session, row.id)
+    assert (row.status, row.stop_reason) == ("saved", "schedule_end")
+    assert harness.recorder.status(server.id)["schedule"] is None
+    assert harness.radio == [row.id]
+
+
+async def test_the_master_switch_the_database_refuses_records_nothing_more(harness, server, member, db_session):
+    # GIVEN a recording being made
+    harness.bot.join("Zip", "ucid-zip")
+    recording_id = await harness.recorder.start_recorder(server.id, member, None, "ucid-zip")
+    await harness.run(1 * MIN, step=5)
+    server.sitac_recording_off = True
+    await db_session.commit()
+
+    # WHEN the database fails while the switch stops it
+    harness.failing_sessions = 1
+    with pytest.raises(DatabaseDown):
+        await harness.recorder.set_off(server.id, True, member)
+    reads = harness.bot.reads
+    await harness.run(1 * MIN, step=5)
+
+    # THEN nothing more is read, and a later pass saves the recording
+    assert harness.bot.reads == reads
+    row = await _row(db_session, recording_id)
+    assert (row.status, row.stop_reason) == ("saved", "switch")

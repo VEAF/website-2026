@@ -20,9 +20,13 @@ radio_mission_presets_cache = TTLCache(maxsize=20, ttl=15)  # 15 s, one entry pe
 discord_oauth_states = TTLCache(maxsize=1000, ttl=300)  # 5 min
 discord_voice_cache: dict = {}  # Real-time updates from Gateway bot, no TTL needed
 
+# How long `cached` serves a None, which is how the bot's reads say they failed: long enough for the visitors not to
+# wait for the timeout one after the other during an outage, short enough for one missed answer to pass unnoticed
+FAILURE_SECONDS = 5.0
+
 
 def cached(cache: TTLCache):
-    """Decorator for async functions with TTL caching."""
+    """Decorator for async functions with TTL caching; a None is kept FAILURE_SECONDS only."""
 
     def decorator(func):
         timestamps: dict[str, float] = {}
@@ -31,7 +35,9 @@ def cached(cache: TTLCache):
         async def wrapper(*args, **kwargs):
             key = f"{func.__name__}:{args}:{kwargs}"
             if key in cache:
-                return cache[key]
+                result = cache[key]
+                if result is not None or time.monotonic() - timestamps.get(key, 0.0) < FAILURE_SECONDS:
+                    return result
             # Prune timestamps for entries evicted by TTLCache
             stale = [k for k in timestamps if k not in cache]
             for k in stale:

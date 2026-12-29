@@ -74,6 +74,28 @@ class Clock:
         return self.now
 
 
+class DatabaseDown(Exception):
+    """The commit a test makes fail."""
+
+
+class FailingSession:
+    """The tests' session, whose commit fails and leaves nothing behind, as a rollback does."""
+
+    def __init__(self, db: AsyncSession):
+        self._db = db
+
+    def __getattr__(self, name: str):
+        return getattr(self._db, name)
+
+    async def commit(self) -> None:
+        with self._db.no_autoflush:
+            for row in list(self._db.new):
+                self._db.expunge(row)
+            for row in list(self._db.dirty):
+                await self._db.refresh(row)
+        raise DatabaseDown
+
+
 class Harness:
     def __init__(self, db: AsyncSession, root: Path, clock: Clock | None = None, bot: FakeBot | None = None):
         self.db = db
@@ -81,11 +103,17 @@ class Harness:
         self.clock = clock or Clock()
         self.bot = bot or FakeBot()
         self.radio: list[int] = []
+        # how many of the next sessions fail at their commit
+        self.failing_sessions = 0
         self.recorder = self.make_recorder()
 
     @asynccontextmanager
     async def session(self):
-        yield self.db
+        if self.failing_sessions:
+            self.failing_sessions -= 1
+            yield FailingSession(self.db)
+        else:
+            yield self.db
 
     def make_recorder(self) -> Recorder:
         async def copy_radio(recording_id: int) -> None:
