@@ -5,10 +5,11 @@ from jose import JWTError, jwt
 from app.config import settings
 
 
-def create_access_token(user_id: int, roles: list[str]) -> str:
+def create_access_token(user_id: int, roles: list[str], token_version: int = 0) -> str:
     expire = datetime.now(UTC) + timedelta(minutes=settings.JWT_ACCESS_TOKEN_EXPIRE_MINUTES)
     payload = {
         "sub": str(user_id),
+        "ver": token_version,
         "roles": roles,
         "exp": expire,
         "type": "access",
@@ -16,14 +17,23 @@ def create_access_token(user_id: int, roles: list[str]) -> str:
     return jwt.encode(payload, settings.JWT_SECRET.get_secret_value(), algorithm=settings.JWT_ALGORITHM)
 
 
-def create_refresh_token(user_id: int) -> str:
+def create_refresh_token(user_id: int, token_version: int = 0) -> str:
     expire = datetime.now(UTC) + timedelta(days=settings.JWT_REFRESH_TOKEN_EXPIRE_DAYS)
     payload = {
         "sub": str(user_id),
+        "ver": token_version,
         "exp": expire,
         "type": "refresh",
     }
     return jwt.encode(payload, settings.JWT_SECRET.get_secret_value(), algorithm=settings.JWT_ALGORITHM)
+
+
+def is_token_current(payload: dict, token_version: int) -> bool:
+    """False once the user's sessions were revoked (User.revoke_sessions) after this token was issued.
+
+    A token without a version predates them and counts as version 0, so nobody is logged out by the upgrade.
+    """
+    return payload.get("ver", 0) == token_version
 
 
 def decode_token(token: str) -> dict | None:

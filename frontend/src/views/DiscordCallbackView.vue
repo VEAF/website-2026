@@ -49,6 +49,13 @@ onMounted(async () => {
         20000,
       )
     }
+    if (result.password_removed) {
+      toast.info(
+        'Votre Discord est maintenant lié à votre compte du site. Par sécurité, son ancien mot de passe a été supprimé : '
+          + 'connectez-vous avec Discord, ou choisissez un nouveau mot de passe avec « Mot de passe oublié ».',
+        20000,
+      )
+    }
     const redirect = sessionStorage.getItem('discord_redirect') || '/'
     sessionStorage.removeItem('discord_redirect')
     router.push(redirect)

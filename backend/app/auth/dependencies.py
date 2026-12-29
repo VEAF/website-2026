@@ -4,7 +4,7 @@ from fastapi import Depends, Header, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.jwt import decode_token
+from app.auth.jwt import decode_token, is_token_current
 from app.config import settings
 from app.database import get_db
 from app.models.user import User
@@ -28,6 +28,9 @@ async def get_current_user(
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
 
+    if not is_token_current(payload, user.token_version):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session revoked")
+
     if user.disabled:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Account disabled")
 
@@ -47,7 +50,7 @@ async def get_optional_user(
 
     user_id = int(payload["sub"])
     user = await db.get(User, user_id)
-    if user and user.disabled:
+    if user is None or user.disabled or not is_token_current(payload, user.token_version):
         return None
     return user
 
