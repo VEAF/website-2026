@@ -4,6 +4,7 @@ from pydantic import SecretStr
 
 from app.config import settings
 from app.services import dcsbot
+from app.utils import cache as cache_module
 from app.utils.cache import dcsbot_cache
 
 
@@ -147,3 +148,26 @@ async def test_player_stats_none_when_account_unknown_to_bot(bot_players: list[h
     # THEN
     assert stats is None
     assert not any(r.url.path.endswith("/stats") for r in bot_players)
+
+
+@pytest.mark.asyncio
+async def test_servers_come_back_a_few_seconds_after_a_missed_answer(monkeypatch: pytest.MonkeyPatch):
+    # GIVEN a bot that misses one request, then answers (website-2026#367)
+    answers = [httpx.Response(502), httpx.Response(200, json=[{"name": "srv"}])]
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        dcsbot.httpx,
+        "AsyncClient",
+        lambda **kw: real_client(transport=httpx.MockTransport(lambda _request: answers.pop(0)), **kw),
+    )
+    monkeypatch.setattr(cache_module, "FAILURE_SECONDS", 0.0)
+    dcsbot_cache.clear()
+
+    # WHEN
+    first = await dcsbot.get_servers()
+    second = await dcsbot.get_servers()
+    dcsbot_cache.clear()
+
+    # THEN
+    assert first is None
+    assert second == [{"name": "srv"}]
