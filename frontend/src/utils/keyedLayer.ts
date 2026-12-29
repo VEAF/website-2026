@@ -67,7 +67,7 @@ const sameIcon = (a: IconSpec, b: IconSpec) =>
 const isMarker = (spec: MarkerSpec | PathSpec): spec is MarkerSpec => 'icon' in spec
 
 /** An open popup follows its marker without the map panning to it: the user may have moved the map since. */
-function moveMarker(marker: L.Marker, pos: LatLon) {
+export function moveMarker(marker: L.Marker, pos: LatLon) {
   const popup = marker.getPopup()
   const autoPan = popup?.options.autoPan
   if (popup) popup.options.autoPan = false

@@ -597,6 +597,8 @@ campaign_refresh_seen: dict[str, int] = {}
 
 #: seconds a live answer serves every viewer of that campaign and view: the browsers read every second
 LIVE_SECONDS = 1.0
+#: the ages the bot gives its live tables, in seconds when it answered
+LIVE_AGES = ("players_age_seconds", "units_age_seconds")
 #: seconds between two leases forwarded to the bot for a campaign: well under its 60 s lease, and under the browsers'
 #: 30 s (`LEASE_RENEW_MS`) so a lone viewer's renewal always goes through. The SITAC recorder asks at every read, so
 #: while it records the bot gets a lease every 20 s; a viewer alone, every 30 s (FIX-SITE-DOC-REVIEW-6-44 05)
@@ -621,9 +623,15 @@ class _Shared:
         self._answers.clear()
         self._inflight.clear()
 
-    async def get(self, key: object, fetch) -> dict:
+    def age(self, key: object) -> float:
+        """Seconds since the answer kept for *key* came; 0 when there is none."""
         kept = self._answers.get(key)
-        if kept is not None and self.clock() - kept[0] < self.ttl:
+        return self.clock() - kept[0] if kept is not None else 0.0
+
+    async def get(self, key: object, fetch, max_age: float | None = None) -> dict:
+        """The answer kept, when younger than *max_age* (the ttl by default), else a new one."""
+        kept = self._answers.get(key)
+        if kept is not None and self.clock() - kept[0] < (self.ttl if max_age is None else min(self.ttl, max_age)):
             return kept[1]
         task = self._inflight.get(key)
         if task is None:
@@ -691,6 +699,17 @@ async def get_slot_side(key: str, ucid: str | None) -> str:
 
 async def _shared_live(key: str, view: str, side: str | None) -> dict:
     return await campaign_live_shared.get((key, view, side), lambda: _read_campaign_live(key, view, side))
+
+
+async def recorded_live(key: str, view: str, side: str | None, max_age: float) -> dict:
+    """The live tables for the SITAC's recorder: the viewers' read when it is younger than *max_age* seconds, else a
+    new one, which serves them in turn. The ages of the tables count the time the answer was kept: the replay places
+    the aircraft by them."""
+    shared = (key, view, side)
+    data = await campaign_live_shared.get(shared, lambda: _read_campaign_live(key, view, side), max_age)
+    kept = campaign_live_shared.age(shared)
+    ages = {k: round(data[k] + kept, 1) for k in LIVE_AGES if isinstance(data.get(k), (int, float))}
+    return {**data, **ages}
 
 
 async def _read_campaign_live(key: str, view: str, side: str | None = None) -> dict:

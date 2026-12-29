@@ -12,12 +12,12 @@ from sqlalchemy import select
 
 from app.models.campaign_control import CampaignZone
 from app.models.sitac_recording import SitacRecording, SitacRecordingSchedule
-from app.services import sitac_store
+from app.services import dcsbot, sitac_recorder, sitac_store
 from app.services.sitac_objects import zone_data
 from app.services.sitac_recorder import RecorderError, ScheduleRule, open_until
 from app.tasks.sitac_recording import purge_expired
 from tests.factories import UserFactory
-from tests.sitac_harness import KEY, MONDAY_20H, Harness, recorded_server
+from tests.sitac_harness import KEY, MONDAY_20H, Clock, Harness, recorded_server
 
 MIN = 60.0
 HOUR = 3600.0
@@ -101,6 +101,66 @@ async def test_buffer_writes_whole_frames_every_slow_seconds_and_the_moving_part
     assert len(moving) == 24
     assert set(moving[0]["data"]) <= set(sitac_store.FAST_KEYS)
     assert "units" in full[0]["data"]
+
+
+async def test_the_recorder_reads_every_second_by_default(harness, server):
+    harness.bot.join("Zip", "ucid-zip")
+    await harness.run(1 * MIN)
+    lines = harness.lines(harness.recorder.buffer_folder(server.id))
+    times = [line["t"] for line in lines if line.get("view") == "blue"]
+    assert len(times) == 60
+    assert {round(b - a, 3) for a, b in zip(times, times[1:])} == {1.0}
+    # the whole frames, the heavy ones, stay ten seconds apart
+    assert sum(1 for line in lines if line.get("view") == "blue" and line["full"]) == 6
+
+
+@pytest.fixture
+def live_feed(monkeypatch):
+    """The bot's live route behind the site's shared read, on a clock of the test: it answers in 50 ms, and its table
+    is 0.3 s old."""
+    clock = Clock(100.0)
+    shared = dcsbot._Shared(dcsbot.LIVE_SECONDS, clock=clock)
+    reads = []
+
+    async def read(key, view, side=None):
+        clock.now += 0.05
+        reads.append(clock.now)
+        return {"players": [], "n": len(reads), "players_age_seconds": 0.3, "units_age_seconds": None}
+
+    monkeypatch.setattr(dcsbot, "campaign_live_shared", shared)
+    monkeypatch.setattr(dcsbot, "_read_campaign_live", read)
+    return clock, reads
+
+
+async def test_the_recorder_never_writes_the_same_answer_twice_at_one_second(live_feed):
+    # GIVEN passes a second apart: the answer of the one before is 0.95 s old when the next one starts, and still
+    # serves the viewers
+    clock, reads = live_feed
+    seen = []
+    for _ in range(5):
+        started = clock.now
+        seen.append((await sitac_recorder._bot_live(KEY, "full", None))["n"])
+        clock.now = started + 1
+
+    # THEN each pass has its own read of the bot
+    assert seen == [1, 2, 3, 4, 5]
+
+
+async def test_the_recorder_shares_a_viewer_s_read_and_knows_its_age(live_feed):
+    # GIVEN a viewer who read the live tables 0.4 s ago
+    clock, reads = live_feed
+    await dcsbot._shared_live(KEY, "full", None)
+    clock.now += 0.4
+
+    # WHEN the recorder reads
+    data = await sitac_recorder._bot_live(KEY, "full", None)
+
+    # THEN the bot is not read again, and the tables' age is what it is now: the replay places the aircraft by it
+    assert len(reads) == 1
+    assert data["players_age_seconds"] == pytest.approx(0.7)
+    assert data["units_age_seconds"] is None
+    # what the viewers get is not touched
+    assert (await dcsbot._shared_live(KEY, "full", None))["players_age_seconds"] == 0.3
 
 
 async def test_buffer_stops_when_the_last_player_leaves(harness, server):

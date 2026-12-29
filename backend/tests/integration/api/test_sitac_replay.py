@@ -193,6 +193,8 @@ async def test_a_window_holds_the_state_at_its_start_and_the_lines_of_one_view(
     body = _json(resp)
     assert body["objects"]["cards"][0]["callsign"] == "Viper 1"
     assert body["frame"]["side"] == "red" and "units" in body["frame"]
+    # and when that frame was read: the player places the aircraft between it and the next one
+    assert START + 390 < body["frame_t"] <= START + 400
     assert body["mission"] == {"name": "Démo SITAC", "theatre": "Caucasus"}
     assert {line.get("view") for line in body["lines"] if line["type"] == "frame"} == {"red"}
     changes = [line for line in body["lines"] if line["type"] == "change"]

@@ -339,7 +339,7 @@ describe('the radar panel', () => {
     const NOW = 1_000_000
     let reads = 0
     let past: CampaignSitac | null = null
-    scope.replay.value = { now: () => NOW, past: (times) => times.map(() => past), reads: () => reads }
+    scope.replay.value = { now: () => NOW, past: (times) => times.map(() => past), reads: () => reads, playing: () => false, places: () => null }
     // the trail is the dashed line; happy-dom lays nothing out, so its points are read from Leaflet
     const trails = new Map<L.Polyline, number>()
     const setLatLngs = L.Polyline.prototype.setLatLngs

@@ -127,6 +127,7 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 │       ├── composables/              # Vue composables
 │       │   ├── useConfirm.ts, useToast.ts, useMarkdown.ts, useRosterHelpers.ts
 │       │   └── useReplayPlayback.ts, useTimeshift.ts  # the SITAC player's core, and the timeshift of a live map
+│       │   └── useReplayGlide.ts     # a replay's aircraft moved at each frame of the screen, between two recorded frames
 │       │   └── usePageWidth.ts       # a content page's width, wide or narrow, one choice for every page kept in the browser
 │       ├── components/
 │       │   ├── layout/               # AppHeader, AppFooter, NavMenu
@@ -144,7 +145,7 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 │       ├── types/                    # TypeScript interfaces
 │       │   ├── api.ts, user.ts, calendar.ts, module.ts
 │       ├── constants/                # Shared constants (modules.ts)
-│       ├── utils/                    # Utilities (format.ts, keyedLayer.ts: the campaign map's symbols updated in place; esriImagery.ts: the Satellite base map, radioColours.ts: one colour per radio of the live radio, sitacLocal.ts: a SITAC recording's zip read in the browser, D19; fallbackTiles.ts: a failed base-map tile shows the one of a lower zoom; radioTimeline.ts: the radio traffic drawn on the SITAC's time bar)
+│       ├── utils/                    # Utilities (format.ts, keyedLayer.ts: the campaign map's symbols updated in place; esriImagery.ts: the Satellite base map, radioColours.ts: one colour per radio of the live radio, sitacLocal.ts: a SITAC recording's zip read in the browser, D19; fallbackTiles.ts: a failed base-map tile shows the one of a lower zoom; radioTimeline.ts: the radio traffic drawn on the SITAC's time bar, replayMotion.ts: where a replay's aircraft are between two recorded frames)
 │       └── assets/css/               # Tailwind layers + custom components
 ├── nginx/
 │   └── default.conf                  # Dev reverse proxy config

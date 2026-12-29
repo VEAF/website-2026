@@ -24,7 +24,7 @@ import { REPLAY_VIEWS } from '@/types/sitacReplay'
 export const FORMAT = 'veaf-sitac-recording'
 /** The newest version of the format this page reads (`sitac_store.FORMAT_VERSION` of the backend). */
 export const FORMAT_VERSION = 1
-/** A file larger than this would not fit in the tab's memory: a 3 h evening with its radio is about 70 MB. */
+/** A file larger than this would not fit in the tab's memory: a 3 h evening with its radio is about 100 MB. */
 export const LOCAL_MAX_BYTES = 1024 * 1024 * 1024
 /** The longest window the player asks (`sitac_replay.WINDOW_MAX_S`). */
 export const WINDOW_S = 600
@@ -313,6 +313,7 @@ export class LocalRecording {
   window(view: ReplayView, since: number, until: number): ReplayWindow {
     let objects: ReplayObjects = { zones: [], notes: [], cards: [] }
     let frame: Record<string, unknown> | null = null
+    let frameAt: number | null = null
     let mission: ReplayMission | null = null
     const lines: ReplayLine[] = []
     let base = 0
@@ -327,9 +328,10 @@ export class LocalRecording {
         if (t <= since) {
           if (line.type === 'objects' && line.data && typeof line.data === 'object') objects = line.data as unknown as ReplayObjects
           else if (line.type === 'change') objects = applyChange(objects, line)
-          else if (line.type === 'frame' && line.data && typeof line.data === 'object' && line.view === view)
+          else if (line.type === 'frame' && line.data && typeof line.data === 'object' && line.view === view) {
             frame = line.full ? line.data : frame ? layFrame(frame, line) : null
-          else if (line.type === 'mission') mission = { name: line.name ?? null, theatre: line.theatre ?? null }
+            frameAt = t
+          } else if (line.type === 'mission') mission = { name: line.name ?? null, theatre: line.theatre ?? null }
         } else if (line.type === 'presence') {
           continue
         } else if (line.type !== 'frame' || line.view === view) {
@@ -337,7 +339,7 @@ export class LocalRecording {
         }
       }
     }
-    return { since, until, objects, frame, mission, lines }
+    return { since, until, objects, frame, frame_t: frame && frameAt, mission, lines }
   }
 
   /** The radio tracks named by the manifest and present in the file, each as a link to its bytes in the tab. */

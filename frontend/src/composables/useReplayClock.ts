@@ -46,6 +46,14 @@ export function useReplayClock(spans: Ref<Span[]>, now: () => number = () => per
     advance(elapsed * speed.value)
   }
 
+  /** The moment between two ticks, for what moves at each frame of the screen; inside the stretch being played. */
+  function exact(): number {
+    if (!playing.value) return time.value
+    const next = time.value + Math.max(0, now() - last) * speed.value
+    const span = spanAt(spans.value, time.value)
+    return span ? Math.min(next, span.until) : next
+  }
+
   function play() {
     if (playing.value || !spans.value.length) return
     if (atEnd.value) time.value = spans.value[0].since
@@ -82,7 +90,10 @@ export function useReplayClock(spans: Ref<Span[]>, now: () => number = () => per
   }
 
   function setSpeed(value: number) {
-    if ((SPEEDS as readonly number[]).includes(value)) speed.value = value as Speed
+    if (!(SPEEDS as readonly number[]).includes(value)) return
+    // the time since the last tick was played at the speed left
+    if (playing.value) tick()
+    speed.value = value as Speed
   }
 
   // the buffer goes on and loses its start as it records: the clock stays inside what it holds
@@ -92,7 +103,7 @@ export function useReplayClock(spans: Ref<Span[]>, now: () => number = () => per
 
   onBeforeUnmount(pause)
 
-  return { time, playing, speed, total, offset, atEnd, play, pause, toggle, seek, seekOffset, jump, setSpeed, advance }
+  return { time, exact, playing, speed, total, offset, atEnd, play, pause, toggle, seek, seekOffset, jump, setSpeed, advance }
 }
 
 export type ReplayClock = ReturnType<typeof useReplayClock>

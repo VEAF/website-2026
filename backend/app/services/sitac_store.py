@@ -453,6 +453,7 @@ class _State:
         self.views = views
         self.objects: dict = {"zones": [], "notes": [], "cards": []}
         self.frames: dict[str, dict] = {}
+        self.frames_t: dict[str, float] = {}  # when each view's last frame was read
         self.present: set[str] = set()
         self.mission: dict | None = None
 
@@ -465,6 +466,7 @@ class _State:
         elif kind == "frame" and isinstance(line.get("data"), dict):
             if self.views is None or line.get("view") in self.views:
                 _lay(self.frames, line)
+                self.frames_t[line.get("view")] = line["t"]
         elif kind == "presence":
             self.present = set(line.get("ucids") or [])
         elif kind == "mission":
@@ -611,6 +613,8 @@ def window(folder: Path, view: str, since: float, until: float) -> dict:
     return {
         "objects": state.objects,
         "frame": state.frames.get(view),
+        # the player places the aircraft between this frame and the next one by their times
+        "frame_t": state.frames_t.get(view) if view in state.frames else None,
         "presence": sorted(state.present),
         "mission": state.mission,
         "lines": lines,
