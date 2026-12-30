@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_optional_user
 from app.database import get_db
-from app.models.dcs import Player, Server
+from app.models.dcs import Player
 from app.models.user import User
 from app.schemas.dcs import (
     DcsBotAttendanceOut,
@@ -74,16 +74,19 @@ def _enrich_mission(mission_raw: dict | None) -> MissionInfoOut | None:
     return mission
 
 
-async def _campaign_servers(db: AsyncSession) -> set[str]:
-    """The DCSServerBot names of the servers the admin marked « Serveur de campagne » (#355)."""
-    result = await db.execute(
-        select(Server.dcsbot_name).where(Server.dcsbot_name.is_not(None), Server.campaign_server.is_(True))
-    )
-    return set(result.scalars().all())
+def _campaign_fields(server_raw: dict) -> dict:
+    """Whether the server runs a persistent campaign, as its mission told the bot (#356), and the key of its map.
+
+    A bot or a mission too old to say, and a mission with no campaign, are no campaign: the live map."""
+    campaign = server_raw.get("campaign")
+    if not isinstance(campaign, dict) or campaign.get("persistent") is not True:
+        return {"campaign_server": False, "campaign_key": None}
+    key = campaign.get("key")
+    return {"campaign_server": True, "campaign_key": key if isinstance(key, str) and key else None}
 
 
 @router.get("/servers", response_model=DcsBotPageOut)
-async def get_dcsbot_servers(force_refresh: bool = False, db: AsyncSession = Depends(get_db)):
+async def get_dcsbot_servers(force_refresh: bool = False):
     if force_refresh:
         dcsbot_service.get_servers.invalidate_if_older(10)
         dcsbot_service.get_server_stats.invalidate_if_older(10)
@@ -94,7 +97,6 @@ async def get_dcsbot_servers(force_refresh: bool = False, db: AsyncSession = Dep
     if servers_data is None:
         return DcsBotPageOut(servers=[], stats=None)
 
-    campaign_servers = await _campaign_servers(db)
     items = []
     for s in servers_data:
         players_raw = s.get("players") or []
@@ -103,7 +105,7 @@ async def get_dcsbot_servers(force_refresh: bool = False, db: AsyncSession = Dep
                 name=s.get("name", ""),
                 status=s.get("status", "Unknown"),
                 num_players=len(players_raw),
-                campaign_server=s.get("name", "") in campaign_servers,
+                **_campaign_fields(s),
                 mission=_enrich_mission(s.get("mission")),
                 players=[PlayerEntryOut(**p) for p in players_raw],
             )
@@ -143,7 +145,6 @@ def _build_stats(stats_data: dict) -> DcsBotStatsOut:
 async def get_dcsbot_server(
     server_name: str,
     user: User | None = Depends(get_optional_user),
-    db: AsyncSession = Depends(get_db),
 ):
     servers_data = await dcsbot_service.get_server(server_name)
     if not servers_data:
@@ -162,7 +163,7 @@ async def get_dcsbot_server(
         name=s.get("name", ""),
         status=s.get("status", "Unknown"),
         num_players=len(players_raw),
-        campaign_server=s.get("name", "") in await _campaign_servers(db),
+        **_campaign_fields(s),
         address=s.get("address"),
         password=password,
         restart_time=str(s["restart_time"]) if s.get("restart_time") else None,

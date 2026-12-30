@@ -4,57 +4,55 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from tests.factories import ServerFactory
+KEY = "campaign_server@Bouclier de l_Oronte"
+CAMPAIGN = {"name": "Bouclier de l'Oronte", "persistent": True, "key": KEY}
 
-BOT_SERVER = {"name": "VEAF - Private Foothold 2", "status": "Running", "players": [], "mission": None}
-OTHER_SERVER = {"name": "VEAF - Public 1", "status": "Running", "players": [], "mission": None}
+
+def _server(name: str = "VEAF - Campagne", **fields) -> dict:
+    return {"name": name, "status": "Running", "players": [], "mission": None, **fields}
 
 
 @pytest.fixture
 def bot():
+    """Give the bot's servers; the detail route answers the first."""
+    servers: list[dict] = []
     with (
-        patch("app.services.dcsbot.get_servers", new=AsyncMock(return_value=[BOT_SERVER, OTHER_SERVER])),
+        patch("app.services.dcsbot.get_servers", new=AsyncMock(return_value=servers)),
         patch("app.services.dcsbot.get_server_stats", new=AsyncMock(return_value=None)),
-        patch("app.services.dcsbot.get_server", new=AsyncMock(return_value=[BOT_SERVER])),
+        patch("app.services.dcsbot.get_server", new=AsyncMock(return_value=servers)),
         patch("app.services.dcsbot.get_server_stats_by_name", new=AsyncMock(return_value=None)),
         patch("app.services.dcsbot.get_server_attendance", new=AsyncMock(return_value=None)),
     ):
-        yield
-
-
-async def _create_campaign_server(db: AsyncSession):
-    server = ServerFactory.build(dcsbot_name=BOT_SERVER["name"], campaign_server=True)
-    db.add(server)
-    await db.commit()
+        yield servers
 
 
 @pytest.mark.asyncio
-async def test_servers_list_exposes_campaign_server(client: AsyncClient, db_session: AsyncSession, bot):
+@pytest.mark.parametrize(
+    ("fields", "campaign_server", "campaign_key"),
+    [
+        ({"campaign": CAMPAIGN}, True, KEY),
+        ({"campaign": {**CAMPAIGN, "key": None}}, True, None),  # not saved yet
+        ({"campaign": {**CAMPAIGN, "persistent": False, "key": None}}, False, None),
+        ({"campaign": None}, False, None),  # an Open Training, or a mission too old to say
+        ({}, False, None),  # a bot too old to say
+        ({"campaign": "?"}, False, None),
+    ],
+    ids=["campaign", "no save", "not persistent", "none", "old bot", "malformed"],
+)
+async def test_a_server_is_a_campaign_s_when_its_mission_says_so(
+    client: AsyncClient, bot, fields, campaign_server, campaign_key
+):
     # GIVEN
-    await _create_campaign_server(db_session)
+    bot.append(_server(**fields))
 
-    # WHEN
-    response = await client.get("/api/dcsbot/servers")
+    # WHEN, as an anonymous visitor
+    listed = await client.get("/api/dcsbot/servers")
+    detail = await client.get("/api/dcsbot/servers/VEAF - Campagne")
 
     # THEN
-    assert response.status_code == 200
-    by_name = {s["name"]: s for s in response.json()["servers"]}
-    assert by_name[BOT_SERVER["name"]]["campaign_server"] is True
-    assert by_name[OTHER_SERVER["name"]]["campaign_server"] is False  # no admin row: not a campaign
-    assert "sitac_url" not in by_name[BOT_SERVER["name"]]
-
-
-@pytest.mark.asyncio
-async def test_server_detail_exposes_campaign_server_to_anonymous(client: AsyncClient, db_session: AsyncSession, bot):
-    # GIVEN
-    await _create_campaign_server(db_session)
-
-    # WHEN
-    response = await client.get(f"/api/dcsbot/servers/{BOT_SERVER['name']}")
-
-    # THEN
-    assert response.status_code == 200
-    assert response.json()["server"]["campaign_server"] is True
-    assert "sitac_url" not in response.json()["server"]
+    assert listed.status_code == detail.status_code == 200
+    for server in (listed.json()["servers"][0], detail.json()["server"]):
+        assert server["campaign_server"] is campaign_server
+        assert server["campaign_key"] == campaign_key
+        assert "campaign" not in server

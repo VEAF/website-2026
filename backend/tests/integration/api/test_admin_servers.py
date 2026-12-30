@@ -377,53 +377,26 @@ async def test_delete_server_not_found(client: AsyncClient, db_session: AsyncSes
 
 
 # =============================================================================
-# Campaign server flag (#355)
+# Name on DCSServerBot's side, and the campaign flag of #355 that #356 removed
 # =============================================================================
 
 
 @pytest.mark.asyncio
-async def test_create_server_campaign_flag(client: AsyncClient, db_session: AsyncSession):
-    # GIVEN
+async def test_update_server_blank_bot_name_is_none_and_an_old_page_may_still_send_the_flag(
+    client: AsyncClient, db_session: AsyncSession
+):
+    # GIVEN an admin page loaded before the update
     _, headers = await _create_admin(db_session)
-    payload = {"name": "Campagne", "code": "private1", "dcsbot_name": "VEAF - Private 1", "campaign_server": True}
-
-    # WHEN
-    response = await client.post("/api/admin/servers", json=payload, headers=headers)
-
-    # THEN
-    assert response.status_code == 201
-    data = response.json()
-    assert data["campaign_server"] is True
-    assert "sitac_url" not in data
-
-
-@pytest.mark.asyncio
-async def test_create_server_campaign_flag_defaults_to_false(client: AsyncClient, db_session: AsyncSession):
-    # GIVEN
-    _, headers = await _create_admin(db_session)
-
-    # WHEN
-    response = await client.post("/api/admin/servers", json={"name": "OT", "code": "ot"}, headers=headers)
-
-    # THEN
-    assert response.status_code == 201
-    assert response.json()["campaign_server"] is False
-
-
-@pytest.mark.asyncio
-async def test_update_server_campaign_flag(client: AsyncClient, db_session: AsyncSession):
-    # GIVEN
-    _, headers = await _create_admin(db_session)
-    server = await _create_server(db_session, campaign_server=True, dcsbot_name="Bot name")
+    server = await _create_server(db_session, dcsbot_name="Bot name")
 
     # WHEN
     response = await client.put(
         f"/api/admin/servers/{server.id}",
-        json={"name": server.name, "code": server.code, "dcsbot_name": "  ", "campaign_server": False},
+        json={"name": server.name, "code": server.code, "dcsbot_name": "  ", "campaign_server": True},
         headers=headers,
     )
 
     # THEN
     assert response.status_code == 200
-    assert response.json()["campaign_server"] is False
     assert response.json()["dcsbot_name"] is None
+    assert "campaign_server" not in response.json()

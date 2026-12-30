@@ -2,10 +2,9 @@
 import { ref, onMounted } from 'vue'
 import { RouterLink } from 'vue-router'
 import { getDcsBotServers } from '@/api/servers'
-import { useServerCampaigns } from '@/composables/useServerCampaigns'
 import { useAuthStore } from '@/stores/auth'
 import { formatMissionName, shortMissionName } from '@/utils/format'
-import { hasLiveMap, serverLiveKey } from '@/utils/campaign'
+import { hasLiveMap, serverLiveKey, serverMapLink } from '@/utils/campaign'
 import type { DcsBotPage } from '@/types/api'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
 
@@ -13,20 +12,13 @@ const pageData = ref<DcsBotPage | null>(null)
 const loading = ref(true)
 const refreshing = ref(false)
 const error = ref(false)
-const { loadCampaigns, mapLink } = useServerCampaigns()
 const auth = useAuthStore()
-
-// the campaign list is only needed to point a map icon at the right campaign
-function loadCampaignsIfAny() {
-  if (pageData.value?.servers.some((s) => s.campaign_server)) void loadCampaigns()
-}
 
 async function fetchData() {
   loading.value = true
   error.value = false
   try {
     pageData.value = await getDcsBotServers()
-    loadCampaignsIfAny()
   } catch {
     error.value = true
   } finally {
@@ -147,14 +139,14 @@ function formatAvgPlaytime(seconds: number): string {
                 >
                   {{ shortName(server.name) }}
                 </RouterLink>
-                <!-- A single map icon (#355): a campaign server's campaign map (« Serveur de campagne », set by hand in
-                     admin), else the live map of a running server's VMCT mission (VMCT FEAT-SITAC-LIVE-ANY-MISSION) -->
+                <!-- A single map icon (#355): the campaign map of a server whose mission says it is a campaign
+                     (#356), else the live map of a running server's VMCT mission (VMCT FEAT-SITAC-LIVE-ANY-MISSION) -->
                 <RouterLink
                   v-if="server.campaign_server"
-                  :to="mapLink(server.name).to"
+                  :to="serverMapLink(server.campaign_key).to"
                   class="ml-2 text-gray-500 hover:text-veaf-600"
-                  :title="mapLink(server.name).title"
-                  :aria-label="mapLink(server.name).title"
+                  :title="serverMapLink(server.campaign_key).title"
+                  :aria-label="serverMapLink(server.campaign_key).title"
                   data-test="campaign-map-link"
                 >
                   <i class="fa-solid fa-map-location-dot"></i>

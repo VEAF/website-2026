@@ -4,28 +4,20 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { campaignRoutes } from '@/router/campaignRoutes'
 import ServersView from '@/views/ServersView.vue'
-import type { CampaignListItem } from '@/types/campaign'
 
 vi.mock('@/api/servers', () => ({ getDcsBotServers: vi.fn() }))
-vi.mock('@/api/campaign', () => ({ getCampaigns: vi.fn() }))
 const auth = { canSendRadio: false, canListenRadio: false }
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
 import { getDcsBotServers } from '@/api/servers'
-import { getCampaigns } from '@/api/campaign'
 
 const KEY = 'foothold2_server@Northern Syria'
 
-const server = (name: string, campaign_server = false, status = 'Running') => ({
-  name, status, num_players: 0, campaign_server, mission: null, players: [],
-})
-const campaign = (key: string, server_name: string): CampaignListItem => ({
-  key, server_name, campaign: key, theatre: 'Syria', kind: null, updated_at: null, server_status: null, server_label: null,
+const server = (name: string, campaign_server = false, status = 'Running', campaign_key: string | null = campaign_server ? KEY : null) => ({
+  name, status, num_players: 0, campaign_server, campaign_key, mission: null, players: [],
 })
 
-async function mountWith(servers: ReturnType<typeof server>[], campaigns: CampaignListItem[] | Error = []) {
+async function mountWith(servers: ReturnType<typeof server>[]) {
   vi.mocked(getDcsBotServers).mockResolvedValue({ servers, stats: null } as never)
-  if (campaigns instanceof Error) vi.mocked(getCampaigns).mockRejectedValue(campaigns)
-  else vi.mocked(getCampaigns).mockResolvedValue(campaigns)
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -41,36 +33,24 @@ async function mountWith(servers: ReturnType<typeof server>[], campaigns: Campai
 const campaignIcons = (wrapper: Awaited<ReturnType<typeof mountWith>>) => wrapper.findAll('[data-test="campaign-map-link"]')
 const liveIcons = (wrapper: Awaited<ReturnType<typeof mountWith>>) => wrapper.findAll('[data-test="live-map-link"]')
 
-async function campaignIconHref(campaigns: CampaignListItem[] | Error) {
-  const wrapper = await mountWith([server('Campagne', true), server('Libre')], campaigns)
-  const icons = campaignIcons(wrapper)
-  expect(icons).toHaveLength(1) // only the server marked « Serveur de campagne »
-  return icons[0].attributes('href')
-}
-
 describe('ServersView campaign map icon', () => {
   beforeEach(() => vi.clearAllMocks())
 
-  it("opens the map of the server's only campaign", async () => {
-    expect(await campaignIconHref([campaign(KEY, 'Campagne'), campaign('o@x', 'Autre')])).toBe(
-      '/campaign/foothold2_server@Northern%20Syria',
-    )
+  it('opens the map of the campaign the mission says it runs', async () => {
+    const icons = campaignIcons(await mountWith([server('Campagne', true), server('Libre')]))
+
+    expect(icons.map((i) => i.attributes('href'))).toEqual(['/campaign/foothold2_server@Northern%20Syria'])
   })
 
-  it('opens the list of campaigns when the server has several campaigns, none saved yet, or the bot is down', async () => {
-    for (const campaigns of [[campaign('a@x', 'Campagne'), campaign('b@x', 'Campagne')], [campaign('o@x', 'Autre')], new Error('down')]) {
-      expect(await campaignIconHref(campaigns)).toBe('/campaign')
-    }
+  it('opens the list of campaigns when that one has no save yet', async () => {
+    const icons = campaignIcons(await mountWith([server('Campagne', true, 'Paused', null)]))
+
+    expect(icons.map((i) => i.attributes('href'))).toEqual(['/campaign'])
   })
 
   it('never leads out of the site (the old Foothold SITAC is gone)', async () => {
     const wrapper = await mountWith([server('Campagne', true)])
     expect(wrapper.findAll('a[target="_blank"]')).toHaveLength(0)
-  })
-
-  it('does not load the campaigns when no server is a campaign server', async () => {
-    await mountWith([server('Libre')])
-    expect(getCampaigns).not.toHaveBeenCalled()
   })
 })
 
