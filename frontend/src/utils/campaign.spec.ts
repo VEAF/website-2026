@@ -10,7 +10,6 @@ import {
   formatHeight,
   freshnessState,
   isCutOff,
-  campaignKeyForServer,
   serverMapLink,
   serverLiveKey,
   isServerLiveKey,
@@ -393,22 +392,6 @@ describe('olympusBasemap', () => {
   })
 })
 
-describe('campaignKeyForServer', () => {
-  const c = (key: string, server_name: string) =>
-    ({ key, server_name, campaign: key, theatre: null, kind: null, updated_at: null, server_status: null, server_label: null })
-
-  it('gives the key of the only campaign of the server', () => {
-    const list = [c('a@Northern Syria', 'Campagne'), c('b@x', 'Autre')]
-    expect(campaignKeyForServer('Campagne', list)).toBe('a@Northern Syria')
-  })
-
-  it('gives nothing when the server has no campaign or several', () => {
-    expect(campaignKeyForServer('Campagne', [])).toBeNull()
-    expect(campaignKeyForServer('Campagne', [c('a', 'Autre')])).toBeNull()
-    expect(campaignKeyForServer('Campagne', [c('a', 'Campagne'), c('b', 'Campagne')])).toBeNull()
-  })
-})
-
 describe('profiles: what a profile shows of the block the server sent', () => {
   const unit = (side: string, group: string, detected?: boolean) => ({
     side, kind: 'sam', type: 'SA-6', group, lat: 36.3, lon: 36.4, ...(detected === undefined ? {} : { detected }),
@@ -619,20 +602,15 @@ describe("a server's live map", () => {
 })
 
 describe('serverMapLink', () => {
-  const c = (key: string, server_name: string) =>
-    ({ key, server_name, campaign: key, theatre: null, kind: null, updated_at: null, server_status: null, server_label: null })
-
-  it('opens the campaign map of a server with exactly one campaign', () => {
-    expect(serverMapLink('Syria', [c('a@Syria', 'Syria'), c('b', 'Autre')])).toEqual({
+  it('opens the map of the campaign the mission says it runs', () => {
+    expect(serverMapLink('a@Syria')).toEqual({
       to: { name: 'campaign', params: { campaignKey: 'a@Syria' } },
       title: 'Carte de campagne',
     })
   })
 
-  it('opens the list of campaigns when the server has several campaigns, or none yet', () => {
-    for (const list of [[c('a', 'Syria'), c('b', 'Syria')], [c('a', 'Autre')], []]) {
-      expect(serverMapLink('Syria', list)).toEqual({ to: { name: 'campaigns' }, title: 'Carte de campagne' })
-    }
+  it('opens the list of campaigns when that one has no save yet', () => {
+    expect(serverMapLink(null)).toEqual({ to: { name: 'campaigns' }, title: 'Carte de campagne' })
   })
 })
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue'
 import { getDcsBotServer } from '@/api/servers'
-import { useServerCampaigns } from '@/composables/useServerCampaigns'
+import { serverMapLink } from '@/utils/campaign'
 import { formatMissionName, shortMissionName } from '@/utils/format'
 import type { DcsBotServerDetailPage } from '@/types/api'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
@@ -10,7 +10,6 @@ import ServerSiteStats from '@/components/stats/ServerSiteStats.vue'
 const POLL_INTERVAL = 60_000
 
 const props = defineProps<{ serverName: string }>()
-const { loadCampaigns, mapLink } = useServerCampaigns()
 
 const pageData = ref<DcsBotServerDetailPage | null>(null)
 const loading = ref(true)
@@ -23,7 +22,6 @@ async function fetchData() {
   error.value = false
   try {
     pageData.value = await getDcsBotServer(props.serverName)
-    if (pageData.value.server.campaign_server) void loadCampaigns()
   } catch {
     error.value = true
   } finally {
@@ -196,10 +194,10 @@ function visNm(m: number): string {
                 </th>
                 <td>
                   <RouterLink
-                    :to="mapLink(props.serverName).to"
+                    :to="serverMapLink(pageData.server.campaign_key).to"
                     class="text-veaf-600 hover:text-veaf-800 hover:underline"
                   >
-                    {{ mapLink(props.serverName).title }}
+                    {{ serverMapLink(pageData.server.campaign_key).title }}
                   </RouterLink>
                 </td>
               </tr>

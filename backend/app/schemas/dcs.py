@@ -8,8 +8,6 @@ class ServerOut(BaseModel):
     name: str
     code: str
     dcsbot_name: str | None = None
-    # « Serveur de campagne », set by hand (#355): the campaign map icon on the Servers page
-    campaign_server: bool = False
     # the SITAC records this server (VMCT FEAT-SITAC-FLIGHT-RECORDING D1)
     sitac_recording: bool = False
 
@@ -20,7 +18,6 @@ class ServerCreate(BaseModel):
     name: str
     code: str
     dcsbot_name: str | None = None
-    campaign_server: bool = False
     sitac_recording: bool = False
 
     @field_validator("dcsbot_name", mode="before")
@@ -75,7 +72,9 @@ class DcsBotServerOut(BaseModel):
     name: str
     status: str
     num_players: int
+    # the mission says it is a persistent campaign (#356), and the key of its map, None while it has no save
     campaign_server: bool = False
+    campaign_key: str | None = None
     mission: MissionInfoOut | None = None
     players: list[PlayerEntryOut] = Field(default_factory=list)
 
@@ -119,6 +118,7 @@ class DcsBotServerDetailOut(BaseModel):
     status: str
     num_players: int
     campaign_server: bool = False
+    campaign_key: str | None = None
     address: str | None = None
     password: str | None = None
     restart_time: str | None = None

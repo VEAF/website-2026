@@ -1,5 +1,6 @@
 ## next release
 
+- CHANGED servers - the map icon follows the mission that runs (VEAF/website-2026#356): the campaign map when the mission says it is a persistent campaign, the live map for any other, so it is right the day a campaign server runs an Open Training. It opens the map of that very campaign, even when the server has several saves. The box « Serveur de campagne » of Administration > Serveurs goes, and the migration drops its column. **To deploy last**, after the bot (VEAF/DCSServerBot) and the campaign missions built again: until then a campaign server shows the live map icon.
 - CHANGED menu - in Administration > Menu, an item's place is chosen in a list (« Au début », « Après « … » », « À la fin ») instead of typed as a number, and the other items shift by themselves (VEAF/website-2026#332). The server keeps the positions of a menu numbered 1, 2, 3… without a gap nor a duplicate, when an item is created, moved or deleted.
 - REMOVED profile - the « Forum » nickname, from the profiles, their edit form and Administration > Utilisateurs: VEAF no longer uses its forum. The values stay in the database.
 - CHANGED pages - the page of the 735th sends to the VEAF Discord for the rules of the public server, where it linked to a topic of the forum VEAF no longer uses. The migration changes that one sentence.

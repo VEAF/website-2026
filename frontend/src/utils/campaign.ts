@@ -5,7 +5,6 @@ import type { RouteLocationRaw } from 'vue-router'
 import { typeText, type UnitNameFile } from './unitNames'
 import type {
   CampaignData,
-  CampaignListItem,
   CampaignLive,
   CampaignMission,
   CampaignPlayer,
@@ -788,13 +787,6 @@ export function olympusBasemap(theatre: string | null | undefined): Basemap | nu
   }
 }
 
-// The key of the campaign of a DCS server (the bot's server name), or null when it has none or several:
-// the caller then falls back on the list of campaigns
-export function campaignKeyForServer(serverName: string, campaigns: CampaignListItem[]): string | null {
-  const own = campaigns.filter((c) => c.server_name === serverName)
-  return own.length === 1 ? own[0].key : null
-}
-
 // Profiles: a preset of capabilities. The server sends the view of the user's real role (`public`, `advanced`
 // or `full`); a profile only FILTERS what was received, with the backend's own rules (`restrict_sitac` and the
 // bot's advanced view), to see what that lower level shows. It can never show more than was received.
@@ -997,10 +989,9 @@ export interface ServerMapLink {
   title: string
 }
 
-// Where the campaign map icon of a campaign server (« Serveur de campagne », #355) leads: the map of its campaign
-// when the bot lists exactly one; else the list of campaigns (several, or none saved yet).
-export function serverMapLink(serverName: string, campaigns: CampaignListItem[]): ServerMapLink {
-  const key = campaignKeyForServer(serverName, campaigns)
+// Where the campaign map icon of a server that runs a campaign (#356) leads: the map of the campaign its mission says it
+// runs; else, not saved yet, the list of campaigns.
+export function serverMapLink(key: string | null): ServerMapLink {
   return { to: key ? { name: 'campaign', params: { campaignKey: key } } : { name: 'campaigns' }, title: 'Carte de campagne' }
 }
 
