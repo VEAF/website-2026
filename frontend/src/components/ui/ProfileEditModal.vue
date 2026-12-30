@@ -6,7 +6,6 @@ const props = defineProps<{
   visible: boolean
   initialData: {
     discord: string
-    forum: string
     sim_dcs: boolean
     sim_bms: boolean
   }
@@ -70,11 +69,6 @@ function onKeydown(e: KeyboardEvent) {
             <div>
               <label class="label">Discord</label>
               <input v-model="form.discord" type="text" class="input" />
-            </div>
-
-            <div>
-              <label class="label">Forum</label>
-              <input v-model="form.forum" type="text" class="input" />
             </div>
 
             <div class="flex space-x-6">
