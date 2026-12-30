@@ -2,6 +2,7 @@
 import { ref, computed, watch, onMounted } from 'vue'
 import {
   getAdminMenuItems,
+  getAdminMenuTree,
   getAdminMenuTypes,
   createAdminMenuItem,
   updateAdminMenuItem,
@@ -9,7 +10,7 @@ import {
 } from '@/api/menu'
 import { getAdminUrls } from '@/api/urls'
 import { getAdminPages } from '@/api/pages'
-import type { AdminMenuItem, MenuItemCreate, Url, Page } from '@/types/api'
+import type { AdminMenuItem, AdminMenuItemTree, MenuItemCreate, Url, Page } from '@/types/api'
 import { useConfirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
 
@@ -39,6 +40,7 @@ const loading = ref(false)
 
 // Reference data for selects
 const parentMenuItems = ref<AdminMenuItem[]>([])
+const menuTree = ref<AdminMenuItemTree[]>([])
 const availableUrls = ref<Url[]>([])
 const availablePages = ref<Page[]>([])
 
@@ -70,6 +72,36 @@ const itemForm = ref<MenuItemCreate>({
   url_id: null,
   page_id: null,
 })
+
+// The items of a menu (the root when null), in the order they are shown
+function childrenOf(menuId: number | null, items = menuTree.value): AdminMenuItemTree[] {
+  if (menuId === null) return items
+  for (const item of items) {
+    if (item.id === menuId) return item.items
+    const found = childrenOf(menuId, item.items)
+    if (found.length) return found
+  }
+  return []
+}
+
+// The places the item can take among its siblings; the server shifts the others
+const placeOptions = computed(() => {
+  const siblings = childrenOf(itemForm.value.menu_id).filter((i) => i.id !== editingItemId.value)
+  return [
+    { value: 1, label: 'Au début' },
+    ...siblings.map((sibling, index) => {
+      const after = `après « ${sibling.label || `#${sibling.id}`} »`
+      const last = index === siblings.length - 1
+      return { value: index + 2, label: last ? `À la fin, ${after}` : `A${after.slice(1)}` }
+    }),
+  ]
+})
+
+function onParentChange(event: Event) {
+  const value = (event.target as HTMLSelectElement).value
+  itemForm.value.menu_id = value === '' ? null : Number(value)
+  itemForm.value.position = placeOptions.value.length
+}
 
 function onSearchInput(event: Event) {
   const value = (event.target as HTMLInputElement).value
@@ -104,13 +136,15 @@ async function loadItems() {
 
 async function loadReferenceData() {
   try {
-    const [menuResult, urlResult, pageResult, types] = await Promise.all([
+    const [menuResult, tree, urlResult, pageResult, types] = await Promise.all([
       getAdminMenuItems({ type: 1, limit: 100 }),
+      getAdminMenuTree(),
       getAdminUrls({ limit: 100 }),
       getAdminPages({ limit: 100 }),
       getAdminMenuTypes(),
     ])
     parentMenuItems.value = menuResult.items
+    menuTree.value = tree
     availableUrls.value = urlResult.items
     availablePages.value = pageResult.items
     typeOptions.value = types
@@ -144,6 +178,7 @@ function openNew() {
     url_id: null,
     page_id: null,
   }
+  itemForm.value.position = placeOptions.value.length
   showForm.value = true
 }
 
@@ -155,7 +190,8 @@ function openEdit(item: AdminMenuItem) {
     icon: item.icon,
     theme_classes: item.theme_classes,
     enabled: item.enabled,
-    position: item.position,
+    // Its place, not its number: the numbers of an old menu may have gaps or duplicates
+    position: childrenOf(item.menu_id).findIndex((i) => i.id === item.id) + 1 || null,
     link: item.link,
     restriction: item.restriction,
     menu_id: item.menu_id,
@@ -285,8 +321,10 @@ onMounted(async () => {
             <input v-model="itemForm.theme_classes" type="text" class="input" maxlength="255" />
           </div>
           <div>
-            <label class="label">Position</label>
-            <input v-model.number="itemForm.position" type="number" class="input" min="0" />
+            <label class="label" for="menu-item-place">Place</label>
+            <select id="menu-item-place" v-model="itemForm.position" class="input" data-test="menu-place">
+              <option v-for="opt in placeOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+            </select>
           </div>
         </div>
 
@@ -303,13 +341,9 @@ onMounted(async () => {
             <label class="label">Menu parent</label>
             <select
               :value="itemForm.menu_id ?? ''"
-              @change="
-                itemForm.menu_id =
-                  ($event.target as HTMLSelectElement).value === ''
-                    ? null
-                    : Number(($event.target as HTMLSelectElement).value)
-              "
+              @change="onParentChange"
               class="input"
+              data-test="menu-parent"
             >
               <option value="">Aucun (racine)</option>
               <option

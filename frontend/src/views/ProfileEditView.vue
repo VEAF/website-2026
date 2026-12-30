@@ -262,7 +262,6 @@ function isLevelDisabled(moduleType: number, level: number): boolean {
               </button>
             </template>
           </div>
-          <div><span class="font-medium text-gray-500">Forum :</span> {{ auth.user.forum || '-' }}</div>
         </div>
 
         <!-- Simulators -->
@@ -431,7 +430,6 @@ function isLevelDisabled(moduleType: number, level: number): boolean {
       :visible="showEditModal"
       :initial-data="{
         discord: auth.user.discord || '',
-        forum: auth.user.forum || '',
         sim_dcs: auth.user.sim_dcs,
         sim_bms: auth.user.sim_bms,
       }"

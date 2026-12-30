@@ -628,3 +628,124 @@ async def test_reorder_moves_to_different_parent(client: AsyncClient, db_session
     assert data[0]["label"] == "Parent"
     assert len(data[0]["items"]) == 1
     assert data[0]["items"][0]["label"] == "Child"
+
+
+# ── Places ────────────────────────────────────────────────────────────
+
+
+async def _places(client: AsyncClient, headers: dict, parent: str | None = None) -> list[tuple[str, int]]:
+    tree = (await client.get("/api/admin/menu/tree", headers=headers)).json()
+    items = tree if parent is None else next(i for i in tree if i["label"] == parent)["items"]
+    return [(i["label"], i["position"]) for i in items]
+
+
+def _link(label: str, **overrides) -> dict:
+    return {
+        "label": label,
+        "type": MenuItem.TYPE_LINK,
+        "link": "https://test.com",
+        "enabled": True,
+        "restriction": 0,
+        **overrides,
+    }
+
+
+@pytest.mark.asyncio
+async def test_create_first_in_submenu_shifts_the_others(client: AsyncClient, db_session: AsyncSession):
+    # GIVEN a submenu whose old numbers have a duplicate and a gap
+    _, headers = await _create_admin(db_session)
+    parent = await _create_menu_item(db_session, label="Parent", type=MenuItem.TYPE_MENU, position=4, link=None)
+    await _create_menu_item(db_session, label="A", position=1, menu_id=parent.id)
+    await _create_menu_item(db_session, label="B", position=1, menu_id=parent.id)
+    await _create_menu_item(db_session, label="C", position=7, menu_id=parent.id)
+
+    # WHEN
+    response = await client.post("/api/admin/menu", json=_link("New", position=1, menu_id=parent.id), headers=headers)
+
+    # THEN
+    assert response.status_code == 201
+    assert response.json()["position"] == 1
+    assert await _places(client, headers, "Parent") == [("New", 1), ("A", 2), ("B", 3), ("C", 4)]
+    assert await _places(client, headers) == [("Parent", 4)]  # the other menus are left alone
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("position", [None, 99])
+async def test_create_without_a_place_or_past_the_end_goes_last(
+    client: AsyncClient, db_session: AsyncSession, position: int | None
+):
+    # GIVEN
+    _, headers = await _create_admin(db_session)
+    await _create_menu_item(db_session, label="A", position=1)
+
+    # WHEN
+    await client.post("/api/admin/menu", json=_link("New", position=position), headers=headers)
+
+    # THEN
+    assert await _places(client, headers) == [("A", 1), ("New", 2)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("position", "expected"),
+    [(1, ["C", "A", "B"]), (2, ["A", "C", "B"]), (3, ["A", "B", "C"]), (None, ["A", "B", "C"])],
+)
+async def test_update_moves_among_siblings(
+    client: AsyncClient, db_session: AsyncSession, position: int | None, expected: list[str]
+):
+    # GIVEN
+    _, headers = await _create_admin(db_session)
+    await _create_menu_item(db_session, label="A", position=1)
+    await _create_menu_item(db_session, label="B", position=2)
+    item = await _create_menu_item(db_session, label="C", position=3)
+
+    # WHEN
+    response = await client.put(f"/api/admin/menu/{item.id}", json=_link("C", position=position), headers=headers)
+
+    # THEN
+    assert response.status_code == 200
+    assert await _places(client, headers) == [(label, i + 1) for i, label in enumerate(expected)]
+
+
+@pytest.mark.asyncio
+async def test_update_without_a_place_keeps_it(client: AsyncClient, db_session: AsyncSession):
+    # GIVEN
+    _, headers = await _create_admin(db_session)
+    item = await _create_menu_item(db_session, label="A", position=1)
+    await _create_menu_item(db_session, label="B", position=2)
+
+    # WHEN
+    await client.put(f"/api/admin/menu/{item.id}", json=_link("Renamed"), headers=headers)
+
+    # THEN
+    assert await _places(client, headers) == [("Renamed", 1), ("B", 2)]
+
+
+@pytest.mark.asyncio
+async def test_update_to_another_parent_renumbers_both(client: AsyncClient, db_session: AsyncSession):
+    # GIVEN
+    _, headers = await _create_admin(db_session)
+    item = await _create_menu_item(db_session, label="Moved", position=1)
+    parent = await _create_menu_item(db_session, label="Parent", type=MenuItem.TYPE_MENU, position=2, link=None)
+    await _create_menu_item(db_session, label="A", position=1, menu_id=parent.id)
+
+    # WHEN
+    await client.put(f"/api/admin/menu/{item.id}", json=_link("Moved", position=1, menu_id=parent.id), headers=headers)
+
+    # THEN
+    assert await _places(client, headers) == [("Parent", 1)]
+    assert await _places(client, headers, "Parent") == [("Moved", 1), ("A", 2)]
+
+
+@pytest.mark.asyncio
+async def test_delete_closes_the_gap(client: AsyncClient, db_session: AsyncSession):
+    # GIVEN
+    _, headers = await _create_admin(db_session)
+    item = await _create_menu_item(db_session, label="A", position=1)
+    await _create_menu_item(db_session, label="B", position=2)
+
+    # WHEN
+    await client.delete(f"/api/admin/menu/{item.id}", headers=headers)
+
+    # THEN
+    assert await _places(client, headers) == [("B", 1)]

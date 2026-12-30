@@ -196,10 +196,6 @@ onMounted(async () => {
           <span class="font-medium text-gray-500">Discord :</span>
           {{ user.discord }}
         </div>
-        <div v-if="user.forum">
-          <span class="font-medium text-gray-500">Forum :</span>
-          {{ user.forum }}
-        </div>
       </div>
 
       <!-- Simulators -->

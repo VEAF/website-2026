@@ -138,6 +138,27 @@ async def _get_item_with_relations(item_id: int, db: AsyncSession) -> MenuItem:
     return item
 
 
+async def _get_siblings(menu_id: int | None, db: AsyncSession) -> list[MenuItem]:
+    """The items of a menu (the root when None), in the order they are shown."""
+    result = await db.execute(
+        select(MenuItem).where(MenuItem.menu_id == menu_id).order_by(MenuItem.position.asc().nulls_last(), MenuItem.id)
+    )
+    return list(result.scalars().all())
+
+
+def _renumber(siblings: list[MenuItem]) -> None:
+    """Number the items of a menu 1, 2, 3…, without a gap nor a duplicate."""
+    for index, sibling in enumerate(siblings):
+        sibling.position = index + 1
+
+
+def _insert_at(siblings: list[MenuItem], item: MenuItem, position: int | None) -> None:
+    """Put the item at a place among its siblings (1 = first, None or past the end = last) and shift the others."""
+    index = len(siblings) if position is None else max(position - 1, 0)
+    siblings.insert(index, item)
+    _renumber(siblings)
+
+
 @router.get("", response_model=AdminMenuItemListOut)
 async def list_menu_items(
     search: str | None = Query(None),
@@ -212,7 +233,6 @@ async def create_menu_item(
         icon=data.icon,
         theme_classes=data.theme_classes,
         enabled=data.enabled,
-        position=data.position,
         link=data.link,
         restriction=data.restriction,
         menu_id=data.menu_id,
@@ -221,6 +241,7 @@ async def create_menu_item(
     )
     _clean_fields_by_type(item)
 
+    _insert_at(await _get_siblings(item.menu_id, db), item, data.position)
     db.add(item)
     await db.commit()
 
@@ -302,12 +323,24 @@ async def update_menu_item(
 
     await _validate_menu_item(data, db, exclude_id=item_id)
 
+    old_siblings = await _get_siblings(item.menu_id, db)
+    position = data.position
+    if data.menu_id == item.menu_id:
+        if position is None:  # not given: the item keeps its place
+            position = old_siblings.index(item) + 1
+        new_siblings = old_siblings
+        new_siblings.remove(item)
+    else:
+        new_siblings = await _get_siblings(data.menu_id, db)
+        old_siblings.remove(item)
+        _renumber(old_siblings)
+    _insert_at(new_siblings, item, position)
+
     item.label = data.label
     item.type = data.type
     item.icon = data.icon
     item.theme_classes = data.theme_classes
     item.enabled = data.enabled
-    item.position = data.position
     item.link = data.link
     item.restriction = data.restriction
     item.menu_id = data.menu_id
@@ -339,6 +372,9 @@ async def delete_menu_item(
             detail="Impossible de supprimer un menu qui contient des éléments",
         )
 
+    siblings = await _get_siblings(item.menu_id, db)
+    siblings.remove(item)
+    _renumber(siblings)
     await db.delete(item)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

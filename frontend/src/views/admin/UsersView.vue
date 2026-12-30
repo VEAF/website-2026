@@ -133,7 +133,7 @@ function openEditUser(u: AdminUser) {
     roles: [...u.roles],
     status: u.status,
     discord: u.discord,
-    forum: u.forum,
+    forum: u.forum, // no longer shown (VEAF has no forum), sent back so that saving does not erase it
     sim_dcs: u.sim_dcs,
     sim_bms: u.sim_bms,
     need_presentation: u.need_presentation,
@@ -317,10 +317,6 @@ onMounted(async () => {
             <label class="label">Discord</label>
             <input v-model="editForm.discord" type="text" class="input" />
           </div>
-          <div>
-            <label class="label">Forum</label>
-            <input v-model="editForm.forum" type="text" class="input" />
-          </div>
         </div>
 
         <div class="flex items-center space-x-6">
@@ -363,7 +359,6 @@ onMounted(async () => {
             <th class="p-2">Email</th>
             <th class="p-2">Statut</th>
             <th class="p-2">Discord</th>
-            <th class="p-2">Forum</th>
             <th class="p-2">DCS</th>
             <th class="p-2">BMS</th>
             <th class="p-2">Inscription</th>
@@ -372,10 +367,10 @@ onMounted(async () => {
         </thead>
         <tbody>
           <tr v-if="loading && !users.length">
-            <td colspan="9" class="p-4 text-center text-gray-500">Chargement...</td>
+            <td colspan="8" class="p-4 text-center text-gray-500">Chargement...</td>
           </tr>
           <tr v-else-if="!users.length">
-            <td colspan="9" class="p-4 text-center text-gray-500">Aucun utilisateur</td>
+            <td colspan="8" class="p-4 text-center text-gray-500">Aucun utilisateur</td>
           </tr>
           <tr
             v-for="u in users"
@@ -404,7 +399,6 @@ onMounted(async () => {
               </span>
             </td>
             <td class="p-2">{{ u.discord ?? '-' }}</td>
-            <td class="p-2">{{ u.forum ?? '-' }}</td>
             <td class="p-2">{{ u.sim_dcs ? 'oui' : 'non' }}</td>
             <td class="p-2">{{ u.sim_bms ? 'oui' : 'non' }}</td>
             <td class="p-2">{{ formatDate(u.created_at) }}</td>
