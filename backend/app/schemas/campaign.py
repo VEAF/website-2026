@@ -93,6 +93,36 @@ class DiscordRoleMappingListOut(BaseModel):
     total: int
 
 
+class DiscordStatusRoles(BaseModel):
+    """The two Discord roles the site status follows (services.discord_status_sync)."""
+
+    cadet_role_id: str = Field(pattern=r"^\d{15,25}$")
+    member_role_id: str = Field(pattern=r"^\d{15,25}$")
+
+
+class DiscordStatusChangeOut(BaseModel):
+    user_id: int
+    nickname: str
+    from_status: str
+    to_status: str
+
+
+class DiscordStatusUserOut(BaseModel):
+    user_id: int
+    nickname: str
+    status: str
+
+
+class DiscordStatusPreviewOut(BaseModel):
+    """What following the two roles would change."""
+
+    changes: list[DiscordStatusChangeOut]
+    # cadets and members without a linked Discord: they keep their status
+    unlinked: list[DiscordStatusUserOut]
+    # accounts Discord did not answer for
+    unread: int
+
+
 class DiscordGuildRoleOut(BaseModel):
     """A role of the VEAF Discord server, as the admin dropdown lists it."""
 

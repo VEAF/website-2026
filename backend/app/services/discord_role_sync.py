@@ -4,6 +4,8 @@ A website role that appears in the table is *managed by Discord*: a sync grants 
 hold a mapped Discord role and removes it from the others. A role that is in no row of the table stays
 under the admin's hand (users admin). Only the roles in MAPPABLE_ROLES can be mapped, so a Discord role
 can never hand out ROLE_ADMIN.
+
+The same sync brings the site status (guest, cadet, member) in line: see services.discord_status_sync.
 """
 
 import logging
@@ -24,6 +26,7 @@ from app.auth.permissions import (
 from app.models.discord_role_mapping import DiscordRoleMapping
 from app.models.user import User
 from app.services.discord_roles import DiscordUnavailableError, get_member_role_ids
+from app.services.discord_status_sync import STATUS_ROLES, status_roles_of, sync_user_status
 
 logger = logging.getLogger(__name__)
 
@@ -59,9 +62,21 @@ def _split(roles: str) -> list[str]:
 
 
 async def sync_user_roles(db: AsyncSession, user: User, mappings: list[DiscordRoleMapping] | None = None) -> bool:
-    """Bring the user's Discord-managed website roles in line with their Discord roles.
+    """Bring the user's status and Discord-managed website roles in line with their Discord roles.
 
-    Returns True when the roles changed (the caller commits). Every user also holds « Invité » (GUEST_ROLE_ID).
+    Returns True when something changed (the caller commits).
+    """
+    if mappings is None:
+        mappings = list((await db.execute(select(DiscordRoleMapping))).scalars())
+    status_changed = await sync_user_status(db, user, status_roles_of(mappings))
+    roles_changed = await _sync_website_roles(user, [m for m in mappings if m.role not in STATUS_ROLES])
+    return status_changed or roles_changed
+
+
+async def _sync_website_roles(user: User, mappings: list[DiscordRoleMapping]) -> bool:
+    """The website roles' part of sync_user_roles; True when they changed.
+
+    Every user also holds « Invité » (GUEST_ROLE_ID).
     What the sync takes back:
     - from a Discord member, every role a mapping manages and that his Discord roles no longer give, even one given by
       hand (a role listed in the mappings is Discord's), and every role it gave itself whose mapping is gone;
@@ -69,8 +84,6 @@ async def sync_user_roles(db: AsyncSession, user: User, mappings: list[DiscordRo
       « Invité » come and go with its mapping, a role given by hand stays.
     An unreachable Discord changes nothing: an outage never removes a role.
     """
-    if mappings is None:
-        mappings = list((await db.execute(select(DiscordRoleMapping))).scalars())
     synced = set(_split(user.discord_synced_roles))
     if not mappings and not synced:
         return False

@@ -7,6 +7,7 @@ import {
   getDiscordGuildRoles,
   getDiscordRoleMappings,
 } from '@/api/campaign'
+import DiscordStatusRoles from '@/components/admin/DiscordStatusRoles.vue'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
 import { useConfirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
@@ -133,6 +134,9 @@ onMounted(() => Promise.all([load(), loadGuildRoles()]))
       Discord, activez le mode développeur, puis clic droit sur le rôle, « Copier l'identifiant du rôle ».
     </div>
 
+    <DiscordStatusRoles :guild-roles="guildRoles" />
+
+    <h2 class="text-lg font-semibold mb-2">Rôles du site</h2>
     <form class="card mb-6 grid gap-3 md:grid-cols-4 items-end" @submit.prevent="add">
       <div>
         <template v-if="guildRoles">
