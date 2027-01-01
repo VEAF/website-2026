@@ -125,11 +125,11 @@ async def sync_all_users(db: AsyncSession) -> int:
     query = select(User).where(User.disabled.is_(False))
     if not any(m.discord_role_id == GUEST_ROLE_ID for m in mappings):
         query = query.where(or_(User.discord_id.is_not(None), User.discord_synced_roles != ""))
-    users = (await db.execute(query)).scalars()
+    users = list((await db.execute(query)).scalars())
     changed = 0
     for user in users:
         if await sync_user_roles(db, user, mappings):
             changed += 1
-    if changed:
+        # One by one: a row locked by the status sync must not stay so while Discord answers for the others
         await db.commit()
     return changed

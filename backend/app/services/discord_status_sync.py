@@ -20,7 +20,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.discord_role_mapping import DiscordRoleMapping
 from app.models.recruitment import RecruitmentEvent
 from app.models.user import User
-from app.services.discord_roles import DiscordUnavailableError, get_guild_roles, get_member_role_ids
+from app.services.discord_roles import (
+    DiscordUnavailableError,
+    forget_guild_roles,
+    get_guild_roles,
+    get_member_role_ids,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -92,16 +97,28 @@ def target_status(current: int, held: Iterable[str], roles: StatusRoles) -> int:
 
 
 async def sync_user_status(db: AsyncSession, user: User, roles: StatusRoles | None) -> bool:
-    """Bring the user's status in line with their Discord roles; True when it changed (the caller commits)."""
+    """Bring the user's status in line with their Discord roles; True when it changed (the caller commits).
+
+    The row is locked before it is written, so the caller must not go on to other slow work before committing.
+    """
     if roles is None or not user.discord_id or user.disabled:
         return False
     try:
+        held = await get_member_role_ids(user.discord_id)
+        if target_status(user.status, held, roles) == user.status:
+            return False
+        # Read after the member's roles and past the cache: a role just deleted looks like one the member lost
+        forget_guild_roles()
         if not await roles_exist(roles):
             logger.warning("Discord status sync skipped: a role it follows is no longer on the Discord server")
             return False
-        held = await get_member_role_ids(user.discord_id)
     except DiscordUnavailableError as exc:
         logger.warning("Discord status sync skipped for user %s: %s", user.id, exc)
+        return False
+    # An admin may have changed the account while Discord was answering
+    await db.flush()
+    await db.refresh(user, attribute_names=["status", "disabled", "discord_id"], with_for_update=True)
+    if user.disabled or not user.discord_id:
         return False
     new = target_status(user.status, held, roles)
     if new == user.status:

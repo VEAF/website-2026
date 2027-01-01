@@ -71,7 +71,9 @@ async function runPreview() {
 
 async function activate() {
   const count = preview.value?.changes.length ?? 0
-  if (!(await confirm(`Le statut du site va suivre ces deux rôles Discord. Comptes qui changent : ${count}. Continuer ?`)))
+  if (!(await confirm(`Le statut du site va suivre ces deux rôles Discord. Comptes qui changent : ${count}. Continuer ?`, {
+    button: { label: 'Suivre Discord', icon: 'fa-brands fa-discord', tone: 'primary' },
+  })))
     return
   busy.value = true
   try {
@@ -86,7 +88,9 @@ async function activate() {
 }
 
 async function deactivate() {
-  if (!(await confirm('Revenir au statut donné à la main ? Chaque compte garde son statut actuel.'))) return
+  if (!(await confirm('Revenir au statut donné à la main ? Chaque compte garde son statut actuel.', {
+    button: { label: 'Ne plus suivre', icon: 'fa-solid fa-stop' },
+  }))) return
   busy.value = true
   try {
     await clearDiscordStatusRoles()
@@ -169,9 +173,9 @@ onMounted(load)
       </template>
       <p v-if="preview.unread" class="mb-3 text-warning-800" data-test="status-unread">
         <i class="fa-solid fa-triangle-exclamation mr-1"></i>
-        Discord n'a pas répondu pour {{ preview.unread }} compte(s) : la liste est incomplète, relancez-la.
+        Discord n'a pas répondu pour {{ preview.unread }} compte(s) : la liste est incomplète. Relancez-la pour pouvoir activer le suivi.
       </p>
-      <button type="button" class="btn-primary" :disabled="busy" data-test="status-activate" @click="activate">
+      <button type="button" class="btn-primary" :disabled="busy || preview.unread > 0" data-test="status-activate" @click="activate">
         <i class="fa-brands fa-discord mr-1"></i>Suivre ces deux rôles
       </button>
     </div>

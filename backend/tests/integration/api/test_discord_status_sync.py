@@ -1,15 +1,17 @@
 """The site status follows the Discord roles « Cadet VEAF » and « Membre VEAF »."""
 
+import httpx
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.jwt import create_access_token
+from app.config import settings
 from app.models.discord_role_mapping import DiscordRoleMapping
 from app.models.recruitment import RecruitmentEvent
 from app.models.user import User
-from app.services import discord_role_sync, discord_status_sync
+from app.services import discord_role_sync, discord_roles, discord_status_sync
 from app.services.discord_roles import DiscordUnavailableError
 from tests.factories import AdminFactory, UserFactory
 
@@ -269,3 +271,55 @@ async def test_only_an_admin_reaches_the_status_roles(client: AsyncClient, db_se
 
     # THEN
     assert codes == {403}
+
+
+async def test_a_role_deleted_since_the_cached_list_takes_no_status_away(db_session: AsyncSession, monkeypatch):
+    # GIVEN the real caches: the list still has the member role, Discord no longer does
+    user = UserFactory.build(discord_id="42", status=User.STATUS_MEMBER)
+    await _save(db_session, user)
+    await _follow(db_session)
+    monkeypatch.setattr(settings, "DISCORD_BOT_TOKEN", "token")
+    monkeypatch.setattr(settings, "DISCORD_GUILD_ID", "999")
+    discord_roles.clear_caches()
+    discord_roles._guild_roles_cache["roles"] = [{"id": CADET, "name": "Cadet"}, {"id": MEMBER, "name": "Membre"}]
+
+    async def fake_get(client, path):
+        if path.endswith("/members/42"):
+            return httpx.Response(200, json={"roles": []})
+        return httpx.Response(200, json=[{"id": CADET, "name": "Cadet"}])
+
+    monkeypatch.setattr(discord_roles, "_get", fake_get)
+
+    # WHEN
+    changed = await discord_role_sync.sync_user_roles(db_session, user)
+    discord_roles.clear_caches()
+
+    # THEN
+    assert changed is False
+    assert user.status == User.STATUS_MEMBER
+
+
+async def test_an_office_given_while_discord_answers_is_kept(db_session: AsyncSession, discord, monkeypatch):
+    # GIVEN an admin who saves the account between the reading of the accounts and Discord's answer
+    user = UserFactory.build(discord_id="42", status=User.STATUS_CADET)
+    await _save(db_session, user)
+    await _follow(db_session)
+
+    async def slow_member_roles(discord_id: str):
+        await db_session.execute(
+            update(User)
+            .where(User.id == user.id)
+            .values(status=User.STATUS_SECRETARY)
+            .execution_options(synchronize_session=False)
+        )
+        return frozenset({MEMBER})
+
+    monkeypatch.setattr(discord_status_sync, "get_member_role_ids", slow_member_roles)
+
+    # WHEN
+    changed = await discord_role_sync.sync_user_roles(db_session, user)
+
+    # THEN
+    assert changed is False
+    assert user.status == User.STATUS_SECRETARY
+    assert await _events(db_session, user) == []

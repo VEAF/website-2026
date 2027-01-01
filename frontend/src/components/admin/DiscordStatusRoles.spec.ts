@@ -81,6 +81,7 @@ describe('DiscordStatusRoles', () => {
     await wrapper.find('form').trigger('submit')
     await flushPromises()
     expect(wrapper.find('[data-test="status-unread"]').text()).toContain('2 compte(s)')
+    expect(wrapper.find('[data-test="status-activate"]').attributes('disabled')).toBeDefined() // incomplete list
 
     // WHEN
     await wrapper.find('[data-test="status-cadet"]').setValue(MEMBER)
