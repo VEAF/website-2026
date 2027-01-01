@@ -10,6 +10,8 @@ class ServerOut(BaseModel):
     dcsbot_name: str | None = None
     # the SITAC records this server (VMCT FEAT-SITAC-FLIGHT-RECORDING D1)
     sitac_recording: bool = False
+    # the mission upload page offers this server
+    mission_upload: bool = False
 
     model_config = {"from_attributes": True}
 
@@ -19,6 +21,7 @@ class ServerCreate(BaseModel):
     code: str
     dcsbot_name: str | None = None
     sitac_recording: bool = False
+    mission_upload: bool = False
 
     @field_validator("dcsbot_name", mode="before")
     @classmethod

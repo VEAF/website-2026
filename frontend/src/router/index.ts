@@ -112,6 +112,19 @@ const router = createRouter({
       },
     },
     {
+      path: '/missions/depot',
+      name: 'mission-upload',
+      component: () => import('@/views/MissionUploadView.vue'),
+      meta: {
+        requiresAuth: true,
+        requiresMissionUpload: true,
+        breadcrumb: [
+          { label: 'Serveurs DCS', icon: 'fa-solid fa-server', to: 'servers' },
+          { label: 'Déposer une mission' },
+        ],
+      },
+    },
+    {
       path: '/replays',
       name: 'replays',
       component: () => import('@/views/ReplaysView.vue'),
@@ -479,6 +492,10 @@ router.beforeEach(async (to) => {
   }
 
   if (to.meta.requiresReplays && !auth.canOpenReplays) {
+    return { name: 'error-403' }
+  }
+
+  if (to.meta.requiresMissionUpload && !auth.canUploadMissions) {
     return { name: 'error-403' }
   }
 

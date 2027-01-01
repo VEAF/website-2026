@@ -26,6 +26,7 @@ from app.api import (
     menu,
     metrics,
     mission_maker,
+    mission_upload,
     modules,
     opengraph,
     pages,
@@ -83,6 +84,7 @@ api_router.include_router(radio.admin_router)
 api_router.include_router(radio.ban_router)
 api_router.include_router(map.router)
 api_router.include_router(mission_maker.router)
+api_router.include_router(mission_upload.router)
 api_router.include_router(metrics.router)
 api_router.include_router(header.router)
 api_router.include_router(opengraph.router)

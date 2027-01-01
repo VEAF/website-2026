@@ -13,6 +13,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.permissions import (
+    ROLE_MISSION_UPLOAD,
     ROLE_RADIO,
     ROLE_RADIO_LISTEN,
     ROLE_REPLAYS_ALL,
@@ -46,6 +47,7 @@ MAPPABLE_ROLES = (
     ROLE_SITAC_RECORDER,
     ROLE_SITAC_BUFFER,
     ROLE_SITAC_RECORDINGS_ADMIN,
+    ROLE_MISSION_UPLOAD,
 )
 # « Invité »: a virtual Discord role every user holds, Discord role or not, linked to Discord or not. Stored in
 # `discord_role_mapping.discord_role_id` like a Discord role id (never all digits, so never a real one).

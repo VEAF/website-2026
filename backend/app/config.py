@@ -63,6 +63,9 @@ class Settings(BaseSettings):
     # a 3 h evening of the three views with its radio is about 100 MB
     SITAC_RECORDING_IMPORT_MAX_MB: int = 512
 
+    # Megabytes a mission sent from the site may weigh: the bot refuses more, and nginx lets this much through
+    MISSION_UPLOAD_MAX_MB: int = 100
+
     # Discord OAuth2
     DISCORD_CLIENT_ID: str = ""
     DISCORD_CLIENT_SECRET: SecretStr = ""

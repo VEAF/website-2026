@@ -25,9 +25,9 @@ from app.schemas.campaign import (
 )
 from app.services import dcsbot as dcsbot_service
 from app.services.dcsbot import CampaignBotError
-from app.auth.permissions import can_listen_radio
+from app.auth.permissions import ROLE_MISSION_UPLOAD, can_listen_radio
 from app.services.campaign_view import action_role, join_hint, live_view_for, may_choose_side, restrict_sitac, view_for
-from app.services.discord_role_sync import MAPPABLE_ROLES
+from app.services.discord_role_sync import GUEST_ROLE_ID, MAPPABLE_ROLES
 from app.services.discord_roles import DiscordUnavailableError, get_guild_roles
 
 logger = logging.getLogger(__name__)
@@ -254,6 +254,10 @@ async def create_mapping(
 ):
     if data.role not in MAPPABLE_ROLES:
         raise HTTPException(status_code=422, detail=f"Role must be one of {', '.join(MAPPABLE_ROLES)}")
+    if data.role == ROLE_MISSION_UPLOAD and data.discord_role_id == GUEST_ROLE_ID:
+        raise HTTPException(
+            status_code=422, detail="Le dépôt de missions ne se donne pas à tout le monde : choisis un rôle Discord"
+        )
     existing = await db.execute(
         select(DiscordRoleMapping).where(
             DiscordRoleMapping.discord_role_id == data.discord_role_id, DiscordRoleMapping.role == data.role

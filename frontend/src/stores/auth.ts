@@ -32,6 +32,9 @@ export const useAuthStore = defineStore('auth', () => {
   // The Replays page (VMCT FEAT-REPLAYS-ONE-PAGE): open to whoever may see one of its tabs
   const canOpenReplaysPage = computed(() => canOpenReplays.value || canOpenSitacRecordings.value)
 
+  // The mission upload page (ROLE_MISSION_UPLOAD, from the Discord role « DCS Mission », or admin). The backend decides.
+  const canUploadMissions = computed(() => hasRole('ROLE_MISSION_UPLOAD'))
+
   async function login(email: string, password: string) {
     const data = await authApi.login(email, password)
     token.value = data.access_token
@@ -75,5 +78,5 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  return { token, user, isAuthenticated, isAdmin, canSendRadio, canListenRadio, isMember, canSeeAllReplays, canOpenReplays, canReadSitacRecordings, canOpenSitacRecordings, canOpenReplaysPage, login, register, completeDiscord, logout, fetchUser }
+  return { token, user, isAuthenticated, isAdmin, canSendRadio, canListenRadio, isMember, canSeeAllReplays, canOpenReplays, canReadSitacRecordings, canOpenSitacRecordings, canOpenReplaysPage, canUploadMissions, login, register, completeDiscord, logout, fetchUser }
 })

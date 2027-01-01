@@ -2,6 +2,7 @@ import asyncio
 import ipaddress
 import logging
 import time
+from typing import BinaryIO
 from urllib.parse import urlparse
 
 import httpx
@@ -909,3 +910,81 @@ async def open_replay_download(recording_id: int, flight: int | None = None) -> 
             await client.aclose()
         raise error
     return ReplayDownload(client, resp)
+
+
+# --- Missions sent from the site (/serverapi/instance/missions, /serverapi/mission/upload) ---
+
+# The bot stages the file in its database, then writes it on the server's node
+MISSION_UPLOAD_TIMEOUT = 180.0
+
+
+class MissionBotError(Exception):
+    """The bot refused or could not answer; `message` is its own sentence when it gave one."""
+
+    def __init__(self, status_code: int, reason: str, message: str | None = None):
+        super().__init__(f"{status_code} {reason}")
+        self.status_code = status_code
+        self.reason = reason
+        self.message = message
+
+
+def _mission_error(resp: httpx.Response) -> MissionBotError:
+    try:
+        detail = resp.json().get("detail")
+    except (ValueError, AttributeError):
+        detail = None
+    if isinstance(detail, dict):
+        message = detail.get("message")
+        return MissionBotError(resp.status_code, str(detail.get("reason") or "bot_refused"), message)
+    return MissionBotError(resp.status_code, "bot_refused", detail if isinstance(detail, str) else None)
+
+
+async def get_missions(server_name: str) -> tuple[list[str], list[str]]:
+    """The folders of a server's missions directory and its .miz files, `/`-separated. Raises MissionBotError.
+
+    Never cached: the page must see what was just sent. A bot older than the folders' field is refused, as it would
+    also ignore the folder and the overwrite of an upload.
+    """
+    try:
+        async with _client() as client:
+            resp = await client.get(
+                f"{settings.API_DCSSERVERBOT_URL}/serverapi/instance/missions", params={"server_name": server_name}
+            )
+    except httpx.HTTPError as exc:
+        logger.warning("DCSServerBot /instance/missions for %s unreachable: %r", server_name, exc)
+        raise MissionBotError(503, "bot_unreachable") from exc
+    if resp.status_code != 200:
+        logger.warning("DCSServerBot /instance/missions for %s answered HTTP %s", server_name, resp.status_code)
+        raise _mission_error(resp)
+    try:
+        data = resp.json()
+        folders = data["folders"]
+        # the bot runs on Windows: its relative paths have backslashes
+        missions = [m["path"].replace("\\", "/") for m in data["missions"]]
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise MissionBotError(503, "bot_too_old") from exc
+    return folders, [m for m in missions if m.lower().endswith(".miz")]
+
+
+async def upload_mission(server_name: str, folder: str, filename: str, file: BinaryIO, *, overwrite: bool) -> None:
+    """Hand the bot a mission for one server, without loading it. Raises MissionBotError."""
+    try:
+        async with _client() as client:
+            resp = await client.post(
+                f"{settings.API_DCSSERVERBOT_URL}/serverapi/mission/upload",
+                params={"server_name": server_name},
+                data={
+                    "filename": filename,
+                    "folder": folder,
+                    "overwrite": "true" if overwrite else "false",
+                    "load_after": "false",
+                },
+                files={"file": ("mission.miz", file, "application/octet-stream")},
+                timeout=MISSION_UPLOAD_TIMEOUT,
+            )
+    except httpx.HTTPError as exc:
+        logger.warning("DCSServerBot /mission/upload for %s failed: %r", server_name, exc)
+        raise MissionBotError(503, "bot_unreachable") from exc
+    if resp.status_code != 200:
+        logger.warning("DCSServerBot /mission/upload for %s answered HTTP %s", server_name, resp.status_code)
+        raise _mission_error(resp)
