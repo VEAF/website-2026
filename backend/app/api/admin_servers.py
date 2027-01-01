@@ -58,6 +58,7 @@ async def create_server(
         code=data.code,
         dcsbot_name=data.dcsbot_name,
         sitac_recording=data.sitac_recording,
+        mission_upload=data.mission_upload,
     )
 
     try:
@@ -102,6 +103,7 @@ async def update_server(
     server.code = data.code
     server.dcsbot_name = data.dcsbot_name
     server.sitac_recording = data.sitac_recording
+    server.mission_upload = data.mission_upload
 
     try:
         await db.commit()

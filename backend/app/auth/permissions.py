@@ -104,6 +104,15 @@ ROLE_SITAC_BUFFER = "ROLE_SITAC_BUFFER"
 ROLE_SITAC_RECORDINGS_ADMIN = "ROLE_SITAC_RECORDINGS_ADMIN"
 
 
+# Send a .miz to a DCS server from the site. A mission's scripts run code on that machine, so this is the right the
+# Discord role « DCS Mission » gives there; ROLE_ADMIN includes it. Never for « Invité » (api/campaign.py).
+ROLE_MISSION_UPLOAD = "ROLE_MISSION_UPLOAD"
+
+
+def can_upload_missions(user: User | None) -> bool:
+    return user is not None and (user.is_admin or user.has_role(ROLE_MISSION_UPLOAD))
+
+
 def can_record_sitac(user: User | None) -> bool:
     return user is not None and (user.is_admin or user.has_role(ROLE_SITAC_RECORDER))
 

@@ -173,6 +173,8 @@ export interface Server {
   dcsbot_name: string | null
   // the SITAC records this server (VMCT FEAT-SITAC-FLIGHT-RECORDING D1)
   sitac_recording: boolean
+  // the mission upload page offers this server
+  mission_upload: boolean
 }
 
 export interface ServerCreate {
@@ -180,6 +182,7 @@ export interface ServerCreate {
   code: string
   dcsbot_name: string | null
   sitac_recording: boolean
+  mission_upload: boolean
 }
 
 export type ServerUpdate = ServerCreate

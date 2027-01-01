@@ -194,6 +194,16 @@ The compose file needs that volume, and the folder `cdn/campaign-saves` in it: `
 `subpath` needs Docker Engine 26 or later; docker2 has it, since the CDN's nginx mounts the same volume that way.
 The steps on docker2 and on the bot's machine are in the VEAF-Servers repository, `docs/HISTORIQUE-CAMPAGNES.md`.
 
+### Missions sent from the site
+
+`/missions/depot` hands a `.miz` to the bot (see *Mission upload* in the main README). To open it:
+
+1. update the bot, and let this site reach `GET /serverapi/instance/missions` and `POST /serverapi/mission/upload`;
+2. in Administration > Rôles Discord, tie the Discord role « DCS Mission » to `ROLE_MISSION_UPLOAD`;
+3. in Administration > Serveurs, tick « Recevoir des missions depuis le site » on each server that takes missions.
+
+The limit is `MISSION_UPLOAD_MAX_MB` (100), like the bot's own; nginx lets that much through on this route only (`client_max_body_size 100M` in `nginx.conf`): change them together, and check that any proxy in front of this nginx lets it through too.
+
 ### SITAC recordings
 
 The backend records the campaign map (SITAC) of the servers the admin ticks (« Enregistrer la SITAC de ce serveur », admin page Serveurs): a memory of the last two hours of flight while a player is on the server (paused, not emptied, when nobody is left), a recorder started from the map, and schedules (VMCT FEAT-SITAC-FLIGHT-RECORDING).

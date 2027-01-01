@@ -84,7 +84,19 @@ function formatAvgPlaytime(seconds: number): string {
   <div>
     <AppBreadcrumb :show-title="false">
       <template v-if="pageData && !loading" #after>
-        <router-link :to="{ name: 'leaderboard' }" class="btn-secondary text-sm ml-auto mr-2">
+        <router-link
+          v-if="auth.canUploadMissions"
+          :to="{ name: 'mission-upload' }"
+          class="btn-secondary text-sm ml-auto mr-2 hidden sm:inline-block"
+          data-test="mission-upload-link"
+        >
+          <i class="fa-solid fa-file-arrow-up mr-1"></i>Déposer une mission
+        </router-link>
+        <router-link
+          :to="{ name: 'leaderboard' }"
+          class="btn-secondary text-sm mr-2"
+          :class="auth.canUploadMissions ? 'ml-auto sm:ml-0' : 'ml-auto'"
+        >
           <i class="fa-solid fa-trophy mr-1"></i>Classements
         </router-link>
         <button

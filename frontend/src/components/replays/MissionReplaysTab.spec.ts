@@ -49,7 +49,7 @@ describe('MissionReplaysTab', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(getServers).mockResolvedValue([
-      { id: 1, name: 'Public 1', code: 'p1', dcsbot_name: 'VEAF - Public 1', sitac_recording: true },
+      { id: 1, name: 'Public 1', code: 'p1', dcsbot_name: 'VEAF - Public 1', sitac_recording: true, mission_upload: false },
     ])
   })
 

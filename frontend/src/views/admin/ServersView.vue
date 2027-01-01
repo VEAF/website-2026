@@ -33,6 +33,7 @@ const serverForm = ref<ServerCreate>({
   code: '',
   dcsbot_name: null,
   sitac_recording: false,
+  mission_upload: false,
 })
 
 function slugify(text: string): string {
@@ -96,7 +97,7 @@ function goToPage(page: number) {
 function openNew() {
   editingServerId.value = null
   codeManuallyEdited.value = false
-  serverForm.value = { name: '', code: '', dcsbot_name: null, sitac_recording: false }
+  serverForm.value = { name: '', code: '', dcsbot_name: null, sitac_recording: false, mission_upload: false }
   showForm.value = true
 }
 
@@ -108,6 +109,7 @@ function openEdit(s: Server) {
     code: s.code,
     dcsbot_name: s.dcsbot_name,
     sitac_recording: s.sitac_recording,
+    mission_upload: s.mission_upload,
   }
   showForm.value = true
 }
@@ -199,6 +201,15 @@ onMounted(loadServers)
             <p class="text-xs text-gray-500 mt-1">
               Mémoire des deux dernières heures dès qu'un joueur est connecté, magnétoscope et programmations sur sa carte.
               Demande le nom côté DCSServerBot.
+            </p>
+          </div>
+          <div>
+            <label class="flex items-center gap-2">
+              <input v-model="serverForm.mission_upload" type="checkbox" data-testid="server-mission-upload" />
+              <span>Recevoir des missions depuis le site</span>
+            </label>
+            <p class="text-xs text-gray-500 mt-1">
+              La page « Déposer une mission » propose ce serveur. Demande le nom côté DCSServerBot.
             </p>
           </div>
         </div>
