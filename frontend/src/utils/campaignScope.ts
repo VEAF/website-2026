@@ -661,16 +661,22 @@ export interface ThreatCircle {
   group: string
   pos: LatLon
   radius: number // metres
+  opacity: number // its unit's: under 1 once lost from sight
 }
 
-/** One circle per air defence site (its group): at its unit of widest reach, of that reach. */
-export function threatCircles(units: { side: string; group: string; pos: LatLon; threat?: number }[]): ThreatCircle[] {
+/** One circle per air defence site (its group): at its unit of widest reach, of that reach; of several, one seen now
+ * rather than one lost from sight. */
+export function threatCircles(
+  units: { side: string; group: string; pos: LatLon; threat?: number; opacity?: number }[],
+): ThreatCircle[] {
   const widest = new Map<string, ThreatCircle>()
   for (const u of units) {
     if (!isNumber(u.threat) || u.threat <= 0) continue
     const key = `${u.side}|${u.group}`
     const best = widest.get(key)
-    if (!best || u.threat > best.radius) widest.set(key, { side: u.side, group: u.group, pos: u.pos, radius: u.threat })
+    const opacity = u.opacity ?? 1
+    if (!best || u.threat > best.radius || (u.threat === best.radius && opacity > best.opacity))
+      widest.set(key, { side: u.side, group: u.group, pos: u.pos, radius: u.threat, opacity })
   }
   return [...widest.values()]
 }

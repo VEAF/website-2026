@@ -423,9 +423,16 @@ describe('threat circles', () => {
       { side: 'blue', group: 'SA-6 Gori', pos: [3, 3], threat: 3000 },
     ])
     expect(circles).toEqual([
-      { side: 'red', group: 'SA-6 Gori', pos: [1, 1], radius: 24000 },
-      { side: 'blue', group: 'SA-6 Gori', pos: [3, 3], radius: 3000 },
+      { side: 'red', group: 'SA-6 Gori', pos: [1, 1], radius: 24000, opacity: 1 },
+      { side: 'blue', group: 'SA-6 Gori', pos: [3, 3], radius: 3000, opacity: 1 },
     ])
+  })
+
+  it('is as faded as its unit, and stands at one still seen when the site has several of that reach', () => {
+    const lost = { side: 'red', group: 'SA-6', pos: [1, 1] as LatLon, threat: 24000, opacity: 0.5 }
+    expect(threatCircles([lost])[0].opacity).toBe(0.5)
+    const [circle] = threatCircles([lost, { ...lost, pos: [1.01, 1], opacity: undefined }])
+    expect(circle).toMatchObject({ pos: [1.01, 1], opacity: 1 })
   })
 })
 
