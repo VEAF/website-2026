@@ -295,6 +295,11 @@ Original theme used: https://bootswatch.com/cerulean/
 
 **Helper scripts** in `scripts/` wrap `docker compose exec`/`run` commands. Use these instead of running commands directly in containers.
 
+## Help pages
+
+[veaf.org/aide](https://www.veaf.org/aide) explains the VEAF tools by role. Its pages are Markdown files in the `VEAF-Servers` repository (`docs/site/aide*.md`), published into the site's CMS from there: never edit them in the page editor, the next publication erases the change.
+A pull request that changes what a visitor, a cadet, a member or a controller can see or do (a page, a menu, a right, the SITAC, the radio) updates the matching page there in the same piece of work: `aide-site.md` for the site, `aide-controleur.md` for the map and the radio.
+
 ## Entity Model Reference
 
 Original Symfony entities mapped to Python models:
