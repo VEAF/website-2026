@@ -1184,7 +1184,9 @@ function draw() {
   model.units.forEach((u) => {
     const verdict = scopeOn ? filterVerdict({ kind: 'ground', side: u.side, speed: u.speed }, scope.settings.value.filters) : 'show'
     if (verdict === 'hide') return
-    const opacity = verdict === 'fade' ? scope.settings.value.filters.opacity : 1
+    // a target lost from sight fades with the time it has left (VEAF/website-2026#362)
+    const opacity = (verdict === 'fade' ? scope.settings.value.filters.opacity : 1) * (u.lost?.opacity ?? 1)
+    const lost = u.lost ? t('unitLost', { ago: agoText(u.lost.age) }) : ''
     const color = sideColor(u.side)
     // its name when the view carries it; else its group and type, told apart by their rank
     const key = u.name ? `name:${u.name}` : `${u.side}|${u.groupKey || u.group}|${u.type}`
@@ -1200,6 +1202,7 @@ function draw() {
     const family = u.role ? t(`role.${u.role}`, {}, u.role) : ''
     // its name, ground speed and heading (FEAT-CAMPAIGN-SITAC-CONTROLLER), each when the view carries it
     const lines = [
+      lost,
       inCard(u.side, u.name),
       u.speed != null ? t('unitSpeed', { v: formatSpeed(u.speed, props.unit) }) : '',
       u.heading != null ? t('unitHeading', { h: `${formatHeading(u.heading)}°` }) : '',
@@ -1208,7 +1211,9 @@ function draw() {
       pos: u.pos,
       icon: icon(glyph.svg ?? glyph.fa ?? 'fa-crosshairs', color),
       opacity,
-      tooltip: [escapeHtml(family), typeHtml(named, onMap(u.side, u.group)) || escapeHtml(u.kind)].filter(Boolean).join(' — '),
+      tooltip:
+        [escapeHtml(family), typeHtml(named, onMap(u.side, u.group)) || escapeHtml(u.kind)].filter(Boolean).join(' — ') +
+        (lost && `<br>${escapeHtml(lost)}`),
       onClick: () =>
         select(
           label || u.kind,
@@ -1233,7 +1238,9 @@ function draw() {
     const v = scopeOn ? filterVerdict({ kind: 'ground', side }, scope.settings.value.filters) : 'show'
     return v === 'hide' ? 0 : v === 'fade' ? scope.settings.value.filters.opacity : 1
   }
-  threatCircles(model.units.map((u) => ({ side: u.side, group: u.groupKey || u.zone || u.type, pos: u.pos, threat: u.threat })))
+  threatCircles(
+    model.units.map((u) => ({ side: u.side, group: u.groupKey || u.zone || u.type, pos: u.pos, threat: u.threat, opacity: u.lost?.opacity })),
+  )
     .filter((c) => circleOpacity(c.side) > 0)
     .forEach((c) =>
       paint.threats.path(`${c.side}|${c.group}`, {
@@ -1243,8 +1250,8 @@ function draw() {
         style: {
           color: sideColor(c.side),
           weight: 1,
-          fillOpacity: 0.12 * circleOpacity(c.side),
-          opacity: 0.6 * circleOpacity(c.side),
+          fillOpacity: 0.12 * circleOpacity(c.side) * c.opacity,
+          opacity: 0.6 * circleOpacity(c.side) * c.opacity,
           interactive: false,
         },
       }),

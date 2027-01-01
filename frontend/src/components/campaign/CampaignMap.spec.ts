@@ -1927,6 +1927,60 @@ describe('CampaignMap tasks', () => {
 })
 
 // VMCT PERF-SITAC-MAP-RENDERING: a live update reaches the page for what it changes, and for nothing else
+describe('CampaignMap ground target lost from sight (VEAF/website-2026#362)', () => {
+  const sitac = (contact?: object) =>
+    ({ units: [{ side: 'red', kind: 'ground', role: 'sam', type: 'Kub', group_id: 'g1', lat: 36.1, lon: 37.1, threat: 24000, detected: true, contact }] }) as unknown as CampaignSitac
+  const show = (contact?: object) => mount(CampaignMap, { props: { sitac: sitac(contact) }, attachTo: document.body })
+  const marker = (w: ReturnType<typeof show>) => w.find('.leaflet-marker-pane .leaflet-marker-icon')
+  const opacity = (w: ReturnType<typeof show>) => Number((marker(w).element as HTMLElement).style.opacity || '1')
+  const circle = (w: ReturnType<typeof show>) => Number(w.find('.leaflet-overlay-pane path').attributes('stroke-opacity'))
+
+  beforeEach(() => store.clear())
+
+  it('fades with its threat circle, by steps, and is full again once seen again', async () => {
+    const wrapper = show({ age: 0, left: 600 })
+    expect([opacity(wrapper), circle(wrapper)]).toEqual([1, 0.6])
+    const element = marker(wrapper).element
+    await wrapper.setProps({ sitac: sitac({ age: 60, left: 540 }) })
+    expect(opacity(wrapper)).toBe(0.7)
+    expect(circle(wrapper)).toBeCloseTo(0.42)
+    await wrapper.setProps({ sitac: sitac({ age: 540, left: 60 }) })
+    expect(opacity(wrapper)).toBe(0.4)
+    await wrapper.setProps({ sitac: sitac({ age: 0, left: 600 }) })
+    expect([opacity(wrapper), circle(wrapper)]).toEqual([1, 0.6])
+    // the same symbol all along
+    expect(marker(wrapper).element).toBe(element)
+    wrapper.unmount()
+  })
+
+  it('combines with the opacity of its layer', async () => {
+    const wrapper = show({ age: 60, left: 540 })
+    await wrapper.find('input[data-testid="opacity-units"]').setValue('50')
+    expect(opacity(wrapper)).toBeCloseTo(0.35)
+    await wrapper.setProps({ sitac: sitac({ age: 540, left: 60 }) })
+    expect(opacity(wrapper)).toBeCloseTo(0.2)
+    wrapper.unmount()
+  })
+
+  it('says when it was last seen, in its tooltip and its card; nothing for one seen now', async () => {
+    const wrapper = show({ age: 130, left: 470 })
+    const hover = () => marker(wrapper).element.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    hover()
+    expect(wrapper.find('.leaflet-tooltip').text()).toContain('Perdu de vue, dernier contact il y a 2 min')
+    await marker(wrapper).trigger('click')
+    expect(wrapper.find('[data-testid="panel-line"]').text()).toBe('Perdu de vue, dernier contact il y a 2 min')
+    await wrapper.setProps({ sitac: sitac({ age: 0, left: 600 }) })
+    expect(wrapper.find('.leaflet-tooltip').text()).not.toContain('Perdu de vue')
+    wrapper.unmount()
+  })
+
+  it('shows a unit of a mission that says nothing of its contacts as before', () => {
+    const wrapper = show()
+    expect([opacity(wrapper), circle(wrapper)]).toEqual([1, 0.6])
+    wrapper.unmount()
+  })
+})
+
 describe('CampaignMap updates in place', () => {
   const unit = (i: number, more: object = {}) => ({
     side: i % 2 ? 'red' : 'blue', kind: 'ground', role: i % 3 ? 'sam' : 'infantry', type: 'Kub', group: `G${i}`, name: `U${i}`,

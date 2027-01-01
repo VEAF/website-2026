@@ -174,10 +174,23 @@ function campaignData(key, view) {
   }
 }
 
-function liveData(key) {
+function liveData(key, view) {
   // frozen: the same picture again (`/bench/freeze`), to measure an update that changes nothing
   const t = frozen ? (ticks[key] ?? 1) : (ticks[key] = (ticks[key] ?? 0) + 1)
-  return { key, side: 'blue', ...liveTables(SCENARIOS[key], key, t) }
+  const tables = liveTables(SCENARIOS[key], key, t)
+  if (view === 'advanced') tables.units = asDetected(tables.units, t)
+  return { key, side: 'blue', ...tables }
+}
+
+/** The units of a side's view: the enemy's it detected, each seen for five minutes then lost for ten, not all at once. */
+function asDetected(units, t) {
+  const second = Math.floor(t / 5) * 5
+  return units.flatMap((u, i) => {
+    if (u.side === 'blue') return [u]
+    if (!u.detected) return []
+    const age = Math.max(0, ((second + i * 37) % 900) - 300)
+    return [{ ...u, contact: { age, left: 600 - age } }]
+  })
 }
 
 function liveTables({ units, flights }, key, t) {
@@ -224,7 +237,7 @@ function api(method, url) {
     if (!SCENARIOS[key]) return [404, { detail: { reason: 'unknown_campaign' } }]
     if (!rest) return [200, campaignData(key, role ?? 'full')]
     if (rest === '/live/lease') return [200, {}]
-    if (rest === '/live') return [200, liveData(key)]
+    if (rest === '/live') return [200, liveData(key, role)]
     if (rest === '/point') return [200, { elevation: 120, mgrs: '37S BV 12345 12345', latitude: Number(url.searchParams.get('lat')), longitude: Number(url.searchParams.get('lon')) }]
   }
   const recording = path.match(/^\/sitac-replay\/recordings\/(\d+)(\/window)?$/)

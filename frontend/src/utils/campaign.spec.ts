@@ -5,6 +5,7 @@ import {
   UNIT_ROLES,
   unitGlyph,
   buildMapModel,
+  lostContact,
   etaIsEstimate,
   formatDuration,
   formatHeight,
@@ -49,6 +50,22 @@ const PUBLIC_SITAC: CampaignSitac = {
   territory: [{ zone: 'Minakh', owner: 'blue', polygon: [[36.6, 36.7], [36.6, 37.1], [36.4, 37.1]] }],
   bullseye: { blue: { latitude: 36.0, longitude: 36.0 } },
 }
+
+describe('lostContact (VEAF/website-2026#362)', () => {
+  it('fades by steps with the share of its time a lost contact has left', () => {
+    const opacity = (age: number, left: number) => lostContact({ age, left })?.opacity
+    expect([opacity(10, 590), opacity(149, 451), opacity(150, 450), opacity(300, 300), opacity(450, 150), opacity(600, 0)]).toEqual([
+      0.7, 0.7, 0.6, 0.5, 0.4, 0.4,
+    ])
+    // an active zone's contact lasts an hour
+    expect(opacity(600, 3000)).toBe(0.7)
+  })
+
+  it('leaves alone a target seen now, and one the mission says nothing of', () => {
+    for (const contact of [{ age: 0, left: 600 }, undefined, null, 'x', {}, { left: 5 }]) expect(lostContact(contact)).toBeUndefined()
+    expect(lostContact({ age: 30 })).toEqual({ age: 30, opacity: 0.7 })
+  })
+})
 
 describe('buildMapModel', () => {
   it('draws a public payload without any member-only key', () => {
@@ -531,6 +548,31 @@ describe('profiles: what a profile shows of the block the server sent', () => {
     expect(full.assaults).toHaveLength(2)
     expect(full.bans).toHaveLength(1)
     expect(FULL.zones![0].assaults).toHaveLength(2)
+  })
+
+  it('below the game master, a lost ground target stands where the players last saw it', () => {
+    // GIVEN the game master's block: the true place, and what each side knows
+    const tank = { side: 'red', kind: 'ground', type: 'T-72B', detected: true, lat: 36, lon: 37, mgrs: 'TRUE', heading: 90, speed: 8 }
+    const red = { age: 5, left: 5, lat: 1, lon: 1 }
+    const units = [
+      { ...tank, contacts: { blue: { age: 90, left: 510, lat: 36.1, lon: 37.1, mgrs: 'LAST' }, red } },
+      { ...tank, contacts: { blue: { age: 0, left: 600 } } },
+      { ...tank, contacts: { blue: { age: 30, left: 10 } } }, // lost, and no place: left out
+      { ...tank, contacts: { red } },
+      tank,
+    ]
+    const block = { zones: [], player_side: 'blue', units } as unknown as CampaignSitac
+    // WHEN he previews a lower profile THEN he reads what the bot would send it
+    for (const profile of ['advanced', 'controller'] as const)
+      expect(applyProfile(block, profile, none).units).toEqual([
+        { side: 'red', kind: 'ground', type: 'T-72B', detected: true, lat: 36.1, lon: 37.1, mgrs: 'LAST', contact: { age: 90, left: 510 } },
+        { ...tank, contact: { age: 0, left: 600 } },
+        tank,
+        tank,
+      ])
+    // and his own has the true places, nothing faded
+    expect(applyProfile(block, 'full', none).units).toEqual(units)
+    expect(buildMapModel(applyProfile(block, 'full', none)).units.every((u) => !u.lost)).toBe(true)
   })
 
   it('follows player_side: red players make blue the enemy', () => {

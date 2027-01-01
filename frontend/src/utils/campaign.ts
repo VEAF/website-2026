@@ -355,6 +355,26 @@ export interface MapUnit {
   speed?: number // ground speed, m/s
   threat?: number // an air defence unit's engagement range, metres
   elevation?: number // the terrain at its place, metres
+  lost?: LostContact // lost from sight: `pos` is where it was last seen
+}
+
+/** A ground target lost from sight (VMCT FEAT-SITAC-GROUND-CONTACTS): seconds since it was seen, and how opaque it is. */
+export interface LostContact {
+  age: number
+  opacity: number
+}
+
+// From the contact just lost to the one about to leave the map. Few steps, as a symbol is painted again at each; the
+// first is well under 1, a target seen now, and the last still reads on the satellite imagery
+const LOST_OPACITIES = [0.7, 0.6, 0.5, 0.4]
+
+/** What the map shows of a contact: nothing special when its target is seen now, or when the mission says nothing. */
+export function lostContact(contact: unknown): LostContact | undefined {
+  const { age, left } = (contact ?? {}) as { age?: unknown; left?: unknown }
+  if (!isNumber(age) || age <= 0) return undefined
+  const spent = isNumber(left) ? age / (age + Math.max(0, left)) : 0
+  const step = Math.min(LOST_OPACITIES.length - 1, Math.floor(spent * LOST_OPACITIES.length))
+  return { age, opacity: LOST_OPACITIES[step] }
 }
 
 /** A destroyed unit (FEAT-CAMPAIGN-SITAC-LOSSES): `at` the simulation time of the loss, `by` a player's name or `ai`. */
@@ -553,6 +573,7 @@ export function buildMapModel(sitac: CampaignSitac | null | undefined): MapModel
       speed: isNumber(u.speed) ? u.speed : undefined,
       threat: isNumber(u.threat) && u.threat > 0 ? u.threat : undefined,
       elevation: isNumber(u.elevation) ? u.elevation : undefined,
+      lost: lostContact(u.contact),
     }))
 
   const convoys = rawConvoys.map((c) => ({ ...c, ...convoyTruck(c, rawConvoys, units) }))
@@ -827,6 +848,23 @@ export function defaultProfile(view?: string | null): Profile {
   return view === 'full' ? 'full' : 'public'
 }
 
+/** The units where `own` last saw them, as the bot cuts them for a side (VMCT FEAT-SITAC-GROUND-CONTACTS): only the game
+ * master's view carries `contacts`. A lost one without a place is left out. */
+function asLastSeen(units: CampaignUnit[], own: string): CampaignUnit[] {
+  return units.flatMap((u) => {
+    if (!u?.contacts) return [u]
+    const { contacts, ...unit } = u
+    const contact = unit.side === own ? null : contacts[own]
+    if (!contact) return [unit]
+    const { age, left, ...place } = contact
+    if (age === 0) return [{ ...unit, contact: { age, left } }]
+    const { lat, lon } = place
+    if (!isNumber(lat) || !isNumber(lon)) return []
+    const { mgrs: _mgrs, elevation: _elevation, heading: _heading, speed: _speed, ...rest } = unit
+    return [{ ...rest, ...place, lat, lon, contact: { age, left } }]
+  })
+}
+
 /** An enemy unit without its group's name (VMCT FEAT-SITAC-LIVE-FEEDBACK). */
 function withoutEnemyName<T extends CampaignUnit>(unit: T, own: string): T {
   if (!unit || unit.side === own || unit.group === undefined) return unit
@@ -860,6 +898,7 @@ function withoutOrder(mission: CampaignMission): CampaignMission {
  * What the players' side knows (FEAT-CAMPAIGN-SITAC-ENEMY-VISIBILITY): Public drops a zone's `intel` and `composition`
  * and a convoy's `informed` and `route`, as the bot's public view does; above it, an enemy zone keeps them with
  * `enemyDetectedUnits`, a zone of the players' side keeps its composition with `ownUnits`.
+ * Below Maître de jeu, an enemy ground unit lost from sight stands where the players' side last saw it (`asLastSeen`).
  * Public drops the order of a game master's task (`withoutOrder`).
  */
 export function applyProfile(
@@ -909,7 +948,7 @@ export function applyProfile(
   else if (Array.isArray(sitac.losses)) out.losses = sitac.losses.filter(shown)
   // below Maître de jeu, an enemy's names are not told, as the bot does (VMCT FEAT-SITAC-LIVE-FEEDBACK)
   if (profile !== 'full') {
-    if (Array.isArray(out.units)) out.units = out.units.map((u) => withoutEnemyName(u, own))
+    if (Array.isArray(out.units)) out.units = asLastSeen(out.units, own).map((u) => withoutEnemyName(u, own))
     if (Array.isArray(out.losses)) out.losses = out.losses.map((u) => withoutEnemyName(u, own))
     // the airfields of the players' side only (VMCT FEAT-SITAC-ATC-OWN-SIDE)
     if (Array.isArray(sitac.airfields)) out.airfields = sitac.airfields.filter((a) => a?.side === own)

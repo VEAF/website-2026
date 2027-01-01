@@ -222,6 +222,17 @@ export interface CampaignUnit {
   speed?: number
   threat?: number // an air defence unit's engagement range, metres
   elevation?: number // a ground unit's (and a wreck's) terrain elevation, metres (VMCT FEAT-CAMPAIGN-SITAC-ELEVATION)
+  // an enemy ground unit the reader's side detected (VMCT FEAT-SITAC-GROUND-CONTACTS); above `age` 0 it is lost from
+  // sight, and the unit's place is the last one known
+  contact?: CampaignGroundContact
+  // the game master's view alone: the same by side, each with its last known place, the unit's own being the true one
+  contacts?: Record<string, (CampaignGroundContact & Partial<Pick<CampaignUnit, 'lat' | 'lon' | 'mgrs' | 'elevation' | 'heading'>>) | null>
+}
+
+// Seconds since the side saw the unit (0: it sees it now), and before the contact leaves the map
+export interface CampaignGroundContact {
+  age?: number
+  left?: number
 }
 
 // `losses` (advanced pilot and above, FEAT-CAMPAIGN-SITAC-LOSSES): a destroyed unit, where its wreck is; `at` the

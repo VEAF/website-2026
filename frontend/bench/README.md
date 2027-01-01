@@ -50,7 +50,7 @@ Each read of the feed is one more second of flight, so both see the same picture
 
 The server also answers:
 
-- `?view=advanced` or `?view=public` in the page's address: the view of a pilot, or of a visitor.
+- `?view=advanced` or `?view=public` in the page's address: the view of a pilot, or of a visitor. A pilot's has the enemy ground units his side detected alone, two thirds of them lost from sight and fading.
 - `/bench/freeze?on=1` (and `on=0`): the feed repeats the same second; `&at=57` picks it, to compare two builds on one picture.
 - `/bench/reset`: back to the first second.
 
