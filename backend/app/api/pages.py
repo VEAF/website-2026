@@ -3,7 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.auth.dependencies import get_optional_user
+from app.auth.dependencies import get_user_if_token
 from app.database import get_db
 from app.models.content import Page
 from app.models.user import User
@@ -14,7 +14,7 @@ router = APIRouter(prefix="/pages", tags=["pages"])
 
 
 @router.get("/{slug:path}", response_model=PageOut)
-async def get_page(slug: str, user: User | None = Depends(get_optional_user), db: AsyncSession = Depends(get_db)):
+async def get_page(slug: str, user: User | None = Depends(get_user_if_token), db: AsyncSession = Depends(get_db)):
     result = await db.execute(
         select(Page)
         .where(Page.path == slug, Page.enabled == True)  # noqa: E712
