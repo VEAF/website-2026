@@ -308,10 +308,11 @@ The campaign map has the same radio in its toolbar (see *Radio tool of the campa
 
 `/missions/depot` sends a `.miz` to a DCS server through the bot (`backend/app/api/mission_upload.py`).
 
-- Who: `ROLE_MISSION_UPLOAD`, mapped to the Discord role « DCS Mission » in Administration > Rôles Discord, and `ROLE_ADMIN`. A mission can run code on the server's machine: the backend checks the right on every call and reads the Discord roles again before each upload.
+- Who: `ROLE_MISSION_UPLOAD`, mapped to the Discord role « DCS Mission » in Administration > Rôles Discord, and `ROLE_ADMIN`. A mission can run code on the server's machine: the backend checks the right on every call and reads the Discord roles again before each upload, past the cache; when Discord does not answer, the upload is refused.
 - Where: the servers ticked « Recevoir des missions depuis le site » in Administration > Serveurs, in a folder that exists.
 - Bot routes used: `GET /serverapi/instance/missions` and `POST /serverapi/mission/upload`.
-- Size: `MISSION_UPLOAD_MAX_MB` (100), the same as the bot's limit and as `nginx/default.conf`.
+- Size: `MISSION_UPLOAD_MAX_MB` (100), the same as the bot's limit and as the route's `client_max_body_size` in `nginx/default.conf` and `deploy/nginx.conf`.
+- Trace: each upload is written down before the bot gets the file, and marked confirmed once the bot says it is there.
 
 ## Environment variables
 

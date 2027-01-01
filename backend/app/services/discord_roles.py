@@ -105,6 +105,11 @@ async def _member_role_ids(client: httpx.AsyncClient, discord_id: str) -> frozen
     return role_ids
 
 
+def forget_member(discord_id: str) -> None:
+    """The next lookup of this member asks Discord, for a right too strong for a role 3 minutes old."""
+    _member_roles_cache.pop(discord_id, None)
+
+
 async def get_member_role_ids(discord_id: str) -> frozenset[str]:
     """Ids of the member's roles on the VEAF Discord server (empty when not on it).
 

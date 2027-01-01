@@ -22,14 +22,17 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user
-from app.auth.permissions import can_upload_missions
+from app.auth.permissions import ROLE_MISSION_UPLOAD, can_upload_missions
 from app.config import settings
 from app.database import get_db
 from app.models.dcs import MissionUpload, Server
+from app.models.discord_role_mapping import DiscordRoleMapping
 from app.models.user import User
 from app.services import dcsbot as dcsbot_service
+from app.services import discord_roles
 from app.services.dcsbot import MissionBotError
 from app.services.discord_role_sync import sync_user_roles
+from app.services.discord_roles import DiscordUnavailableError
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +54,7 @@ class UploadOut(BaseModel):
     user_nickname: str
     path: str
     size_bytes: int
+    confirmed: bool
 
     model_config = {"from_attributes": True}
 
@@ -79,6 +83,29 @@ def _require_uploader(user: User = Depends(get_current_user)) -> User:
     if not can_upload_missions(user):
         raise _refused(status.HTTP_403_FORBIDDEN, "mission_role_needed", "Il faut le rôle Discord « DCS Mission ».")
     return user
+
+
+async def _check_discord_again(db: AsyncSession, user: User) -> None:
+    """Read the user's Discord roles now, past the cache. Refused when the right is Discord's and Discord is silent."""
+    if user.is_admin or not user.discord_id:
+        return
+    mapped = await db.execute(select(DiscordRoleMapping.id).where(DiscordRoleMapping.role == ROLE_MISSION_UPLOAD))
+    if mapped.first() is None and ROLE_MISSION_UPLOAD not in user.discord_synced_roles.split(","):
+        return  # given by hand: Discord has no say
+    discord_roles.forget_member(user.discord_id)
+    try:
+        await discord_roles.get_member_role_ids(user.discord_id)
+    except DiscordUnavailableError as exc:
+        logger.warning("Mission upload refused to user %s, Discord cannot be asked: %s", user.id, exc)
+        raise _refused(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "discord_unavailable",
+            "Discord ne répond pas : impossible de vérifier ton rôle. Réessaie dans quelques minutes.",
+        ) from exc
+    if await sync_user_roles(db, user):
+        await db.commit()
+        await db.refresh(user)
+    _require_uploader(user)
 
 
 async def _server(db: AsyncSession, server_id: int) -> tuple[Server, str]:
@@ -137,10 +164,7 @@ async def upload(
     db: AsyncSession = Depends(get_db),
 ):
     """The body is the .miz itself. A right just taken away on Discord is gone here too."""
-    if await sync_user_roles(db, user):
-        await db.commit()
-        await db.refresh(user)
-    _require_uploader(user)
+    await _check_discord_again(db, user)
     if not FILENAME.fullmatch(filename):
         raise _refused(422, "bad_filename", "Le nom du fichier doit finir par .miz, sans caractère spécial.")
     server, bot_name = await _server(db, server_id)
@@ -149,6 +173,11 @@ async def upload(
     if announced and announced.isdigit() and int(announced) > limit:
         raise _too_large()
     path = f"{folder}/{filename}" if folder else filename
+    row = MissionUpload(
+        server_id=server.id, server_name=server.name, user_id=user.id, user_nickname=user.nickname, path=path
+    )
+    # the file may take minutes to come: no database connection is kept meanwhile
+    await db.commit()
     with tempfile.TemporaryFile() as file:
         digest = hashlib.sha256()
         size = 0
@@ -165,20 +194,24 @@ async def upload(
             folders, _ = await dcsbot_service.get_missions(bot_name)
             if folder and folder not in folders:
                 raise _refused(422, "unknown_folder", "Ce dossier n'existe pas sur le serveur.")
-            await dcsbot_service.upload_mission(bot_name, folder, filename, file, overwrite=overwrite)
         except MissionBotError as exc:
             raise _bot_failure(exc) from exc
-    db.add(
-        MissionUpload(
-            server_id=server.id,
-            server_name=server.name,
-            user_id=user.id,
-            user_nickname=user.nickname,
-            path=path,
-            size_bytes=size,
-            sha256=digest.hexdigest(),
-        )
-    )
+        row.size_bytes, row.sha256 = size, digest.hexdigest()
+        db.add(row)
+        await db.commit()
+        try:
+            await dcsbot_service.upload_mission(bot_name, folder, filename, file, overwrite=overwrite)
+        except MissionBotError as exc:
+            if exc.status_code >= 500:  # no answer, or none from the bot itself: the mission may be there
+                raise _refused(
+                    status.HTTP_502_BAD_GATEWAY,
+                    "not_confirmed",
+                    "Le bot n'a pas confirmé le dépôt. Regarde si la mission est sur le serveur avant de recommencer.",
+                ) from exc
+            await db.delete(row)
+            await db.commit()
+            raise _bot_failure(exc) from exc
+    row.confirmed = True
     await db.commit()
     logger.info("Mission %r (%s bytes) sent to server %s by user %s", path, size, server_id, user.id)
     return UploadedOut(path=path)

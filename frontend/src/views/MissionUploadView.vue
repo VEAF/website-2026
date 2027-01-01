@@ -52,29 +52,30 @@ function tooLarge(): string {
   return `La mission dépasse ${page.value?.max_mb} Mo.`
 }
 
-async function loadPage() {
+async function loadPage(refresh = false) {
   pageError.value = null
   try {
     page.value = await getMissionUploadPage()
     if (serverId.value === null && page.value.servers.length === 1) serverId.value = page.value.servers[0].id
   } catch (e) {
-    pageError.value = failure(e, 'Impossible de charger la page.')
+    if (!refresh) pageError.value = failure(e, 'Impossible de charger la page.')
   }
 }
 
-async function loadServer() {
+/** `refresh`: after an upload, what is shown and chosen stays, even when the reading fails. */
+async function loadServer(refresh = false) {
   const asked = serverId.value
-  content.value = null
+  if (!refresh) content.value = null
   contentError.value = null
   if (asked === null) return
   try {
     const found = await getServerMissions(asked)
     if (asked !== serverId.value) return
     content.value = found
-    if (!found.folders.includes(folder.value) || !folder.value)
+    if (!refresh || !found.folders.includes(folder.value))
       folder.value = found.folders.includes(DEFAULT_FOLDER) ? DEFAULT_FOLDER : ''
   } catch (e) {
-    if (asked === serverId.value) contentError.value = failure(e, 'Impossible de lire les dossiers de ce serveur.')
+    if (!refresh && asked === serverId.value) contentError.value = failure(e, 'Impossible de lire les dossiers de ce serveur.')
   }
 }
 
@@ -82,7 +83,7 @@ watch(serverId, () => {
   sent.value = null
   loadServer()
 })
-onMounted(loadPage)
+onMounted(() => loadPage())
 
 function pick(picked: File | undefined) {
   if (!picked || progress.value !== null) return
@@ -124,7 +125,7 @@ async function send(overwrite: boolean) {
     sent.value = { path: done, server: page.value?.servers.find((s) => s.id === serverId.value)?.name ?? '' }
     file.value = null
     toast.success('Mission déposée')
-    await Promise.all([loadPage(), loadServer()])
+    await Promise.all([loadPage(true), loadServer(true)])
   } catch (e) {
     // put there by someone else since the list was read
     if (detail(e).reason === 'file_exists' && !overwrite) replace = true
@@ -243,7 +244,12 @@ function when(at: string): string {
             <tr v-for="u in page.recent" :key="u.at + u.path" class="border-b">
               <td class="py-2 px-3 whitespace-nowrap">{{ when(u.at) }}</td>
               <td class="py-2 px-3">{{ u.server_name }}</td>
-              <td class="py-2 px-3 break-all">{{ u.path }}</td>
+              <td class="py-2 px-3 break-all">
+                {{ u.path }}
+                <span v-if="!u.confirmed" class="text-warning-700" title="Le bot n'a pas répondu : la mission est peut-être sur le serveur">
+                  (non confirmé)
+                </span>
+              </td>
               <td class="py-2 px-3 whitespace-nowrap">{{ megabytes(u.size_bytes) }}</td>
               <td class="py-2 px-3">{{ u.user_nickname }}</td>
             </tr>

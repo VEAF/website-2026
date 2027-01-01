@@ -69,6 +69,17 @@ describe('MissionUploadView', () => {
     expect(vi.mocked(api.uploadMission).mock.calls.map((c) => c[2].overwrite)).toEqual([false, true])
   })
 
+  it('keeps the chosen folder and the confirmation when the refresh after an upload fails', async () => {
+    const wrapper = await mounted()
+    await wrapper.get('#mission-folder').setValue('')
+    vi.mocked(api.getMissionUploadPage).mockRejectedValue(new Error('cut'))
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="sent"]').exists()).toBe(true)
+    expect((wrapper.get('#mission-folder').element as HTMLSelectElement).value).toBe('')
+  })
+
   it('refuses a file that is no .miz, and says what the backend refused', async () => {
     const wrapper = await mounted('notes.txt')
     expect(wrapper.get('[data-testid="file-error"]').text()).toContain('.miz')

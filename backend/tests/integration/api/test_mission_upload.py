@@ -13,7 +13,7 @@ from app.config import settings
 from app.models.dcs import MissionUpload
 from app.models.discord_role_mapping import DiscordRoleMapping
 from app.services import dcsbot as dcsbot_service
-from app.services import discord_role_sync
+from app.services import discord_roles
 from tests.factories import AdminFactory, ServerFactory
 from tests.integration.api.test_sitac_replay import _auth, _user
 
@@ -111,6 +111,7 @@ async def test_a_mission_reaches_the_bot_and_is_written_down(client: AsyncClient
     # AND the site keeps who sent it, and shows it
     row = (await db_session.execute(select(MissionUpload))).scalar_one()
     assert (row.user_id, row.path, row.size_bytes, len(row.sha256)) == (user.id, "oneshot/Essai.miz", len(_miz()), 64)
+    assert row.confirmed
     page = (await client.get("/api/mission-upload", headers=_auth(user))).json()
     assert page["servers"] == [{"id": server.id, "name": "Privé 1"}]
     assert page["recent"][0]["user_nickname"] == user.nickname
@@ -177,23 +178,60 @@ async def test_a_bot_without_the_folders_gets_no_mission(client: AsyncClient, db
     assert bot.uploads == []
 
 
-async def test_a_role_taken_away_on_discord_stops_the_next_upload(
-    client: AsyncClient, db_session, server, bot, monkeypatch
-):
-    # GIVEN a mission maker by Discord, whose Discord role is gone since the last sync
+@pytest.fixture
+async def discord_maker(db_session):
+    """A mission maker by Discord, as the last sync left them."""
     user = await _user(db_session, MAKER)
     user.discord_id = "222222222222222222"
+    user.discord_synced_roles = ROLE_MISSION_UPLOAD
     db_session.add(DiscordRoleMapping(discord_role_id=ROLE_ID, label="DCS Mission", role=ROLE_MISSION_UPLOAD))
     await db_session.commit()
+    monkey = {"roles": [], "status": 200}
 
-    async def no_role(_discord_id):
-        return frozenset()
+    def discord(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(monkey["status"], json={"roles": monkey["roles"]})
 
-    monkeypatch.setattr(discord_role_sync, "get_member_role_ids", no_role)
+    return user, monkey, discord
 
-    # THEN the upload is refused
-    assert (await _send(client, user, server.id)).status_code == 403
-    assert bot.uploads == []
+
+@pytest.mark.parametrize(
+    ("roles", "http_status", "expected"), [([], 200, 403), ([ROLE_ID], 200, 201), ([ROLE_ID], 500, 503)]
+)
+async def test_discord_is_asked_again_before_each_upload(
+    client: AsyncClient, db_session, server, bot, discord_maker, monkeypatch, roles, http_status, expected
+):
+    # GIVEN a role still in the cache, and what Discord says now: gone, still there, or nothing
+    user, answer, discord = discord_maker
+    answer.update(roles=roles, status=http_status)
+    monkeypatch.setattr(settings, "DISCORD_BOT_TOKEN", "t")
+    monkeypatch.setattr(settings, "DISCORD_GUILD_ID", "1")
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        discord_roles.httpx,
+        "AsyncClient",
+        lambda **kw: real(transport=httpx.MockTransport(discord)) if kw.get("timeout") else real(**kw),
+    )
+    monkeypatch.setitem(discord_roles._member_roles_cache, user.discord_id, frozenset({ROLE_ID}))
+
+    # THEN the answer of now decides
+    assert (await _send(client, user, server.id)).status_code == expected
+    assert len(bot.uploads) == (1 if expected == 201 else 0)
+    discord_roles.clear_caches()
+
+
+async def test_an_upload_the_bot_never_confirmed_stays_written_down(
+    client: AsyncClient, db_session, server, bot, monkeypatch
+):
+    user = await _user(db_session, MAKER)
+
+    async def lost(*_args, **_kw):
+        raise dcsbot_service.MissionBotError(503, "bot_unreachable")
+
+    monkeypatch.setattr(dcsbot_service, "upload_mission", lost)
+    resp = await _send(client, user, server.id)
+    assert (resp.status_code, resp.json()["detail"]["reason"]) == (502, "not_confirmed")
+    row = (await db_session.execute(select(MissionUpload))).scalar_one()
+    assert (row.confirmed, row.user_id) == (False, user.id)
 
 
 async def test_everybody_cannot_be_given_the_upload(client: AsyncClient, db_session):

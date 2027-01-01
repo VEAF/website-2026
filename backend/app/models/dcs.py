@@ -41,6 +41,9 @@ class MissionUpload(Base):
     path: Mapped[str] = mapped_column(String(512), nullable=False)
     size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
     sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    # Written down before the bot gets the file: False until it says the mission is there, and for good when its
+    # answer never came. A refused mission leaves no row.
+    confirmed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
 
 
 class Player(Base):

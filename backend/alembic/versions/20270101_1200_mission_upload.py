@@ -33,6 +33,7 @@ def upgrade() -> None:
         sa.Column("path", sa.String(512), nullable=False),
         sa.Column("size_bytes", sa.Integer(), nullable=False),
         sa.Column("sha256", sa.String(64), nullable=False),
+        sa.Column("confirmed", sa.Boolean(), nullable=False, server_default=sa.false()),
     )
     op.create_index("ix_mission_upload_server_id", "mission_upload", ["server_id"])
 

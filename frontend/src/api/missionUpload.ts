@@ -3,7 +3,7 @@ import apiClient from './client'
 export interface MissionUploadPage {
   servers: { id: number; name: string }[]
   max_mb: number
-  recent: { at: string; server_name: string; user_nickname: string; path: string; size_bytes: number }[]
+  recent: { at: string; server_name: string; user_nickname: string; path: string; size_bytes: number; confirmed: boolean }[]
 }
 
 export interface ServerMissions {
