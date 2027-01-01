@@ -110,6 +110,11 @@ def forget_member(discord_id: str) -> None:
     _member_roles_cache.pop(discord_id, None)
 
 
+def forget_guild_roles() -> None:
+    """The next lookup of the server's roles asks Discord, to tell a role nobody holds from a deleted one."""
+    _guild_roles_cache.clear()
+
+
 async def get_member_role_ids(discord_id: str) -> frozenset[str]:
     """Ids of the member's roles on the VEAF Discord server (empty when not on it).
 

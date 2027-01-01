@@ -448,6 +448,19 @@ export interface DiscordRoleMapping {
   role: string
 }
 
+// The two Discord roles the site status follows (/admin/discord-roles/status)
+export interface DiscordStatusRoles {
+  cadet_role_id: string
+  member_role_id: string
+}
+
+// What following the two roles would change
+export interface DiscordStatusPreview {
+  changes: { user_id: number; nickname: string; from_status: string; to_status: string }[]
+  unlinked: { user_id: number; nickname: string; status: string }[] // no linked Discord: the status stays
+  unread: number // accounts Discord did not answer for
+}
+
 // A role of the VEAF Discord server (GET /admin/discord-roles/guild), ＠everyone left out
 export interface DiscordGuildRole {
   id: string

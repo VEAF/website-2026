@@ -4,7 +4,7 @@ import logging
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,6 +22,10 @@ from app.schemas.campaign import (
     DiscordRoleMappingIn,
     DiscordRoleMappingListOut,
     DiscordRoleMappingOut,
+    DiscordStatusChangeOut,
+    DiscordStatusPreviewOut,
+    DiscordStatusRoles,
+    DiscordStatusUserOut,
 )
 from app.services import dcsbot as dcsbot_service
 from app.services.dcsbot import CampaignBotError
@@ -29,6 +33,15 @@ from app.auth.permissions import ROLE_MISSION_UPLOAD, can_listen_radio
 from app.services.campaign_view import action_role, join_hint, live_view_for, may_choose_side, restrict_sitac, view_for
 from app.services.discord_role_sync import GUEST_ROLE_ID, MAPPABLE_ROLES
 from app.services.discord_roles import DiscordUnavailableError, get_guild_roles
+from app.services.discord_status_sync import (
+    STATUS_ROLE_CADET,
+    STATUS_ROLE_MEMBER,
+    STATUS_ROLES,
+    StatusRoles,
+    load_status_roles,
+    preview_status_sync,
+    roles_exist,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -230,7 +243,7 @@ async def list_mappings(
     user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    query = select(DiscordRoleMapping)
+    query = select(DiscordRoleMapping).where(DiscordRoleMapping.role.not_in(STATUS_ROLES))
     total = (await db.execute(select(func.count()).select_from(query.subquery()))).scalar_one()
     rows = await db.execute(query.order_by(DiscordRoleMapping.id).offset(skip).limit(limit))
     return DiscordRoleMappingListOut(
@@ -277,10 +290,79 @@ async def create_mapping(
     return mapping
 
 
+async def _checked_status_roles(data: DiscordStatusRoles) -> StatusRoles:
+    """The two roles, once Discord confirmed them: a wrong id would make guests of everyone."""
+    if data.cadet_role_id == data.member_role_id:
+        raise HTTPException(status_code=422, detail="Choisis deux rôles Discord différents")
+    roles = StatusRoles(cadet=data.cadet_role_id, member=data.member_role_id)
+    try:
+        known = await roles_exist(roles)
+    except DiscordUnavailableError as exc:
+        logger.warning("Discord guild roles unavailable: %s", exc)
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Discord is unavailable")
+    if not known:
+        raise HTTPException(status_code=422, detail="Un de ces rôles n'existe pas sur le Discord VEAF")
+    return roles
+
+
+# Before /{mapping_id}, which would read "status" as an id
+@admin_router.get("/status", response_model=DiscordStatusRoles | None)
+async def get_status_roles(user: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
+    """The two Discord roles the site status follows, null when it follows none."""
+    roles = await load_status_roles(db)
+    return DiscordStatusRoles(cadet_role_id=roles.cadet, member_role_id=roles.member) if roles else None
+
+
+@admin_router.post("/status/preview", response_model=DiscordStatusPreviewOut)
+async def preview_status(
+    data: DiscordStatusRoles, user: User = Depends(require_admin), db: AsyncSession = Depends(get_db)
+):
+    """Who would change status with these two roles; changes nothing."""
+    preview = await preview_status_sync(db, await _checked_status_roles(data))
+    return DiscordStatusPreviewOut(
+        changes=[
+            DiscordStatusChangeOut(
+                user_id=c.user.id,
+                nickname=c.user.nickname,
+                from_status=c.user.status_as_string,
+                to_status=User.STATUSES[c.status],
+            )
+            for c in preview.changes
+        ],
+        unlinked=[
+            DiscordStatusUserOut(user_id=u.id, nickname=u.nickname, status=u.status_as_string)
+            for u in preview.unlinked
+        ],
+        unread=preview.unread,
+    )
+
+
+@admin_router.put("/status", response_model=DiscordStatusRoles)
+async def set_status_roles(
+    data: DiscordStatusRoles, user: User = Depends(require_admin), db: AsyncSession = Depends(get_db)
+):
+    """Make the site status follow these two roles, from the next sync (login, or within the hour)."""
+    roles = await _checked_status_roles(data)
+    await db.execute(delete(DiscordRoleMapping).where(DiscordRoleMapping.role.in_(STATUS_ROLES)))
+    db.add(DiscordRoleMapping(discord_role_id=roles.cadet, role=STATUS_ROLE_CADET))
+    db.add(DiscordRoleMapping(discord_role_id=roles.member, role=STATUS_ROLE_MEMBER))
+    await db.commit()
+    logger.info("Site status now follows Discord roles %s, set by user %s", roles, user.id)
+    return data
+
+
+@admin_router.delete("/status", status_code=status.HTTP_204_NO_CONTENT)
+async def clear_status_roles(user: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
+    """Back to a status given by hand; every account keeps the one it has."""
+    await db.execute(delete(DiscordRoleMapping).where(DiscordRoleMapping.role.in_(STATUS_ROLES)))
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @admin_router.delete("/{mapping_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_mapping(mapping_id: int, user: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
     mapping = await db.get(DiscordRoleMapping, mapping_id)
-    if mapping is None:
+    if mapping is None or mapping.role in STATUS_ROLES:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Mapping not found")
     await db.delete(mapping)
     await db.commit()

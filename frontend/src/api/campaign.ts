@@ -7,6 +7,8 @@ import type {
   CampaignPoint,
   DiscordGuildRole,
   DiscordRoleMapping,
+  DiscordStatusPreview,
+  DiscordStatusRoles,
 } from '@/types/campaign'
 import type { Side } from '@/types/campaignControl'
 
@@ -87,4 +89,24 @@ export async function createDiscordRoleMapping(payload: {
 
 export async function deleteDiscordRoleMapping(id: number): Promise<void> {
   await apiClient.delete(`/admin/discord-roles/${id}`)
+}
+
+// The two Discord roles the site status follows; null when it is given by hand
+export async function getDiscordStatusRoles(): Promise<DiscordStatusRoles | null> {
+  const { data } = await apiClient.get<DiscordStatusRoles | null>('/admin/discord-roles/status')
+  return data
+}
+
+export async function previewDiscordStatusRoles(roles: DiscordStatusRoles): Promise<DiscordStatusPreview> {
+  const { data } = await apiClient.post<DiscordStatusPreview>('/admin/discord-roles/status/preview', roles)
+  return data
+}
+
+export async function setDiscordStatusRoles(roles: DiscordStatusRoles): Promise<DiscordStatusRoles> {
+  const { data } = await apiClient.put<DiscordStatusRoles>('/admin/discord-roles/status', roles)
+  return data
+}
+
+export async function clearDiscordStatusRoles(): Promise<void> {
+  await apiClient.delete('/admin/discord-roles/status')
 }

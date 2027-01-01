@@ -3,6 +3,7 @@ import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { getAdminUsers, updateAdminUser, disableAdminUser } from '@/api/users'
 import { getAdminStats } from '@/api/admin'
+import { getDiscordStatusRoles } from '@/api/campaign'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
 import type { AdminUser, AdminUserUpdate } from '@/types/user'
 import { useToast } from '@/composables/useToast'
@@ -210,8 +211,19 @@ watch([search, statusFilter, currentPage, pageSize], () => {
   saveStorage('pageSize', pageSize.value)
 })
 
+// The status follows Discord (page Rôles Discord): one given here to a linked account lasts until the next sync
+const statusFollowsDiscord = ref(false)
+async function loadStatusSource() {
+  try {
+    statusFollowsDiscord.value = (await getDiscordStatusRoles()) !== null
+  } catch {
+    // the form works without the hint
+  }
+}
+
 onMounted(async () => {
   loadUsers()
+  loadStatusSource()
   try {
     const stats = await getAdminStats()
     cadetsReadyCount.value = stats.cadets_ready_to_promote
@@ -292,6 +304,10 @@ onMounted(async () => {
                 {{ opt.label }}
               </option>
             </select>
+            <p v-if="statusFollowsDiscord" class="mt-1 text-xs text-gray-600">
+              Invité, cadet et membre suivent les rôles Discord si le compte est lié à Discord : donnez le rôle sur
+              Discord. Les fonctions du bureau se choisissent ici.
+            </p>
           </div>
           <div>
             <label class="label">Rôles</label>

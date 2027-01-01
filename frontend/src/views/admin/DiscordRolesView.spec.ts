@@ -22,7 +22,7 @@ import {
 } from '@/api/campaign'
 
 async function mountView() {
-  const wrapper = mount(DiscordRolesView, { global: { stubs: { AppBreadcrumb: true } } })
+  const wrapper = mount(DiscordRolesView, { global: { stubs: { AppBreadcrumb: true, DiscordStatusRoles: true } } })
   await flushPromises()
   return wrapper
 }
