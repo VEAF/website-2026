@@ -8,7 +8,7 @@ from sqlalchemy.orm import selectinload
 
 from app.api.dcsbot import parse_bot_block
 from app.api.dependencies import resolve_user, resolve_user_by_nickname
-from app.auth.dependencies import get_current_user, get_optional_user
+from app.auth.dependencies import get_current_user, get_user_if_token
 from app.auth.permissions import can_listen_radio
 from app.database import get_db
 from app.models.module import Module
@@ -214,7 +214,7 @@ def _build_user_profile_out(user: User, viewer: User | None = None) -> UserProfi
 @router.get("/by-nickname/{nickname}", response_model=UserProfileOut)
 async def get_user_by_nickname(
     user: User = Depends(resolve_user_by_nickname),
-    viewer: User | None = Depends(get_optional_user),
+    viewer: User | None = Depends(get_user_if_token),
 ):
     return _build_user_profile_out(user, viewer)
 
@@ -222,7 +222,7 @@ async def get_user_by_nickname(
 @router.get("/{user_id}", response_model=UserProfileOut)
 async def get_user(
     user: User = Depends(resolve_user),
-    viewer: User | None = Depends(get_optional_user),
+    viewer: User | None = Depends(get_user_if_token),
 ):
     return _build_user_profile_out(user, viewer)
 
@@ -262,7 +262,7 @@ def _blocks(model, items) -> list:
 @router.get("/{user_id}/dcs-site-stats", response_model=UserSiteStatsOut)
 async def get_user_dcs_site_stats(
     user_id: int,
-    viewer: User | None = Depends(get_optional_user),
+    viewer: User | None = Depends(get_user_if_token),
     db: AsyncSession = Depends(get_db),
 ):
     """The pilot's record from the bot's site statistics: per aircraft, recent sessions, standing, carrier.

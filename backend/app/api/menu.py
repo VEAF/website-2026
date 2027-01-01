@@ -3,7 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.auth.dependencies import get_optional_user
+from app.auth.dependencies import get_user_if_token
 from app.auth.permissions import can_listen_radio, can_open_replays_page, is_granted_to_level
 from app.database import get_db
 from app.models.content import MenuItem
@@ -56,7 +56,7 @@ async def build_menu_tree(
 
 
 @router.get("", response_model=list[MenuItemOut])
-async def get_menu(user: User | None = Depends(get_optional_user), db: AsyncSession = Depends(get_db)):
+async def get_menu(user: User | None = Depends(get_user_if_token), db: AsyncSession = Depends(get_db)):
     result = await db.execute(
         select(MenuItem)
         .where(MenuItem.menu_id.is_(None))

@@ -7,7 +7,7 @@ from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.dependencies import get_optional_user
+from app.auth.dependencies import get_user_if_token
 from app.database import get_db
 from app.models.dcs import Player
 from app.models.user import User
@@ -144,7 +144,7 @@ def _build_stats(stats_data: dict) -> DcsBotStatsOut:
 @router.get("/servers/{server_name}", response_model=DcsBotServerDetailPageOut)
 async def get_dcsbot_server(
     server_name: str,
-    user: User | None = Depends(get_optional_user),
+    user: User | None = Depends(get_user_if_token),
 ):
     servers_data = await dcsbot_service.get_server(server_name)
     if not servers_data:

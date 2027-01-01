@@ -41,6 +41,11 @@ async def get_optional_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(security),
     db: AsyncSession = Depends(get_db),
 ) -> User | None:
+    """The token's user, or None for no token and for any token that cannot be honoured (expired included).
+
+    Only for a route that must work with a dead session, such as signing in. A route that shows more to some users
+    takes `get_user_if_token`: here, a member whose token expired would silently get the visitor's answer.
+    """
     if credentials is None:
         return None
 
