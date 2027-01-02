@@ -45,6 +45,8 @@ ROLE_CAMPAIGN_GAMEMASTER = "ROLE_CAMPAIGN_GAMEMASTER"
 # Beside the ladder rather than on it: it gives the `advanced` view, like the advanced pilot, plus the real-time switch.
 ROLE_CAMPAIGN_CONTROLLER = "ROLE_CAMPAIGN_CONTROLLER"
 CAMPAIGN_ROLES = (ROLE_CAMPAIGN_MAP, ROLE_CAMPAIGN_ADVANCED, ROLE_CAMPAIGN_CONTROLLER, ROLE_CAMPAIGN_GAMEMASTER)
+# No longer read by anything, kept for the mappings that still name them: the first to go when `User.roles` is full
+OBSOLETE_ROLES = (ROLE_CAMPAIGN_MAP, ROLE_CAMPAIGN_ADVANCED)
 # Campaign admin: restores a campaign save even with players connected (a game master only without). Not on the map
 # ladder above: it changes what a user may do with the save history, not what the map shows.
 ROLE_CAMPAIGN_ADMIN = "ROLE_CAMPAIGN_ADMIN"
@@ -142,6 +144,8 @@ async def _sync_website_roles(user: User, mappings: list[DiscordRoleMapping]) ->
     current = _split(user.roles)
     new = [r for r in current if r not in removable or r in granted]
     new += sorted(granted - set(new))
+    if len(",".join(new)) > User.roles.type.length:
+        new = [r for r in new if r not in OBSOLETE_ROLES]
     # What the sync gave: what it added now, and what it had given and still gives (a role held by hand before is
     # not the sync's)
     new_synced = ",".join(sorted((synced & granted) | (granted - set(current))))

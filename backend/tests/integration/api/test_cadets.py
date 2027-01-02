@@ -12,7 +12,7 @@ from app.config import settings
 from app.models.discord_role_mapping import DiscordRoleMapping
 from app.models.recruitment import RecruitmentEvent
 from app.models.user import User
-from app.services import discord_roles
+from app.services import discord_role_sync, discord_roles
 from app.services.discord_status_sync import STATUS_ROLE_CADET, STATUS_ROLE_MEMBER
 from tests.factories import AdminFactory, UserFactory
 from tests.integration.api.test_sitac_replay import _auth, _user
@@ -198,6 +198,23 @@ async def test_the_coordinators_own_role_is_read_again(
     # THEN the answer of now decides
     assert (await client.put(f"/api/cadets/{ALICE}", headers=_auth(user))).status_code == expected
     assert len(discord.writes) == (1 if expected == 200 else 0)
+
+
+async def test_every_role_at_once_fits_in_the_account(db_session):
+    # GIVEN an admin with every mappable role: more than the column holds
+    admin = await _user(db_session, factory=AdminFactory)
+    mappings = [DiscordRoleMapping(discord_role_id="guest", role=r) for r in discord_role_sync.MAPPABLE_ROLES]
+
+    # WHEN
+    first = await discord_role_sync.sync_user_roles(db_session, admin, mappings)
+    second = await discord_role_sync.sync_user_roles(db_session, admin, mappings)
+
+    # THEN only the roles nothing reads are left out, and the next sync has nothing to do
+    assert (first, second) == (True, False)
+    assert len(admin.roles) <= User.roles.type.length
+    assert len(admin.discord_synced_roles) <= User.discord_synced_roles.type.length
+    missing = set(discord_role_sync.MAPPABLE_ROLES) - set(admin.get_roles_list())
+    assert missing == set(discord_role_sync.OBSOLETE_ROLES)
 
 
 async def test_everybody_cannot_be_made_coordinator(client: AsyncClient, db_session):
