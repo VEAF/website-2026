@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user, get_optional_user
 from app.auth.jwt import create_access_token, create_refresh_token, decode_token, is_token_current
-from app.auth.password import hash_password, verify_password
+from app.auth.password import check_password, hash_password_async
 from app.config import settings
 from app.database import get_db
 from app.models.user import User
@@ -39,7 +39,7 @@ async def login(data: LoginRequest, response: Response, db: AsyncSession = Depen
     result = await db.execute(select(User).where(User.email == data.email))
     user = result.scalar_one_or_none()
 
-    if user is None or user.password is None or not verify_password(data.password, user.password):
+    if not await check_password(data.password, user.password if user else None):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="E-mail ou mot de passe incorrect.")
 
     # Said only to who knows the password: the token of a disabled account is refused everywhere
@@ -69,12 +69,13 @@ async def register(
 ):
     # Check uniqueness
     existing = await db.execute(select(User).where((User.email == data.email) | (User.nickname == data.nickname)))
-    if existing.scalar_one_or_none():
+    # The email of one account and the nickname of another make two rows
+    if existing.scalars().first():
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Cet e-mail ou ce pseudo est déjà utilisé.")
 
     user = User(
         email=data.email,
-        password=hash_password(data.password),
+        password=await hash_password_async(data.password),
         nickname=data.nickname,
         roles="ROLE_USER",
         sim_dcs=True,
@@ -177,7 +178,7 @@ async def reset_password_confirm(data: ResetPasswordConfirm, db: AsyncSession = 
             status_code=status.HTTP_400_BAD_REQUEST, detail="Ce lien n'est plus valable : demandez-en un nouveau."
         )
 
-    user.password = hash_password(data.password)
+    user.password = await hash_password_async(data.password)
     user.password_request_token = None
     user.password_request_expired_at = None
     user.revoke_sessions()
@@ -488,7 +489,8 @@ async def discord_signup_link(data: DiscordSignupLinkRequest, response: Response
     signup = _pending_signup(data.signup_token)
 
     user = (await db.execute(select(User).where(User.email == data.email))).scalar_one_or_none()
-    if user is None or user.disabled or user.password is None or not verify_password(data.password, user.password):
+    known = user is not None and not user.disabled
+    if not await check_password(data.password, user.password if known else None):
         # Counted on the pending login, as nothing else limits the tries; nginx also limits this route per IP
         signup["failures"] = signup.get("failures", 0) + 1
         if signup["failures"] >= SIGNUP_LINK_MAX_FAILURES:

@@ -1,6 +1,13 @@
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field, StringConstraints
+
+# The lengths the pages ask for (RegisterView, ResetPasswordConfirmView)
+PASSWORD_MIN_REGISTER = 6
+PASSWORD_MIN_RESET = 8
+PASSWORD_MAX = 256
+NICKNAME_MIN = 3
+NICKNAME_MAX = 50
 
 
 class LoginRequest(BaseModel):
@@ -9,9 +16,15 @@ class LoginRequest(BaseModel):
 
 
 class RegisterRequest(BaseModel):
-    email: EmailStr
-    password: str
-    nickname: str
+    email: EmailStr = Field(max_length=180)
+    password: str = Field(min_length=PASSWORD_MIN_REGISTER, max_length=PASSWORD_MAX)
+    # One line of printable text: the nickname is shown everywhere, and goes in the welcome email
+    nickname: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, min_length=NICKNAME_MIN, max_length=NICKNAME_MAX, pattern=r"^[^\x00-\x1f\x7f]+$"
+        ),
+    ]
 
 
 class TokenResponse(BaseModel):
@@ -29,7 +42,7 @@ class ResetPasswordRequest(BaseModel):
 
 class ResetPasswordConfirm(BaseModel):
     token: str
-    password: str
+    password: str = Field(min_length=PASSWORD_MIN_RESET, max_length=PASSWORD_MAX)
 
 
 class DiscordAuthUrlResponse(BaseModel):
