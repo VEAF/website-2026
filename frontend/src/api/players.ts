@@ -5,6 +5,8 @@ import type { Player, PlayerCreate, PlayerUpdate, AdminPlayerListResponse } from
 
 export async function getAdminPlayers(params?: {
   search?: string
+  linked?: boolean
+  sort?: string
   skip?: number
   limit?: number
 }): Promise<AdminPlayerListResponse> {

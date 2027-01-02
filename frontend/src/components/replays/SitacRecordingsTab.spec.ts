@@ -35,7 +35,7 @@ function item(extra: Partial<ReplayItem> = {}): ReplayItem {
 }
 
 function list(extra: Partial<ReplayList> = {}): ReplayList {
-  return { items: [item()], total: 1, buffers: [], see_all: true, has_player: true, can_watch_buffer: false, can_manage: false, ...extra }
+  return { items: [item()], total: 1, servers: [], buffers: [], see_all: true, has_player: true, can_watch_buffer: false, can_manage: false, ...extra }
 }
 
 function mountView() {

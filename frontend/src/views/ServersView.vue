@@ -7,6 +7,8 @@ import { formatMissionName, shortMissionName } from '@/utils/format'
 import { hasLiveMap, serverLiveKey, serverMapLink } from '@/utils/campaign'
 import type { DcsBotPage } from '@/types/api'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
+import SortableTh from '@/components/ui/SortableTh.vue'
+import { useTableSort } from '@/composables/useTableSort'
 
 const pageData = ref<DcsBotPage | null>(null)
 const loading = ref(true)
@@ -39,6 +41,16 @@ async function refreshData() {
 }
 
 onMounted(fetchData)
+
+// empty until a click: the order of the bot
+const { sort, sorted: servers } = useTableSort(() => pageData.value?.servers ?? [], {
+  name: (s) => shortName(s.name),
+  status: (s) => s.status,
+  theatre: (s) => s.mission?.theatre,
+  mission: (s) => (s.mission ? shortMissionName(s.mission.name) : null),
+  players: (s) => (s.status === 'Running' ? s.num_players : null),
+  uptime: (s) => s.mission?.uptime,
+})
 
 function shortName(name: string): string {
   const parts = name.split('-', 2)
@@ -124,13 +136,13 @@ function formatAvgPlaytime(seconds: number): string {
         <table class="w-full text-sm">
           <thead>
             <tr class="border-b bg-gray-50">
-              <th class="text-left py-2 px-3"><i class="fa-solid fa-hdd mr-1"></i>Serveur</th>
-              <th class="text-left py-2 px-3"><i class="fa-solid fa-power-off mr-1"></i>Status</th>
-              <th class="text-left py-2 px-3"><i class="fa-solid fa-globe mr-1"></i>Théâtre</th>
-              <th class="text-left py-2 px-3"><i class="fa-solid fa-fighter-jet mr-1"></i>Mission</th>
+              <SortableTh v-model="sort" column="name" class="text-left py-2 px-3"><i class="fa-solid fa-hdd mr-1"></i>Serveur</SortableTh>
+              <SortableTh v-model="sort" column="status" class="text-left py-2 px-3"><i class="fa-solid fa-power-off mr-1"></i>Status</SortableTh>
+              <SortableTh v-model="sort" column="theatre" class="text-left py-2 px-3"><i class="fa-solid fa-globe mr-1"></i>Théâtre</SortableTh>
+              <SortableTh v-model="sort" column="mission" class="text-left py-2 px-3"><i class="fa-solid fa-fighter-jet mr-1"></i>Mission</SortableTh>
               <th class="text-left py-2 px-3"><i class="fa-solid fa-sun mr-1"></i>Heure</th>
-              <th class="text-center py-2 px-3"><i class="fa-solid fa-users mr-1"></i>Joueurs</th>
-              <th class="text-left py-2 px-3"><i class="fa-solid fa-clock mr-1"></i>Uptime</th>
+              <SortableTh v-model="sort" column="players" desc-first class="text-center py-2 px-3"><i class="fa-solid fa-users mr-1"></i>Joueurs</SortableTh>
+              <SortableTh v-model="sort" column="uptime" desc-first class="text-left py-2 px-3"><i class="fa-solid fa-clock mr-1"></i>Uptime</SortableTh>
             </tr>
           </thead>
           <tbody>
@@ -140,7 +152,7 @@ function formatAvgPlaytime(seconds: number): string {
               </td>
             </tr>
             <tr
-              v-for="server in pageData.servers"
+              v-for="server in servers"
               :key="server.name"
               class="border-b hover:bg-gray-50"
             >

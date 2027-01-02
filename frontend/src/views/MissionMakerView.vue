@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { computed, ref, onMounted } from 'vue'
 import apiClient from '@/api/client'
+import SortableTh from '@/components/ui/SortableTh.vue'
+import { matchesSearch, sortRows } from '@/utils/tableSort'
 
 interface MatrixModule {
   id: number
@@ -23,6 +25,22 @@ interface MissionMakerMatrix {
 
 const matrix = ref<MissionMakerMatrix | null>(null)
 const group = ref('members')
+
+// The pilots searched, sorted by name or by their level on a module (`module:<code>`); without a level, they come last
+const search = ref('')
+const sort = ref('nickname')
+const rows = computed(() =>
+  sortRows(
+    (matrix.value?.matrix ?? []).filter((r) => matchesSearch(search.value, r.nickname)),
+    sort.value,
+    {
+      nickname: (r) => r.nickname,
+      ...Object.fromEntries(
+        (matrix.value?.modules ?? []).map((m) => [`module:${m.code}`, (r: MatrixRow) => r.modules[m.code]?.level || null]),
+      ),
+    },
+  ),
+)
 
 async function fetchMatrix() {
   const { data } = await apiClient.get<MissionMakerMatrix>('/mission-maker/matrix', { params: { group: group.value } })
@@ -57,16 +75,28 @@ onMounted(fetchMatrix)
       <button @click="group = 'cadets-members'; fetchMatrix()" :class="group === 'cadets-members' ? 'btn-primary' : 'btn-secondary'" class="text-sm">Cadets + Membres</button>
     </div>
 
+    <div class="relative mb-4 max-w-sm">
+      <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm"></i>
+      <input v-model="search" type="search" class="input pl-9 w-full" placeholder="Rechercher un pilote..." data-test="search" />
+    </div>
+
     <div v-if="matrix" class="overflow-x-auto">
       <table class="text-xs border-collapse">
         <thead>
           <tr>
-            <th class="border px-2 py-1 bg-gray-50 sticky left-0">Pilote</th>
-            <th v-for="m in matrix.modules" :key="m.id" class="border px-2 py-1 bg-gray-50 whitespace-nowrap">{{ m.code }}</th>
+            <SortableTh v-model="sort" column="nickname" class="border px-2 py-1 bg-gray-50 sticky left-0">Pilote</SortableTh>
+            <SortableTh
+              v-for="m in matrix.modules"
+              :key="m.id"
+              v-model="sort"
+              :column="`module:${m.code}`"
+              desc-first
+              class="border px-2 py-1 bg-gray-50 whitespace-nowrap"
+            >{{ m.code }}</SortableTh>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="row in matrix.matrix" :key="row.user_id">
+          <tr v-for="row in rows" :key="row.user_id">
             <td class="border px-2 py-1 sticky left-0 bg-white font-medium">{{ row.nickname }}</td>
             <td v-for="m in matrix.modules" :key="m.id" class="border px-2 py-1 text-center"
               :class="{

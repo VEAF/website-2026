@@ -6,6 +6,7 @@ import { getAdminStats } from '@/api/admin'
 import { getDiscordStatusRoles } from '@/api/campaign'
 import MergeAccounts from '@/components/admin/MergeAccounts.vue'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
+import SortableTh from '@/components/ui/SortableTh.vue'
 import type { AdminUser, AdminUserUpdate } from '@/types/user'
 import { useToast } from '@/composables/useToast'
 import { useConfirm } from '@/composables/useConfirm'
@@ -39,6 +40,11 @@ const search = ref('')
 const statusFilter = ref<number | null>(
   route.query.status !== undefined ? Number(route.query.status) : null,
 )
+const roleFilter = ref<string | null>(null)
+const simFilter = ref<'dcs' | 'bms' | null>(null)
+const linkedFilter = ref<boolean | null>(null)
+const disabledFilter = ref<boolean | null>(null)
+const sort = ref(loadStorage<string>('sort', 'nickname'))
 const currentPage = ref(loadStorage<number>('currentPage', 1))
 const pageSize = ref(loadStorage<number>('pageSize', 50))
 const pageSizeOptions = [10, 20, 50, 100]
@@ -84,6 +90,9 @@ const availableRoles = [
   { value: 'ROLE_ADMIN', label: 'Administrateur' },
 ]
 
+// every account is a ROLE_USER, most without it being written
+const filterableRoles = availableRoles.filter((r) => r.value !== 'ROLE_USER')
+
 const totalPages = computed(() => Math.ceil(total.value / pageSize.value))
 
 // Edit form
@@ -102,17 +111,26 @@ const editForm = ref<AdminUserUpdate>({
   admin_comment: null,
 })
 
+let lastRequest = 0
+
 async function loadUsers() {
+  const request = ++lastRequest
   loading.value = true
   try {
-    const params: Record<string, string | number> = {
+    const params: Record<string, string | number | boolean> = {
       skip: (currentPage.value - 1) * pageSize.value,
       limit: pageSize.value,
     }
     if (search.value) params.search = search.value
     if (statusFilter.value !== null) params.status = statusFilter.value
+    if (roleFilter.value !== null) params.role = roleFilter.value
+    if (simFilter.value !== null) params.sim = simFilter.value
+    if (linkedFilter.value !== null) params.discord_linked = linkedFilter.value
+    if (disabledFilter.value !== null) params.disabled = disabledFilter.value
+    params.sort = sort.value
 
     const result = await getAdminUsers(params)
+    if (request !== lastRequest) return // a later choice was asked meanwhile
     users.value = result.items
     total.value = result.total
     // Auto-correct if current page is beyond results
@@ -123,9 +141,10 @@ async function loadUsers() {
       return
     }
   } catch (e) {
+    if (request !== lastRequest) return
     toast.error(e)
   } finally {
-    loading.value = false
+    if (request === lastRequest) loading.value = false
   }
 }
 
@@ -213,15 +232,16 @@ function goToPage(page: number) {
   loadUsers()
 }
 
-watch([search, statusFilter, pageSize], () => {
+watch([roleFilter, simFilter, linkedFilter, disabledFilter, sort, search, statusFilter, pageSize], () => {
   currentPage.value = 1
   loadUsers()
 })
 
 // Persist filter/pagination state to localStorage
-watch([search, statusFilter, currentPage, pageSize], () => {
+watch([roleFilter, simFilter, linkedFilter, disabledFilter, sort, search, statusFilter, currentPage, pageSize], () => {
   saveStorage('search', search.value)
   saveStorage('statusFilter', statusFilter.value)
+  saveStorage('sort', sort.value)
   saveStorage('currentPage', currentPage.value)
   saveStorage('pageSize', pageSize.value)
 })
@@ -293,6 +313,27 @@ onMounted(async () => {
         <option v-for="opt in statusOptions" :key="opt.value" :value="opt.value">
           {{ opt.label }}
         </option>
+      </select>
+    </div>
+    <div class="flex flex-col sm:flex-row sm:flex-wrap gap-3 mb-4">
+      <select v-model="roleFilter" class="input w-full sm:w-72" aria-label="Rôle" data-test="filter-role">
+        <option :value="null">Tous les rôles</option>
+        <option v-for="r in filterableRoles" :key="r.value" :value="r.value">{{ r.label }}</option>
+      </select>
+      <select v-model="simFilter" class="input w-full sm:w-56" aria-label="Simulateur" data-test="filter-sim">
+        <option :value="null">Tous les simulateurs</option>
+        <option value="dcs">DCS</option>
+        <option value="bms">BMS</option>
+      </select>
+      <select v-model="linkedFilter" class="input w-full sm:w-56" aria-label="Discord lié ou non" data-test="filter-linked">
+        <option :value="null">Discord lié ou non</option>
+        <option :value="true">Discord lié</option>
+        <option :value="false">Discord non lié</option>
+      </select>
+      <select v-model="disabledFilter" class="input w-full sm:w-56" aria-label="Comptes actifs ou non" data-test="filter-disabled">
+        <option :value="null">Comptes actifs ou non</option>
+        <option :value="false">Actifs</option>
+        <option :value="true">Désactivés</option>
       </select>
     </div>
 
@@ -396,14 +437,14 @@ onMounted(async () => {
       <table class="w-full text-sm">
         <thead>
           <tr class="border-b text-left">
-            <th class="p-2">N°</th>
-            <th class="p-2">Pseudo</th>
-            <th class="p-2">Email</th>
-            <th class="p-2">Statut</th>
-            <th class="p-2">Discord</th>
-            <th class="p-2">DCS</th>
-            <th class="p-2">BMS</th>
-            <th class="p-2">Inscription</th>
+            <SortableTh v-model="sort" column="id" class="p-2">N°</SortableTh>
+            <SortableTh v-model="sort" column="nickname" class="p-2">Pseudo</SortableTh>
+            <SortableTh v-model="sort" column="email" class="p-2">Email</SortableTh>
+            <SortableTh v-model="sort" column="status" class="p-2">Statut</SortableTh>
+            <SortableTh v-model="sort" column="discord" class="p-2">Discord</SortableTh>
+            <SortableTh v-model="sort" column="sim_dcs" desc-first class="p-2">DCS</SortableTh>
+            <SortableTh v-model="sort" column="sim_bms" desc-first class="p-2">BMS</SortableTh>
+            <SortableTh v-model="sort" column="created_at" desc-first class="p-2">Inscription</SortableTh>
             <th class="p-2">Actions</th>
           </tr>
         </thead>

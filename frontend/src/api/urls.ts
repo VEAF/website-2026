@@ -13,6 +13,7 @@ export async function getUrlBySlug(slug: string): Promise<Url> {
 export async function getAdminUrls(params?: {
   search?: string
   status?: boolean
+  sort?: string
   skip?: number
   limit?: number
 }): Promise<AdminUrlListResponse> {

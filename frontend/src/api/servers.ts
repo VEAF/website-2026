@@ -27,6 +27,7 @@ export async function getDcsBotServer(serverName: string): Promise<DcsBotServerD
 
 export async function getAdminServers(params?: {
   search?: string
+  sort?: string
   skip?: number
   limit?: number
 }): Promise<AdminServerListResponse> {

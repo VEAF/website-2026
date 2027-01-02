@@ -2,7 +2,9 @@
 import { onMounted, ref, watch } from 'vue'
 import { getRadioBans, liftRadioBan } from '@/api/radio'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
+import SortableTh from '@/components/ui/SortableTh.vue'
 import { useConfirm } from '@/composables/useConfirm'
+import { useDebounce } from '@/composables/useDebounce'
 import { useToast } from '@/composables/useToast'
 import type { RadioBan } from '@/types/radio'
 
@@ -14,6 +16,12 @@ const show = ref<'active' | 'past'>('active')
 const bans = ref<RadioBan[]>([])
 const total = ref(0)
 const loading = ref(false)
+const searchInput = ref('')
+const search = ref('')
+const applySearch = useDebounce(() => {
+  search.value = searchInput.value
+})
+const sort = ref('-created_at')
 const currentPage = ref(1)
 const pageSize = 50
 const totalPages = ref(1)
@@ -27,21 +35,28 @@ function pastLabel(b: RadioBan): string {
   return 'Expiré'
 }
 
+let lastRequest = 0
+
 async function load() {
+  const request = ++lastRequest
   loading.value = true
   try {
     const result = await getRadioBans({
       active: show.value === 'active',
+      search: search.value || undefined,
+      sort: sort.value,
       skip: (currentPage.value - 1) * pageSize,
       limit: pageSize,
     })
+    if (request !== lastRequest) return // a later choice was asked meanwhile
     bans.value = result.items
     total.value = result.total
     totalPages.value = Math.max(1, Math.ceil(result.total / pageSize))
   } catch (e) {
+    if (request !== lastRequest) return
     toast.error(e)
   } finally {
-    loading.value = false
+    if (request === lastRequest) loading.value = false
   }
 }
 
@@ -64,7 +79,7 @@ function goToPage(page: number) {
   load()
 }
 
-watch(show, () => {
+watch([show, search, sort], () => {
   currentPage.value = 1
   load()
 })
@@ -83,7 +98,7 @@ onMounted(load)
       Un administrateur ne peut pas être banni.
     </p>
 
-    <div class="flex gap-2 mb-4">
+    <div class="flex flex-wrap gap-2 mb-4">
       <button
         type="button"
         :class="show === 'active' ? 'btn-primary' : 'btn-secondary'"
@@ -100,17 +115,28 @@ onMounted(load)
       >
         Passés
       </button>
+      <div class="relative flex-1 min-w-[200px]">
+        <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"></i>
+        <input
+          v-model="searchInput"
+          type="text"
+          placeholder="Rechercher par personne ou motif..."
+          class="input pl-9 w-full"
+          data-test="search"
+          @input="applySearch"
+        />
+      </div>
     </div>
 
     <div class="card overflow-x-auto">
       <table class="w-full text-sm">
         <thead>
           <tr class="border-b text-left">
-            <th class="p-2">Personne</th>
+            <SortableTh v-model="sort" column="user" class="p-2">Personne</SortableTh>
             <th class="p-2">Motif</th>
-            <th class="p-2">Banni le</th>
-            <th class="p-2">Par</th>
-            <th class="p-2">Jusqu'au</th>
+            <SortableTh v-model="sort" column="created_at" desc-first class="p-2">Banni le</SortableTh>
+            <SortableTh v-model="sort" column="created_by" class="p-2">Par</SortableTh>
+            <SortableTh v-model="sort" column="ends_at" class="p-2">Jusqu'au</SortableTh>
             <th class="p-2"></th>
           </tr>
         </thead>

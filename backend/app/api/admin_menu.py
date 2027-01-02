@@ -16,6 +16,7 @@ from app.schemas.content import (
     MenuItemUpdate,
     MenuTypeOut,
 )
+from app.utils.sorting import by_text, order_by
 
 router = APIRouter(prefix="/admin/menu", tags=["admin-menu"])
 
@@ -159,11 +160,22 @@ def _insert_at(siblings: list[MenuItem], item: MenuItem, position: int | None) -
     _renumber(siblings)
 
 
+SORTS = {
+    "position": MenuItem.position,
+    "label": by_text(MenuItem.label),
+    "type": MenuItem.type,
+    "enabled": MenuItem.enabled,
+    "restriction": MenuItem.restriction,
+}
+
+
 @router.get("", response_model=AdminMenuItemListOut)
 async def list_menu_items(
     search: str | None = Query(None),
     type_filter: int | None = Query(None, alias="type"),
     enabled: bool | None = Query(None),
+    restriction: int | None = Query(None),
+    sort: str | None = Query(None),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
     user: User = Depends(require_admin),
@@ -176,6 +188,8 @@ async def list_menu_items(
         filters.append(MenuItem.type == type_filter)
     if enabled is not None:
         filters.append(MenuItem.enabled == enabled)
+    if restriction is not None:
+        filters.append(MenuItem.restriction == restriction)
 
     count_q = select(func.count()).select_from(MenuItem)
     for f in filters:
@@ -188,7 +202,11 @@ async def list_menu_items(
     for f in filters:
         query = query.where(f)
 
-    query = query.order_by(MenuItem.menu_id.asc().nulls_first(), MenuItem.position.asc()).offset(skip).limit(limit)
+    # the order of the menu itself (each parent's items together) unless a column is asked for
+    shown = [MenuItem.menu_id.asc().nulls_first(), MenuItem.position.asc()]
+    query = (
+        query.order_by(*(order_by(sort, SORTS, "position", MenuItem.id) if sort else shown)).offset(skip).limit(limit)
+    )
     result = await db.execute(query)
     items = result.scalars().all()
 

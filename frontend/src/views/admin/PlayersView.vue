@@ -3,6 +3,7 @@ import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { getAdminPlayers, createAdminPlayer, updateAdminPlayer, deleteAdminPlayer } from '@/api/players'
 import { getAdminUsers } from '@/api/users'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
+import SortableTh from '@/components/ui/SortableTh.vue'
 import type { Player } from '@/types/api'
 import { useConfirm } from '@/composables/useConfirm'
 import { useDebounce } from '@/composables/useDebounce'
@@ -22,6 +23,9 @@ const search = ref('')
 const applySearch = useDebounce((value: string) => {
   search.value = value
 })
+
+const linkedFilter = ref<boolean | null>(null)
+const sort = ref('nickname')
 
 // Pagination
 const currentPage = ref(1)
@@ -51,7 +55,10 @@ function onSearchInput(event: Event) {
   applySearch(value)
 }
 
+let lastRequest = 0
+
 async function loadPlayers() {
+  const request = ++lastRequest
   loading.value = true
   try {
     const params: Record<string, unknown> = {
@@ -59,19 +66,23 @@ async function loadPlayers() {
       limit: pageSize,
     }
     if (search.value) params.search = search.value
+    if (linkedFilter.value !== null) params.linked = linkedFilter.value
+    params.sort = sort.value
 
     const result = await getAdminPlayers(params as Parameters<typeof getAdminPlayers>[0])
+    if (request !== lastRequest) return // a later choice was asked meanwhile
     players.value = result.items
     total.value = result.total
     totalPages.value = Math.max(1, Math.ceil(result.total / pageSize))
   } catch (e) {
+    if (request !== lastRequest) return
     toast.error(e)
   } finally {
-    loading.value = false
+    if (request === lastRequest) loading.value = false
   }
 }
 
-watch(search, () => {
+watch([linkedFilter, sort, search], () => {
   currentPage.value = 1
   loadPlayers()
 })
@@ -229,6 +240,11 @@ onBeforeUnmount(() => {
           class="input pl-9 w-full"
         />
       </div>
+      <select v-model="linkedFilter" class="input w-full sm:w-56" aria-label="Associés ou non" data-test="filter-linked">
+        <option :value="null">Associés ou non</option>
+        <option :value="true">Associés à un utilisateur</option>
+        <option :value="false">Non associés</option>
+      </select>
       <button class="btn-primary" @click="openNew">
         <i class="fa-solid fa-plus mr-1"></i>Ajouter un joueur
       </button>
@@ -309,11 +325,11 @@ onBeforeUnmount(() => {
       <table class="w-full text-sm">
         <thead>
           <tr class="border-b text-left">
-            <th class="p-2">Pseudo</th>
-            <th class="p-2">UCID</th>
-            <th class="p-2">Utilisateur</th>
-            <th class="p-2">Première connexion</th>
-            <th class="p-2">Dernière connexion</th>
+            <SortableTh v-model="sort" column="nickname" class="p-2">Pseudo</SortableTh>
+            <SortableTh v-model="sort" column="ucid" class="p-2">UCID</SortableTh>
+            <SortableTh v-model="sort" column="user" class="p-2">Utilisateur</SortableTh>
+            <SortableTh v-model="sort" column="join_at" desc-first class="p-2">Première connexion</SortableTh>
+            <SortableTh v-model="sort" column="last_join_at" desc-first class="p-2">Dernière connexion</SortableTh>
             <th class="p-2">Actions</th>
           </tr>
         </thead>

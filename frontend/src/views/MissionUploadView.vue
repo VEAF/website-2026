@@ -9,7 +9,9 @@ import {
   type ServerMissions,
 } from '@/api/missionUpload'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
+import SortableTh from '@/components/ui/SortableTh.vue'
 import { useConfirm } from '@/composables/useConfirm'
+import { useTableSort } from '@/composables/useTableSort'
 import { useToast } from '@/composables/useToast'
 
 // A .miz sent to a DCS server through the bot. The backend checks the right, the server, the folder and the file again.
@@ -28,6 +30,18 @@ const fileError = ref<string | null>(null)
 const dragging = ref(false)
 const progress = ref<number | null>(null) // the share sent, 0 to 1, while an upload runs
 const sent = ref<{ path: string; server: string } | null>(null)
+
+const { sort, sorted: recent } = useTableSort(
+  () => page.value?.recent ?? [],
+  {
+    at: (u) => u.at,
+    server: (u) => u.server_name,
+    path: (u) => u.path,
+    size: (u) => u.size_bytes,
+    user: (u) => u.user_nickname,
+  },
+  '-at',
+)
 
 // Where the one-off missions go on the private servers
 const DEFAULT_FOLDER = 'oneshot'
@@ -233,15 +247,15 @@ function when(at: string): string {
         <table class="w-full text-sm">
           <thead>
             <tr class="border-b bg-gray-50 text-left">
-              <th class="py-2 px-3">Date</th>
-              <th class="py-2 px-3">Serveur</th>
-              <th class="py-2 px-3">Mission</th>
-              <th class="py-2 px-3">Taille</th>
-              <th class="py-2 px-3">Par</th>
+              <SortableTh v-model="sort" column="at" desc-first class="py-2 px-3">Date</SortableTh>
+              <SortableTh v-model="sort" column="server" class="py-2 px-3">Serveur</SortableTh>
+              <SortableTh v-model="sort" column="path" class="py-2 px-3">Mission</SortableTh>
+              <SortableTh v-model="sort" column="size" desc-first class="py-2 px-3">Taille</SortableTh>
+              <SortableTh v-model="sort" column="user" class="py-2 px-3">Par</SortableTh>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="u in page.recent" :key="u.at + u.path" class="border-b">
+            <tr v-for="u in recent" :key="u.at + u.path" class="border-b">
               <td class="py-2 px-3 whitespace-nowrap">{{ when(u.at) }}</td>
               <td class="py-2 px-3">{{ u.server_name }}</td>
               <td class="py-2 px-3 break-all">
