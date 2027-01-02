@@ -43,7 +43,8 @@ def _open_image(raw: bytes, formats: tuple[str, ...]) -> Image.Image:
 
 def _to_webp(raw: bytes) -> bytes:
     """Decode an image and re-encode it as WebP. CPU-bound: run it in a worker thread."""
-    img = _open_image(raw, ("JPEG", "PNG"))
+    # a WebP saved from the web under a .jpg name is common
+    img = _open_image(raw, ("JPEG", "PNG", "WEBP"))
     img = ImageOps.exif_transpose(img)
     buf = io.BytesIO()
     img.save(buf, format="WEBP", quality=85, method=4)

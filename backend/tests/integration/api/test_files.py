@@ -380,3 +380,18 @@ async def test_a_pdf_is_kept_with_its_own_extension(client: AsyncClient, db_sess
     # THEN
     assert response.status_code == 201
     assert response.json()["extension"] == "pdf"
+
+
+@pytest.mark.asyncio
+async def test_a_webp_named_jpg_is_accepted(client: AsyncClient, db_session: AsyncSession):
+    # GIVEN
+    _, headers = await _create_user(db_session)
+
+    # WHEN
+    response = await client.post(
+        "/api/files", headers=headers, files={"file": ("photo.jpg", _make_image_bytes("WEBP"), "image/jpeg")}
+    )
+
+    # THEN
+    assert response.status_code == 201
+    assert response.json()["mime_type"] == "image/webp"
