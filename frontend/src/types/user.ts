@@ -71,6 +71,8 @@ export interface AdminUser {
   sim_dcs: boolean
   sim_bms: boolean
   discord: string | null
+  /** false: `discord` is only a name typed by hand */
+  discord_linked: boolean
   forum: string | null
   need_presentation: boolean
   cadet_flights: number

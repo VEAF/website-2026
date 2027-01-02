@@ -13,9 +13,9 @@ const confirm = vi.fn()
 vi.mock('@/composables/useConfirm', () => ({ useConfirm: () => ({ confirm }) }))
 
 const account = (id: number, nickname: string, extra = {}) =>
-  ({ id, nickname, email: `${nickname}@veaf.org`, status_as_string: 'membre', disabled: false, discord: null, ...extra }) as AdminUser
+  ({ id, nickname, email: `${nickname}@veaf.org`, status_as_string: 'membre', disabled: false, discord: null, discord_linked: false, ...extra }) as AdminUser
 const keep = account(1, 'Old')
-const close = account(2, 'New', { discord: 'new_discord' })
+const close = account(2, 'New', { discord: 'new_discord', discord_linked: true, created_at: '2026-08-16T12:00:00Z' })
 const plan: UserMergeResult = {
   keep,
   close,
@@ -41,6 +41,9 @@ async function mountPreview() {
   // neither the kept account nor a disabled one is offered
   expect(wrapper.findAll('[data-test="merge-pick"]')).toHaveLength(1)
   expect(wrapper.find('[data-test="merge-confirm"]').exists()).toBe(false)
+  expect(wrapper.text()).toContain('n° 2, inscrit le 16/08/2026')
+  expect(wrapper.text()).toContain('Discord lié (new_discord)')
+  expect(wrapper.text()).toContain('aucun Discord lié')
   await wrapper.find('[data-test="merge-pick"]').trigger('click')
   await flushPromises()
   return wrapper

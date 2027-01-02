@@ -1,5 +1,6 @@
 ## next release
 
+- IMPROVED users - Administration > Utilisateurs shows each account's number and whether a Discord is linked, and « Regrouper » also says when each account was created, to tell two accounts of the same name apart.
 - ADDED users - merge two accounts of the same person: in Administration > Utilisateurs, « Regrouper » on the line of the account to keep, pick the duplicate, read what changes, confirm. The kept account takes the Discord link, the modules (best level), the content and the hand-given roles of the other, which is disabled, not deleted. Refused when both are linked to a Discord or to different DCS players.
 - CHANGED login - a Discord login that matches no account asks « Avez-vous déjà un compte sur ce site ? » before creating one: a member whose Discord email is not the site's got a second, empty account. Linking the existing account takes its email and its password.
 - FIXED errors - an error message on the site gives the server's reason, where it said « Request failed with status code 409 ».

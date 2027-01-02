@@ -93,6 +93,7 @@ class AdminUserOut(BaseModel):
     sim_dcs: bool
     sim_bms: bool
     discord: str | None = None
+    discord_linked: bool = False  # `discord` alone may be a name typed by hand
     forum: str | None = None
     need_presentation: bool
     cadet_flights: int

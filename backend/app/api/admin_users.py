@@ -34,6 +34,7 @@ def _build_admin_user_out(user: User) -> AdminUserOut:
         sim_dcs=user.sim_dcs,
         sim_bms=user.sim_bms,
         discord=user.discord,
+        discord_linked=user.discord_id is not None,
         forum=user.forum,
         need_presentation=user.need_presentation,
         cadet_flights=user.cadet_flights,
