@@ -209,6 +209,21 @@ async def test_preview_tells_who_would_change_and_changes_nothing(
     assert (await client.get(URL, headers=_auth(admin))).json() is None
 
 
+async def test_preview_answers_with_what_it_has_when_time_is_up(db_session: AsyncSession, discord, monkeypatch):
+    # GIVEN no time at all
+    await _save(db_session, UserFactory.build(discord_id="1"), UserFactory.build(discord_id="2"))
+    monkeypatch.setattr(discord_status_sync, "_PREVIEW_MAX_SECONDS", 0)
+
+    # WHEN
+    preview = await discord_status_sync.preview_status_sync(
+        db_session, discord_status_sync.StatusRoles(cadet=CADET, member=MEMBER)
+    )
+
+    # THEN: nobody is taken for a guest
+    assert preview.unread == 2
+    assert preview.changes == []
+
+
 async def test_the_pair_is_set_replaced_and_cleared(client: AsyncClient, db_session: AsyncSession, discord):
     # GIVEN
     admin = AdminFactory.build()

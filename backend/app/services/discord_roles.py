@@ -5,6 +5,7 @@ Reads one guild member (GET /guilds/{guild}/members/{user}) and the guild roles
 which only gates member lists and member events on the Gateway.
 """
 
+import asyncio
 import logging
 
 import httpx
@@ -19,6 +20,8 @@ logger = logging.getLogger(__name__)
 
 DISCORD_API = "https://discord.com/api/v10"
 _TIMEOUT = 5.0
+# Longest time one call waits for Discord's rate limit to pass (HTTP 429), over its tries
+_RATE_LIMIT_MAX_WAIT = 15.0
 
 # Short caches: a role change on Discord shows on the site within a few minutes
 _member_roles_cache: TTLCache = TTLCache(maxsize=2000, ttl=180)  # discord_id -> frozenset of role ids
@@ -39,11 +42,31 @@ def _normalize(name: str) -> str:
     return name.strip()
 
 
-async def _get(client: httpx.AsyncClient, path: str) -> httpx.Response:
+def _retry_after(resp: httpx.Response) -> float:
+    """Seconds Discord asks to wait after a 429; a second when it does not say."""
     try:
-        return await client.get(f"{DISCORD_API}{path}", headers={"Authorization": f"Bot {settings.DISCORD_BOT_TOKEN}"})
-    except httpx.HTTPError as exc:
-        raise DiscordUnavailableError(f"GET {path}: {exc!r}") from exc
+        return max(float(resp.headers.get("Retry-After", 1)), 0.1)
+    except ValueError:
+        return 1.0
+
+
+async def _get(client: httpx.AsyncClient, path: str) -> httpx.Response:
+    """GET on Discord's API. A 429 is asked again after the time Discord gives, within _RATE_LIMIT_MAX_WAIT."""
+    waited = 0.0
+    while True:
+        try:
+            resp = await client.get(
+                f"{DISCORD_API}{path}", headers={"Authorization": f"Bot {settings.DISCORD_BOT_TOKEN}"}
+            )
+        except httpx.HTTPError as exc:
+            raise DiscordUnavailableError(f"GET {path}: {exc!r}") from exc
+        if resp.status_code != 429:
+            return resp
+        delay = _retry_after(resp)
+        if waited + delay > _RATE_LIMIT_MAX_WAIT:
+            return resp
+        await asyncio.sleep(delay)
+        waited += delay
 
 
 async def _guild_role_objects(client: httpx.AsyncClient) -> list[dict]:

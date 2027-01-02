@@ -36,7 +36,7 @@ async function mountBlock() {
 }
 
 describe('DiscordStatusRoles', () => {
-  beforeEach(() => vi.clearAllMocks())
+  beforeEach(() => vi.resetAllMocks())
 
   it('shows who would change, then turns the pair on', async () => {
     // GIVEN no role chosen yet
@@ -89,6 +89,30 @@ describe('DiscordStatusRoles', () => {
     // THEN: no activation of a pair nobody previewed, and the same role twice cannot be previewed
     expect(wrapper.find('[data-test="status-activate"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="status-preview"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('asks again by itself until every account is read', async () => {
+    // GIVEN Discord slows the site down: two calls are not enough
+    vi.mocked(getDiscordStatusRoles).mockResolvedValue(PAIR)
+    vi.mocked(previewDiscordStatusRoles)
+      .mockResolvedValueOnce({ changes: [], unlinked: [], unread: 26 })
+      .mockResolvedValueOnce({ changes: [], unlinked: [], unread: 4 })
+      .mockResolvedValueOnce({
+        changes: [{ user_id: 1, nickname: 'Alpha', from_status: 'membre', to_status: 'invité' }],
+        unlinked: [],
+        unread: 0,
+      })
+    const wrapper = await mountBlock()
+
+    // WHEN one click
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    // THEN
+    expect(previewDiscordStatusRoles).toHaveBeenCalledTimes(3)
+    expect(wrapper.find('[data-test="status-result"]').text()).toContain('Alpha')
+    expect(wrapper.find('[data-test="status-unread"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="status-activate"]').attributes('disabled')).toBeUndefined()
   })
 
   it('goes back to a status given by hand', async () => {

@@ -151,3 +151,46 @@ async def test_guild_roles_unconfigured_bot_raises(monkeypatch):
     # WHEN / THEN
     with pytest.raises(DiscordUnavailableError):
         await discord_roles.get_guild_roles()
+
+
+@pytest.fixture
+def rate_limited(monkeypatch):
+    """Discord's HTTP answers, in order, under the real _get; the waits are noted, not slept."""
+    waits: list[float] = []
+
+    async def no_sleep(seconds):
+        waits.append(seconds)
+
+    monkeypatch.setattr(discord_roles.asyncio, "sleep", no_sleep)
+
+    def client(*responses: httpx.Response) -> httpx.AsyncClient:
+        answers = iter(responses)
+        return httpx.AsyncClient(transport=httpx.MockTransport(lambda request: next(answers)))
+
+    return client, waits
+
+
+async def test_a_rate_limited_call_waits_what_discord_says_and_asks_again(rate_limited):
+    # GIVEN
+    client, waits = rate_limited
+    limited = httpx.Response(429, headers={"Retry-After": "0.5"})
+
+    # WHEN
+    resp = await discord_roles._get(client(limited, limited, httpx.Response(200)), "/x")
+
+    # THEN
+    assert resp.status_code == 200
+    assert waits == [0.5, 0.5]
+
+
+async def test_a_too_long_rate_limit_is_given_up(rate_limited):
+    # GIVEN 8 s asked twice: the second would pass the 15 s allowed
+    client, waits = rate_limited
+    limited = httpx.Response(429, headers={"Retry-After": "8"})
+
+    # WHEN
+    resp = await discord_roles._get(client(limited, limited, httpx.Response(200)), "/x")
+
+    # THEN
+    assert resp.status_code == 429
+    assert waits == [8]
