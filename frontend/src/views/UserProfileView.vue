@@ -2,6 +2,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, RouterLink } from 'vue-router'
 import { getUser } from '@/api/users'
+import { setPageTitle } from '@/utils/pageTitle'
 import { addRecruitmentEvent, getRecruitmentHistory, TYPE_PRESENTATION, TYPE_ACTIVITY } from '@/api/recruitment'
 import type { RecruitmentEvent } from '@/api/recruitment'
 import { useAuthStore } from '@/stores/auth'
@@ -149,7 +150,9 @@ function formatDate(dateStr: string | null): string {
 
 onMounted(async () => {
   try {
-    user.value = await getUser(route.params.nickname as string)
+    const { nickname } = route.params
+    user.value = await getUser(nickname as string)
+    if (route.params.nickname === nickname) setPageTitle(`Profil de ${user.value.nickname}`)
   } finally {
     loading.value = false
   }

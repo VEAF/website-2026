@@ -21,7 +21,7 @@ async def resolve_user(user_id: int, db: AsyncSession = Depends(get_db)) -> User
     )
     user = result.scalar_one_or_none()
     if user is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Utilisateur introuvable.")
     return user
 
 
@@ -34,5 +34,5 @@ async def resolve_user_by_nickname(nickname: str, db: AsyncSession = Depends(get
     )
     user = result.scalar_one_or_none()
     if user is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Utilisateur introuvable.")
     return user

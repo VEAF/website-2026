@@ -3,6 +3,7 @@ import { ref, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { getPage } from '@/api/pages'
 import { getUrlBySlug } from '@/api/urls'
+import { setPageTitle } from '@/utils/pageTitle'
 import { renderMarkdown } from '@/composables/useMarkdown'
 import { usePageWidth } from '@/composables/usePageWidth'
 import type { Page, Url } from '@/types/api'
@@ -43,10 +44,13 @@ async function fetchContent() {
   clearCountdown()
 
   const slug = route.params.slug as string
+  // a late answer must not rename the tab of the page gone to meanwhile
+  const nameTab = (title: string) => route.params.slug === slug && setPageTitle(title)
 
   // Step 1: Try loading as a CMS page
   try {
     page.value = await getPage(slug)
+    nameTab(page.value.title)
     loading.value = false
     return
   } catch {
@@ -67,6 +71,7 @@ async function fetchContent() {
   } catch {
     // Neither page nor URL found
     error.value = 'Page non trouvée'
+    nameTab(error.value)
   }
 
   loading.value = false

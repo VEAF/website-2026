@@ -4,7 +4,7 @@ import { useRoute } from 'vue-router'
 import type { MenuItem } from '@/types/api'
 import { useHeaderStore } from '@/stores/header'
 
-defineProps<{
+const props = defineProps<{
   items: MenuItem[]
   mobile?: boolean
 }>()
@@ -20,6 +20,19 @@ function toggleDropdown(itemId: number) {
 
 function closeAllDropdowns() {
   openDropdownId.value = null
+}
+
+function onEscape() {
+  if (openDropdownId.value === null) return
+  const button = navRef.value?.querySelector<HTMLButtonElement>(`[data-menu="${openDropdownId.value}"]`)
+  closeAllDropdowns()
+  button?.focus()
+}
+
+// Tab past the last entry closes the menu. Not on a phone, where the lists open in the page.
+function onFocusOut(event: FocusEvent) {
+  const next = event.relatedTarget as Node | null
+  if (!props.mobile && next && !navRef.value?.contains(next)) closeAllDropdowns()
 }
 
 function onClickOutside(event: MouseEvent) {
@@ -85,7 +98,7 @@ function getItemLink(item: MenuItem): string | null {
 </script>
 
 <template>
-  <div ref="navRef" :class="mobile ? 'flex flex-col gap-1' : 'flex items-center gap-1'">
+  <div ref="navRef" @keydown.esc="onEscape" @focusout="onFocusOut" :class="mobile ? 'flex flex-col gap-1' : 'flex items-center gap-1'">
     <template v-for="item in items" :key="item.id">
       <!-- Divider -->
       <div v-if="item.type === 5" :class="mobile ? 'border-t border-white/20 my-2' : 'w-px h-6 bg-white/30'" />
@@ -93,6 +106,9 @@ function getItemLink(item: MenuItem): string | null {
       <!-- Dropdown menu (desktop) -->
       <div v-else-if="item.type === 1 && item.items.length > 0 && !mobile" class="relative">
         <button
+          type="button"
+          :aria-expanded="openDropdownId === item.id"
+          :data-menu="item.id"
           @click="toggleDropdown(item.id)"
           class="px-3 py-2 text-sm text-white hover:text-white hover:bg-white/10 rounded-md"
         >
@@ -143,6 +159,9 @@ function getItemLink(item: MenuItem): string | null {
       <!-- Dropdown menu (mobile - accordion) -->
       <div v-else-if="item.type === 1 && item.items.length > 0 && mobile">
         <button
+          type="button"
+          :aria-expanded="openDropdownId === item.id"
+          :data-menu="item.id"
           @click="toggleDropdown(item.id)"
           class="w-full text-left px-3 py-2 text-sm text-white hover:text-white hover:bg-white/10 rounded-md"
         >

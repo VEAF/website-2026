@@ -123,10 +123,12 @@ async def update_my_module_level(
 ):
     module = await db.get(Module, module_id)
     if module is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Module not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Module introuvable.")
 
     if data.level == UserModule.LEVEL_INSTRUCTOR and not user.is_member:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Instructor level is reserved for members")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Le niveau instructeur est réservé aux membres."
+        )
 
     result = await db.execute(
         select(UserModule).where(UserModule.user_id == user.id, UserModule.module_id == module_id)
@@ -165,7 +167,7 @@ async def update_my_module_active(
 ):
     module = await db.get(Module, module_id)
     if module is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Module not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Module introuvable.")
 
     result = await db.execute(
         select(UserModule).where(UserModule.user_id == user.id, UserModule.module_id == module_id)
@@ -195,7 +197,7 @@ async def update_my_module_active(
 def _require_visible(user: User, viewer: User | None) -> None:
     """A closed account has no public page any more, as it has no place in the roster; an admin still opens it."""
     if user.disabled and not (viewer is not None and viewer.is_admin):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Utilisateur introuvable.")
 
 
 def _build_user_profile_out(user: User, viewer: User | None = None) -> UserProfileOut:
@@ -242,7 +244,7 @@ async def get_user_dcs_stats(
     result = await db.execute(select(User).where(User.id == user_id).options(selectinload(User.player)))
     user = result.scalar_one_or_none()
     if user is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Utilisateur introuvable.")
     _require_visible(user, viewer)
     if user.player is None:
         return UserDcsStatsOut(has_player=False)
@@ -283,7 +285,7 @@ async def get_user_dcs_site_stats(
     result = await db.execute(select(User).where(User.id == user_id).options(selectinload(User.player)))
     user = result.scalar_one_or_none()
     if user is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Utilisateur introuvable.")
     _require_visible(user, viewer)
     if user.player is None:
         return UserSiteStatsOut(has_player=False)

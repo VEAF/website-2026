@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, watch } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useMenuStore } from '@/stores/menu'
 import { useHeaderStore } from '@/stores/header'
@@ -25,6 +26,15 @@ watch(
   },
 )
 
+// A new page takes the focus: else the keyboard and a screen reader stay on the link that led to it, in the menu.
+// The campaign map and its full-window size are two routes of one page (`samePage`), and keep it.
+const mainRef = ref<HTMLElement | null>(null)
+const router = useRouter()
+const stopFocus = router.afterEach((to, from, failure) => {
+  if (failure || to.path === from.path || !from.matched.length) return
+  if (!to.meta.samePage || to.meta.samePage !== from.meta.samePage) mainRef.value?.focus({ preventScroll: true })
+})
+
 onMounted(async () => {
   if (auth.isAuthenticated) {
     await auth.fetchUser()
@@ -36,6 +46,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  stopFocus()
   headerStore.stopPolling()
   stopVersionCheck()
 })
@@ -44,9 +55,20 @@ onUnmounted(() => {
 <template>
   <!-- `wide`: the page fills the window under the header (no footer, no scroll), its content taking all the height -->
   <div class="flex flex-col" :class="$route.meta.wide ? 'h-screen' : 'min-h-screen'">
+    <a
+      v-if="!$route.meta.bare"
+      href="#contenu"
+      class="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-1300 focus:rounded-md focus:bg-white focus:px-4 focus:py-2 focus:shadow-lg"
+      @click.prevent="mainRef?.focus()"
+    >
+      Aller au contenu
+    </a>
     <AppHeader v-if="!$route.meta.bare" />
     <main
-      class="flex-1"
+      id="contenu"
+      ref="mainRef"
+      tabindex="-1"
+      class="flex-1 outline-hidden"
       :class="$route.meta.wide ? 'min-h-0' : $route.meta.fullWidth || $route.meta.bare ? '' : 'page-container py-6'"
     >
       <RouterView />

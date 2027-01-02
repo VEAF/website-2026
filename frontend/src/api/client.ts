@@ -1,4 +1,10 @@
 import axios from 'axios'
+import { loginPath } from '@/utils/loginPath'
+
+// The first refused call decides where to go: a later one has no token left, and would hide that a session ended
+let leaving = false
+// the browser's « back » may show this very page again, as it was left
+window.addEventListener('pageshow', () => (leaving = false))
 
 const apiClient = axios.create({
   baseURL: '/api',
@@ -25,7 +31,8 @@ apiClient.interceptors.response.use(
   async (error) => {
     const originalRequest = error.config
 
-    if (error.response?.status === 401 && !originalRequest._retry) {
+    // a 401 to a sign-in is the answer to a wrong password, not a session that ended
+    if (error.response?.status === 401 && !originalRequest._retry && originalRequest.url !== '/auth/login') {
       originalRequest._retry = true
 
       try {
@@ -35,7 +42,11 @@ apiClient.interceptors.response.use(
         return apiClient(originalRequest)
       } catch {
         localStorage.removeItem('access_token')
-        window.location.href = '/login'
+        // already there: reloading the page would only empty its form
+        if (!leaving && window.location.pathname !== '/login') {
+          leaving = true
+          window.location.href = loginPath(window.location, !!originalRequest.headers.Authorization)
+        }
         return Promise.reject(error)
       }
     }

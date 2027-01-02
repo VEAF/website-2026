@@ -259,7 +259,9 @@ async def list_guild_roles(user: User = Depends(require_admin)):
         return await get_guild_roles()
     except DiscordUnavailableError as exc:
         logger.warning("Discord guild roles unavailable: %s", exc)
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Discord is unavailable")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Discord ne répond pas : réessayez dans un moment."
+        )
 
 
 @admin_router.post("", response_model=DiscordRoleMappingOut, status_code=status.HTTP_201_CREATED)
@@ -282,7 +284,7 @@ async def create_mapping(
         )
     )
     if existing.scalar_one_or_none():
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This Discord role already gives this role")
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Ce rôle Discord donne déjà ce rôle.")
     mapping = DiscordRoleMapping(discord_role_id=data.discord_role_id, label=data.label.strip(), role=data.role)
     db.add(mapping)
     try:
@@ -290,7 +292,7 @@ async def create_mapping(
     except IntegrityError:
         # a concurrent request inserted the same pair between the check and the insert
         await db.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This Discord role already gives this role")
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Ce rôle Discord donne déjà ce rôle.")
     await db.refresh(mapping)
     return mapping
 
@@ -304,7 +306,9 @@ async def _checked_status_roles(data: DiscordStatusRoles) -> StatusRoles:
         known = await roles_exist(roles)
     except DiscordUnavailableError as exc:
         logger.warning("Discord guild roles unavailable: %s", exc)
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Discord is unavailable")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Discord ne répond pas : réessayez dans un moment."
+        )
     if not known:
         raise HTTPException(status_code=422, detail="Un de ces rôles n'existe pas sur le Discord VEAF")
     return roles
@@ -368,7 +372,7 @@ async def clear_status_roles(user: User = Depends(require_admin), db: AsyncSessi
 async def delete_mapping(mapping_id: int, user: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
     mapping = await db.get(DiscordRoleMapping, mapping_id)
     if mapping is None or mapping.role in STATUS_ROLES:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Mapping not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Correspondance introuvable.")
     await db.delete(mapping)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

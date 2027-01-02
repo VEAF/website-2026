@@ -1,5 +1,10 @@
 ## next release
 
+- IMPROVED home - the top of the home page says what VEAF is, with three buttons: « Nous rejoindre », « Débuter sur nos serveurs » (the help page `/aide/debuter`) and « Voir le calendrier ».
+- FIXED login - a wrong password says so: the site took it for an ended session, and reloaded the page without a word. A disabled account says it is disabled, to who knows its password.
+- IMPROVED login - when a session has ended, the sign-in page says so, then goes back to the page that was open. The server's messages that were in English are in French, and a lost connection has its own.
+- IMPROVED navigation - the browser tab carries the name of the page; a new page opens at its top, and « back » returns to the place left. The menu folds under 1,024 px, where it broke on three lines or went out of the screen.
+- IMPROVED accessibility - a link « Aller au contenu » for the keyboard, the focus on the content after a change of page, and menus that say whether they are open and close with Escape.
 - CHANGED files - only those who may create an event or edit a page send files, and the content of an image or a PDF must be what its type says.
 - CHANGED users - a disabled account leaves the Mission Maker matrix and has no public profile page any more; an admin still opens it.
 - CHANGED login - a nickname holds 50 characters at most at registration, and too many attempts to log in ask to wait a few minutes.

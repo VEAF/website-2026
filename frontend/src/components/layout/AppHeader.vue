@@ -37,6 +37,20 @@ function closeUserDropdown() {
   userDropdownOpen.value = false
 }
 
+const userButtonRef = ref<HTMLButtonElement | null>(null)
+
+function escapeUserDropdown() {
+  if (!userDropdownOpen.value) return
+  closeUserDropdown()
+  userButtonRef.value?.focus()
+}
+
+// Tab past the last entry closes the menu (a click on a place that takes no focus is onClickOutside's)
+function onUserFocusOut(event: FocusEvent) {
+  const next = event.relatedTarget as Node | null
+  if (next && !userDropdownRef.value?.contains(next)) closeUserDropdown()
+}
+
 function onClickOutside(event: MouseEvent) {
   if (userDropdownRef.value && !userDropdownRef.value.contains(event.target as Node)) {
     closeUserDropdown()
@@ -75,15 +89,18 @@ async function handleLogout() {
         </RouterLink>
 
         <!-- Desktop Navigation -->
-        <nav class="hidden md:flex items-center gap-1">
+        <nav class="hidden lg:flex items-center gap-1" aria-label="Menu principal">
           <NavMenu :items="menu.items" />
         </nav>
 
         <!-- User actions -->
         <div class="flex items-center gap-4">
           <!-- Authenticated: dropdown menu -->
-          <div v-if="auth.isAuthenticated" ref="userDropdownRef" class="relative hidden md:block">
+          <div v-if="auth.isAuthenticated" ref="userDropdownRef" class="relative hidden lg:block" @keydown.esc="escapeUserDropdown" @focusout="onUserFocusOut">
             <button
+              ref="userButtonRef"
+              type="button"
+              :aria-expanded="userDropdownOpen"
               @click="toggleUserDropdown"
               class="flex items-center text-white hover:text-white text-sm px-3 py-2 rounded-md hover:bg-white/10"
             >
@@ -144,14 +161,21 @@ async function handleLogout() {
           </template>
 
           <!-- Mobile menu button -->
-          <button @click="mobileMenuOpen = !mobileMenuOpen" class="md:hidden text-white/80 hover:text-white">
+          <button
+            type="button"
+            class="lg:hidden p-2 -mr-2 text-white/80 hover:text-white"
+            :aria-label="mobileMenuOpen ? 'Fermer le menu' : 'Ouvrir le menu'"
+            :aria-expanded="mobileMenuOpen"
+            data-test="mobile-menu"
+            @click="mobileMenuOpen = !mobileMenuOpen"
+          >
             <i :class="mobileMenuOpen ? 'fa-solid fa-xmark' : 'fa-solid fa-bars'" class="text-xl"></i>
           </button>
         </div>
       </div>
 
       <!-- Mobile Navigation -->
-      <div v-if="mobileMenuOpen" class="md:hidden pb-4">
+      <nav v-if="mobileMenuOpen" class="lg:hidden pb-4" aria-label="Menu principal">
         <NavMenu :items="menu.items" :mobile="true" />
 
         <!-- Mobile user actions -->
@@ -193,7 +217,7 @@ async function handleLogout() {
             </RouterLink>
           </template>
         </div>
-      </div>
+      </nav>
     </div>
   </header>
 </template>

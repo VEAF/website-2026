@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { setPageTitle } from '@/utils/pageTitle'
 
 interface BreadcrumbItem {
   label: string
@@ -31,6 +32,12 @@ const items = computed<BreadcrumbItem[]>(() => {
 
   return result
 })
+
+watch(
+  () => props.pageTitle,
+  (title) => title && setPageTitle(title),
+  { immediate: true },
+)
 
 const lastItem = computed(() => items.value[items.value.length - 1] ?? null)
 </script>
