@@ -1,35 +1,40 @@
 <script lang="ts">
-export interface MultiSelectOption {
-  id: number
+export interface MultiSelectOption<T extends number | string = number> {
+  id: T
   label: string
+  // a second name, in small after the label; the search finds it too
+  hint?: string
   section?: string
   group?: string
   colorClass?: string
 }
 </script>
 
-<script setup lang="ts">
+<script setup lang="ts" generic="T extends number | string">
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount, useId } from 'vue'
 
 const props = withDefaults(defineProps<{
-  modelValue: number[]
-  options: MultiSelectOption[]
+  modelValue: T[]
+  options: MultiSelectOption<T>[]
   placeholder?: string
   noResultsText?: string
   // the id of the field, for its label
   inputId?: string
+  // the option a typed text offers when the list does not hold it, null for none
+  customOption?: (text: string) => MultiSelectOption<T> | null
 }>(), {
   placeholder: 'Rechercher...',
   noResultsText: 'Aucun résultat',
 })
 
 const emit = defineEmits<{
-  'update:modelValue': [value: number[]]
+  'update:modelValue': [value: T[]]
 }>()
 
 const listboxId = `multiselect-${useId()}`
 
-const search = ref('')
+// the text being searched; where a typed text can be added, it stays when the list closes, for the form to see it
+const search = defineModel<string>('search', { default: '' })
 const isOpen = ref(false)
 const highlightedIndex = ref(-1)
 const containerRef = ref<HTMLElement | null>(null)
@@ -44,7 +49,7 @@ const selectedOptions = computed(() => {
 // Two-level group structure: section > group > options
 interface OptionGroup {
   name: string
-  options: MultiSelectOption[]
+  options: MultiSelectOption<T>[]
 }
 
 interface OptionSection {
@@ -52,16 +57,30 @@ interface OptionSection {
   groups: OptionGroup[]
 }
 
+// « f16 » finds « F-16C »
+function plain(text: string): string {
+  return text.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '')
+}
+
+function matches(option: MultiSelectOption<T>, query: string): boolean {
+  const names = [option.label, option.hint ?? '']
+  if (names.some((name) => name.toLowerCase().includes(query))) return true
+  const short = plain(query)
+  return !!short && names.some((name) => plain(name).includes(short))
+}
+
 const filteredSections = computed((): OptionSection[] => {
   const query = search.value.toLowerCase().trim()
+  const custom = query ? props.customOption?.(search.value.trim()) : null
+  const all = custom ? [...props.options, custom] : props.options
 
   // Build section > group > options structure
-  const sectionMap = new Map<string, Map<string, MultiSelectOption[]>>()
+  const sectionMap = new Map<string, Map<string, MultiSelectOption<T>[]>>()
 
-  for (const option of props.options) {
+  for (const option of all) {
     const sectionName = option.section ?? ''
     const groupName = option.group ?? ''
-    if (query && !option.label.toLowerCase().includes(query)) continue
+    if (query && option !== custom && !matches(option, query)) continue
 
     if (!sectionMap.has(sectionName)) sectionMap.set(sectionName, new Map())
     const groupMap = sectionMap.get(sectionName)!
@@ -73,7 +92,7 @@ const filteredSections = computed((): OptionSection[] => {
   const sectionOrder: string[] = []
   const groupOrderPerSection = new Map<string, string[]>()
 
-  for (const option of props.options) {
+  for (const option of all) {
     const s = option.section ?? ''
     const g = option.group ?? ''
     if (!sectionOrder.includes(s)) sectionOrder.push(s)
@@ -111,11 +130,11 @@ function flatIndex(sectionIndex: number, groupIndex: number, optionIndex: number
   return idx + optionIndex
 }
 
-function isSelected(id: number): boolean {
+function isSelected(id: T): boolean {
   return props.modelValue.includes(id)
 }
 
-function toggleOption(id: number) {
+function toggleOption(id: T) {
   const newValue = isSelected(id)
     ? props.modelValue.filter(v => v !== id)
     : [...props.modelValue, id]
@@ -124,7 +143,7 @@ function toggleOption(id: number) {
   inputRef.value?.focus()
 }
 
-function removeOption(id: number) {
+function removeOption(id: T) {
   emit('update:modelValue', props.modelValue.filter(v => v !== id))
 }
 
@@ -135,7 +154,7 @@ function openDropdown() {
 
 function closeDropdown() {
   isOpen.value = false
-  search.value = ''
+  if (!props.customOption) search.value = ''
   highlightedIndex.value = -1
 }
 
@@ -184,6 +203,7 @@ function handleKeydown(event: KeyboardEvent) {
 
     case 'Escape':
       closeDropdown()
+      search.value = ''
       break
 
     case 'Backspace':
@@ -201,6 +221,12 @@ function onClickOutside(event: MouseEvent) {
   }
 }
 
+// Tab to the next field closes the list, which would cover it
+function onFocusOut(event: FocusEvent) {
+  const next = event.relatedTarget as Node | null
+  if (next && !containerRef.value?.contains(next)) closeDropdown()
+}
+
 onMounted(() => {
   document.addEventListener('mousedown', onClickOutside)
 })
@@ -211,15 +237,18 @@ onBeforeUnmount(() => {
 
 // Reset highlight when search changes
 watch(search, () => {
-  highlightedIndex.value = 0
   if (search.value && !isOpen.value) {
     openDropdown()
   }
+  // Enter takes the first option found, never the first of the whole list (just after a pick), nor the typed text
+  // alone: « apache » is a search that found nothing, not a type
+  const first = flatFilteredOptions.value[0]
+  highlightedIndex.value = search.value.trim() && props.options.some((o) => o.id === first?.id) ? 0 : -1
 })
 </script>
 
 <template>
-  <div ref="containerRef" class="relative">
+  <div ref="containerRef" class="relative" @focusout="onFocusOut">
     <!-- Selected tags + search input wrapper -->
     <div
       class="flex flex-wrap items-center gap-2 min-h-[38px] rounded-md border border-gray-300 px-2 py-1.5
@@ -282,7 +311,9 @@ watch(search, () => {
         v-if="isOpen"
         :id="listboxId"
         role="listbox"
+        tabindex="-1"
         aria-multiselectable="true"
+        @mousedown.prevent
         class="absolute z-50 mt-1 w-full bg-white border border-gray-300 rounded-md shadow-lg max-h-60 overflow-auto"
       >
         <template v-for="(section, sectionIndex) in filteredSections" :key="section.name">
@@ -331,6 +362,7 @@ watch(search, () => {
                 }"
               ></span>
               {{ option.label }}
+              <span v-if="option.hint" class="ml-2 text-xs text-gray-500">{{ option.hint }}</span>
             </div>
           </template>
         </template>
