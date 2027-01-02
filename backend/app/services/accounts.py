@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import Base
 from app.models.recruitment import RecruitmentEvent
 from app.models.user import User, UserModule
+from app.services.discord_role_sync import preview_sync
 
 ROLE_USER = "ROLE_USER"
 ROLES_MAX_LENGTH = 255  # User.roles
@@ -38,14 +39,23 @@ class MergeRefusedError(Exception):
 class MergePlan:
     """What a merge does, computed before it is done."""
 
-    status: int  # the kept account's status afterwards, before Discord's roles are read again
+    status: int  # the kept account's status afterwards, before Discord's roles are read again (preview_discord)
+    need_presentation: bool
     discord_moves: bool
     player_moves: bool
     roles_added: list[str]  # given by hand to the closed account
-    roles_from_discord: list[str]  # the closed account had them from Discord: they follow the Discord link
     modules_raised: int  # modules both have, where the closed account's level is higher or the module active
     moved: dict[str, int] = field(default_factory=dict)  # table -> rows that move
     left: dict[str, int] = field(default_factory=dict)  # table -> rows that stay, the kept account having its own
+
+
+@dataclass
+class DiscordEffect:
+    """What the sync that follows a merge does to the kept account, its Discord roles being read again."""
+
+    status: int
+    roles_gained: list[str]
+    roles_lost: list[str]
 
 
 def _split(roles: str) -> list[str]:
@@ -84,6 +94,39 @@ async def _shared_modules(db: AsyncSession, keep: User, close: User) -> list[tup
     ]
 
 
+def _rank(user: User) -> int:
+    """Guest, cadet, member, office: the office functions are not ordered between themselves."""
+    return 3 if user.status in User.STATUSES_OFFICE else 2 if user.is_member else 1 if user.is_cadet else 0
+
+
+def _merged_status(keep: User, close: User) -> int:
+    """The higher status of the two; the kept account's at the same level."""
+    return close.status if _rank(close) > _rank(keep) else keep.status
+
+
+def _merged_need_presentation(keep: User, close: User) -> bool:
+    if _rank(close) == _rank(keep):
+        # Presented once, under either account
+        return keep.need_presentation and close.need_presentation
+    return close.need_presentation if _rank(close) > _rank(keep) else keep.need_presentation
+
+
+async def preview_discord(db: AsyncSession, keep: User, close: User, plan: MergePlan) -> DiscordEffect | None:
+    """What the sync after this merge would change; None without a linked Discord. Raises DiscordUnavailableError."""
+    discord_id = keep.discord_id or close.discord_id
+    if discord_id is None:
+        return None
+    roles = _split(keep.roles) + plan.roles_added
+    status, after = await preview_sync(
+        db, discord_id=discord_id, status=plan.status, roles=roles, synced_roles=keep.discord_synced_roles
+    )
+    return DiscordEffect(
+        status=status,
+        roles_gained=[r for r in after if r not in roles],
+        roles_lost=[r for r in roles if r not in after],
+    )
+
+
 async def plan_merge(db: AsyncSession, keep: User, close: User) -> MergePlan:
     """What merging `close` into `keep` would do; changes nothing. Raises MergeRefusedError."""
     if keep.id == close.id:
@@ -104,11 +147,11 @@ async def plan_merge(db: AsyncSession, keep: User, close: User) -> MergePlan:
     synced = set(_split(close.discord_synced_roles))
     missing = [r for r in _split(close.roles) if r not in _split(keep.roles) and r != ROLE_USER]
     plan = MergePlan(
-        status=close.status if keep.is_guest and not close.is_guest else keep.status,
+        status=_merged_status(keep, close),
+        need_presentation=_merged_need_presentation(keep, close),
         discord_moves=close.discord_id is not None,
         player_moves=close.player_id is not None and keep.player_id is None,
         roles_added=[r for r in missing if r not in synced],
-        roles_from_discord=[r for r in missing if r in synced],
         modules_raised=len(await _shared_modules(db, keep, close)),
     )
     if len(",".join(_split(keep.roles) + plan.roles_added)) > ROLES_MAX_LENGTH:
@@ -140,10 +183,8 @@ async def merge_accounts(db: AsyncSession, keep: User, close: User, by: User) ->
             execution_options={"synchronize_session": False},
         )
 
-    was_guest = keep.is_guest
     keep.status = plan.status
-    if was_guest and not keep.is_guest:
-        keep.need_presentation = close.need_presentation
+    keep.need_presentation = plan.need_presentation
     keep.cadet_flights += close.cadet_flights
     keep.sim_dcs = keep.sim_dcs or close.sim_dcs
     keep.sim_bms = keep.sim_bms or close.sim_bms

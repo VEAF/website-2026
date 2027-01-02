@@ -194,8 +194,15 @@ DISCORD_ALREADY_LINKED_DETAIL = (
 )
 
 
-def _discord_authorization_url(state_payload: dict, scope: str) -> str:
-    """Store an opaque state server-side and build the Discord authorize URL.
+# The state of a login, held by the browser that started it: a callback link sent to someone else is refused. Otherwise
+# they could be led to link the sender's Discord to their own account.
+DISCORD_STATE_COOKIE = "discord_state"
+# Wrong passwords before the Discord login must be started again
+SIGNUP_LINK_MAX_FAILURES = 5
+
+
+def _discord_authorization_url(state_payload: dict, scope: str) -> tuple[str, str]:
+    """Store an opaque state server-side and build the Discord authorize URL; returns both, the state first.
 
     The browser only ever sees the random state: the intent and the user id it carries stay in the
     server cache, so they cannot be altered on the way back.
@@ -212,15 +219,24 @@ def _discord_authorization_url(state_payload: dict, scope: str) -> str:
             "state": state,
         }
     )
-    return f"{DISCORD_AUTHORIZE_URL}?{params}"
+    return state, f"{DISCORD_AUTHORIZE_URL}?{params}"
 
 
 @router.get("/discord/authorize", response_model=DiscordAuthUrlResponse)
-async def discord_authorize():
+async def discord_authorize(response: Response):
     if not settings.DISCORD_CLIENT_ID:
         raise HTTPException(status_code=status.HTTP_501_NOT_IMPLEMENTED, detail="Discord SSO is not configured")
 
-    url = _discord_authorization_url({"intent": "login"}, "identify email")
+    state, url = _discord_authorization_url({"intent": "login"}, "identify email")
+    response.set_cookie(
+        key=DISCORD_STATE_COOKIE,
+        value=state,
+        httponly=True,
+        secure=True,
+        samesite="lax",
+        max_age=int(discord_oauth_states.ttl),
+        path="/api/auth/discord",
+    )
     return DiscordAuthUrlResponse(authorization_url=url)
 
 
@@ -232,7 +248,7 @@ async def discord_link_authorize(user: User = Depends(get_current_user)):
     if user.discord_id is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=DISCORD_ALREADY_LINKED_DETAIL)
 
-    url = _discord_authorization_url({"intent": "link", "user_id": user.id}, "identify")
+    _, url = _discord_authorization_url({"intent": "link", "user_id": user.id}, "identify")
     return DiscordAuthUrlResponse(authorization_url=url)
 
 
@@ -242,6 +258,7 @@ async def discord_callback(
     response: Response,
     db: AsyncSession = Depends(get_db),
     current_user: User | None = Depends(get_optional_user),
+    browser_state: str | None = Cookie(default=None, alias=DISCORD_STATE_COOKIE),
 ):
     # Validate state (CSRF protection) — check first to reject forged requests early.
     state_payload = discord_oauth_states.get(data.state)
@@ -259,6 +276,13 @@ async def discord_callback(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Connectez-vous au site avec votre compte avant de lier votre Discord.",
             )
+
+    elif browser_state is None or not secrets.compare_digest(browser_state.encode(), data.state.encode()):
+        # Not consumed: the browser that started this login may still finish it
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cette connexion n'a pas commencé dans ce navigateur : reconnectez-vous avec Discord.",
+        )
 
     # From here the state is single-use: consumed whatever the outcome.
     discord_oauth_states.pop(data.state, None)
@@ -444,6 +468,13 @@ async def discord_signup_link(data: DiscordSignupLinkRequest, response: Response
 
     user = (await db.execute(select(User).where(User.email == data.email))).scalar_one_or_none()
     if user is None or user.disabled or user.password is None or not verify_password(data.password, user.password):
+        # Counted on the pending login, as nothing else limits the tries; nginx also limits this route per IP
+        signup["failures"] = signup.get("failures", 0) + 1
+        if signup["failures"] >= SIGNUP_LINK_MAX_FAILURES:
+            discord_signups.pop(data.signup_token, None)
+            raise HTTPException(
+                status_code=status.HTTP_410_GONE, detail="Trop d'essais : reconnectez-vous avec Discord."
+            )
         # 400, not 401: the frontend takes a 401 for an expired session and leaves the page
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="E-mail ou mot de passe incorrect.")
 

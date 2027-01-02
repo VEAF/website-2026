@@ -23,7 +23,9 @@ const plan: UserMergeResult = {
   discord_moves: true,
   player_moves: false,
   roles_added: ['ROLE_RADIO'],
-  roles_from_discord: [],
+  roles_gained: [],
+  roles_lost: ['ROLE_X'],
+  discord_unread: false,
   modules_raised: 2,
   moved: { user_module: 4 },
   left: { user_module: 3 },
@@ -55,12 +57,13 @@ describe('MergeAccounts', () => {
     expect(text).toContain('trésorier')
     expect(text).toContain('Reçoit le Discord new_discord')
     expect(text).toContain('donnés à la main : Radio')
+    expect(text).toContain('ne les donnent pas : ROLE_X')
     expect(text).toContain('appareils et cartes : 4')
     expect(text).toContain('appareils et cartes : 3')
     expect(mergeUsers).not.toHaveBeenCalled()
 
     // WHEN
-    vi.mocked(mergeUsers).mockResolvedValue(plan)
+    vi.mocked(mergeUsers).mockResolvedValue(keep)
     await wrapper.find('[data-test="merge-confirm"]').trigger('click')
     await flushPromises()
 

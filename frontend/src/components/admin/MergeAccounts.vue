@@ -125,14 +125,21 @@ async function merge() {
           {{ plan.keep.id }}, {{ plan.keep.email }})
         </h4>
         <ul class="list-disc pl-6 space-y-1">
-          <li>Statut : {{ plan.status_after }}. L'e-mail, le mot de passe et les rôles actuels restent.</li>
+          <li>Statut : {{ plan.keep.status_as_string }} → {{ plan.status_after }}. L'e-mail et le mot de passe restent.</li>
           <li v-if="plan.discord_moves">Reçoit le Discord {{ plan.close.discord }}.</li>
           <li v-if="plan.player_moves">Reçoit le joueur DCS lié, avec ses statistiques.</li>
           <li v-if="plan.roles_added.length">Reçoit les rôles donnés à la main : {{ roleNames(plan.roles_added) }}.</li>
-          <li v-if="plan.roles_from_discord.length">
-            Rôles venus de Discord, redonnés d'après ses rôles Discord du moment : {{ roleNames(plan.roles_from_discord) }}.
+          <li v-if="plan.roles_gained.length">Reçoit de Discord : {{ roleNames(plan.roles_gained) }}.</li>
+          <li v-if="plan.roles_lost.length" class="text-red-700">
+            Perd, car ses rôles Discord ne les donnent pas : {{ roleNames(plan.roles_lost) }}.
           </li>
-          <li v-if="!plan.roles_added.length && !plan.roles_from_discord.length">Aucun rôle à reprendre.</li>
+          <li v-if="plan.discord_unread" class="text-red-700">
+            Discord n'a pas répondu : le statut et les rôles reliés à Discord peuvent encore changer. Revenez à la liste
+            et redemandez dans une minute pour les voir.
+          </li>
+          <li v-else-if="!plan.roles_added.length && !plan.roles_gained.length && !plan.roles_lost.length">
+            Ses rôles du site ne changent pas.
+          </li>
           <li v-if="moved">Reçoit : {{ moved }}.</li>
           <li v-if="plan.modules_raised">
             Appareils ou cartes en commun où le meilleur niveau est gardé : {{ plan.modules_raised }}.

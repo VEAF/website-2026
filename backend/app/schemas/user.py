@@ -124,7 +124,7 @@ class AdminUserListOut(BaseModel):
 
 
 class UserMergeOut(BaseModel):
-    """What merging two accounts does, before or after it is done (services.accounts)."""
+    """What merging two accounts would do (services.accounts)."""
 
     keep: AdminUserOut
     close: AdminUserOut
@@ -132,7 +132,10 @@ class UserMergeOut(BaseModel):
     discord_moves: bool
     player_moves: bool
     roles_added: list[str]
-    roles_from_discord: list[str]
+    # Discord's roles are read again once the accounts are merged
+    roles_gained: list[str]
+    roles_lost: list[str]
+    discord_unread: bool  # Discord did not answer: the two lists above are empty, and the status may still change
     modules_raised: int
     # table -> rows that move to the kept account, and rows that stay because it has its own
     moved: dict[str, int]

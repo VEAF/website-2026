@@ -33,7 +33,13 @@ from app.services.discord_roles import (
     get_member_role_ids,
     waiting_for_discord,
 )
-from app.services.discord_status_sync import STATUS_ROLES, roles_exist, status_roles_of, sync_user_status
+from app.services.discord_status_sync import (
+    STATUS_ROLES,
+    roles_exist,
+    status_roles_of,
+    sync_user_status,
+    target_status,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -95,6 +101,28 @@ async def sync_user_roles(
     )
     roles_changed = await _sync_website_roles(user, [m for m in mappings if m.role not in STATUS_ROLES])
     return status_changed or roles_changed
+
+
+async def preview_sync(
+    db: AsyncSession, *, discord_id: str, status: int, roles: list[str], synced_roles: str
+) -> tuple[int, list[str]]:
+    """The status and the website roles an account in this state would have after a sync; changes nothing.
+
+    Raises DiscordUnavailableError.
+    """
+    mappings = list((await db.execute(select(DiscordRoleMapping))).scalars())
+    if not mappings and not synced_roles:
+        return status, roles
+    held = await get_member_role_ids(discord_id)
+    # Never added to the session: the sync's own rules, on a copy
+    copy = User(discord_id=discord_id, roles=",".join(roles), discord_synced_roles=synced_roles)
+    await _sync_website_roles(copy, [m for m in mappings if m.role not in STATUS_ROLES])
+    status_roles = status_roles_of(mappings)
+    if status_roles is not None:
+        new = target_status(status, held, status_roles)
+        if new != status and await roles_exist(status_roles):
+            status = new
+    return status, _split(copy.roles)
 
 
 async def reread_discord_right(db: AsyncSession, user: User, role: str) -> None:

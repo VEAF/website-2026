@@ -9,8 +9,15 @@ from app.auth.dependencies import require_admin
 from app.database import get_db
 from app.models.user import User
 from app.schemas.user import AdminUserListOut, AdminUserOut, AdminUserUpdate, UserMergeOut
-from app.services.accounts import MergePlan, MergeRefusedError, disable_account, merge_accounts, plan_merge
+from app.services.accounts import (
+    MergeRefusedError,
+    disable_account,
+    merge_accounts,
+    plan_merge,
+    preview_discord,
+)
 from app.services.discord_role_sync import sync_user_roles
+from app.services.discord_roles import DiscordUnavailableError
 
 router = APIRouter(prefix="/admin/users", tags=["admin-users"])
 
@@ -153,33 +160,23 @@ async def disable_user(
     return _build_admin_user_out(target)
 
 
-async def _accounts_to_merge(db: AsyncSession, user_id: int, other_id: int, admin: User) -> tuple[User, User]:
-    """The kept account and the one to close, both locked."""
+async def _accounts_to_merge(
+    db: AsyncSession, user_id: int, other_id: int, admin: User, *, lock: bool = False
+) -> tuple[User, User]:
+    """The kept account and the one to close."""
     if other_id == admin.id:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="C'est votre propre compte qui serait fermé : gardez-le, ou demandez à un autre administrateur",
         )
-    rows = await db.execute(select(User).where(User.id.in_([user_id, other_id])).order_by(User.id).with_for_update())
+    query = select(User).where(User.id.in_([user_id, other_id])).order_by(User.id)
+    if lock:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    rows = await db.execute(query)
     found = {u.id: u for u in rows.scalars()}
     if user_id not in found or other_id not in found:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Utilisateur non trouvé")
     return found[user_id], found[other_id]
-
-
-def _build_merge_out(plan: MergePlan, keep: User, close: User) -> UserMergeOut:
-    return UserMergeOut(
-        keep=_build_admin_user_out(keep),
-        close=_build_admin_user_out(close),
-        status_after=User.STATUSES[plan.status],
-        discord_moves=plan.discord_moves,
-        player_moves=plan.player_moves,
-        roles_added=plan.roles_added,
-        roles_from_discord=plan.roles_from_discord,
-        modules_raised=plan.modules_raised,
-        moved=plan.moved,
-        left=plan.left,
-    )
 
 
 @router.get("/{user_id}/merge/{other_id}", response_model=UserMergeOut)
@@ -189,19 +186,38 @@ async def preview_merge(
     """What merging the account `other_id` into `user_id` would do; changes nothing."""
     keep, close = await _accounts_to_merge(db, user_id, other_id, user)
     try:
-        return _build_merge_out(await plan_merge(db, keep, close), keep, close)
+        plan = await plan_merge(db, keep, close)
     except MergeRefusedError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    effect, unread = None, False
+    try:
+        effect = await preview_discord(db, keep, close, plan)
+    except DiscordUnavailableError:
+        unread = True
+    return UserMergeOut(
+        keep=_build_admin_user_out(keep),
+        close=_build_admin_user_out(close),
+        status_after=User.STATUSES[effect.status if effect else plan.status],
+        discord_moves=plan.discord_moves,
+        player_moves=plan.player_moves,
+        roles_added=plan.roles_added,
+        roles_gained=effect.roles_gained if effect else [],
+        roles_lost=effect.roles_lost if effect else [],
+        discord_unread=unread,
+        modules_raised=plan.modules_raised,
+        moved=plan.moved,
+        left=plan.left,
+    )
 
 
-@router.post("/{user_id}/merge/{other_id}", response_model=UserMergeOut)
+@router.post("/{user_id}/merge/{other_id}", response_model=AdminUserOut)
 async def merge_users(
     user_id: int, other_id: int, user: User = Depends(require_admin), db: AsyncSession = Depends(get_db)
 ):
-    """Merge the account `other_id` into `user_id`, and close it."""
-    keep, close = await _accounts_to_merge(db, user_id, other_id, user)
+    """Merge the account `other_id` into `user_id`, and close it; returns the kept account."""
+    keep, close = await _accounts_to_merge(db, user_id, other_id, user, lock=True)
     try:
-        plan = await merge_accounts(db, keep, close, user)
+        await merge_accounts(db, keep, close, user)
     except MergeRefusedError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     await db.commit()
@@ -209,5 +225,4 @@ async def merge_users(
     if await sync_user_roles(db, keep):
         await db.commit()
     await db.refresh(keep)
-    await db.refresh(close)
-    return _build_merge_out(plan, keep, close)
+    return _build_admin_user_out(keep)

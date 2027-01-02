@@ -82,8 +82,8 @@ export async function previewMergeUsers(keepId: number, closeId: number): Promis
   return data
 }
 
-export async function mergeUsers(keepId: number, closeId: number): Promise<UserMergeResult> {
-  const { data } = await apiClient.post<UserMergeResult>(`/admin/users/${keepId}/merge/${closeId}`)
+export async function mergeUsers(keepId: number, closeId: number): Promise<AdminUser> {
+  const { data } = await apiClient.post<AdminUser>(`/admin/users/${keepId}/merge/${closeId}`)
   return data
 }
 

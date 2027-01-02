@@ -9,7 +9,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.jwt import create_access_token
 from app.models.calendar import CalendarEvent, Notification
+from app.models.discord_role_mapping import DiscordRoleMapping
 from app.models.user import User, UserModule
+from app.services import discord_role_sync, discord_status_sync
+from app.services.discord_roles import DiscordUnavailableError
 from tests.factories import AdminFactory, EventFactory, ModuleFactory, PlayerFactory, UserFactory
 
 DISCORD_ID = "123456789012345678"
@@ -74,7 +77,9 @@ async def test_preview_changes_nothing(client: AsyncClient, db_session: AsyncSes
     assert data["discord_moves"] is True
     assert data["player_moves"] is False
     assert data["roles_added"] == ["ROLE_REPLAYS_ALL"]
-    assert data["roles_from_discord"] == ["ROLE_RADIO"]
+    assert data["roles_gained"] == []
+    assert data["roles_lost"] == []
+    assert data["discord_unread"] is False
     assert data["moved"] == {"calendar_event": 1}
     assert data["left"] == {}
     await db_session.refresh(new)
@@ -98,11 +103,12 @@ async def test_merge_keeps_the_old_account_and_closes_the_new_one(client: AsyncC
     old_id, new_id, player_id = old.id, new.id, old.player_id
 
     # WHEN
+    preview = await client.get(f"/api/admin/users/{old_id}/merge/{new_id}", headers=headers)
     response = await client.post(f"/api/admin/users/{old_id}/merge/{new_id}", headers=headers)
 
     # THEN
     assert response.status_code == 200
-    data = response.json()
+    data = preview.json()
     assert data["modules_raised"] == 1
     assert data["moved"] == {"calendar_event": 1, "user_module": 1}
     assert data["left"] == {"user_module": 1}
@@ -150,6 +156,92 @@ async def test_merge_takes_the_player_and_the_status_a_guest_has_not(client: Asy
     assert keep.status == User.STATUS_CADET
     assert keep.player_id == player.id
     assert close.player_id is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("keep", "close", "expected"),
+    [
+        ((User.STATUS_CADET, True), (User.STATUS_MEMBER, False), (User.STATUS_MEMBER, False)),
+        ((User.STATUS_MEMBER, False), (User.STATUS_TREASURER, False), (User.STATUS_TREASURER, False)),
+        ((User.STATUS_SECRETARY, False), (User.STATUS_PRESIDENT, False), (User.STATUS_SECRETARY, False)),
+        ((User.STATUS_MEMBER, False), (User.STATUS_CADET, True), (User.STATUS_MEMBER, False)),
+        ((User.STATUS_CADET, True), (User.STATUS_CADET, False), (User.STATUS_CADET, False)),
+    ],
+)
+async def test_merge_never_lowers_the_status(client: AsyncClient, db_session: AsyncSession, keep, close, expected):
+    # GIVEN
+    _, headers = await _admin(db_session)
+    kept, closed = await _add(
+        db_session,
+        UserFactory.build(status=keep[0], need_presentation=keep[1]),
+        UserFactory.build(status=close[0], need_presentation=close[1]),
+    )
+
+    # WHEN
+    response = await client.post(f"/api/admin/users/{kept.id}/merge/{closed.id}", headers=headers)
+
+    # THEN
+    assert response.status_code == 200
+    await db_session.refresh(kept)
+    assert (kept.status, kept.need_presentation) == expected
+
+
+@pytest.mark.asyncio
+async def test_preview_says_what_discord_takes_back(client: AsyncClient, db_session: AsyncSession, monkeypatch):
+    # GIVEN roles and a status that follow Discord, where this person only holds the one of ROLE_RADIO
+    async def held(discord_id):
+        assert discord_id == DISCORD_ID
+        return {"1"}
+
+    async def guild_roles():
+        return [{"id": str(i)} for i in range(1, 5)]
+
+    monkeypatch.setattr(discord_role_sync, "get_member_role_ids", held)
+    monkeypatch.setattr(discord_status_sync, "get_member_role_ids", held)
+    monkeypatch.setattr(discord_status_sync, "get_guild_roles", guild_roles)
+    _, headers = await _admin(db_session)
+    await _add(
+        db_session,
+        DiscordRoleMapping(discord_role_id="1", role="ROLE_RADIO"),
+        DiscordRoleMapping(discord_role_id="2", role="ROLE_CAMPAIGN_GAMEMASTER"),
+        DiscordRoleMapping(discord_role_id="3", role="STATUS_CADET"),
+        DiscordRoleMapping(discord_role_id="4", role="STATUS_MEMBER"),
+    )
+    keep, close = await _add(
+        db_session,
+        UserFactory.build(roles="ROLE_USER,ROLE_CAMPAIGN_GAMEMASTER"),
+        UserFactory.build(discord_id=DISCORD_ID),
+    )
+    url = f"/api/admin/users/{keep.id}/merge/{close.id}"
+
+    # WHEN
+    preview = (await client.get(url, headers=headers)).json()
+    merged = (await client.post(url, headers=headers)).json()
+
+    # THEN the preview says what the merge does
+    assert preview["roles_gained"] == ["ROLE_RADIO"]
+    assert preview["roles_lost"] == ["ROLE_CAMPAIGN_GAMEMASTER"]
+    assert preview["status_after"] == merged["status_as_string"] == User.STATUSES[User.STATUS_GUEST]
+    assert merged["roles"] == ["ROLE_USER", "ROLE_RADIO"]
+
+
+@pytest.mark.asyncio
+async def test_preview_says_discord_did_not_answer(client: AsyncClient, db_session: AsyncSession, monkeypatch):
+    # GIVEN
+    async def silent(discord_id):
+        raise DiscordUnavailableError("down")
+
+    monkeypatch.setattr(discord_role_sync, "get_member_role_ids", silent)
+    _, headers = await _admin(db_session)
+    await _add(db_session, DiscordRoleMapping(discord_role_id="1", role="ROLE_RADIO"))
+    old, new = await _pair(db_session)
+
+    # WHEN
+    response = await client.get(f"/api/admin/users/{old.id}/merge/{new.id}", headers=headers)
+
+    # THEN
+    assert response.json()["discord_unread"] is True
 
 
 @pytest.mark.asyncio
