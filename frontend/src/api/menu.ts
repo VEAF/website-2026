@@ -33,11 +33,6 @@ export async function getAdminMenuTree(): Promise<AdminMenuItemTree[]> {
   return data
 }
 
-export async function getAdminMenuItem(itemId: number): Promise<AdminMenuItem> {
-  const { data } = await apiClient.get<AdminMenuItem>(`/admin/menu/${itemId}`)
-  return data
-}
-
 export async function createAdminMenuItem(payload: MenuItemCreate): Promise<AdminMenuItem> {
   const { data } = await apiClient.post<AdminMenuItem>('/admin/menu', payload)
   return data

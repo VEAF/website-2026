@@ -1,78 +1,27 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed } from 'vue'
 import { getAdminFiles, deleteAdminFile } from '@/api/files'
 import type { AdminFile } from '@/api/files'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
+import ListPagination from '@/components/ui/ListPagination.vue'
 import SortableTh from '@/components/ui/SortableTh.vue'
 import { useToast } from '@/composables/useToast'
 import { useConfirm } from '@/composables/useConfirm'
+import { usePaginatedList } from '@/composables/usePaginatedList'
+import { useStoredRef } from '@/composables/useStoredRef'
+import { formatDayTime, formatStorageSize } from '@/utils/format'
 
 const toast = useToast()
 const { confirm } = useConfirm()
 
-// localStorage persistence helpers
-const STORAGE_PREFIX = 'admin.files.'
-
-function loadStorage<T>(key: string, defaultValue: T): T {
-  const raw = localStorage.getItem(STORAGE_PREFIX + key)
-  if (raw === null) return defaultValue
-  try { return JSON.parse(raw) } catch { return defaultValue }
-}
-
-function saveStorage(key: string, value: unknown): void {
-  localStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(value))
-}
-
-// Data
-const files = ref<AdminFile[]>([])
-const total = ref(0)
-const totalSize = ref(0)
-const loading = ref(false)
-
 // Search and filters (restored from localStorage)
-const searchInput = ref(loadStorage<string>('search', ''))
-const search = ref(loadStorage<string>('search', ''))
-const typeFilter = ref(loadStorage<number | null>('typeFilter', null))
-const sort = ref(loadStorage<string>('sort', '-created_at'))
-const currentPage = ref(loadStorage<number>('currentPage', 1))
-const pageSize = ref(loadStorage<number>('pageSize', 50))
-const pageSizeOptions = [10, 20, 50, 100]
-
-let searchTimeout: ReturnType<typeof setTimeout> | null = null
-
-function onSearchInput() {
-  if (searchTimeout) clearTimeout(searchTimeout)
-  searchTimeout = setTimeout(() => {
-    search.value = searchInput.value
-  }, 300)
-}
+const typeFilter = useStoredRef<number | null>('admin.files.typeFilter', null)
 
 const typeOptions = [
   { value: 1, label: 'Image' },
   { value: 2, label: 'PDF' },
   { value: 0, label: 'Inconnu' },
 ]
-
-const totalPages = computed(() => Math.ceil(total.value / pageSize.value))
-
-function formatFileSize(bytes: number): string {
-  if (bytes === 0) return '0 o'
-  const units = ['o', 'Ko', 'Mo', 'Go']
-  const i = Math.floor(Math.log(bytes) / Math.log(1024))
-  return (bytes / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 1) + ' ' + units[i]
-}
-
-function formatDateTime(dateStr: string | null): string {
-  if (!dateStr) return '-'
-  const d = new Date(dateStr)
-  return d.toLocaleDateString('fr-FR', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
 
 function fileUrl(uuid: string): string {
   return `/api/files/${uuid}`
@@ -119,32 +68,18 @@ function updatePreviewPos(event: MouseEvent) {
   previewPos.value = { x: clampedX, y: clampedY }
 }
 
-let lastRequest = 0
-
-async function loadFiles() {
-  const request = ++lastRequest
-  loading.value = true
-  try {
-    const params: Record<string, string | number> = {
-      skip: (currentPage.value - 1) * pageSize.value,
-      limit: pageSize.value,
-      sort: sort.value,
-    }
-    if (search.value) params.search = search.value
-    if (typeFilter.value !== null) params.type = typeFilter.value
-
-    const result = await getAdminFiles(params)
-    if (request !== lastRequest) return // a later choice was asked meanwhile
-    files.value = result.items
-    total.value = result.total
-    totalSize.value = result.total_size
-  } catch (e) {
-    if (request !== lastRequest) return
-    toast.error(e)
-  } finally {
-    if (request === lastRequest) loading.value = false
-  }
-}
+const {
+  items: files, total, answer, loading, searchInput, onSearchInput, sort,
+  currentPage, pageSize, totalPages, goToPage, load: loadFiles,
+} = usePaginatedList({
+  fetch: (page) => getAdminFiles({ ...page, type: typeFilter.value ?? undefined }),
+  filters: [typeFilter],
+  sort: useStoredRef('admin.files.sort', '-created_at'),
+  search: useStoredRef('admin.files.search', ''),
+  currentPage: useStoredRef('admin.files.currentPage', 1),
+  pageSize: useStoredRef('admin.files.pageSize', 50),
+})
+const totalSize = computed(() => answer.value?.total_size ?? 0)
 
 async function handleDelete(file: AdminFile) {
   const name = file.original_name || file.uuid
@@ -158,28 +93,6 @@ async function handleDelete(file: AdminFile) {
     toast.error(e)
   }
 }
-
-function goToPage(page: number) {
-  if (page < 1 || page > totalPages.value) return
-  currentPage.value = page
-  loadFiles()
-}
-
-watch([search, typeFilter, pageSize, sort], () => {
-  currentPage.value = 1
-  loadFiles()
-})
-
-// Persist all filter/pagination state to localStorage
-watch([search, typeFilter, currentPage, pageSize, sort], () => {
-  saveStorage('search', search.value)
-  saveStorage('typeFilter', typeFilter.value)
-  saveStorage('currentPage', currentPage.value)
-  saveStorage('pageSize', pageSize.value)
-  saveStorage('sort', sort.value)
-})
-
-onMounted(loadFiles)
 </script>
 
 <template>
@@ -195,7 +108,7 @@ onMounted(loadFiles)
           type="text"
           class="input pl-9 w-full"
           placeholder="Rechercher par UUID ou nom de fichier..."
-          @input="searchInput = ($event.target as HTMLInputElement).value; onSearchInput()"
+          @input="onSearchInput"
         />
       </div>
       <select
@@ -268,9 +181,9 @@ onMounted(loadFiles)
                 {{ file.type_as_string ?? 'inconnu' }}
               </span>
             </td>
-            <td class="p-2 whitespace-nowrap">{{ formatFileSize(file.size) }}</td>
+            <td class="p-2 whitespace-nowrap">{{ formatStorageSize(file.size) }}</td>
             <td class="p-2">{{ file.owner_nickname ?? '-' }}</td>
-            <td class="p-2 whitespace-nowrap">{{ formatDateTime(file.created_at) }}</td>
+            <td class="p-2 whitespace-nowrap">{{ formatDayTime(file.created_at) }}</td>
             <td class="p-2 whitespace-nowrap">
               <a
                 :href="fileUrl(file.uuid)"
@@ -292,44 +205,16 @@ onMounted(loadFiles)
         </tbody>
       </table>
 
-      <!-- Pagination -->
-      <div class="flex items-center justify-between p-3 border-t">
-        <div class="flex items-center gap-3">
-          <span class="text-sm text-gray-600">
-            {{ total }} fichier{{ total > 1 ? 's' : '' }}
-            <span v-if="totalSize > 0" class="text-gray-500">&mdash; {{ formatFileSize(totalSize) }}</span>
-          </span>
-          <select
-            aria-label="Nombre de lignes par page"
-            :value="pageSize"
-            class="input text-sm py-1 w-auto"
-            @change="pageSize = Number(($event.target as HTMLSelectElement).value)"
-          >
-            <option v-for="size in pageSizeOptions" :key="size" :value="size">
-              {{ size }} / page
-            </option>
-          </select>
-        </div>
-        <div v-if="totalPages > 1" class="flex items-center space-x-2">
-          <button
-            class="btn-secondary text-sm"
-            :disabled="currentPage <= 1"
-            @click="goToPage(currentPage - 1)"
-          >
-            <i class="fa-solid fa-chevron-left mr-1"></i>Précédent
-          </button>
-          <span class="text-sm text-gray-600">
-            Page {{ currentPage }} sur {{ totalPages }}
-          </span>
-          <button
-            class="btn-secondary text-sm"
-            :disabled="currentPage >= totalPages"
-            @click="goToPage(currentPage + 1)"
-          >
-            Suivant<i class="fa-solid fa-chevron-right ml-1"></i>
-          </button>
-        </div>
-      </div>
+      <ListPagination
+        v-model:page-size="pageSize"
+        :page="currentPage"
+        :pages="totalPages"
+        class="p-3 border-t"
+        @go="goToPage"
+      >
+        {{ total }} fichier{{ total > 1 ? 's' : '' }}
+        <span v-if="totalSize > 0" class="text-gray-500">&mdash; {{ formatStorageSize(totalSize) }}</span>
+      </ListPagination>
     </div>
 
     <!-- Image preview tooltip -->

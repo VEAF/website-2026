@@ -13,7 +13,7 @@ import { useConfirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
 import MarkdownEditor from '@/components/ui/MarkdownEditor.vue'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
-import { parseRoleList } from '@/utils/format'
+import { formatDayTime, parseRoleList } from '@/utils/format'
 
 const route = useRoute()
 const router = useRouter()
@@ -75,17 +75,6 @@ async function loadPage() {
   } finally {
     loading.value = false
   }
-}
-
-function formatDate(date: string | null): string {
-  if (!date) return '-'
-  return new Date(date).toLocaleDateString('fr-FR', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
 }
 
 // --- Page edit ---
@@ -235,7 +224,7 @@ onMounted(loadPage)
           </div>
           <div>
             <span class="text-gray-500">Dernière modification</span>
-            <p>{{ formatDate(page.updated_at) }}</p>
+            <p>{{ formatDayTime(page.updated_at) }}</p>
           </div>
         </div>
       </div>

@@ -6,7 +6,6 @@ import type { RosterStats } from '@/api/roster'
 import RosterPilotsList from '@/components/roster/RosterPilotsList.vue'
 import RosterModuleList from '@/components/roster/RosterModuleList.vue'
 import RosterModuleDetail from '@/components/roster/RosterModuleDetail.vue'
-import RosterBmsList from '@/components/roster/RosterBmsList.vue'
 import { TAB_TO_MODULE_TYPE } from '@/constants/modules'
 import { useAuthStore } from '@/stores/auth'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
@@ -152,10 +151,10 @@ onMounted(async () => {
 
     <template v-else>
       <!-- Pilots tab -->
-      <RosterPilotsList v-if="tab === 'pilots'" :group="group" />
+      <RosterPilotsList v-if="tab === 'pilots'" key="pilots" :group="group" />
 
       <!-- BMS tab -->
-      <RosterBmsList v-else-if="tab === 'bms'" :group="group" />
+      <RosterPilotsList v-else-if="tab === 'bms'" key="bms" :group="group" bms />
 
       <!-- Module tabs -->
       <template v-else>

@@ -57,10 +57,6 @@ export async function deleteChoice(choiceId: number): Promise<void> {
   await apiClient.delete(`/calendar/choices/${choiceId}`)
 }
 
-export async function markAllViewed(): Promise<void> {
-  await apiClient.post('/calendar/mark-all-viewed')
-}
-
 export async function getTasks(): Promise<TaskType[]> {
   const { data } = await apiClient.get<TaskType[]>('/calendar/tasks')
   return data
@@ -80,11 +76,6 @@ export async function getAdminEvents(params?: {
   limit?: number
 }): Promise<AdminEventListResponse> {
   const { data } = await apiClient.get<AdminEventListResponse>('/admin/events', { params })
-  return data
-}
-
-export async function getAdminEvent(id: number): Promise<EventDetail> {
-  const { data } = await apiClient.get<EventDetail>(`/admin/events/${id}`)
   return data
 }
 

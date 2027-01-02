@@ -17,11 +17,6 @@ export async function getModules(type?: number): Promise<Module[]> {
   return data
 }
 
-export async function getModule(id: number): Promise<Module> {
-  const { data } = await apiClient.get<Module>(`/modules/${id}`)
-  return data
-}
-
 export async function getRoles(): Promise<ModuleRole[]> {
   const { data } = await apiClient.get<ModuleRole[]>('/modules/roles')
   return data

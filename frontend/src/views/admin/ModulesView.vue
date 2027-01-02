@@ -25,6 +25,7 @@ import { useTableSort } from '@/composables/useTableSort'
 import { useToast } from '@/composables/useToast'
 import { matchesSearch } from '@/utils/tableSort'
 import { MODULE_TYPE_NONE, MODULE_TYPE_MAP, MODULE_TYPE_AIRCRAFT, MODULE_TYPE_HELICOPTER, MODULE_TYPE_SPECIAL, MODULE_TYPE_LABELS } from '@/constants/modules'
+import { slugify } from '@/utils/format'
 
 const { confirm } = useConfirm()
 const toast = useToast()
@@ -103,15 +104,6 @@ const modulePeriods = [
   { value: 2, label: 'COLD WAR' },
   { value: 3, label: 'MODERN' },
 ]
-
-function slugify(value: string): string {
-  return value
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-}
 
 const codeManuallyEdited = ref(false)
 

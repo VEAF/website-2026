@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { ref } from 'vue'
 import { getRadioBans, liftRadioBan } from '@/api/radio'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
+import ListPagination from '@/components/ui/ListPagination.vue'
 import SortableTh from '@/components/ui/SortableTh.vue'
 import { useConfirm } from '@/composables/useConfirm'
-import { useDebounce } from '@/composables/useDebounce'
+import { usePaginatedList } from '@/composables/usePaginatedList'
 import { useToast } from '@/composables/useToast'
 import type { RadioBan } from '@/types/radio'
 
@@ -13,18 +14,6 @@ const { confirm } = useConfirm()
 
 // Active bans by default; past ones (expired or lifted) on demand
 const show = ref<'active' | 'past'>('active')
-const bans = ref<RadioBan[]>([])
-const total = ref(0)
-const loading = ref(false)
-const searchInput = ref('')
-const search = ref('')
-const applySearch = useDebounce(() => {
-  search.value = searchInput.value
-})
-const sort = ref('-created_at')
-const currentPage = ref(1)
-const pageSize = 50
-const totalPages = ref(1)
 
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleString('fr-FR')
@@ -35,30 +24,14 @@ function pastLabel(b: RadioBan): string {
   return 'Expiré'
 }
 
-let lastRequest = 0
-
-async function load() {
-  const request = ++lastRequest
-  loading.value = true
-  try {
-    const result = await getRadioBans({
-      active: show.value === 'active',
-      search: search.value || undefined,
-      sort: sort.value,
-      skip: (currentPage.value - 1) * pageSize,
-      limit: pageSize,
-    })
-    if (request !== lastRequest) return // a later choice was asked meanwhile
-    bans.value = result.items
-    total.value = result.total
-    totalPages.value = Math.max(1, Math.ceil(result.total / pageSize))
-  } catch (e) {
-    if (request !== lastRequest) return
-    toast.error(e)
-  } finally {
-    if (request === lastRequest) loading.value = false
-  }
-}
+const {
+  items: bans, total, loading, searchInput, onSearchInput, sort,
+  currentPage, totalPages, goToPage, load,
+} = usePaginatedList({
+  fetch: (page) => getRadioBans({ ...page, active: show.value === 'active' }),
+  filters: [show],
+  sort: '-created_at',
+})
 
 async function lift(b: RadioBan) {
   const ok = await confirm(`Lever le ban radio de ${b.user_nickname} ?`, {
@@ -73,18 +46,6 @@ async function lift(b: RadioBan) {
     toast.error(e)
   }
 }
-
-function goToPage(page: number) {
-  currentPage.value = page
-  load()
-}
-
-watch([show, search, sort], () => {
-  currentPage.value = 1
-  load()
-})
-
-onMounted(load)
 </script>
 
 <template>
@@ -120,12 +81,12 @@ onMounted(load)
       <div class="relative flex-1 min-w-[200px]">
         <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"></i>
         <input
-          v-model="searchInput"
+          :value="searchInput"
           type="text"
           placeholder="Rechercher par personne ou motif..."
           class="input pl-9 w-full"
           data-test="search"
-          @input="applySearch"
+          @input="onSearchInput"
         />
       </div>
     </div>
@@ -164,18 +125,14 @@ onMounted(load)
         </tbody>
       </table>
 
-      <div v-if="totalPages > 1" class="flex items-center justify-between p-3 border-t">
-        <span class="text-sm text-gray-600">{{ total }} ban(s) au total</span>
-        <div class="flex items-center space-x-2">
-          <button class="btn-secondary text-sm" :disabled="currentPage <= 1" @click="goToPage(currentPage - 1)">
-            <i class="fa-solid fa-chevron-left mr-1"></i>Précédent
-          </button>
-          <span class="text-sm text-gray-600">Page {{ currentPage }} sur {{ totalPages }}</span>
-          <button class="btn-secondary text-sm" :disabled="currentPage >= totalPages" @click="goToPage(currentPage + 1)">
-            Suivant<i class="fa-solid fa-chevron-right ml-1"></i>
-          </button>
-        </div>
-      </div>
+      <ListPagination
+        :page="currentPage"
+        :pages="totalPages"
+        class="p-3 border-t"
+        @go="goToPage"
+      >
+        {{ total }} ban(s) au total
+      </ListPagination>
     </div>
   </div>
 </template>

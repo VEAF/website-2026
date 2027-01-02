@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { getRosterPilots } from '@/api/roster'
+import { getRosterBmsPlayers, getRosterPilots } from '@/api/roster'
 import type { RosterUser } from '@/api/roster'
 import SortableTh from '@/components/ui/SortableTh.vue'
 import { useRosterHelpers } from '@/composables/useRosterHelpers'
@@ -11,6 +11,8 @@ import { matchesSearch } from '@/utils/tableSort'
 
 const props = defineProps<{
   group: string
+  /** only the pilots who have Falcon BMS */
+  bms?: boolean
 }>()
 
 const { statusIcon, statusRank } = useRosterHelpers()
@@ -30,13 +32,13 @@ const { sort, sorted } = useTableSort(
 async function fetchPilots() {
   loading.value = true
   try {
-    users.value = await getRosterPilots(props.group)
+    users.value = await (props.bms ? getRosterBmsPlayers : getRosterPilots)(props.group)
   } finally {
     loading.value = false
   }
 }
 
-watch(() => props.group, fetchPilots, { immediate: true })
+watch(() => [props.group, props.bms], fetchPilots, { immediate: true })
 </script>
 
 <template>
