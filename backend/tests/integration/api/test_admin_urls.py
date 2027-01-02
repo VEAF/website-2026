@@ -1,5 +1,6 @@
 """Integration tests for admin URL CRUD endpoints."""
 
+import json
 import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -85,7 +86,9 @@ async def test_list_urls_filter_status(client: AsyncClient, db_session: AsyncSes
     await _create_url(db_session, slug="inactive", status=False)
 
     # WHEN
-    response = await client.get("/api/admin/urls", params={"status": "true"}, headers=headers)
+    response = await client.get(
+        "/api/admin/urls", params={"filters": json.dumps({"status": {"in": [True]}})}, headers=headers
+    )
 
     # THEN
     assert response.status_code == 200

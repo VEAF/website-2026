@@ -128,7 +128,7 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 │       │   ├── auth.ts, calendar.ts, menu.ts, header.ts
 │       ├── composables/              # Vue composables
 │       │   ├── useConfirm.ts, useToast.ts, useMarkdown.ts, useRosterHelpers.ts
-│       │   ├── usePaginatedList.ts, useStoredRef.ts, useTableSort.ts  # the admin's lists, what the browser remembers, a table sorted in the page
+│       │   ├── usePaginatedList.ts, useStoredRef.ts, useTable.ts  # the admin's lists, what the browser remembers, a table sorted and filtered in the page
 │       │   ├── useReplayPlayback.ts, useTimeshift.ts  # the SITAC player's core, and the timeshift of a live map
 │       │   ├── useReplayGlide.ts     # a replay's aircraft moved at each frame of the screen, between two recorded frames
 │       │   └── usePageWidth.ts       # a content page's width, wide or narrow, one choice for every page kept in the browser
@@ -252,9 +252,11 @@ npm run lint                         # ESLint (the CI runs it, with vue-tsc -b a
 
 **Ruff**: line-length=120, target Python 3.12.
 
-**Admin paginated list pattern**: All admin list endpoints use `skip` (offset, default 0) + `limit` (default 50, max 100) query params. Total count via `select(func.count()).select_from(query.subquery())`. Response shape: `{ items: list[T], total: int }`. Frontend: `usePaginatedList` (pages of 50, debounced search, a new sort, search or filter goes back to page 1, a late answer is ignored), `useStoredRef` for what the browser remembers, and `components/ui/ListPagination.vue` for the page buttons; `paginatedLists.spec.ts` tests every list: add a new one to its table. Reference: `admin_users.py` / `UsersView.vue`.
-
-**Sorting a table**: the header is `components/ui/SortableTh.vue`, and a sort is one text, `nickname` or `-nickname`. A paginated list sends it as `sort` and the backend orders the whole list (`order_by` of `app/utils/sorting.py`, with the endpoint's `SORTS`); a list whose rows are all in the page sorts there (`useTableSort`).
+**Tables: a sort and a filter on every column**: every table of the site, without exception, sorts and filters on each of its columns, as a spreadsheet does; only a column of buttons goes without (`kind: 'actions'`). Nobody has to ask for it, and a new column gets both. `views/tables.spec.ts` refuses a `<thead>` written by hand. A filter is never a field above the table too: a search field may stay there when it looks in several columns at once.
+- Header: `components/ui/TableHead.vue` (with the column's menu, `ColumnMenu.vue`). It takes the `table` given by one of the two composables below, which take the columns (`Columns` of `utils/table.ts`: label, `kind` text/number/date/flag/actions, `value`, `order`, `format`, `unit`…). A number with a `format` is a measure (a size, a duration): its menu takes a range, not a list of values.
+- Rows all in the page: `useTable(rows, columns, options)`, which cuts them in pages on demand. A list the backend only gives by pages, and which is short enough, is read whole first (`utils/readAll.ts`), as the Tacview files and the leaderboard are.
+- List of the admin, paginated by the database: `usePaginatedList` (pages of 50, debounced search; a new sort, search or filter goes back to page 1; a late answer is ignored), `useStoredRef` for what the browser remembers, `ui/ListPagination.vue` for the page buttons. `paginatedLists.spec.ts` and `test_admin_lists_sorting.py` test every list: add a new one to their tables. Reference: `admin_users.py` / `UsersView.vue`.
+- Backend of such a list: a `Table` of `app/utils/table.py`, whose columns have the names of the page's. The endpoint takes `skip`, `limit` (default 50, max 100), `search`, `sort` (`nickname`, or `-nickname` for the reverse) and `filters` (JSON, one condition per column: `in`, `out`, `has`, `from`, `to`), and answers `{ items: list[T], total: int }`; `GET <list>/values` gives the values of a column for its menu. The sort and the filters act on the whole list, never on the page alone.
 
 ### Frontend (`frontend/`)
 

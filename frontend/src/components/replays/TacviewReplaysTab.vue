@@ -2,14 +2,21 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getReplayContext, getReplays, searchReplayPilots } from '@/api/replays'
-import type { ReplayContext, ReplayList, ReplayPilot } from '@/types/replays'
+import ListPagination from '@/components/ui/ListPagination.vue'
+import TableHead from '@/components/ui/TableHead.vue'
+import { useTable } from '@/composables/useTable'
+import type { ReplayContext, ReplayPilot, ReplayRecording } from '@/types/replays'
 import { formatDuration } from '@/utils/dcsStats'
-import { formatFileSize, formatReplayPeriod } from '@/utils/replays'
+import { readAll } from '@/utils/readAll'
+import { botDate, formatFileSize, formatReplayPeriod } from '@/utils/replays'
+import { parseFilters, type TableFilters } from '@/utils/table'
 
 // The Tacview tab of the Replays page: the Tacview files the VEAF servers recorded (kept as long as the bot's `delete_after` says). A member sees only the recordings they flew in (matched on
-// their DCS player's UCID by the backend); ROLE_REPLAYS_ALL sees them all, with the pilot filter and « Mes vols ». The
-// filters live in the address, so a search can be shared. The backend enforces all of it: the page only hides.
+// their DCS player's UCID by the backend); ROLE_REPLAYS_ALL sees them all, with the pilot filter and « Mes vols ».
+// The backend enforces all of it: the page only hides. It reads the whole list, a few days long, which its table sorts and
+// filters. The choices, the sort and the filters live in the address, so a search can be shared.
 const PAGE_SIZE = 25
+const BATCH = 100 // the most the backend gives at once
 
 const route = useRoute()
 const router = useRouter()
@@ -18,17 +25,18 @@ function text(value: unknown): string {
   return typeof value === 'string' ? value : ''
 }
 
-const server = computed(() => text(route.query.server))
-const dateFrom = computed(() => text(route.query.from))
-const dateTo = computed(() => text(route.query.to))
 const pilot = computed(() => text(route.query.pilot))
 const mine = computed(() => route.query.mine === '1')
 // the recordings nobody flew in (a mission restart leaves one every morning) are hidden; ROLE_REPLAYS_ALL may show them
 const showEmpty = computed(() => route.query.empty === '1')
-const page = computed(() => Math.max(Number.parseInt(text(route.query.page) || '1', 10) || 1, 1))
+const filters = computed<TableFilters>({
+  get: () => (route.query.filters ? parseFilters(route.query.filters) : {}),
+  set: (chosen) => setQuery({ filters: Object.keys(chosen).length ? JSON.stringify(chosen) : undefined }),
+})
+const sort = computed({ get: () => text(route.query.sort) || '-date', set: (chosen) => setQuery({ sort: chosen }) })
 
 const context = ref<ReplayContext | null>(null)
-const data = ref<ReplayList | null>(null)
+const data = ref<{ rows: ReplayRecording[]; indexed: boolean } | null>(null)
 const loading = ref(true)
 const error = ref<string | null>(null)
 let lastRequest = 0
@@ -39,17 +47,19 @@ async function load() {
   loading.value = true
   error.value = null
   try {
-    const answer = await getReplays({
-      server_name: server.value,
-      date_from: dateFrom.value,
-      date_to: dateTo.value,
-      pilot: seeAll.value && !mine.value ? pilot.value : undefined,
-      mine: seeAll.value && mine.value,
-      show_empty: seeAll.value && showEmpty.value,
-      offset: (page.value - 1) * PAGE_SIZE,
-      limit: PAGE_SIZE,
+    let indexed = true
+    const rows = await readAll(async (offset) => {
+      const answer = await getReplays({
+        pilot: seeAll.value && !mine.value ? pilot.value : undefined,
+        mine: seeAll.value && mine.value,
+        show_empty: seeAll.value && showEmpty.value,
+        offset,
+        limit: BATCH,
+      })
+      indexed = answer.indexed
+      return { rows: answer.rows, more: offset + answer.rows.length < answer.total }
     })
-    if (request === lastRequest) data.value = answer
+    if (request === lastRequest) data.value = { rows, indexed }
   } catch (e: unknown) {
     if (request !== lastRequest) return
     const status = (e as { response?: { status?: number } }).response?.status
@@ -75,15 +85,37 @@ onMounted(async () => {
 })
 
 // the list waits for the context: what it asks depends on what the visitor may see
-watch([context, server, dateFrom, dateTo, pilot, mine, showEmpty, page], () => {
+watch([context, pilot, mine, showEmpty], () => {
   if (context.value && !unlinked.value) load()
 })
 
 function setQuery(change: Record<string, string | undefined>) {
-  // any new filter goes back to the first page
-  const merged: Record<string, unknown> = { ...route.query, ...change, page: change.page }
+  const merged: Record<string, unknown> = { ...route.query, ...change }
   router.push({ query: Object.fromEntries(Object.entries(merged).filter(([, v]) => v)) as Record<string, string> })
 }
+
+const { table, shown, page, pages } = useTable(
+  () => data.value?.rows ?? [],
+  {
+    date: { label: 'Date', kind: 'date', value: (r) => botDate(r.recorded_at)?.toISOString() },
+    server: { label: 'Serveur', value: (r) => r.server_name },
+    mission: { label: 'Mission', value: (r) => r.title },
+    duration: {
+      label: 'Temps de vol enregistré',
+      title: 'Le temps enregistré par Tacview, pauses de la mission exclues',
+      kind: 'number',
+      format: (seconds) => formatDuration(Number(seconds)),
+      unit: { label: 'min', factor: 60 },
+      class: 'text-right',
+    },
+    aircraft: { label: 'Avions', kind: 'number', class: 'text-right' },
+    size: {
+      label: 'Taille', kind: 'number', format: (size) => formatFileSize(Number(size)),
+      unit: { label: 'Mo', factor: 1024 * 1024 }, class: 'text-right',
+    },
+  },
+  { sort, filters, pageSize: PAGE_SIZE },
+)
 
 // The pilot box: suggestions from the recordings, two letters at least; the list follows once typing pauses
 const pilotInput = ref(pilot.value)
@@ -107,15 +139,12 @@ watch(pilotInput, (value) => {
   }, 300)
 })
 
-// the filters go, the tab stays
+// what is above the table; its filters have their own button
 function clearFilters() {
-  router.push({ query: route.query.tab ? { tab: route.query.tab } : {} })
+  setQuery({ pilot: undefined, mine: undefined })
 }
 
-const pageCount = computed(() => (data.value ? Math.max(Math.ceil(data.value.total / PAGE_SIZE), 1) : 1))
-const hasFilters = computed(
-  () => !!(server.value || dateFrom.value || dateTo.value || (seeAll.value && (pilot.value || mine.value))),
-)
+const hasFilters = computed(() => seeAll.value && !!(pilot.value || mine.value))
 const mineTitle = computed(() =>
   context.value?.has_player
     ? 'Les enregistrements où vole ton pilote DCS'
@@ -135,43 +164,8 @@ const mineTitle = computed(() =>
         vol.
       </p>
 
-      <div class="flex flex-wrap items-end gap-3" data-test="filters">
+      <div v-if="seeAll" class="flex flex-wrap items-end gap-3" data-test="filters">
         <div>
-          <label for="replay-server" class="block text-sm text-gray-600"><i class="fa-solid fa-server mr-1"></i>Serveur</label>
-          <select
-            id="replay-server"
-            class="input"
-            :value="server"
-            data-test="filter-server"
-            @change="setQuery({ server: ($event.target as HTMLSelectElement).value })"
-          >
-            <option value="">Tous les serveurs</option>
-            <option v-for="name in context?.servers ?? []" :key="name" :value="name">{{ name }}</option>
-          </select>
-        </div>
-        <div>
-          <label for="replay-from" class="block text-sm text-gray-600"><i class="fa-solid fa-calendar mr-1"></i>Du</label>
-          <input
-            id="replay-from"
-            type="date"
-            class="input"
-            :value="dateFrom"
-            data-test="filter-from"
-            @change="setQuery({ from: ($event.target as HTMLInputElement).value })"
-          />
-        </div>
-        <div>
-          <label for="replay-to" class="block text-sm text-gray-600">Au</label>
-          <input
-            id="replay-to"
-            type="date"
-            class="input"
-            :value="dateTo"
-            data-test="filter-to"
-            @change="setQuery({ to: ($event.target as HTMLInputElement).value })"
-          />
-        </div>
-        <div v-if="seeAll">
           <label for="replay-pilot" class="block text-sm text-gray-600"><i class="fa-solid fa-user mr-1"></i>Pilote</label>
           <input
             id="replay-pilot"
@@ -188,7 +182,6 @@ const mineTitle = computed(() =>
           </datalist>
         </div>
         <button
-          v-if="seeAll"
           type="button"
           :class="mine ? 'btn-primary' : 'btn-secondary'"
           :disabled="!context?.has_player"
@@ -198,7 +191,7 @@ const mineTitle = computed(() =>
         >
           <i class="fa-solid fa-plane-up mr-1"></i>Mes vols
         </button>
-        <label v-if="seeAll" class="flex items-center gap-1 text-sm text-gray-600 self-center" data-test="filter-empty">
+        <label class="flex items-center gap-1 text-sm text-gray-600 self-center" data-test="filter-empty">
           <input
             type="checkbox"
             :checked="showEmpty"
@@ -243,24 +236,13 @@ const mineTitle = computed(() =>
         {{ seeAll ? 'Aucun enregistrement' : 'Aucun vol enregistré' }}{{ hasFilters ? ' pour ces filtres' : '' }}.
       </div>
       <template v-else-if="data">
-        <p class="text-sm text-gray-600 mb-3">{{ data.total }} enregistrement{{ data.total > 1 ? 's' : '' }}</p>
+        <p class="text-sm text-gray-600 mb-3">{{ data.rows.length }} enregistrement{{ data.rows.length > 1 ? 's' : '' }}</p>
         <div class="overflow-x-auto">
           <table class="w-full text-sm">
-            <thead>
-              <tr class="text-left border-b border-gray-200">
-                <th class="py-2 pr-3">Date</th>
-                <th class="py-2 pr-3">Serveur</th>
-                <th class="py-2 pr-3">Mission</th>
-                <th class="py-2 pr-3 text-right" title="Le temps enregistré par Tacview, pauses de la mission exclues">
-                  Temps de vol enregistré
-                </th>
-                <th class="py-2 pr-3 text-right">Avions</th>
-                <th class="py-2 text-right">Taille</th>
-              </tr>
-            </thead>
+            <TableHead :table="table" cell-class="py-2 pr-3" row-class="text-left border-b border-gray-200" />
             <tbody>
               <tr
-                v-for="r in data.rows"
+                v-for="r in shown"
                 :key="r.id"
                 class="border-b border-gray-100 hover:bg-gray-50 cursor-pointer"
                 data-test="replay-row"
@@ -280,24 +262,7 @@ const mineTitle = computed(() =>
             </tbody>
           </table>
         </div>
-        <div v-if="pageCount > 1" class="flex justify-center items-center gap-3 mt-4">
-          <button
-            class="btn-secondary text-sm"
-            :disabled="page <= 1"
-            @click="setQuery({ page: String(page - 1) })"
-          >
-            <i class="fa-solid fa-chevron-left mr-1"></i>Précédents
-          </button>
-          <span class="text-sm text-gray-600">Page {{ page }} / {{ pageCount }}</span>
-          <button
-            class="btn-secondary text-sm"
-            :disabled="page >= pageCount"
-            data-test="next-page"
-            @click="setQuery({ page: String(page + 1) })"
-          >
-            Suivants<i class="fa-solid fa-chevron-right ml-1"></i>
-          </button>
-        </div>
+        <ListPagination class="mt-4" :page="page" :pages="pages" @go="page = $event" />
       </template>
     </div>
   </div>

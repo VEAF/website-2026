@@ -4,13 +4,16 @@ import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useCalendarStore } from '@/stores/calendar'
 import { getEvent, voteEvent, deleteEvent, copyEvent, addChoice, updateChoice, deleteChoice } from '@/api/calendar'
-import type { EventDetail, Choice } from '@/types/calendar'
+import type { EventDetail, Choice, Vote } from '@/types/calendar'
 import { useConfirm } from '@/composables/useConfirm'
 import { setPageTitle } from '@/utils/pageTitle'
 import { renderMarkdown } from '@/composables/useMarkdown'
 import { useNow } from '@/composables/useNow'
 import { eventTimeBadge } from '@/utils/date'
 import ChoiceModal from '@/components/ui/ChoiceModal.vue'
+import TableHead from '@/components/ui/TableHead.vue'
+import { useTable } from '@/composables/useTable'
+import type { Columns } from '@/utils/table'
 import { moduleTypeIcon } from '@/constants/modules'
 
 const route = useRoute()
@@ -121,6 +124,21 @@ const usersChoicesMap = computed(() => {
   }
   return map
 })
+
+const { table: flightTable, shown: flights } = useTable(() => event.value?.flights ?? [], {
+  name: { label: 'Flight' },
+  aircraft: { label: 'Appareil', value: (f) => f.aircraft_name },
+  mission: { label: 'Mission' },
+  players: { label: 'Joueurs', value: (f) => f.slots.map((s) => s.user_nickname || s.username), empty: '= vide =' },
+})
+
+const choiceOf = (v: Vote, priority: number) => usersChoicesMap.value.get(v.user_id)?.[priority]
+const choiceColumns: Columns<Vote> = { player: { label: 'Joueurs', value: (v) => v.user_nickname } }
+for (const n of [1, 2, 3]) {
+  choiceColumns[`module${n}`] = { label: `Choix ${n} : module`, value: (v) => choiceOf(v, n)?.module_name }
+  choiceColumns[`task${n}`] = { label: `Choix ${n} : tâche`, value: (v) => choiceOf(v, n)?.task_as_string }
+}
+const { table: choiceTable, shown: choiceRows } = useTable(() => [...votesYes.value, ...votesMaybe.value], choiceColumns)
 
 const imageUrl = computed(() => {
   const uuid = event.value?.image_uuid ?? event.value?.map_image_header_uuid
@@ -312,16 +330,9 @@ function formatShortDate(d: string) {
       <h2 class="text-lg font-semibold mb-4">ATO</h2>
       <div class="overflow-x-auto">
         <table class="w-full text-sm">
-          <thead>
-            <tr class="border-b text-left">
-              <th class="py-2">Flight</th>
-              <th class="py-2">Appareil</th>
-              <th class="py-2">Mission</th>
-              <th class="py-2">Joueurs</th>
-            </tr>
-          </thead>
+          <TableHead :table="flightTable" cell-class="py-2 pr-3" />
           <tbody>
-            <tr v-for="f in event.flights" :key="f.id" class="border-b">
+            <tr v-for="f in flights" :key="f.id" class="border-b">
               <td class="py-2">{{ f.name }}</td>
               <td class="py-2">
                 <span v-if="f.aircraft_name">{{ f.aircraft_name }} x{{ f.nb_slots }}</span>
@@ -477,24 +488,9 @@ function formatShortDate(d: string) {
         </button>
         <div v-if="showAllChoices" class="overflow-x-auto mt-3">
           <table class="w-full text-sm">
-            <thead>
-              <tr class="border-b">
-                <th rowspan="2" class="text-left py-2 align-top">Joueurs</th>
-                <th colspan="2" class="text-left py-1">Choix 1</th>
-                <th colspan="2" class="text-left py-1">Choix 2</th>
-                <th colspan="2" class="text-left py-1">Choix 3</th>
-              </tr>
-              <tr class="border-b text-xs text-gray-500">
-                <th class="text-left py-1">Module</th>
-                <th class="text-left py-1">Tâche</th>
-                <th class="text-left py-1">Module</th>
-                <th class="text-left py-1">Tâche</th>
-                <th class="text-left py-1">Module</th>
-                <th class="text-left py-1">Tâche</th>
-              </tr>
-            </thead>
+            <TableHead :table="choiceTable" cell-class="py-2 pr-3" />
             <tbody>
-              <tr v-for="v in [...votesYes, ...votesMaybe]" :key="v.id" class="border-b">
+              <tr v-for="v in choiceRows" :key="v.id" class="border-b">
                 <td class="py-2">
                   {{ v.user_nickname }}
                   <i v-if="v.vote === null" class="fa-solid fa-exclamation-circle text-yellow-500 ml-1" title="peut-être absent"></i>
@@ -502,18 +498,15 @@ function formatShortDate(d: string) {
                   <span v-if="v.created_at" class="text-xs text-gray-500 ml-1" :title="formatDate(v.created_at)">{{ formatShortDate(v.created_at) }}</span>
                 </td>
                 <template v-for="n in [1, 2, 3]" :key="n">
-                  <template v-if="usersChoicesMap.get(v.user_id)?.[n]">
-                    <td class="py-2">{{ usersChoicesMap.get(v.user_id)![n]!.module_name }}</td>
-                    <td class="py-2">
-                      {{ usersChoicesMap.get(v.user_id)![n]!.task_as_string }}
-                      <i
-                        v-if="usersChoicesMap.get(v.user_id)![n]!.comment"
-                        class="fa-solid fa-circle-question text-gray-400 ml-1"
-                        :title="usersChoicesMap.get(v.user_id)![n]!.comment ?? ''"
-                      ></i>
-                    </td>
-                  </template>
-                  <td v-else colspan="2" class="py-2">&nbsp;</td>
+                  <td class="py-2 pr-3">{{ choiceOf(v, n)?.module_name }}</td>
+                  <td class="py-2 pr-3">
+                    {{ choiceOf(v, n)?.task_as_string }}
+                    <i
+                      v-if="choiceOf(v, n)?.comment"
+                      class="fa-solid fa-circle-question text-gray-400 ml-1"
+                      :title="choiceOf(v, n)!.comment!"
+                    ></i>
+                  </td>
                 </template>
               </tr>
             </tbody>

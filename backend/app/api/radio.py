@@ -13,7 +13,7 @@ from collections import defaultdict, deque
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user, require_admin
@@ -43,7 +43,7 @@ from app.schemas.radio import (
     RadioVoiceOut,
 )
 from app.services import dcsbot, radio_presets, radio_rules, srs_gateway
-from app.utils.sorting import by_text, order_by
+from app.utils.table import Column, ColumnValuesOut, Filters, Table, ValuesOf
 
 logger = logging.getLogger(__name__)
 
@@ -336,25 +336,22 @@ async def open_live_radio(
     )
 
 
-MESSAGE_SORTS = {
-    "created_at": RadioMessage.created_at,
-    "author": by_text(RadioMessage.author_nickname),
-    "server": by_text(RadioMessage.server_name),
-    "coalition": RadioMessage.coalition,
-    "result": RadioMessage.status_code,
-}
+MESSAGES = Table(
+    {
+        "created_at": Column(RadioMessage.created_at, "date"),
+        "author": Column(RadioMessage.author_nickname),
+        "server": Column(RadioMessage.server_name),
+        "frequencies": Column(RadioMessage.frequencies),
+        "coalition": Column(RadioMessage.coalition, "number"),
+        "text": Column(RadioMessage.text),
+        "result": Column(RadioMessage.status_code, "number"),
+    },
+    default="-created_at",
+    tie=RadioMessage.id.desc(),
+)
 
 
-@admin_router.get("", response_model=RadioMessageListOut)
-async def list_radio_messages(
-    search: str | None = Query(None),
-    accepted: bool | None = Query(None),
-    sort: str | None = Query(None),
-    skip: int = Query(0, ge=0),
-    limit: int = Query(50, ge=1, le=100),
-    user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
-):
+def _listed_messages(search: str | None) -> Select:
     query = select(RadioMessage)
     if search:
         pattern = f"%{search}%"
@@ -366,14 +363,33 @@ async def list_radio_messages(
                 RadioMessage.text.ilike(pattern),
             )
         )
-    if accepted is not None:
-        # no code at all: the gateway did not answer, the message did not go out
-        sent = func.coalesce(RadioMessage.status_code, 0) == 202
-        query = query.where(sent if accepted else ~sent)
+    return query
+
+
+@admin_router.get("/values", response_model=ColumnValuesOut)
+async def list_radio_messages_values(
+    asked: ValuesOf,
+    search: str | None = Query(None),
+    user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """The values of a column of the list, for its filter."""
+    return await MESSAGES.values(db, _listed_messages(search), asked)
+
+
+@admin_router.get("", response_model=RadioMessageListOut)
+async def list_radio_messages(
+    filters: Filters,
+    search: str | None = Query(None),
+    sort: str | None = Query(None),
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=100),
+    user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    query = _listed_messages(search).where(*MESSAGES.where(filters))
     total = (await db.execute(select(func.count()).select_from(query.subquery()))).scalar_one()
-    rows = await db.execute(
-        query.order_by(*order_by(sort, MESSAGE_SORTS, "-created_at", RadioMessage.id.desc())).offset(skip).limit(limit)
-    )
+    rows = await db.execute(query.order_by(*MESSAGES.order_by(sort)).offset(skip).limit(limit))
     messages = list(rows.scalars())
     author_ids = {m.user_id for m in messages if m.user_id is not None}
     admins = (
@@ -406,16 +422,33 @@ def _ban_out(ban: RadioBan, nickname: str, now: datetime) -> RadioBanOut:
     )
 
 
-BAN_SORTS = {
-    "user": by_text(User.nickname),
-    "created_at": RadioBan.created_at,
-    "created_by": by_text(RadioBan.created_by_nickname),
-    "ends_at": RadioBan.ends_at,
-}
+BANS = Table(
+    {
+        "user": Column(User.nickname),
+        "reason": Column(RadioBan.reason),
+        "created_at": Column(RadioBan.created_at, "date"),
+        "created_by": Column(RadioBan.created_by_nickname),
+        "ends_at": Column(RadioBan.ends_at, "date"),
+    },
+    default="-created_at",
+    tie=RadioBan.id.desc(),
+)
+
+
+def _listed_bans(search: str | None, active: bool | None, now: datetime) -> Select:
+    query = select(RadioBan, User.nickname).join(User, User.id == RadioBan.user_id)
+    if active is not None:
+        running = radio_rules.active_ban_clause(now)
+        query = query.where(running if active else ~running)
+    if search:
+        pattern = f"%{search}%"
+        query = query.where(or_(User.nickname.ilike(pattern), RadioBan.reason.ilike(pattern)))
+    return query
 
 
 @ban_router.get("", response_model=RadioBanListOut)
 async def list_radio_bans(
+    filters: Filters,
     active: bool | None = Query(None, description="true: active bans only; false: past bans (expired or lifted) only"),
     search: str | None = Query(None),
     sort: str | None = Query(None),
@@ -425,19 +458,22 @@ async def list_radio_bans(
     db: AsyncSession = Depends(get_db),
 ):
     now = datetime.now(UTC)
-    query = select(RadioBan, User.nickname).join(User, User.id == RadioBan.user_id)
-    if active is True:
-        query = query.where(radio_rules.active_ban_clause(now))
-    elif active is False:
-        query = query.where(~radio_rules.active_ban_clause(now))
-    if search:
-        pattern = f"%{search}%"
-        query = query.where(or_(User.nickname.ilike(pattern), RadioBan.reason.ilike(pattern)))
+    query = _listed_bans(search, active, now).where(*BANS.where(filters))
     total = (await db.execute(select(func.count()).select_from(query.subquery()))).scalar_one()
-    rows = await db.execute(
-        query.order_by(*order_by(sort, BAN_SORTS, "-created_at", RadioBan.id.desc())).offset(skip).limit(limit)
-    )
+    rows = await db.execute(query.order_by(*BANS.order_by(sort)).offset(skip).limit(limit))
     return RadioBanListOut(items=[_ban_out(ban, nickname, now) for ban, nickname in rows.all()], total=total)
+
+
+@ban_router.get("/values", response_model=ColumnValuesOut)
+async def list_radio_bans_values(
+    asked: ValuesOf,
+    active: bool | None = Query(None, description="true: active bans only; false: past bans (expired or lifted) only"),
+    search: str | None = Query(None),
+    user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """The values of a column of the list, for its filter."""
+    return await BANS.values(db, _listed_bans(search, active, datetime.now(UTC)), asked)
 
 
 @ban_router.post("", response_model=RadioBanOut, status_code=status.HTTP_201_CREATED)

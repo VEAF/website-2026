@@ -9,9 +9,9 @@ import {
 } from '@/api/campaign'
 import DiscordStatusRoles from '@/components/admin/DiscordStatusRoles.vue'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
-import SortableTh from '@/components/ui/SortableTh.vue'
+import TableHead from '@/components/ui/TableHead.vue'
 import { GRANTABLE_ROLES } from '@/constants/roles'
-import { useTableSort } from '@/composables/useTableSort'
+import { useTable } from '@/composables/useTable'
 import { useConfirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
 import type { DiscordGuildRole, DiscordRoleMapping } from '@/types/campaign'
@@ -43,10 +43,11 @@ function roleColour(role: DiscordGuildRole): string {
   return role.color ? `#${role.color.toString(16).padStart(6, '0')}` : '#99aab5'
 }
 
-const { sort, sorted: sortedMappings } = useTableSort(() => discordMappings.value, {
-  discord: (m) => guildRoleById.value.get(m.discord_role_id)?.name,
-  label: (m) => m.label,
-  role: (m) => m.role,
+const { table, shown: shownMappings } = useTable(() => discordMappings.value, {
+  discord: { label: 'Rôle Discord', value: (m) => guildRoleById.value.get(m.discord_role_id)?.name, empty: '(inconnu)' },
+  label: { label: 'Nom' },
+  role: { label: 'Rôle du site' },
+  actions: { label: '', kind: 'actions' },
 })
 
 const selectedGuildRole = computed(() => guildRoleById.value.get(form.value.discord_role_id))
@@ -196,14 +197,7 @@ onMounted(() => Promise.all([load(), loadGuildRoles()]))
 
     <div class="card overflow-x-auto">
       <table class="w-full text-sm">
-        <thead>
-          <tr class="border-b text-left">
-            <SortableTh v-model="sort" column="discord" class="py-2 px-3">Rôle Discord</SortableTh>
-            <SortableTh v-model="sort" column="label" class="py-2 px-3">Nom</SortableTh>
-            <SortableTh v-model="sort" column="role" class="py-2 px-3">Rôle du site</SortableTh>
-            <th class="py-2 px-3"></th>
-          </tr>
-        </thead>
+        <TableHead :table="table" cell-class="py-2 px-3" />
         <tbody>
           <tr class="border-b bg-gray-50" data-test="guest-row">
             <td class="py-2 px-3 font-semibold">Invité</td>
@@ -227,7 +221,7 @@ onMounted(() => Promise.all([load(), loadGuildRoles()]))
           <tr v-if="!loading && discordMappings.length === 0">
             <td colspan="4" class="py-4 px-3 text-center text-gray-500 italic">Aucune correspondance</td>
           </tr>
-          <tr v-for="m in sortedMappings" :key="m.id" class="border-b" data-test="mapping-row">
+          <tr v-for="m in shownMappings" :key="m.id" class="border-b" data-test="mapping-row">
             <td class="py-2 px-3" data-test="mapping-discord-role">
               <span v-if="guildRoleById.get(m.discord_role_id)" class="inline-flex items-center gap-1 font-medium">
                 <span

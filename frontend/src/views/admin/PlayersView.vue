@@ -4,18 +4,17 @@ import { getAdminPlayers, createAdminPlayer, updateAdminPlayer, deleteAdminPlaye
 import { getAdminUsers } from '@/api/users'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
 import ListPagination from '@/components/ui/ListPagination.vue'
-import SortableTh from '@/components/ui/SortableTh.vue'
+import TableHead from '@/components/ui/TableHead.vue'
 import type { Player } from '@/types/api'
 import { useConfirm } from '@/composables/useConfirm'
 import { usePaginatedList } from '@/composables/usePaginatedList'
 import { useDebounce } from '@/composables/useDebounce'
 import { useToast } from '@/composables/useToast'
 import { formatDay } from '@/utils/format'
+import type { Columns } from '@/utils/table'
 
 const { confirm } = useConfirm()
 const toast = useToast()
-
-const linkedFilter = ref<boolean | null>(null)
 
 // Form
 const showForm = ref(false)
@@ -34,12 +33,22 @@ const userDropdownOpen = ref(false)
 const userSearching = ref(false)
 const userPickerRef = ref<HTMLElement | null>(null)
 
+const columns: Columns = {
+  nickname: { label: 'Pseudo' },
+  ucid: { label: 'UCID' },
+  user: { label: 'Utilisateur', empty: 'Non associé' },
+  join_at: { label: 'Première connexion', kind: 'date' },
+  last_join_at: { label: 'Dernière connexion', kind: 'date' },
+  actions: { label: 'Actions', kind: 'actions' },
+}
+
 const {
-  items: players, total, loading, searchInput, onSearchInput, sort,
+  items: players, total, loading, searchInput, onSearchInput, table,
   currentPage, totalPages, goToPage, load: loadPlayers,
 } = usePaginatedList({
-  fetch: (page) => getAdminPlayers({ ...page, linked: linkedFilter.value ?? undefined }),
-  filters: [linkedFilter],
+  url: '/admin/players',
+  columns,
+  fetch: getAdminPlayers,
   sort: 'nickname',
 })
 
@@ -184,11 +193,6 @@ onBeforeUnmount(() => {
           class="input pl-9 w-full"
         />
       </div>
-      <select v-model="linkedFilter" class="input w-full sm:w-56" aria-label="Associés ou non" data-test="filter-linked">
-        <option :value="null">Associés ou non</option>
-        <option :value="true">Associés à un utilisateur</option>
-        <option :value="false">Non associés</option>
-      </select>
       <button class="btn-primary" @click="openNew">
         <i class="fa-solid fa-plus mr-1"></i>Ajouter un joueur
       </button>
@@ -268,16 +272,7 @@ onBeforeUnmount(() => {
     <!-- Players table -->
     <div class="card overflow-x-auto">
       <table class="w-full text-sm">
-        <thead>
-          <tr class="border-b text-left">
-            <SortableTh v-model="sort" column="nickname" class="p-2">Pseudo</SortableTh>
-            <SortableTh v-model="sort" column="ucid" class="p-2">UCID</SortableTh>
-            <SortableTh v-model="sort" column="user" class="p-2">Utilisateur</SortableTh>
-            <SortableTh v-model="sort" column="join_at" desc-first class="p-2">Première connexion</SortableTh>
-            <SortableTh v-model="sort" column="last_join_at" desc-first class="p-2">Dernière connexion</SortableTh>
-            <th class="p-2">Actions</th>
-          </tr>
-        </thead>
+        <TableHead :table="table" />
         <tbody>
           <tr v-if="!players.length">
             <td colspan="6" class="p-4 text-center text-gray-500">Aucun joueur DCS</td>

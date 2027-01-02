@@ -7,7 +7,7 @@ import { getDiscordStatusRoles } from '@/api/campaign'
 import MergeAccounts from '@/components/admin/MergeAccounts.vue'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
 import ListPagination from '@/components/ui/ListPagination.vue'
-import SortableTh from '@/components/ui/SortableTh.vue'
+import TableHead from '@/components/ui/TableHead.vue'
 import type { AdminUser, AdminUserUpdate } from '@/types/user'
 import { ACCOUNT_ROLES } from '@/constants/roles'
 import { useToast } from '@/composables/useToast'
@@ -15,6 +15,7 @@ import { useConfirm } from '@/composables/useConfirm'
 import { usePaginatedList } from '@/composables/usePaginatedList'
 import { useStoredRef } from '@/composables/useStoredRef'
 import { formatDay } from '@/utils/format'
+import type { Columns, TableFilters } from '@/utils/table'
 
 const toast = useToast()
 const { confirm } = useConfirm()
@@ -22,15 +23,6 @@ const route = useRoute()
 
 // Data
 const cadetsReadyCount = ref(0)
-
-// Search and filters
-const statusFilter = ref<number | null>(
-  route.query.status !== undefined ? Number(route.query.status) : null,
-)
-const roleFilter = ref<string | null>(null)
-const simFilter = ref<'dcs' | 'bms' | null>(null)
-const linkedFilter = ref<boolean | null>(null)
-const disabledFilter = ref<boolean | null>(null)
 
 const statusOptions = [
   { value: 0, label: 'Inconnu' },
@@ -45,8 +37,9 @@ const statusOptions = [
   { value: 9, label: 'Invité' },
 ]
 
-// every account is a ROLE_USER, most without it being written
-const filterableRoles = ACCOUNT_ROLES.filter((r) => r.value !== 'ROLE_USER')
+function roleLabel(role: unknown): string {
+  return ACCOUNT_ROLES.find((r) => r.value === role)?.label ?? String(role)
+}
 
 // Edit form
 const showEditForm = ref(false)
@@ -64,20 +57,30 @@ const editForm = ref<AdminUserUpdate>({
   admin_comment: null,
 })
 
+const columns: Columns = {
+  id: { label: 'N°', kind: 'number', descFirst: false },
+  nickname: { label: 'Pseudo' },
+  email: { label: 'Email' },
+  status: { label: 'Statut', format: (v) => statusOptions.find((s) => s.value === v)?.label ?? 'Inconnu' },
+  roles: { label: 'Rôles', format: roleLabel },
+  discord: { label: 'Discord' },
+  discord_linked: { label: 'Discord lié', kind: 'flag' },
+  sim_dcs: { label: 'DCS', kind: 'flag' },
+  sim_bms: { label: 'BMS', kind: 'flag' },
+  created_at: { label: 'Inscription', kind: 'date' },
+  disabled: { label: 'Désactivé', kind: 'flag' },
+  // in view on a screen narrower than the table, against the edge of the card
+  actions: { label: 'Actions', kind: 'actions', class: 'sticky -right-6 bg-white' },
+}
+
 const {
-  items: users, total, loading, searchInput, onSearchInput, sort,
+  items: users, total, loading, searchInput, onSearchInput, table, filters,
   currentPage, pageSize, totalPages, goToPage, load: loadUsers,
 } = usePaginatedList({
-  fetch: (page) =>
-    getAdminUsers({
-      ...page,
-      status: statusFilter.value ?? undefined,
-      role: roleFilter.value ?? undefined,
-      sim: simFilter.value ?? undefined,
-      discord_linked: linkedFilter.value ?? undefined,
-      disabled: disabledFilter.value ?? undefined,
-    }),
-  filters: [statusFilter, roleFilter, simFilter, linkedFilter, disabledFilter],
+  url: '/admin/users',
+  columns,
+  fetch: getAdminUsers,
+  filters: ref<TableFilters>(route.query.status === undefined ? {} : { status: { in: [Number(route.query.status)] } }),
   sort: useStoredRef('admin.users.sort', 'nickname'),
   currentPage: useStoredRef('admin.users.currentPage', 1),
   pageSize: useStoredRef('admin.users.pageSize', 50),
@@ -194,7 +197,7 @@ onMounted(async () => {
       </div>
       <button
         class="text-green-700 hover:text-green-900 text-sm font-medium underline"
-        @click="statusFilter = 1"
+        @click="filters = { status: { in: [1] } }"
       >
         Voir les cadets
       </button>
@@ -212,38 +215,6 @@ onMounted(async () => {
           @input="onSearchInput"
         />
       </div>
-      <select
-        aria-label="Statut"
-        :value="statusFilter ?? ''"
-        class="input w-full sm:w-48"
-        @change="statusFilter = ($event.target as HTMLSelectElement).value === '' ? null : Number(($event.target as HTMLSelectElement).value)"
-      >
-        <option value="">Tous les statuts</option>
-        <option v-for="opt in statusOptions" :key="opt.value" :value="opt.value">
-          {{ opt.label }}
-        </option>
-      </select>
-    </div>
-    <div class="flex flex-col sm:flex-row sm:flex-wrap gap-3 mb-4">
-      <select v-model="roleFilter" class="input w-full sm:w-72" aria-label="Rôle" data-test="filter-role">
-        <option :value="null">Tous les rôles</option>
-        <option v-for="r in filterableRoles" :key="r.value" :value="r.value">{{ r.label }}</option>
-      </select>
-      <select v-model="simFilter" class="input w-full sm:w-56" aria-label="Simulateur" data-test="filter-sim">
-        <option :value="null">Tous les simulateurs</option>
-        <option value="dcs">DCS</option>
-        <option value="bms">BMS</option>
-      </select>
-      <select v-model="linkedFilter" class="input w-full sm:w-56" aria-label="Discord lié ou non" data-test="filter-linked">
-        <option :value="null">Discord lié ou non</option>
-        <option :value="true">Discord lié</option>
-        <option :value="false">Discord non lié</option>
-      </select>
-      <select v-model="disabledFilter" class="input w-full sm:w-56" aria-label="Comptes actifs ou non" data-test="filter-disabled">
-        <option :value="null">Comptes actifs ou non</option>
-        <option :value="false">Actifs</option>
-        <option :value="true">Désactivés</option>
-      </select>
     </div>
 
     <!-- Edit form -->
@@ -344,25 +315,13 @@ onMounted(async () => {
     <!-- Users table -->
     <div class="card overflow-x-auto">
       <table class="w-full text-sm">
-        <thead>
-          <tr class="border-b text-left">
-            <SortableTh v-model="sort" column="id" class="p-2">N°</SortableTh>
-            <SortableTh v-model="sort" column="nickname" class="p-2">Pseudo</SortableTh>
-            <SortableTh v-model="sort" column="email" class="p-2">Email</SortableTh>
-            <SortableTh v-model="sort" column="status" class="p-2">Statut</SortableTh>
-            <SortableTh v-model="sort" column="discord" class="p-2">Discord</SortableTh>
-            <SortableTh v-model="sort" column="sim_dcs" desc-first class="p-2">DCS</SortableTh>
-            <SortableTh v-model="sort" column="sim_bms" desc-first class="p-2">BMS</SortableTh>
-            <SortableTh v-model="sort" column="created_at" desc-first class="p-2">Inscription</SortableTh>
-            <th class="p-2">Actions</th>
-          </tr>
-        </thead>
+        <TableHead :table="table" />
         <tbody>
           <tr v-if="loading && !users.length">
-            <td colspan="9" class="p-4 text-center text-gray-500">Chargement...</td>
+            <td colspan="12" class="p-4 text-center text-gray-500">Chargement...</td>
           </tr>
           <tr v-else-if="!users.length">
-            <td colspan="9" class="p-4 text-center text-gray-500">Aucun utilisateur</td>
+            <td colspan="12" class="p-4 text-center text-gray-500">Aucun utilisateur</td>
           </tr>
           <tr
             v-for="u in users"
@@ -391,14 +350,16 @@ onMounted(async () => {
                 {{ u.status_as_string }}
               </span>
             </td>
-            <td class="p-2">
-              {{ u.discord ?? '-' }}
-              <i v-if="u.discord_linked" class="fa-solid fa-link text-green-600 ml-1" title="Discord lié"></i>
+            <td class="p-2 text-xs" data-test="roles">
+              <div v-for="role in u.roles.filter((r) => r !== 'ROLE_USER')" :key="role" :title="roleLabel(role)">{{ role.replace('ROLE_', '') }}</div>
             </td>
+            <td class="p-2">{{ u.discord ?? '-' }}</td>
+            <td class="p-2">{{ u.discord_linked ? 'oui' : 'non' }}</td>
             <td class="p-2">{{ u.sim_dcs ? 'oui' : 'non' }}</td>
             <td class="p-2">{{ u.sim_bms ? 'oui' : 'non' }}</td>
             <td class="p-2">{{ formatDay(u.created_at) }}</td>
-            <td class="p-2 whitespace-nowrap">
+            <td class="p-2">{{ u.disabled ? 'oui' : 'non' }}</td>
+            <td class="sticky -right-6 bg-white p-2 whitespace-nowrap">
               <router-link
                 :to="{ name: 'admin-activities', query: { search: u.nickname } }"
                 class="text-veaf-600 hover:text-veaf-800 text-sm"

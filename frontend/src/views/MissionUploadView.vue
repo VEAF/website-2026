@@ -9,9 +9,9 @@ import {
   type ServerMissions,
 } from '@/api/missionUpload'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
-import SortableTh from '@/components/ui/SortableTh.vue'
+import TableHead from '@/components/ui/TableHead.vue'
 import { useConfirm } from '@/composables/useConfirm'
-import { useTableSort } from '@/composables/useTableSort'
+import { useTable } from '@/composables/useTable'
 import { useToast } from '@/composables/useToast'
 
 // A .miz sent to a DCS server through the bot. The backend checks the right, the server, the folder and the file again.
@@ -31,16 +31,19 @@ const dragging = ref(false)
 const progress = ref<number | null>(null) // the share sent, 0 to 1, while an upload runs
 const sent = ref<{ path: string; server: string } | null>(null)
 
-const { sort, sorted: recent } = useTableSort(
+const { table, shown: recent } = useTable(
   () => page.value?.recent ?? [],
   {
-    at: (u) => u.at,
-    server: (u) => u.server_name,
-    path: (u) => u.path,
-    size: (u) => u.size_bytes,
-    user: (u) => u.user_nickname,
+    at: { label: 'Date', kind: 'date' },
+    server: { label: 'Serveur', value: (u) => u.server_name },
+    path: { label: 'Mission' },
+    size: {
+      label: 'Taille', kind: 'number', value: (u) => u.size_bytes, format: (size) => megabytes(Number(size)),
+      unit: { label: 'Mo', factor: 1024 * 1024 },
+    },
+    user: { label: 'Par', value: (u) => u.user_nickname },
   },
-  '-at',
+  { sort: '-at' },
 )
 
 // Where the one-off missions go on the private servers
@@ -245,15 +248,7 @@ function when(at: string): string {
       <div v-if="page.recent.length" class="card overflow-x-auto">
         <h2 class="text-lg font-semibold mb-2">Derniers dépôts</h2>
         <table class="w-full text-sm">
-          <thead>
-            <tr class="border-b bg-gray-50 text-left">
-              <SortableTh v-model="sort" column="at" desc-first class="py-2 px-3">Date</SortableTh>
-              <SortableTh v-model="sort" column="server" class="py-2 px-3">Serveur</SortableTh>
-              <SortableTh v-model="sort" column="path" class="py-2 px-3">Mission</SortableTh>
-              <SortableTh v-model="sort" column="size" desc-first class="py-2 px-3">Taille</SortableTh>
-              <SortableTh v-model="sort" column="user" class="py-2 px-3">Par</SortableTh>
-            </tr>
-          </thead>
+          <TableHead :table="table" cell-class="py-2 px-3" row-class="border-b bg-gray-50 text-left" />
           <tbody>
             <tr v-for="u in recent" :key="u.at + u.path" class="border-b">
               <td class="py-2 px-3 whitespace-nowrap">{{ when(u.at) }}</td>

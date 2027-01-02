@@ -190,40 +190,14 @@ async def _buffer_items(db: AsyncSession) -> list[BufferItemOut]:
     return items
 
 
-def _length(row: SitacRecording) -> float | None:
-    return (_aware(row.ended_at) - _aware(row.started_at)).total_seconds() if row.ended_at else None
-
-
-#: what the list may be sorted on (`sort=-size` for the reverse); a recording without the value comes last
-SORTS = {
-    "started_at": lambda row: _aware(row.started_at),
-    "server": lambda row: row.server_name.lower(),
-    "mission": lambda row: (row.mission or "").lower() or None,
-    "duration": _length,
-    "origin": lambda row: row.origin,
-    "size": lambda row: row.size_bytes or 0,
-}
-
-
-def _sorted(rows: list[SitacRecording], sort: str | None) -> list[SitacRecording]:
-    """`rows` come newest first, and equal ones stay so."""
-    value = SORTS.get((sort or "").removeprefix("-"))
-    if value is None:
-        return rows
-    known = [row for row in rows if value(row) is not None]
-    return sorted(known, key=value, reverse=sort.startswith("-")) + [row for row in rows if value(row) is None]
-
-
 @router.get("", response_model=ReplayListOut)
 async def list_replays(
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=PAGE_SIZE_MAX),
-    server: str | None = Query(None, max_length=255),
-    sort: str | None = Query(None, max_length=32),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """The saved recordings the visitor may read (D10), newest first unless `sort` says otherwise; the buffers for ROLE_SITAC_BUFFER."""
+    """The saved recordings the visitor may read (D10), newest first; the buffers for ROLE_SITAC_BUFFER."""
     manager = can_admin_sitac_recordings(user)
     readers = can_open_replays(user) or manager
     watcher = can_watch_sitac_buffer(user)
@@ -235,10 +209,8 @@ async def list_replays(
     )
     if readers:
         query = select(SitacRecording).order_by(SitacRecording.started_at.desc(), SitacRecording.id.desc())
-        # the UCIDs are a JSON list: a month of recordings is read and sorted here, not by the database
+        # the UCIDs are a JSON list: a month of recordings is read here, not by the database
         rows = [row for row in (await db.execute(query)).scalars().all() if _may_read(row, user, ucid)]
-        out.servers = sorted({row.server_name for row in rows}, key=str.lower)
-        rows = _sorted([row for row in rows if not server or row.server_name == server], sort)
         out.total = len(rows)
         out.items = [_item(row) for row in rows[skip : skip + limit]]
     if watcher:

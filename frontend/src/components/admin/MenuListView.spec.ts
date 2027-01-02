@@ -60,7 +60,8 @@ describe('MenuListView: the place of an item', () => {
     vi.mocked(getAdminMenuTree).mockResolvedValue(root)
     vi.mocked(getAdminMenuItems).mockImplementation(async (params) => {
       const all = [...root, child].map((i) => ({ ...i, menu_label: null }))
-      const items = params?.type ? all.filter((i) => i.type === params.type) : all
+      const types = params?.filters ? JSON.parse(params.filters).type.in : null
+      const items = types ? all.filter((i) => types.includes(i.type)) : all
       return { items, total: items.length }
     })
   })

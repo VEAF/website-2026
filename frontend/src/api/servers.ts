@@ -1,4 +1,5 @@
 import apiClient from './client'
+import type { PageRequest } from './table'
 import type { Server, ServerCreate, ServerUpdate, AdminServerListResponse, HeaderData, DcsBotPage, DcsBotServerDetailPage } from '@/types/api'
 
 export async function getServers(): Promise<Server[]> {
@@ -25,12 +26,7 @@ export async function getDcsBotServer(serverName: string): Promise<DcsBotServerD
 
 // --- Admin ---
 
-export async function getAdminServers(params?: {
-  search?: string
-  sort?: string
-  skip?: number
-  limit?: number
-}): Promise<AdminServerListResponse> {
+export async function getAdminServers(params: Partial<PageRequest>): Promise<AdminServerListResponse> {
   const { data } = await apiClient.get<AdminServerListResponse>('/admin/servers', { params })
   return data
 }

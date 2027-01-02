@@ -1,5 +1,6 @@
 """Integration tests for admin event endpoints."""
 
+import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -93,7 +94,11 @@ async def test_list_events_filter_by_type(client: AsyncClient, db_session: Async
     await _create_event(db_session, owner_id=admin.id, type=CalendarEvent.EVENT_TYPE_MISSION)
 
     # WHEN
-    response = await client.get(f"/api/admin/events?type={CalendarEvent.EVENT_TYPE_MISSION}", headers=headers)
+    response = await client.get(
+        "/api/admin/events",
+        headers=headers,
+        params={"filters": json.dumps({"type": {"in": [CalendarEvent.EVENT_TYPE_MISSION]}})},
+    )
 
     # THEN
     assert response.status_code == 200
@@ -110,7 +115,9 @@ async def test_list_events_filter_by_deleted(client: AsyncClient, db_session: As
     await _create_event(db_session, owner_id=admin.id, deleted=True)
 
     # WHEN — only deleted
-    response = await client.get("/api/admin/events?deleted=true", headers=headers)
+    response = await client.get(
+        "/api/admin/events", headers=headers, params={"filters": json.dumps({"deleted": {"in": [True]}})}
+    )
 
     # THEN
     assert response.status_code == 200
@@ -119,7 +126,9 @@ async def test_list_events_filter_by_deleted(client: AsyncClient, db_session: As
     assert data["items"][0]["deleted"] is True
 
     # WHEN — only active
-    response = await client.get("/api/admin/events?deleted=false", headers=headers)
+    response = await client.get(
+        "/api/admin/events", headers=headers, params={"filters": json.dumps({"deleted": {"in": [False]}})}
+    )
 
     # THEN
     data = response.json()
@@ -135,7 +144,9 @@ async def test_list_events_filter_by_sim(client: AsyncClient, db_session: AsyncS
     await _create_event(db_session, owner_id=admin.id, sim_dcs=False, sim_bms=True)
 
     # WHEN
-    response = await client.get("/api/admin/events?sim=bms", headers=headers)
+    response = await client.get(
+        "/api/admin/events", headers=headers, params={"filters": json.dumps({"sim_bms": {"in": [True]}})}
+    )
 
     # THEN
     assert response.status_code == 200
@@ -166,7 +177,9 @@ async def test_list_events_filter_by_date_range(client: AsyncClient, db_session:
 
     # WHEN — filter from tomorrow onward
     date_from = (now + timedelta(days=1)).strftime("%Y-%m-%d")
-    response = await client.get(f"/api/admin/events?date_from={date_from}", headers=headers)
+    response = await client.get(
+        "/api/admin/events", headers=headers, params={"filters": json.dumps({"start_date": {"from": date_from}})}
+    )
 
     # THEN
     assert response.status_code == 200
@@ -176,7 +189,9 @@ async def test_list_events_filter_by_date_range(client: AsyncClient, db_session:
 
     # WHEN — filter up to yesterday
     date_to = (now - timedelta(days=1)).strftime("%Y-%m-%d")
-    response = await client.get(f"/api/admin/events?date_to={date_to}", headers=headers)
+    response = await client.get(
+        "/api/admin/events", headers=headers, params={"filters": json.dumps({"start_date": {"to": date_to}})}
+    )
 
     # THEN
     data = response.json()

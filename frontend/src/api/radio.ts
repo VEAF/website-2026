@@ -1,4 +1,5 @@
 import apiClient from './client'
+import type { PageRequest } from './table'
 import type {
   RadioAirbase,
   RadioBan,
@@ -25,24 +26,12 @@ export async function sendRadioMessage(message: RadioMessageIn): Promise<RadioSe
   return data
 }
 
-export async function getRadioMessages(params: {
-  search?: string
-  accepted?: boolean
-  sort?: string
-  skip: number
-  limit: number
-}): Promise<{ items: RadioMessageLog[]; total: number }> {
+export async function getRadioMessages(params: Partial<PageRequest>): Promise<{ items: RadioMessageLog[]; total: number }> {
   const { data } = await apiClient.get<{ items: RadioMessageLog[]; total: number }>('/admin/radio-messages', { params })
   return data
 }
 
-export async function getRadioBans(params: {
-  active?: boolean
-  search?: string
-  sort?: string
-  skip: number
-  limit: number
-}): Promise<{ items: RadioBan[]; total: number }> {
+export async function getRadioBans(params: Partial<PageRequest> & { active?: boolean }): Promise<{ items: RadioBan[]; total: number }> {
   const { data } = await apiClient.get<{ items: RadioBan[]; total: number }>('/admin/radio-bans', { params })
   return data
 }

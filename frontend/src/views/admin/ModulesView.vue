@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch, onMounted } from 'vue'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
-import SortableTh from '@/components/ui/SortableTh.vue'
+import TableHead from '@/components/ui/TableHead.vue'
 import {
   getModules,
   getRoles,
@@ -21,9 +21,9 @@ import {
 } from '@/api/modules'
 import type { Module, ModuleRole, ModuleSystem } from '@/types/module'
 import { useConfirm } from '@/composables/useConfirm'
-import { useTableSort } from '@/composables/useTableSort'
+import { useTable } from '@/composables/useTable'
 import { useToast } from '@/composables/useToast'
-import { matchesSearch } from '@/utils/tableSort'
+import { matchesSearch, type Columns } from '@/utils/table'
 import { MODULE_TYPE_NONE, MODULE_TYPE_MAP, MODULE_TYPE_AIRCRAFT, MODULE_TYPE_HELICOPTER, MODULE_TYPE_SPECIAL, MODULE_TYPE_LABELS } from '@/constants/modules'
 import { slugify } from '@/utils/format'
 
@@ -42,34 +42,30 @@ const loading = ref(false)
 
 // --- Sorts and filters (every row is in the page) ---
 const moduleSearch = ref('')
-const moduleTypeFilter = ref<number | null>(null)
-const modulePeriodFilter = ref<number | null>(null)
-const shownModules = computed(() =>
-  modules.value.filter(
-    (m) =>
-      matchesSearch(moduleSearch.value, m.code, m.name, m.long_name) &&
-      (moduleTypeFilter.value === null || m.type === moduleTypeFilter.value) &&
-      (modulePeriodFilter.value === null || (m.period ?? 0) === modulePeriodFilter.value),
-  ),
-)
-const { sort: moduleSort, sorted: sortedModules } = useTableSort(
-  () => shownModules.value,
+const searchedModules = computed(() => modules.value.filter((m) => matchesSearch(moduleSearch.value, m.code, m.name, m.long_name)))
+const { table: moduleTable, shown: shownModules } = useTable(
+  () => searchedModules.value,
   {
-    type: (m) => m.type_as_string,
-    code: (m) => m.code,
-    name: (m) => m.name,
-    long_name: (m) => m.long_name,
-    period: (m) => m.period || null,
+    type: { label: 'Type', value: (m) => m.type_as_string },
+    image: { label: 'Image', kind: 'flag', value: (m) => !!m.image_uuid },
+    code: { label: 'Code' },
+    name: { label: 'Nom' },
+    long_name: { label: 'Nom complet' },
+    period: { label: 'Période', value: (m) => (m.period ? m.period_as_string : null), order: (m) => m.period || null, empty: '(aucune)' },
+    roles: { label: 'Rôles', value: (m) => m.roles.map((r) => r.name) },
+    systems: { label: 'Systèmes', value: (m) => m.systems.map((s) => s.name) },
+    actions: { label: 'Actions', kind: 'actions' },
   },
-  'name',
+  { sort: 'name' },
 )
-const positioned = {
-  code: (r: ModuleRole | ModuleSystem) => r.code,
-  name: (r: ModuleRole | ModuleSystem) => r.name,
-  position: (r: ModuleRole | ModuleSystem) => r.position,
+const positioned: Columns<ModuleRole | ModuleSystem> = {
+  code: { label: 'Code' },
+  name: { label: 'Nom' },
+  position: { label: 'Position', kind: 'number', descFirst: false },
+  actions: { label: 'Actions', kind: 'actions' },
 }
-const { sort: roleSort, sorted: sortedRoles } = useTableSort(() => roles.value, positioned, 'position')
-const { sort: systemSort, sorted: sortedSystems } = useTableSort(() => systems.value, positioned, 'position')
+const { table: roleTable, shown: shownRoles } = useTable(() => roles.value, positioned, { sort: 'position' })
+const { table: systemTable, shown: shownSystems } = useTable(() => systems.value, positioned, { sort: 'position' })
 
 // --- Module form ---
 const showModuleForm = ref(false)
@@ -582,36 +578,16 @@ onMounted(loadAll)
           <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm"></i>
           <input v-model="moduleSearch" type="search" class="input pl-9 w-full" placeholder="Rechercher par code ou nom..." data-test="search" />
         </div>
-        <select v-model="moduleTypeFilter" class="input w-full sm:w-48" aria-label="Type" data-test="filter-type">
-          <option :value="null">Tous les types</option>
-          <option v-for="t in moduleTypes" :key="t.value" :value="t.value">{{ t.label }}</option>
-        </select>
-        <select v-model="modulePeriodFilter" class="input w-full sm:w-48" aria-label="Période" data-test="filter-period">
-          <option :value="null">Toutes les périodes</option>
-          <option v-for="p in modulePeriods" :key="p.value" :value="p.value">{{ p.label }}</option>
-        </select>
       </div>
       <div class="card overflow-x-auto">
         <table class="w-full text-sm">
-          <thead>
-            <tr class="border-b text-left">
-              <SortableTh v-model="moduleSort" column="type" class="p-2">Type</SortableTh>
-              <th class="p-2">Image</th>
-              <SortableTh v-model="moduleSort" column="code" class="p-2">Code</SortableTh>
-              <SortableTh v-model="moduleSort" column="name" class="p-2">Nom</SortableTh>
-              <SortableTh v-model="moduleSort" column="long_name" class="p-2">Nom complet</SortableTh>
-              <SortableTh v-model="moduleSort" column="period" class="p-2">Période</SortableTh>
-              <th class="p-2">Rôles</th>
-              <th class="p-2">Systèmes</th>
-              <th class="p-2">Actions</th>
-            </tr>
-          </thead>
+          <TableHead :table="moduleTable" />
           <tbody>
-            <tr v-if="!sortedModules.length">
+            <tr v-if="!shownModules.length">
               <td colspan="9" class="p-4 text-center text-gray-500">Aucun module</td>
             </tr>
             <tr
-              v-for="m in sortedModules"
+              v-for="m in shownModules"
               :key="m.id"
               class="border-b hover:bg-gray-50"
             >
@@ -687,19 +663,12 @@ onMounted(loadAll)
       <!-- Role list -->
       <div class="card overflow-x-auto">
         <table class="w-full text-sm">
-          <thead>
-            <tr class="border-b text-left">
-              <SortableTh v-model="roleSort" column="code" class="p-2">Code</SortableTh>
-              <SortableTh v-model="roleSort" column="name" class="p-2">Nom</SortableTh>
-              <SortableTh v-model="roleSort" column="position" class="p-2">Position</SortableTh>
-              <th class="p-2">Actions</th>
-            </tr>
-          </thead>
+          <TableHead :table="roleTable" />
           <tbody>
-            <tr v-if="!roles.length">
+            <tr v-if="!shownRoles.length">
               <td colspan="4" class="p-4 text-center text-gray-500">Aucun rôle</td>
             </tr>
-            <tr v-for="r in sortedRoles" :key="r.id" class="border-b hover:bg-gray-50">
+            <tr v-for="r in shownRoles" :key="r.id" class="border-b hover:bg-gray-50">
               <td class="p-2 font-mono">{{ r.code }}</td>
               <td class="p-2">{{ r.name }}</td>
               <td class="p-2">{{ r.position }}</td>
@@ -766,19 +735,12 @@ onMounted(loadAll)
       <!-- System list -->
       <div class="card overflow-x-auto">
         <table class="w-full text-sm">
-          <thead>
-            <tr class="border-b text-left">
-              <SortableTh v-model="systemSort" column="code" class="p-2">Code</SortableTh>
-              <SortableTh v-model="systemSort" column="name" class="p-2">Nom</SortableTh>
-              <SortableTh v-model="systemSort" column="position" class="p-2">Position</SortableTh>
-              <th class="p-2">Actions</th>
-            </tr>
-          </thead>
+          <TableHead :table="systemTable" />
           <tbody>
-            <tr v-if="!systems.length">
+            <tr v-if="!shownSystems.length">
               <td colspan="4" class="p-4 text-center text-gray-500">Aucun système</td>
             </tr>
-            <tr v-for="s in sortedSystems" :key="s.id" class="border-b hover:bg-gray-50">
+            <tr v-for="s in shownSystems" :key="s.id" class="border-b hover:bg-gray-50">
               <td class="p-2 font-mono">{{ s.code }}</td>
               <td class="p-2">{{ s.name }}</td>
               <td class="p-2">{{ s.position }}</td>

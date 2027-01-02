@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -8,7 +8,7 @@ from app.database import get_db
 from app.models.dcs import Player
 from app.models.user import User
 from app.schemas.dcs import AdminPlayerListOut, PlayerCreate, PlayerOut, PlayerUpdate
-from app.utils.sorting import by_text, order_by
+from app.utils.table import Column, ColumnValuesOut, Filters, Table, ValuesOf
 
 router = APIRouter(prefix="/admin/players", tags=["admin-players"])
 
@@ -54,58 +54,59 @@ async def _apply_user_link(db: AsyncSession, player: Player, user_id: int | None
     return target
 
 
-SORTS = {
-    "nickname": by_text(Player.nickname),
-    "ucid": Player.ucid,
-    "user": by_text(User.nickname),
-    "join_at": Player.join_at,
-    "last_join_at": Player.last_join_at,
-}
+TABLE = Table(
+    {
+        "nickname": Column(Player.nickname),
+        "ucid": Column(Player.ucid),
+        "user": Column(User.nickname),
+        "join_at": Column(Player.join_at, "date"),
+        "last_join_at": Column(Player.last_join_at, "date"),
+    },
+    default="nickname",
+    tie=Player.id,
+)
+
+
+def _listed(search: str | None) -> Select:
+    # The linked user is joined in (rather than lazy-loaded) so that the search can also match on their nickname
+    query = select(Player, User).outerjoin(User, User.player_id == Player.id)
+    if search:
+        pattern = f"%{search}%"
+        query = query.where(
+            or_(Player.nickname.ilike(pattern), Player.ucid.ilike(pattern), User.nickname.ilike(pattern))
+        )
+    return query
 
 
 @router.get("", response_model=AdminPlayerListOut)
 async def list_players(
+    filters: Filters,
     search: str | None = Query(None),
-    linked: bool | None = Query(None),
     sort: str | None = Query(None),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
     user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    # The linked user is joined in (rather than lazy-loaded) so that the search can
-    # also match on their nickname. Filters are shared between count and page query.
-    filters = []
-    if search:
-        pattern = f"%{search}%"
-        filters.append(
-            or_(
-                Player.nickname.ilike(pattern),
-                Player.ucid.ilike(pattern),
-                User.nickname.ilike(pattern),
-            )
-        )
+    query = _listed(search).where(*TABLE.where(filters))
+    ids = query.with_only_columns(Player.id, maintain_column_froms=True).subquery()
+    total = (await db.execute(select(func.count()).select_from(ids))).scalar_one()
 
-    if linked is not None:
-        filters.append(User.id.is_not(None) if linked else User.id.is_(None))
-
-    count_query = select(func.count(Player.id)).outerjoin(User, User.player_id == Player.id).where(*filters)
-    total = (await db.execute(count_query)).scalar_one()
-
-    query = (
-        select(Player, User)
-        .outerjoin(User, User.player_id == Player.id)
-        .where(*filters)
-        .order_by(*order_by(sort, SORTS, "nickname", Player.id))
-        .offset(skip)
-        .limit(limit)
-    )
-    result = await db.execute(query)
-
+    result = await db.execute(query.order_by(*TABLE.order_by(sort)).offset(skip).limit(limit))
     return AdminPlayerListOut(
-        items=[_build_player_out(player, linked_user) for player, linked_user in result.all()],
-        total=total,
+        items=[_build_player_out(player, linked_user) for player, linked_user in result.all()], total=total
     )
+
+
+@router.get("/values", response_model=ColumnValuesOut)
+async def list_players_values(
+    asked: ValuesOf,
+    search: str | None = Query(None),
+    user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """The values of a column of the list, for its filter."""
+    return await TABLE.values(db, _listed(search), asked)
 
 
 @router.post("", response_model=PlayerOut, status_code=status.HTTP_201_CREATED)

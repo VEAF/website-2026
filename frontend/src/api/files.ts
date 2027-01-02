@@ -1,4 +1,5 @@
 import apiClient from './client'
+import type { PageRequest } from './table'
 
 export interface FileUploadResult {
   id: number
@@ -43,13 +44,7 @@ export interface AdminFileListResponse {
 
 // --- Admin File API functions ---
 
-export async function getAdminFiles(params?: {
-  search?: string
-  type?: number
-  sort?: string
-  skip?: number
-  limit?: number
-}): Promise<AdminFileListResponse> {
+export async function getAdminFiles(params: Partial<PageRequest>): Promise<AdminFileListResponse> {
   const { data } = await apiClient.get<AdminFileListResponse>('/admin/files', { params })
   return data
 }

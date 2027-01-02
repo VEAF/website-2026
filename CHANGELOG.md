@@ -1,5 +1,6 @@
 ## next release
 
+- CHANGED tables - every column of every table of the site sorts and filters, as in a spreadsheet: a click on its name sorts, its funnel opens the sort, a search and the list of its values to tick, or a range for a date or a number. The filters of several columns combine, and act on the whole list, not only on the page shown; a line above the columns says which are on and takes them off. They replace the fields that were above the tables (status, type, server, dates…). It holds for the administration, the roster, the servers, the Tacview and SITAC replays, the rankings, the events, the Mission Maker and the campaigns' panels and history. The former addresses of a Tacview search by server or date no longer filter. No migration.
 - CHANGED home - « Nous rejoindre » opens the page to join (`/rejoindre`), and two buttons are new: « Notre Discord » and « À propos » (the presentation of the association).
 - FIXED navigation - « back » works after a short address that sends to another site (`/rejoindre`…), where it sent there again.
 - FIXED calendar - an event can be created with its modules: the site answered with an error, and the event was lost.

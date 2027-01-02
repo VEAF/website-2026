@@ -12,10 +12,11 @@ import { getAdminUrls } from '@/api/urls'
 import { getAdminPages } from '@/api/pages'
 import type { AdminMenuItem, AdminMenuItemTree, MenuItemCreate, Url, Page } from '@/types/api'
 import ListPagination from '@/components/ui/ListPagination.vue'
-import SortableTh from '@/components/ui/SortableTh.vue'
+import TableHead from '@/components/ui/TableHead.vue'
 import { useConfirm } from '@/composables/useConfirm'
 import { usePaginatedList } from '@/composables/usePaginatedList'
 import { useToast } from '@/composables/useToast'
+import type { Columns } from '@/utils/table'
 
 const { confirm } = useConfirm()
 const toast = useToast()
@@ -41,11 +42,6 @@ const parentMenuItems = ref<AdminMenuItem[]>([])
 const menuTree = ref<AdminMenuItemTree[]>([])
 const availableUrls = ref<Url[]>([])
 const availablePages = ref<Page[]>([])
-
-// Search & filters
-const typeFilter = ref<number | null>(null)
-const enabledFilter = ref<boolean | null>(null)
-const restrictionFilter = ref<number | null>(null)
 
 // Form
 const showForm = ref(false)
@@ -94,25 +90,30 @@ function onParentChange(event: Event) {
   itemForm.value.position = placeOptions.value.length
 }
 
+const columns: Columns = {
+  position: { label: 'Position', kind: 'number', descFirst: false },
+  menu: { label: 'Parent' },
+  label: { label: 'Libellé' },
+  type: { label: 'Type', format: (v) => typeLabels.value[Number(v)] ?? 'Inconnu' },
+  enabled: { label: 'Activé', kind: 'flag' },
+  restriction: { label: 'Restriction', format: (v) => restrictionLabels[Number(v)] ?? '-' },
+  actions: { label: 'Actions', kind: 'actions' },
+}
+
 const {
-  items, total, loading, searchInput, onSearchInput, sort,
+  items, total, loading, searchInput, onSearchInput, table,
   currentPage, totalPages, goToPage, load: loadItems,
 } = usePaginatedList({
-  fetch: (page) =>
-    getAdminMenuItems({
-      ...page,
-      type: typeFilter.value ?? undefined,
-      enabled: enabledFilter.value ?? undefined,
-      restriction: restrictionFilter.value ?? undefined,
-    }),
-  filters: [typeFilter, enabledFilter, restrictionFilter],
+  url: '/admin/menu',
+  columns,
+  fetch: getAdminMenuItems,
   sort: '',
 })
 
 async function loadReferenceData() {
   try {
     const [menuResult, tree, urlResult, pageResult, types] = await Promise.all([
-      getAdminMenuItems({ type: 1, limit: 100 }),
+      getAdminMenuItems({ filters: '{"type":{"in":[1]}}', limit: 100 }),
       getAdminMenuTree(),
       getAdminUrls({ limit: 100 }),
       getAdminPages({ limit: 100 }),
@@ -219,41 +220,6 @@ onMounted(loadReferenceData)
           class="input pl-9 w-full"
         />
       </div>
-      <select
-        aria-label="Type"
-        :value="typeFilter ?? ''"
-        @change="
-          typeFilter =
-            ($event.target as HTMLSelectElement).value === ''
-              ? null
-              : Number(($event.target as HTMLSelectElement).value)
-        "
-        class="input w-48"
-      >
-        <option value="">Tous les types</option>
-        <option v-for="opt in typeOptions" :key="opt.value" :value="opt.value">
-          {{ opt.label }}
-        </option>
-      </select>
-      <select
-        aria-label="Statut"
-        :value="enabledFilter ?? ''"
-        @change="
-          enabledFilter =
-            ($event.target as HTMLSelectElement).value === ''
-              ? null
-              : ($event.target as HTMLSelectElement).value === 'true'
-        "
-        class="input w-40"
-      >
-        <option value="">Tous les statuts</option>
-        <option value="true">Activé</option>
-        <option value="false">Désactivé</option>
-      </select>
-      <select v-model="restrictionFilter" class="input w-48" aria-label="Restriction" data-test="filter-restriction">
-        <option :value="null">Toutes les restrictions</option>
-        <option v-for="opt in restrictionOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-      </select>
       <button class="btn-primary" @click="openNew">
         <i class="fa-solid fa-plus mr-1"></i>Ajouter un élément
       </button>
@@ -405,17 +371,7 @@ onMounted(loadReferenceData)
     <!-- Table -->
     <div class="card overflow-x-auto">
       <table class="w-full text-sm">
-        <thead>
-          <tr class="border-b text-left">
-            <SortableTh v-model="sort" column="position" class="p-2">Position</SortableTh>
-            <th class="p-2">Parent</th>
-            <SortableTh v-model="sort" column="label" class="p-2">Libellé</SortableTh>
-            <SortableTh v-model="sort" column="type" class="p-2">Type</SortableTh>
-            <SortableTh v-model="sort" column="enabled" desc-first class="p-2">Activé</SortableTh>
-            <SortableTh v-model="sort" column="restriction" class="p-2">Restriction</SortableTh>
-            <th class="p-2">Actions</th>
-          </tr>
-        </thead>
+        <TableHead :table="table" />
         <tbody>
           <tr v-if="!items.length">
             <td colspan="7" class="p-4 text-center text-gray-500">Aucun élément de menu</td>

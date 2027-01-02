@@ -1,5 +1,6 @@
 """Integration tests for admin pages (CMS) endpoints."""
 
+import json
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
@@ -101,7 +102,9 @@ async def test_list_pages_filter_enabled(client: AsyncClient, db_session: AsyncS
     await _create_page(db_session, title="Inactive", route="inactive", path="/inactive", enabled=False)
 
     # WHEN
-    response = await client.get("/api/admin/pages", params={"enabled": "true"}, headers=headers)
+    response = await client.get(
+        "/api/admin/pages", params={"filters": json.dumps({"enabled": {"in": [True]}})}, headers=headers
+    )
 
     # THEN
     assert response.status_code == 200
@@ -118,7 +121,11 @@ async def test_list_pages_filter_restriction(client: AsyncClient, db_session: As
     await _create_page(db_session, title="Members", route="members", path="/members", restriction=Page.LEVEL_MEMBER)
 
     # WHEN
-    response = await client.get("/api/admin/pages", params={"restriction": Page.LEVEL_MEMBER}, headers=headers)
+    response = await client.get(
+        "/api/admin/pages",
+        params={"filters": json.dumps({"restriction": {"in": [Page.LEVEL_MEMBER]}})},
+        headers=headers,
+    )
 
     # THEN
     assert response.status_code == 200

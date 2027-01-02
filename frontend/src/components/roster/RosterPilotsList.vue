@@ -3,11 +3,11 @@ import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { getRosterBmsPlayers, getRosterPilots } from '@/api/roster'
 import type { RosterUser } from '@/api/roster'
-import SortableTh from '@/components/ui/SortableTh.vue'
+import TableHead from '@/components/ui/TableHead.vue'
 import { useRosterHelpers } from '@/composables/useRosterHelpers'
-import { useTableSort } from '@/composables/useTableSort'
+import { useTable } from '@/composables/useTable'
 import { useAuthStore } from '@/stores/auth'
-import { matchesSearch } from '@/utils/tableSort'
+import { matchesSearch } from '@/utils/table'
 
 const props = defineProps<{
   group: string
@@ -22,11 +22,15 @@ const users = ref<RosterUser[]>([])
 const loading = ref(true)
 
 const search = ref('')
-const shown = computed(() => users.value.filter((u) => matchesSearch(search.value, u.nickname)))
-const { sort, sorted } = useTableSort(
-  () => shown.value,
-  { nickname: (u) => u.nickname, status: (u) => statusRank(u.status), modules: (u) => u.active_module_count },
-  'nickname',
+const searched = computed(() => users.value.filter((u) => matchesSearch(search.value, u.nickname)))
+const { table, shown } = useTable(
+  () => searched.value,
+  {
+    status: { label: 'Statut', value: (u) => statusIcon(u.status).title, order: (u) => statusRank(u.status), class: 'w-24' },
+    nickname: { label: 'Pseudo' },
+    modules: { label: 'Modules actifs', kind: 'number', value: (u) => u.active_module_count, class: 'text-right' },
+  },
+  { sort: 'nickname' },
 )
 
 async function fetchPilots() {
@@ -50,18 +54,12 @@ watch(() => [props.group, props.bms], fetchPilots, { immediate: true })
       <input v-model="search" type="search" class="input pl-9 w-full" placeholder="Rechercher un pilote..." data-test="search" />
     </div>
     <table class="w-full text-sm">
-      <thead>
-        <tr class="border-b text-left">
-          <SortableTh v-model="sort" column="status" class="w-24 py-2 px-3">Statut</SortableTh>
-          <SortableTh v-model="sort" column="nickname" class="py-2 px-3">Pseudo</SortableTh>
-          <SortableTh v-model="sort" column="modules" desc-first class="py-2 px-3 text-right">Modules actifs</SortableTh>
-        </tr>
-      </thead>
+      <TableHead :table="table" cell-class="py-2 px-3" />
       <tbody>
-        <tr v-if="!sorted.length">
+        <tr v-if="!shown.length">
           <td colspan="3" class="py-4 px-3 text-center text-gray-500">Aucun pilote</td>
         </tr>
-        <tr v-for="u in sorted" :key="u.id" class="border-b hover:bg-gray-50">
+        <tr v-for="u in shown" :key="u.id" class="border-b hover:bg-gray-50">
           <td class="py-2 px-3">
             <i
               :class="[statusIcon(u.status).icon, statusIcon(u.status).class]"

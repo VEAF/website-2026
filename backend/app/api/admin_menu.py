@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import aliased, selectinload
 
 from app.auth.dependencies import require_admin
 from app.database import get_db
@@ -16,7 +16,7 @@ from app.schemas.content import (
     MenuItemUpdate,
     MenuTypeOut,
 )
-from app.utils.sorting import by_text, order_by
+from app.utils.table import Column, ColumnValuesOut, Filters, Table, ValuesOf
 
 router = APIRouter(prefix="/admin/menu", tags=["admin-menu"])
 
@@ -160,60 +160,60 @@ def _insert_at(siblings: list[MenuItem], item: MenuItem, position: int | None) -
     _renumber(siblings)
 
 
-SORTS = {
-    "position": MenuItem.position,
-    "label": by_text(MenuItem.label),
-    "type": MenuItem.type,
-    "enabled": MenuItem.enabled,
-    "restriction": MenuItem.restriction,
-}
+_Parent = aliased(MenuItem)
+
+TABLE = Table(
+    {
+        "position": Column(MenuItem.position, "number"),
+        "label": Column(MenuItem.label),
+        "type": Column(MenuItem.type, "number"),
+        "menu": Column(select(_Parent.label).where(_Parent.id == MenuItem.menu_id).scalar_subquery()),
+        "enabled": Column(MenuItem.enabled, "flag"),
+        "restriction": Column(MenuItem.restriction, "number"),
+    },
+    default="position",
+    tie=MenuItem.id,
+)
+
+
+def _listed(search: str | None) -> Select:
+    query = select(MenuItem)
+    return query.where(MenuItem.label.ilike(f"%{search}%")) if search else query
 
 
 @router.get("", response_model=AdminMenuItemListOut)
 async def list_menu_items(
+    filters: Filters,
     search: str | None = Query(None),
-    type_filter: int | None = Query(None, alias="type"),
-    enabled: bool | None = Query(None),
-    restriction: int | None = Query(None),
     sort: str | None = Query(None),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
     user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    filters = []
-    if search:
-        filters.append(MenuItem.label.ilike(f"%{search}%"))
-    if type_filter is not None:
-        filters.append(MenuItem.type == type_filter)
-    if enabled is not None:
-        filters.append(MenuItem.enabled == enabled)
-    if restriction is not None:
-        filters.append(MenuItem.restriction == restriction)
-
-    count_q = select(func.count()).select_from(MenuItem)
-    for f in filters:
-        count_q = count_q.where(f)
-    total = (await db.execute(count_q)).scalar_one()
-
-    query = select(MenuItem).options(
-        selectinload(MenuItem.menu), selectinload(MenuItem.url), selectinload(MenuItem.page)
-    )
-    for f in filters:
-        query = query.where(f)
+    query = _listed(search).where(*TABLE.where(filters))
+    total = (await db.execute(select(func.count()).select_from(query.subquery()))).scalar_one()
 
     # the order of the menu itself (each parent's items together) unless a column is asked for
-    shown = [MenuItem.menu_id.asc().nulls_first(), MenuItem.position.asc()]
-    query = (
-        query.order_by(*(order_by(sort, SORTS, "position", MenuItem.id) if sort else shown)).offset(skip).limit(limit)
+    shown = TABLE.order_by(sort) if sort else [MenuItem.menu_id.asc().nulls_first(), MenuItem.position.asc()]
+    result = await db.execute(
+        query.options(selectinload(MenuItem.menu), selectinload(MenuItem.url), selectinload(MenuItem.page))
+        .order_by(*shown)
+        .offset(skip)
+        .limit(limit)
     )
-    result = await db.execute(query)
-    items = result.scalars().all()
+    return AdminMenuItemListOut(items=[_build_admin_item_out(item) for item in result.scalars().all()], total=total)
 
-    return AdminMenuItemListOut(
-        items=[_build_admin_item_out(item) for item in items],
-        total=total,
-    )
+
+@router.get("/values", response_model=ColumnValuesOut)
+async def list_menu_items_values(
+    asked: ValuesOf,
+    search: str | None = Query(None),
+    user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """The values of a column of the list, for its filter."""
+    return await TABLE.values(db, _listed(search), asked)
 
 
 @router.get("/tree", response_model=list[AdminMenuItemTreeOut])

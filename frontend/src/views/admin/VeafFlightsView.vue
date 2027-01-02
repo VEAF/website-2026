@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import {
   createVeafFlight,
   deleteVeafFlight,
@@ -9,8 +9,10 @@ import {
 } from '@/api/campaignControl'
 import AircraftTypeSelect from '@/components/admin/AircraftTypeSelect.vue'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
+import TableHead from '@/components/ui/TableHead.vue'
 import { aircraftName } from '@/constants/aircraftTypes'
 import { useConfirm } from '@/composables/useConfirm'
+import { useTable } from '@/composables/useTable'
 import { useToast } from '@/composables/useToast'
 import type { VeafFlight } from '@/types/campaignControl'
 
@@ -19,6 +21,20 @@ const { confirm } = useConfirm()
 
 const flights = ref<VeafFlight[]>([])
 const loading = ref(false)
+
+const { table, shown, sort, filters } = useTable(
+  () => flights.value,
+  {
+    order: { label: 'Ordre', kind: 'number', value: (f) => flights.value.indexOf(f) + 1, descFirst: false, class: 'w-28' },
+    name: { label: 'Nom' },
+    types: { label: "Types d'appareil", value: (f) => f.aircraft_types.map(aircraftName) },
+    actions: { label: '', kind: 'actions' },
+  },
+  { sort: 'order' },
+)
+// « up » and « down » speak of the whole list in its order, not of what a sort or a filter shows
+const movable = computed(() => sort.value === 'order' && !Object.keys(filters.value).length)
+const moveTitle = (text: string) => (movable.value ? text : "Pour changer l'ordre, triez par ordre et enlevez les filtres")
 
 // The add form, and the row being edited (its id, name and types)
 const newName = ref('')
@@ -132,28 +148,23 @@ onMounted(load)
     <!-- while a row is edited, its list of aircraft must be able to leave the card -->
     <div class="card" :class="{ 'overflow-x-auto': !editing }">
       <table class="w-full text-sm">
-        <thead>
-          <tr class="border-b text-left">
-            <th class="p-2 w-20">Ordre</th>
-            <th class="p-2">Nom</th>
-            <th class="p-2">Types d'appareil</th>
-            <th class="p-2"></th>
-          </tr>
-        </thead>
+        <TableHead :table="table" />
         <tbody>
-          <tr v-if="!flights.length && !loading">
+          <tr v-if="!shown.length && !loading">
             <td colspan="4" class="p-4 text-center text-gray-500">Aucun vol</td>
           </tr>
-          <tr v-for="(f, i) in flights" :key="f.id" class="border-b hover:bg-gray-50" data-test="flight-row">
+          <tr v-for="(f, i) in shown" :key="f.id" class="border-b hover:bg-gray-50" data-test="flight-row">
             <td class="p-2 whitespace-nowrap">
-              <button type="button" class="px-1" title="Monter" :disabled="i === 0" data-test="up" @click="move(i, -1)">
+              <span class="mr-1 inline-block w-5 text-right text-gray-500">{{ flights.indexOf(f) + 1 }}</span>
+              <button type="button" class="px-1 disabled:opacity-40" :title="moveTitle('Monter')" aria-label="Monter" :disabled="!movable || i === 0" data-test="up" @click="move(i, -1)">
                 <i class="fa-solid fa-arrow-up"></i>
               </button>
               <button
                 type="button"
-                class="px-1"
-                title="Descendre"
-                :disabled="i === flights.length - 1"
+                class="px-1 disabled:opacity-40"
+                :title="moveTitle('Descendre')"
+                aria-label="Descendre"
+                :disabled="!movable || i === flights.length - 1"
                 data-test="down"
                 @click="move(i, 1)"
               >

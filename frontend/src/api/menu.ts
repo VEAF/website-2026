@@ -1,4 +1,5 @@
 import apiClient from './client'
+import type { PageRequest } from './table'
 import type {
   AdminMenuItem,
   AdminMenuItemListResponse,
@@ -10,15 +11,7 @@ import type {
 
 // --- Admin menu endpoints ---
 
-export async function getAdminMenuItems(params?: {
-  search?: string
-  type?: number
-  enabled?: boolean
-  restriction?: number
-  sort?: string
-  skip?: number
-  limit?: number
-}): Promise<AdminMenuItemListResponse> {
+export async function getAdminMenuItems(params: Partial<PageRequest>): Promise<AdminMenuItemListResponse> {
   const { data } = await apiClient.get<AdminMenuItemListResponse>('/admin/menu', { params })
   return data
 }

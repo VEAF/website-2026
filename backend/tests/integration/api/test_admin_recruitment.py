@@ -1,5 +1,6 @@
 """Integration tests for admin recruitment endpoints."""
 
+import json
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
@@ -107,7 +108,11 @@ async def test_list_recruitment_events_filter_by_type(client: AsyncClient, db_se
     await _create_event(db_session, user_id=cadet.id, validator_id=admin.id, type=RecruitmentEvent.TYPE_PRESENTATION)
 
     # WHEN
-    response = await client.get(f"/api/admin/recruitment?type={RecruitmentEvent.TYPE_ACTIVITY}", headers=headers)
+    response = await client.get(
+        "/api/admin/recruitment",
+        headers=headers,
+        params={"filters": json.dumps({"type": {"in": [RecruitmentEvent.TYPE_ACTIVITY]}})},
+    )
 
     # THEN
     assert response.status_code == 200

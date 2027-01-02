@@ -7,8 +7,8 @@ import { formatFileSize, formatOffset, formatReplayPeriod } from '@/utils/replay
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
-import SortableTh from '@/components/ui/SortableTh.vue'
-import { useTableSort } from '@/composables/useTableSort'
+import TableHead from '@/components/ui/TableHead.vue'
+import { useTable } from '@/composables/useTable'
 
 const props = defineProps<{ id: string }>()
 const toast = useToast()
@@ -42,12 +42,17 @@ async function load() {
 
 watch(() => props.id, load, { immediate: true })
 
-const { sort, sorted: aircraft } = useTableSort(() => data.value?.aircraft ?? [], {
-  pilot: (a) => a.pilot,
-  model: (a) => aircraftLabel(a.name || a.type),
-  group: (a) => a.group_name,
-  created: (a) => a.created_offset,
-  deleted: (a) => a.deleted_offset,
+const offset = {
+  kind: 'number', format: (seconds: unknown) => formatOffset(Number(seconds)), unit: { label: 'min', factor: 60 },
+  descFirst: false, class: 'text-right',
+} as const
+const { table, shown: aircraft } = useTable(() => data.value?.aircraft ?? [], {
+  pilot: { label: 'Pilote' },
+  model: { label: 'Avion', value: (a) => aircraftLabel(a.name || a.type) },
+  group: { label: 'Groupe', value: (a) => a.group_name },
+  created: { label: 'Apparu à', value: (a) => a.created_offset, ...offset },
+  deleted: { label: 'Disparu à', value: (a) => a.deleted_offset, ...offset },
+  actions: { label: '', kind: 'actions' },
 })
 
 const myFlights = computed(() => data.value?.aircraft.filter((a) => a.mine) ?? [])
@@ -202,16 +207,7 @@ async function download(flight?: number) {
         <p v-if="data.aircraft.length === 0" class="text-gray-500">Aucun avion dans cet enregistrement.</p>
         <div v-else class="overflow-x-auto">
           <table class="w-full text-sm">
-            <thead>
-              <tr class="text-left border-b border-gray-200">
-                <SortableTh v-model="sort" column="pilot" class="py-2 pr-3">Pilote</SortableTh>
-                <SortableTh v-model="sort" column="model" class="py-2 pr-3">Avion</SortableTh>
-                <SortableTh v-model="sort" column="group" class="py-2 pr-3">Groupe</SortableTh>
-                <SortableTh v-model="sort" column="created" class="py-2 pr-3 text-right">Apparu à</SortableTh>
-                <SortableTh v-model="sort" column="deleted" class="py-2 pr-3 text-right">Disparu à</SortableTh>
-                <th class="py-2"></th>
-              </tr>
-            </thead>
+            <TableHead :table="table" cell-class="py-2 pr-3" row-class="text-left border-b border-gray-200" />
             <tbody>
               <tr
                 v-for="a in aircraft"

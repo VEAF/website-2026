@@ -1,75 +1,50 @@
 <script setup lang="ts" generic="Row extends Record<string, unknown>">
-// A compact table whose columns sort on a click of their header (a second click reverses the order).
+// A compact table of the campaign panels: every column sorts and filters (`TableHead`), in the language of the campaign.
 // Cells render through the `cell` slot when one is given, else as the row's value for the column key.
-import { computed, ref } from 'vue'
+import { useCampaignMessages } from '@/composables/useCampaignMessages'
+import { useTable } from '@/composables/useTable'
+import TableHead from '@/components/ui/TableHead.vue'
+import type { ColumnDef, Columns } from '@/utils/table'
 
-export interface Column {
+export interface Column extends Pick<ColumnDef, 'title' | 'format' | 'unit' | 'descFirst'> {
   key: string
   label: string
   numeric?: boolean
-  title?: string
 }
 
 const props = defineProps<{
   columns: Column[]
   rows: Row[]
-  initialSort?: string
-  initialDesc?: boolean
+  initialSort?: string // a column, with a « - » before it for the reverse
   clickable?: boolean // rows answer a click (`rowClick`)
 }>()
 defineSlots<{ cell?(props: { row: Row; column: Column; value: unknown }): unknown }>()
 const emit = defineEmits<{ rowClick: [row: Row] }>()
 
-const sortKey = ref<string | null>(props.initialSort ?? null)
-const desc = ref(props.initialDesc ?? false)
-
-function sortBy(key: string) {
-  if (sortKey.value === key) desc.value = !desc.value
-  else {
-    sortKey.value = key
-    // numbers read best largest first, names A to Z
-    desc.value = !!props.columns.find((c) => c.key === key)?.numeric
-  }
-}
-
-const sorted = computed(() => {
-  const key = sortKey.value
-  if (!key) return props.rows
-  const factor = desc.value ? -1 : 1
-  return [...props.rows].sort((a, b) => {
-    const x = a[key]
-    const y = b[key]
-    if (typeof x === 'number' && typeof y === 'number') return (x - y) * factor
-    return String(x ?? '').localeCompare(String(y ?? '')) * factor
-  })
-})
+const { locale } = useCampaignMessages()
+const { table, shown } = useTable<Row>(
+  () => props.rows,
+  (): Columns<Row> =>
+    Object.fromEntries(
+      props.columns.map(({ key, numeric, ...def }) => [
+        key,
+        { ...def, kind: numeric ? 'number' : 'text', class: numeric ? 'text-right' : 'text-left' },
+      ]),
+    ),
+  { sort: props.initialSort, locale: () => locale.value },
+)
 </script>
 
 <template>
   <table class="w-full text-xs" data-testid="sortable-table">
-    <thead>
-      <tr class="border-b border-gray-200 text-xs uppercase tracking-wide text-gray-500">
-        <th
-          v-for="c in columns"
-          :key="c.key"
-          class="cursor-pointer select-none whitespace-nowrap px-1.5 py-1.5 font-semibold hover:text-veaf-700"
-          :class="c.numeric ? 'text-right' : 'text-left'"
-          :title="c.title"
-          :aria-sort="sortKey === c.key ? (desc ? 'descending' : 'ascending') : 'none'"
-          :data-column="c.key"
-          @click="sortBy(c.key)"
-        >
-          {{ c.label }}
-          <i
-            v-if="sortKey === c.key"
-            :class="['fa-solid ml-0.5 text-[10px]', desc ? 'fa-caret-down' : 'fa-caret-up']"
-          ></i>
-        </th>
-      </tr>
-    </thead>
+    <TableHead
+      :table="table"
+      cell-class="px-1.5 py-1.5"
+      row-class="border-b border-gray-200 text-xs uppercase tracking-wide text-gray-500"
+    />
     <tbody>
       <tr
-        v-for="(row, i) in sorted"
+        v-for="(row, i) in shown"
         :key="i"
         class="border-b border-gray-100 last:border-0 hover:bg-veaf-50"
         :class="{ 'cursor-pointer': clickable }"

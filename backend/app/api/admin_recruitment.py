@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -10,7 +10,7 @@ from app.database import get_db
 from app.models.recruitment import RecruitmentEvent
 from app.models.user import User
 from app.schemas.recruitment import AdminRecruitmentEventListOut, AdminRecruitmentEventOut, AdminRecruitmentEventUpdate
-from app.utils.sorting import by_nickname, by_text, order_by
+from app.utils.table import Column, ColumnValuesOut, Filters, Table, ValuesOf, nickname_of
 
 router = APIRouter(prefix="/admin/recruitment", tags=["admin-recruitment"])
 
@@ -33,52 +33,57 @@ def _build_admin_event_out(event: RecruitmentEvent) -> AdminRecruitmentEventOut:
     )
 
 
-SORTS = {
-    "user": by_nickname(RecruitmentEvent.user_id),
-    "type": RecruitmentEvent.type,
-    "event_at": RecruitmentEvent.event_at,
-    "comment": by_text(RecruitmentEvent.comment),
-    "validator": by_nickname(RecruitmentEvent.validator_id),
-}
+TABLE = Table(
+    {
+        "user": Column(nickname_of(RecruitmentEvent.user_id)),
+        "type": Column(RecruitmentEvent.type, "number"),
+        "event_at": Column(RecruitmentEvent.event_at, "date"),
+        "comment": Column(RecruitmentEvent.comment),
+        "validator": Column(nickname_of(RecruitmentEvent.validator_id)),
+    },
+    default="-event_at",
+    tie=RecruitmentEvent.id,
+)
+
+
+def _listed(search: str | None) -> Select:
+    query = select(RecruitmentEvent)
+    if search:
+        query = query.where(RecruitmentEvent.user_id.in_(select(User.id).where(User.nickname.ilike(f"%{search}%"))))
+    return query
 
 
 @router.get("", response_model=AdminRecruitmentEventListOut)
 async def list_recruitment_events(
+    filters: Filters,
     search: str | None = Query(None),
-    type_filter: int | None = Query(None, alias="type"),
     sort: str | None = Query(None),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
     user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    query = select(RecruitmentEvent)
+    query = _listed(search).where(*TABLE.where(filters))
+    total = (await db.execute(select(func.count()).select_from(query.subquery()))).scalar_one()
 
-    if search:
-        pattern = f"%{search}%"
-        query = query.where(RecruitmentEvent.user_id.in_(select(User.id).where(User.nickname.ilike(pattern))))
-
-    if type_filter is not None:
-        query = query.where(RecruitmentEvent.type == type_filter)
-
-    # Count total
-    count_query = select(func.count()).select_from(query.subquery())
-    total = (await db.execute(count_query)).scalar_one()
-
-    # Fetch page
-    query = (
+    result = await db.execute(
         query.options(selectinload(RecruitmentEvent.user), selectinload(RecruitmentEvent.validator))
-        .order_by(*order_by(sort, SORTS, "-event_at", RecruitmentEvent.id))
+        .order_by(*TABLE.order_by(sort))
         .offset(skip)
         .limit(limit)
     )
-    result = await db.execute(query)
-    events = result.scalars().all()
+    return AdminRecruitmentEventListOut(items=[_build_admin_event_out(e) for e in result.scalars().all()], total=total)
 
-    return AdminRecruitmentEventListOut(
-        items=[_build_admin_event_out(e) for e in events],
-        total=total,
-    )
+
+@router.get("/values", response_model=ColumnValuesOut)
+async def list_recruitment_events_values(
+    asked: ValuesOf,
+    search: str | None = Query(None),
+    user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """The values of a column of the list, for its filter."""
+    return await TABLE.values(db, _listed(search), asked)
 
 
 @router.put("/{event_id}", response_model=AdminRecruitmentEventOut)

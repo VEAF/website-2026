@@ -8,8 +8,8 @@ import { hasLiveMap, serverLiveKey, serverMapLink } from '@/utils/campaign'
 import type { DcsBotPage } from '@/types/api'
 import { serverStatusLabel } from '@/utils/serverStatus'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
-import SortableTh from '@/components/ui/SortableTh.vue'
-import { useTableSort } from '@/composables/useTableSort'
+import TableHead from '@/components/ui/TableHead.vue'
+import { useTable } from '@/composables/useTable'
 
 const pageData = ref<DcsBotPage | null>(null)
 const loading = ref(true)
@@ -44,13 +44,30 @@ async function refreshData() {
 onMounted(fetchData)
 
 // empty until a click: the order of the bot
-const { sort, sorted: servers } = useTableSort(() => pageData.value?.servers ?? [], {
-  name: (s) => shortName(s.name),
-  status: (s) => s.status,
-  theatre: (s) => s.mission?.theatre,
-  mission: (s) => (s.mission ? shortMissionName(s.mission.name) : null),
-  players: (s) => (s.status === 'Running' ? s.num_players : null),
-  uptime: (s) => s.mission?.uptime,
+const WIDE = 'hidden md:table-cell'
+const { table, shown: servers } = useTable(() => pageData.value?.servers ?? [], {
+  name: { label: 'Serveur', value: (s) => shortName(s.name), icon: 'hidden md:inline-block fa-solid fa-hdd' },
+  status: {
+    label: 'Statut', format: (status) => serverStatusLabel(String(status)),
+    icon: 'hidden md:inline-block fa-solid fa-power-off',
+  },
+  theatre: { label: 'Théâtre', value: (s) => s.mission?.theatre, icon: 'fa-solid fa-globe', class: WIDE },
+  mission: {
+    label: 'Mission', value: (s) => (s.mission ? shortMissionName(s.mission.name) : null),
+    icon: 'fa-solid fa-fighter-jet', class: WIDE,
+  },
+  time: {
+    label: 'Heure', value: (s) => s.mission?.date_time && (s.mission.mission_time ?? s.mission.date_time),
+    icon: 'fa-solid fa-sun', class: WIDE,
+  },
+  players: {
+    label: 'Joueurs', kind: 'number', value: (s) => (s.status === 'Running' ? s.num_players : null),
+    icon: 'hidden md:inline-block fa-solid fa-users', class: 'text-center',
+  },
+  uptime: {
+    label: 'Depuis', kind: 'number', value: (s) => s.mission?.uptime, format: (s) => formatUptime(Number(s)),
+    unit: { label: 'min', factor: 60 }, icon: 'fa-solid fa-clock', class: WIDE,
+  },
 })
 
 function shortName(name: string): string {
@@ -135,17 +152,7 @@ function formatAvgPlaytime(seconds: number): string {
       <!-- Servers table -->
       <div class="card px-3 sm:px-6 mb-6 overflow-x-auto">
         <table class="w-full text-sm">
-          <thead>
-            <tr class="border-b bg-gray-50">
-              <SortableTh v-model="sort" column="name" class="text-left py-2 px-1.5 sm:px-3"><i class="hidden md:inline-block fa-solid fa-hdd mr-1"></i>Serveur</SortableTh>
-              <SortableTh v-model="sort" column="status" class="text-left py-2 px-1.5 sm:px-3"><i class="hidden md:inline-block fa-solid fa-power-off mr-1"></i>Statut</SortableTh>
-              <SortableTh v-model="sort" column="theatre" class="hidden md:table-cell text-left py-2 px-1.5 sm:px-3"><i class="fa-solid fa-globe mr-1"></i>Théâtre</SortableTh>
-              <SortableTh v-model="sort" column="mission" class="hidden md:table-cell text-left py-2 px-1.5 sm:px-3"><i class="fa-solid fa-fighter-jet mr-1"></i>Mission</SortableTh>
-              <th class="hidden md:table-cell text-left py-2 px-1.5 sm:px-3"><i class="fa-solid fa-sun mr-1"></i>Heure</th>
-              <SortableTh v-model="sort" column="players" desc-first class="text-center py-2 px-1.5 sm:px-3"><i class="hidden md:inline-block fa-solid fa-users mr-1"></i>Joueurs</SortableTh>
-              <SortableTh v-model="sort" column="uptime" desc-first class="hidden md:table-cell text-left py-2 px-1.5 sm:px-3"><i class="fa-solid fa-clock mr-1"></i>Depuis</SortableTh>
-            </tr>
-          </thead>
+          <TableHead :table="table" cell-class="py-2 px-1.5 sm:px-3" row-class="border-b bg-gray-50 text-left" />
           <tbody>
             <tr v-if="pageData.servers.length === 0">
               <td colspan="7" class="py-4 px-3 text-center text-gray-500 italic">

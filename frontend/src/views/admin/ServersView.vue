@@ -3,12 +3,13 @@ import { ref } from 'vue'
 import { getAdminServers, createAdminServer, updateAdminServer, deleteAdminServer } from '@/api/servers'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
 import ListPagination from '@/components/ui/ListPagination.vue'
-import SortableTh from '@/components/ui/SortableTh.vue'
+import TableHead from '@/components/ui/TableHead.vue'
 import type { Server, ServerCreate } from '@/types/api'
 import { useConfirm } from '@/composables/useConfirm'
 import { usePaginatedList } from '@/composables/usePaginatedList'
 import { useToast } from '@/composables/useToast'
 import { slugify } from '@/utils/format'
+import type { Columns } from '@/utils/table'
 
 const { confirm } = useConfirm()
 const toast = useToast()
@@ -35,10 +36,18 @@ function onCodeInput() {
   codeManuallyEdited.value = true
 }
 
+const columns: Columns = {
+  name: { label: 'Nom' },
+  code: { label: 'Code' },
+  actions: { label: 'Actions', kind: 'actions' },
+}
+
 const {
-  items: servers, total, loading, searchInput, onSearchInput, sort,
+  items: servers, total, loading, searchInput, onSearchInput, table,
   currentPage, totalPages, goToPage, load: loadServers,
 } = usePaginatedList({
+  url: '/admin/servers',
+  columns,
   fetch: getAdminServers,
   sort: 'name',
 })
@@ -175,13 +184,7 @@ async function handleDelete(s: Server) {
     <!-- Servers table -->
     <div class="card overflow-x-auto">
       <table class="w-full text-sm">
-        <thead>
-          <tr class="border-b text-left">
-            <SortableTh v-model="sort" column="name" class="p-2">Nom</SortableTh>
-            <SortableTh v-model="sort" column="code" class="p-2">Code</SortableTh>
-            <th class="p-2">Actions</th>
-          </tr>
-        </thead>
+        <TableHead :table="table" />
         <tbody>
           <tr v-if="!servers.length">
             <td colspan="3" class="p-4 text-center text-gray-500">Aucun serveur</td>

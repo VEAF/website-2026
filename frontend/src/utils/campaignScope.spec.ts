@@ -30,8 +30,6 @@ import {
   formatRange,
   resolveRef,
   scopeContacts,
-  searchContacts,
-  sortContacts,
   threatCircles,
   updateTrails,
   vectorEnd,
@@ -385,26 +383,7 @@ describe('filters', () => {
   })
 })
 
-describe('track list', () => {
-  const list = [
-    contact({ id: 'a', name: 'Zébulon', type: 'F-16C', altitude: 3000 }),
-    contact({ id: 'b', name: 'alpha', type: 'Su-27', altitude: 9000 }),
-    contact({ id: 'c', name: 'Mike', type: 'Mi-8', altitude: undefined }),
-  ]
-
-  it('searches name and type, accents and case ignored', () => {
-    expect(searchContacts(list, 'zeb').map((c) => c.id)).toEqual(['a'])
-    expect(searchContacts(list, 'su-').map((c) => c.id)).toEqual(['b'])
-    expect(searchContacts(list, '  ')).toHaveLength(3)
-  })
-
-  it('sorts by a column, a contact without the value last', () => {
-    expect(sortContacts(list, 'name', true, null).map((c) => c.id)).toEqual(['b', 'c', 'a'])
-    expect(sortContacts(list, 'altitude', false, null).map((c) => c.id)).toEqual(['b', 'a', 'c'])
-    expect(sortContacts(list, 'altitude', true, null).map((c) => c.id)).toEqual(['a', 'b', 'c'])
-    expect(sortContacts(list, 'bullseye', true, null).map((c) => c.id)).toEqual(['a', 'b', 'c'])
-  })
-
+describe('the contact followed', () => {
   it('follows until a pan, or until the contact leaves the feed', () => {
     const f = followAfter(null, { kind: 'follow', id: 'a' })
     expect(f).toBe('a')

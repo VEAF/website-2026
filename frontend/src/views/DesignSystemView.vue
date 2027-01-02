@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { useConfirm } from '@/composables/useConfirm'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
+import TableHead from '@/components/ui/TableHead.vue'
+import { useTable } from '@/composables/useTable'
 
 const { confirm } = useConfirm()
 
@@ -16,6 +18,19 @@ const veafColors = [
   { shade: '800', hex: '#165e87', bg: 'bg-veaf-800' },
   { shade: '900', hex: '#033c73', bg: 'bg-veaf-900' },
 ]
+
+const people = [
+  { name: 'Jean Dupont', email: 'jean@veaf.org', status: 'Membre', role: 'Pilote', badge: 'bg-green-100 text-green-800' },
+  { name: 'Marie Martin', email: 'marie@veaf.org', status: 'Cadet', role: 'Stagiaire', badge: 'bg-yellow-100 text-yellow-800' },
+  { name: 'Pierre Bernard', email: 'pierre@veaf.org', status: 'Bureau', role: 'Commandant', badge: 'bg-veaf-100 text-veaf-800' },
+]
+const { table: exampleTable, shown: shownPeople } = useTable(() => people, {
+  name: { label: 'Nom' },
+  email: { label: 'Email' },
+  status: { label: 'Statut' },
+  role: { label: 'Role' },
+  actions: { label: 'Actions', kind: 'actions', class: 'text-right' },
+})
 
 async function showConfirm() {
   const result = await confirm('Ceci est un exemple de modale de confirmation. Voulez-vous continuer ?')
@@ -380,45 +395,17 @@ async function showConfirm() {
     <!-- Table -->
     <section id="table" class="mb-12">
       <h2 class="text-2xl font-bold mb-1 pb-2 border-b border-gray-200">Table</h2>
-      <p class="text-sm text-gray-500 mb-6">Pattern de table admin avec utilitaires Tailwind.</p>
+      <p class="text-sm text-gray-500 mb-6">Chaque colonne se trie et se filtre : TableHead, avec useTable ou usePaginatedList.</p>
 
       <div class="card overflow-x-auto">
         <table class="w-full text-sm">
-          <thead>
-            <tr class="border-b text-left">
-              <th class="p-2">Nom</th>
-              <th class="p-2">Email</th>
-              <th class="p-2">Statut</th>
-              <th class="p-2">Role</th>
-              <th class="p-2 text-right">Actions</th>
-            </tr>
-          </thead>
+          <TableHead :table="exampleTable" />
           <tbody>
-            <tr class="border-b hover:bg-gray-50">
-              <td class="p-2 font-medium">Jean Dupont</td>
-              <td class="p-2 text-gray-500">jean@veaf.org</td>
-              <td class="p-2"><span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">Membre</span></td>
-              <td class="p-2">Pilote</td>
-              <td class="p-2 text-right">
-                <button class="text-veaf-600 hover:text-veaf-800 text-sm mr-2"><i class="fa-solid fa-pen mr-1"></i>Modifier</button>
-                <button class="text-red-600 hover:text-red-800 text-sm"><i class="fa-solid fa-trash mr-1"></i>Supprimer</button>
-              </td>
-            </tr>
-            <tr class="border-b hover:bg-gray-50">
-              <td class="p-2 font-medium">Marie Martin</td>
-              <td class="p-2 text-gray-500">marie@veaf.org</td>
-              <td class="p-2"><span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800">Cadet</span></td>
-              <td class="p-2">Stagiaire</td>
-              <td class="p-2 text-right">
-                <button class="text-veaf-600 hover:text-veaf-800 text-sm mr-2"><i class="fa-solid fa-pen mr-1"></i>Modifier</button>
-                <button class="text-red-600 hover:text-red-800 text-sm"><i class="fa-solid fa-trash mr-1"></i>Supprimer</button>
-              </td>
-            </tr>
-            <tr class="border-b hover:bg-gray-50">
-              <td class="p-2 font-medium">Pierre Bernard</td>
-              <td class="p-2 text-gray-500">pierre@veaf.org</td>
-              <td class="p-2"><span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-veaf-100 text-veaf-800">Bureau</span></td>
-              <td class="p-2">Commandant</td>
+            <tr v-for="p in shownPeople" :key="p.email" class="border-b hover:bg-gray-50">
+              <td class="p-2 font-medium">{{ p.name }}</td>
+              <td class="p-2 text-gray-500">{{ p.email }}</td>
+              <td class="p-2"><span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium" :class="p.badge">{{ p.status }}</span></td>
+              <td class="p-2">{{ p.role }}</td>
               <td class="p-2 text-right">
                 <button class="text-veaf-600 hover:text-veaf-800 text-sm mr-2"><i class="fa-solid fa-pen mr-1"></i>Modifier</button>
                 <button class="text-red-600 hover:text-red-800 text-sm"><i class="fa-solid fa-trash mr-1"></i>Supprimer</button>

@@ -76,7 +76,7 @@ const tables = computed<Record<Tab, { rows: Row[]; columns: Column[]; sort: stri
       { key: 'zone', label: t('col.zone') },
       { key: 'reward', label: t('col.reward'), numeric: true },
     ],
-    sort: 'reward',
+    sort: '-reward',
   },
 }))
 const current = computed(() => tables.value[tab.value])
@@ -105,7 +105,6 @@ const current = computed(() => tables.value[tab.value])
         :columns="current.columns"
         :rows="current.rows"
         :initial-sort="current.sort"
-        :initial-desc="tab === 'missions'"
         clickable
         @row-click="(r) => r.pos && emit('focus', r.pos)"
       />

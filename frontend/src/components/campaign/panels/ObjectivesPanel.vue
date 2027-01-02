@@ -24,17 +24,16 @@ const rows = computed(() =>
     .map((z) => ({
       name: z.name,
       kind: z.kind ?? '',
-      // -1 sorts a zone with nothing to show below every real value
-      garrison: z.garrison?.total ? Math.round(((z.garrison.alive ?? 0) / z.garrison.total) * 100) : -1,
-      capture: z.capture?.side ? (z.capture.seconds ?? 0) : -1,
+      garrison: z.garrison?.total ? Math.round(((z.garrison.alive ?? 0) / z.garrison.total) * 100) : null,
+      capture: z.capture?.side ? (z.capture.seconds ?? 0) : null,
       captureSide: z.capture?.side ?? '',
       pos: [z.lat, z.lon] as [number, number],
     })),
 )
 const columns = computed<Column[]>(() => [
   { key: 'name', label: t('col.zone') },
-  { key: 'garrison', label: t('col.garrison'), numeric: true },
-  { key: 'capture', label: t('col.capture'), numeric: true },
+  { key: 'garrison', label: t('col.garrison'), numeric: true, format: (v) => `${v} %`, unit: { label: '%', factor: 1 } },
+  { key: 'capture', label: t('col.capture'), numeric: true, format: (v) => clock(Number(v)), unit: { label: 'min', factor: 60 } },
 ])
 const count = (side: string) => props.model.zones.filter((z) => (z.owner ?? 'neutral') === side).length
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`
@@ -57,7 +56,7 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60))
         <span class="text-gray-400">{{ count(s) }}</span>
       </button>
     </div>
-    <div class="-mx-2">
+    <div class="-mx-2 overflow-x-auto">
       <SortableTable
         :columns="columns"
         :rows="rows"
@@ -69,20 +68,18 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60))
           <span v-if="column.key === 'name'" class="inline-flex items-center gap-1.5 font-medium">
             <i :class="['fa-solid text-xs text-gray-400', KIND_ICONS[row.kind] ?? 'fa-circle']"></i>{{ row.name }}
           </span>
-          <span v-else-if="column.key === 'garrison' && row.garrison >= 0" class="whitespace-nowrap">
+          <span v-else-if="column.key === 'garrison' && row.garrison !== null" class="whitespace-nowrap">
             <span class="mr-1 inline-block h-1.5 w-12 overflow-hidden rounded-sm bg-gray-200 align-middle">
               <span class="block h-full bg-gray-500" :style="{ width: `${row.garrison}%` }"></span> </span
             >{{ row.garrison }} %
           </span>
           <span
-            v-else-if="column.key === 'capture' && row.capture >= 0"
+            v-else-if="column.key === 'capture' && row.capture !== null"
             class="inline-flex items-center gap-1 font-medium"
             :style="{ color: sideColor(row.captureSide) }"
           >
             <i class="fa-solid fa-hourglass-half text-[10px]"></i>{{ clock(row.capture) }}
           </span>
-          <!-- nothing to show: an empty cell, not the slot's fallback (the raw -1) -->
-          <span v-else></span>
         </template>
       </SortableTable>
     </div>

@@ -9,10 +9,15 @@ import {
 } from '@/api/campaignHistory'
 import CampaignMap from '@/components/campaign/CampaignMap.vue'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
+import ListPagination from '@/components/ui/ListPagination.vue'
+import TableHead from '@/components/ui/TableHead.vue'
 import { useConfirm } from '@/composables/useConfirm'
+import { useTable } from '@/composables/useTable'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
+import type { Columns } from '@/utils/table'
 import type { CampaignCopy, CampaignCopyDetail, CampaignRestoreEntry } from '@/types/campaignHistory'
+import { readAll } from '@/utils/readAll'
 
 const props = defineProps<{ campaignKey: string }>()
 
@@ -47,10 +52,7 @@ const REASONS: Record<string, string> = {
 
 const copies = ref<CampaignCopy[]>([])
 const restores = ref<CampaignRestoreEntry[]>([])
-const restoresTotal = ref(0)
-const restoresPage = ref(1)
-const pageSize = 50
-const restoresPages = computed(() => Math.max(1, Math.ceil(restoresTotal.value / pageSize)))
+const BATCH = 100 // the most the backend gives at once
 const loading = ref(false)
 
 const tiered = computed(() => copies.value.filter((c) => c.tier !== 'before-restore'))
@@ -131,17 +133,17 @@ function showError(e: unknown) {
 }
 
 async function loadCopies() {
-  const result = await getCampaignCopies(props.campaignKey, { skip: 0, limit: 100 })
-  copies.value = result.items
+  copies.value = await readAll(async (skip) => {
+    const answer = await getCampaignCopies(props.campaignKey, { skip, limit: BATCH })
+    return { rows: answer.items, more: skip + answer.items.length < answer.total }
+  })
 }
 
 async function loadRestores() {
-  const result = await getCampaignRestores(props.campaignKey, {
-    skip: (restoresPage.value - 1) * pageSize,
-    limit: pageSize,
+  restores.value = await readAll(async (skip) => {
+    const answer = await getCampaignRestores(props.campaignKey, { skip, limit: BATCH })
+    return { rows: answer.items, more: skip + answer.items.length < answer.total }
   })
-  restores.value = result.items
-  restoresTotal.value = result.total
 }
 
 async function load() {
@@ -193,16 +195,43 @@ async function restore() {
   }
 }
 
-async function goToRestoresPage(page: number) {
-  restoresPage.value = page
-  try {
-    await loadRestores()
-  } catch (e) {
-    showError(e)
-  }
-}
-
 const STATUSES: Record<string, string> = { scheduled: 'Programmée', done: 'Faite', failed: 'Échec' }
+
+// --- the three tables
+const WIDE = 'hidden sm:table-cell'
+const copyColumns: Columns<CampaignCopy> = {
+  saved_at: { label: 'Sauvegarde', kind: 'date' },
+  mission_time: {
+    label: 'Temps de mission', kind: 'number', format: (seconds) => formatMissionTime(Number(seconds)),
+    unit: { label: 'h', factor: 3600 }, class: WIDE,
+  },
+  zones: {
+    label: 'Zones', value: (c) => Object.entries(c.zones ?? {}).map(([side, n]) => `${SIDES[side] ?? side} ${n}`), class: WIDE,
+  },
+}
+const { table: copyTable, shown: shownCopies } = useTable(() => tiered.value, {
+  ...copyColumns,
+  changes: { label: 'Depuis la précédente', value: changesText, class: 'hidden md:table-cell' },
+  actions: { label: '', kind: 'actions' },
+})
+const { table: beforeTable, shown: shownBefore } = useTable(() => beforeRestore.value, {
+  ...copyColumns,
+  actions: { label: '', kind: 'actions' },
+})
+const {
+  table: restoreTable, shown: shownRestores, page: restoresPage, pages: restoresPages,
+} = useTable(
+  () => restores.value,
+  {
+    at: { label: 'Date', kind: 'date' },
+    by: { label: 'Par', class: WIDE },
+    // ordered by the date in its name
+    copy: { label: 'Copie', value: (r) => copyLabel(r.copy), order: (r) => r.copy.split('/').pop() },
+    players: { label: 'Joueurs', kind: 'number', class: WIDE },
+    status: { label: 'État', format: (status) => STATUSES[String(status)] ?? String(status) },
+  },
+  { pageSize: 50 },
+)
 
 onMounted(load)
 </script>
@@ -226,21 +255,13 @@ onMounted(load)
         <div class="card overflow-x-auto">
           <h2 class="font-semibold p-2"><i class="fa-solid fa-clock-rotate-left mr-1"></i>Copies</h2>
           <table class="w-full text-sm">
-            <thead>
-              <tr class="border-b text-left whitespace-nowrap">
-                <th class="p-2">Sauvegarde</th>
-                <th class="p-2 hidden sm:table-cell">Temps de mission</th>
-                <th class="p-2 hidden sm:table-cell">Zones</th>
-                <th class="p-2 hidden md:table-cell">Depuis la précédente</th>
-                <th class="p-2"></th>
-              </tr>
-            </thead>
+            <TableHead :table="copyTable" />
             <tbody>
-              <tr v-if="!tiered.length && !loading">
+              <tr v-if="!shownCopies.length && !loading">
                 <td colspan="5" class="p-4 text-center text-gray-500">Aucune copie</td>
               </tr>
               <tr
-                v-for="c in tiered"
+                v-for="c in shownCopies"
                 :key="c.copy"
                 :class="['border-b hover:bg-gray-50 align-top', detail?.copy === c.copy ? 'bg-veaf-50' : '']"
                 data-test="copy-row"
@@ -276,20 +297,13 @@ onMounted(load)
         <div class="card overflow-x-auto">
           <h2 class="font-semibold p-2"><i class="fa-solid fa-life-ring mr-1"></i>Copies « avant restauration »</h2>
           <table class="w-full text-sm">
-            <thead v-if="beforeRestore.length">
-              <tr class="border-b text-left whitespace-nowrap">
-                <th class="p-2">Sauvegarde</th>
-                <th class="p-2 hidden sm:table-cell">Temps de mission</th>
-                <th class="p-2 hidden sm:table-cell">Zones</th>
-                <th class="p-2"></th>
-              </tr>
-            </thead>
+            <TableHead v-if="beforeRestore.length" :table="beforeTable" />
             <tbody>
               <tr v-if="!beforeRestore.length && !loading">
                 <td class="p-4 text-center text-gray-500">Aucune restauration n’a encore eu lieu</td>
               </tr>
               <tr
-                v-for="c in beforeRestore"
+                v-for="c in shownBefore"
                 :key="c.copy"
                 :class="['border-b hover:bg-gray-50 align-top', detail?.copy === c.copy ? 'bg-veaf-50' : '']"
                 data-test="before-restore-row"
@@ -374,20 +388,12 @@ onMounted(load)
     <div class="card overflow-x-auto mt-4" data-test="restore-log">
       <h2 class="font-semibold p-2"><i class="fa-solid fa-list mr-1"></i>Journal des restaurations</h2>
       <table class="w-full text-sm">
-        <thead>
-          <tr class="border-b text-left whitespace-nowrap">
-            <th class="p-2">Date</th>
-            <th class="p-2 hidden sm:table-cell">Par</th>
-            <th class="p-2">Copie</th>
-            <th class="p-2 hidden sm:table-cell">Joueurs</th>
-            <th class="p-2">État</th>
-          </tr>
-        </thead>
+        <TableHead :table="restoreTable" />
         <tbody>
-          <tr v-if="!restores.length && !loading">
+          <tr v-if="!shownRestores.length && !loading">
             <td colspan="5" class="p-4 text-center text-gray-500">Aucune restauration</td>
           </tr>
-          <tr v-for="(r, i) in restores" :key="`${r.at}-${r.status}-${i}`" class="border-b align-top">
+          <tr v-for="(r, i) in shownRestores" :key="`${r.at}-${r.status}-${i}`" class="border-b align-top">
             <td class="p-2">
               <div class="whitespace-nowrap">{{ formatDate(r.at) }}</div>
               <!-- the column a narrow screen hides -->
@@ -412,22 +418,7 @@ onMounted(load)
           </tr>
         </tbody>
       </table>
-      <div v-if="restoresPages > 1" class="flex flex-wrap items-center justify-between gap-2 p-3 border-t">
-        <span class="text-sm text-gray-600">{{ restoresTotal }} ligne(s) au total</span>
-        <div class="flex items-center space-x-2">
-          <button class="btn-secondary text-sm" :disabled="restoresPage <= 1" @click="goToRestoresPage(restoresPage - 1)">
-            <i class="fa-solid fa-chevron-left mr-1"></i>Précédent
-          </button>
-          <span class="text-sm text-gray-600">Page {{ restoresPage }} sur {{ restoresPages }}</span>
-          <button
-            class="btn-secondary text-sm"
-            :disabled="restoresPage >= restoresPages"
-            @click="goToRestoresPage(restoresPage + 1)"
-          >
-            Suivant<i class="fa-solid fa-chevron-right ml-1"></i>
-          </button>
-        </div>
-      </div>
+      <ListPagination class="border-t p-3" :page="restoresPage" :pages="restoresPages" @go="restoresPage = $event" />
     </div>
   </div>
 </template>

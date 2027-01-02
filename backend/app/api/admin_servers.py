@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -9,7 +9,7 @@ from app.models.dcs import Server
 from app.models.user import User
 from app.services.sitac_recorder import get_recorder
 from app.schemas.dcs import AdminServerListOut, ServerCreate, ServerOut, ServerUpdate
-from app.utils.sorting import by_text, order_by
+from app.utils.table import Column, ColumnValuesOut, Filters, Table, ValuesOf
 
 router = APIRouter(prefix="/admin/servers", tags=["admin-servers"])
 
@@ -21,14 +21,27 @@ async def _reload_recorder() -> None:
         await recorder.reload()
 
 
-SORTS = {
-    "name": by_text(Server.name),
-    "code": by_text(Server.code),
-}
+TABLE = Table(
+    {
+        "name": Column(Server.name),
+        "code": Column(Server.code),
+    },
+    default="name",
+    tie=Server.id,
+)
+
+
+def _listed(search: str | None) -> Select:
+    query = select(Server)
+    if search:
+        pattern = f"%{search}%"
+        query = query.where(or_(Server.name.ilike(pattern), Server.code.ilike(pattern)))
+    return query
 
 
 @router.get("", response_model=AdminServerListOut)
 async def list_servers(
+    filters: Filters,
     search: str | None = Query(None),
     sort: str | None = Query(None),
     skip: int = Query(0, ge=0),
@@ -36,23 +49,22 @@ async def list_servers(
     user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    query = select(Server)
+    query = _listed(search).where(*TABLE.where(filters))
+    total = (await db.execute(select(func.count()).select_from(query.subquery()))).scalar_one()
 
-    if search:
-        pattern = f"%{search}%"
-        query = query.where(or_(Server.name.ilike(pattern), Server.code.ilike(pattern)))
+    result = await db.execute(query.order_by(*TABLE.order_by(sort)).offset(skip).limit(limit))
+    return AdminServerListOut(items=[ServerOut.model_validate(s) for s in result.scalars().all()], total=total)
 
-    count_query = select(func.count()).select_from(query.subquery())
-    total = (await db.execute(count_query)).scalar_one()
 
-    query = query.order_by(*order_by(sort, SORTS, "name", Server.id)).offset(skip).limit(limit)
-    result = await db.execute(query)
-    servers = result.scalars().all()
-
-    return AdminServerListOut(
-        items=[ServerOut.model_validate(s) for s in servers],
-        total=total,
-    )
+@router.get("/values", response_model=ColumnValuesOut)
+async def list_servers_values(
+    asked: ValuesOf,
+    search: str | None = Query(None),
+    user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """The values of a column of the list, for its filter."""
+    return await TABLE.values(db, _listed(search), asked)
 
 
 @router.post("", response_model=ServerOut, status_code=status.HTTP_201_CREATED)

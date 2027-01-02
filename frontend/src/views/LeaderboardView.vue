@@ -5,8 +5,13 @@ import { getLeaderboard } from '@/api/dcsStats'
 import type { Leaderboard, LeaderboardMetric, StatsPeriod } from '@/types/dcsStats'
 import { METRIC_LABELS, PERIOD_LABELS, aircraftLabel, formatFlightHours, formatMetricValue } from '@/utils/dcsStats'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
+import ListPagination from '@/components/ui/ListPagination.vue'
+import TableHead from '@/components/ui/TableHead.vue'
+import { useTable } from '@/composables/useTable'
+import { readAll } from '@/utils/readAll'
 
-// All VEAF servers. Criterion, period and page live in the address, so a ranking can be shared.
+// All VEAF servers. Criterion and period live in the address, so a ranking can be shared. The ranking is read whole: the
+// table sorts and filters it here, each pilot keeping their rank.
 const PAGE_SIZE = 50
 const PERIODS: StatsPeriod[] = ['all', 'year', 'quarter', 'month', 'week']
 
@@ -21,7 +26,6 @@ const metric = computed(() =>
   pick(route.query.metric, Object.keys(METRIC_LABELS) as LeaderboardMetric[], 'playtime'),
 )
 const period = computed(() => pick(route.query.period, PERIODS, 'all'))
-const page = computed(() => Math.max(Number.parseInt(String(route.query.page ?? '1'), 10) || 1, 1))
 
 const data = ref<Leaderboard | null>(null)
 const loading = ref(true)
@@ -34,12 +38,17 @@ async function load() {
   loading.value = true
   error.value = false
   try {
-    const answer = await getLeaderboard({
-      metric: metric.value,
-      period: period.value,
-      offset: (page.value - 1) * PAGE_SIZE,
+    let first: Leaderboard | null = null
+    // by page and not by the rows received: one the backend could not read is left out of its page
+    let asked = 0
+    const rows = await readAll(async () => {
+      const answer = await getLeaderboard({ metric: metric.value, period: period.value, offset: asked++ * PAGE_SIZE })
+      // the later pages missing: an error rather than half a ranking
+      if (first && !answer.available) throw new Error('leaderboard unavailable')
+      first ??= answer
+      return { rows: answer.rows, more: answer.has_next && request === lastRequest }
     })
-    if (request === lastRequest) data.value = answer
+    if (request === lastRequest) data.value = { ...first!, rows }
   } catch {
     if (request === lastRequest) error.value = true
   } finally {
@@ -47,13 +56,45 @@ async function load() {
   }
 }
 
-watch([metric, period, page], load, { immediate: true })
+watch([metric, period], load, { immediate: true })
 
-function setQuery(change: Record<string, string | number>) {
+function setQuery(change: Record<string, string>) {
   router.push({ query: { ...route.query, ...change } })
 }
 
-const hasNext = computed(() => data.value?.has_next ?? false)
+const hours = {
+  kind: 'number', format: (seconds: unknown) => formatFlightHours(Number(seconds)), unit: { label: 'h', factor: 3600 },
+} as const
+const SM = 'text-right hidden sm:table-cell'
+const LG = 'text-right hidden lg:table-cell'
+const { table, shown, filters, page, pages } = useTable(
+  () => data.value?.rows ?? [],
+  () => {
+    const shownMetric = data.value?.metric ?? metric.value
+    return {
+      rank: { label: '#', title: 'Rang', kind: 'number', descFirst: false, class: 'text-right w-12' },
+      pilot: { label: 'Pilote', value: (r) => r.nickname ?? r.name },
+      value: {
+        label: METRIC_LABELS[shownMetric], class: 'text-right',
+        ...(shownMetric === 'playtime'
+          ? hours
+          : { kind: 'number' as const, format: (v: unknown) => formatMetricValue(shownMetric, Number(v)) }),
+      },
+      aircraft: { label: 'Appareil favori', value: (r) => aircraftLabel(r.aircraft), class: 'hidden md:table-cell' },
+      ...(shownMetric !== 'playtime' && { playtime: { label: 'Temps de vol', ...hours, class: SM } }),
+      sorties: { label: 'Sorties', kind: 'number', class: SM },
+      kills: { label: 'Victoires', kind: 'number', class: LG },
+      pvp: { label: 'PvP', kind: 'number', class: LG },
+      crashes: { label: 'Crashs', kind: 'number', class: LG },
+    }
+  },
+  { sort: 'rank', pageSize: PAGE_SIZE },
+)
+// the same column holds hours, then kills: a range on the one means nothing on the other
+watch(metric, () => {
+  const { value: _value, ...rest } = filters.value
+  filters.value = rest
+})
 </script>
 
 <template>
@@ -69,7 +110,7 @@ const hasNext = computed(() => data.value?.has_next ?? false)
           :key="key"
           :class="metric === key ? 'btn-primary' : 'btn-secondary'"
           class="text-sm"
-          @click="setQuery({ metric: key, page: 1 })"
+          @click="setQuery({ metric: key })"
         >
           {{ label }}
         </button>
@@ -80,7 +121,7 @@ const hasNext = computed(() => data.value?.has_next ?? false)
           id="period"
           :value="period"
           class="input w-auto text-sm"
-          @change="setQuery({ period: ($event.target as HTMLSelectElement).value, page: 1 })"
+          @change="setQuery({ period: ($event.target as HTMLSelectElement).value })"
         >
           <option v-for="p in PERIODS" :key="p" :value="p">{{ PERIOD_LABELS[p] }}</option>
         </select>
@@ -100,21 +141,9 @@ const hasNext = computed(() => data.value?.has_next ?? false)
 
       <div v-else class="overflow-x-auto">
         <table class="w-full text-sm">
-          <thead>
-            <tr class="border-b bg-gray-50">
-              <th class="text-right py-2 px-3 w-12">#</th>
-              <th class="text-left py-2 px-3">Pilote</th>
-              <th class="text-right py-2 px-3">{{ METRIC_LABELS[metric] }}</th>
-              <th class="text-left py-2 px-3 hidden md:table-cell">Appareil favori</th>
-              <th v-if="metric !== 'playtime'" class="text-right py-2 px-3 hidden sm:table-cell">Temps de vol</th>
-              <th class="text-right py-2 px-3 hidden sm:table-cell">Sorties</th>
-              <th class="text-right py-2 px-3 hidden lg:table-cell">Victoires</th>
-              <th class="text-right py-2 px-3 hidden lg:table-cell">PvP</th>
-              <th class="text-right py-2 px-3 hidden lg:table-cell">Crashs</th>
-            </tr>
-          </thead>
+          <TableHead :table="table" cell-class="py-2 px-3" row-class="border-b bg-gray-50 text-left" />
           <tbody>
-            <tr v-for="row in data.rows" :key="row.rank" class="border-b hover:bg-gray-50">
+            <tr v-for="row in shown" :key="row.rank" class="border-b hover:bg-gray-50">
               <td class="py-2 px-3 text-right text-gray-500">{{ row.rank }}</td>
               <td class="py-2 px-3">
                 <router-link
@@ -129,7 +158,7 @@ const hasNext = computed(() => data.value?.has_next ?? false)
               </td>
               <td class="py-2 px-3 text-right font-bold">{{ formatMetricValue(data.metric, row.value) }}</td>
               <td class="py-2 px-3 hidden md:table-cell">{{ aircraftLabel(row.aircraft) || '-' }}</td>
-              <td v-if="metric !== 'playtime'" class="py-2 px-3 text-right hidden sm:table-cell">
+              <td v-if="data.metric !== 'playtime'" class="py-2 px-3 text-right hidden sm:table-cell">
                 {{ formatFlightHours(row.playtime) }}
               </td>
               <td class="py-2 px-3 text-right hidden sm:table-cell">{{ row.sorties }}</td>
@@ -141,15 +170,7 @@ const hasNext = computed(() => data.value?.has_next ?? false)
         </table>
       </div>
 
-      <div v-if="page > 1 || hasNext" class="flex justify-between items-center mt-4">
-        <button class="btn-secondary text-sm" :disabled="page <= 1" @click="setQuery({ page: page - 1 })">
-          <i class="fa-solid fa-chevron-left mr-1"></i>Précédent
-        </button>
-        <span class="text-sm text-gray-500">Page {{ page }}</span>
-        <button class="btn-secondary text-sm" :disabled="!hasNext" @click="setQuery({ page: page + 1 })">
-          Suivant<i class="fa-solid fa-chevron-right ml-1"></i>
-        </button>
-      </div>
+      <ListPagination class="mt-4" :page="page" :pages="pages" @go="page = $event" />
 
       <p class="text-xs text-gray-500 mt-3">Tous serveurs VEAF confondus, d'après DCSServerBot.</p>
     </div>

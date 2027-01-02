@@ -1,5 +1,6 @@
 """Integration tests for admin user endpoints."""
 
+import json
 import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -124,7 +125,9 @@ async def test_list_users_includes_is_ready_to_promote(client: AsyncClient, db_s
     await db_session.refresh(not_ready_cadet)
 
     # WHEN
-    response = await client.get(f"/api/admin/users?status={User.STATUS_CADET}", headers=headers)
+    response = await client.get(
+        "/api/admin/users", headers=headers, params={"filters": json.dumps({"status": {"in": [User.STATUS_CADET]}})}
+    )
 
     # THEN
     assert response.status_code == 200
@@ -144,7 +147,9 @@ async def test_list_users_status_filter(client: AsyncClient, db_session: AsyncSe
     await db_session.commit()
 
     # WHEN
-    response = await client.get(f"/api/admin/users?status={User.STATUS_CADET}", headers=headers)
+    response = await client.get(
+        "/api/admin/users", headers=headers, params={"filters": json.dumps({"status": {"in": [User.STATUS_CADET]}})}
+    )
 
     # THEN
     assert response.status_code == 200

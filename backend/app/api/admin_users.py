@@ -1,8 +1,7 @@
 from datetime import UTC, datetime
-from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import Select, case, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,7 +18,7 @@ from app.services.accounts import (
 )
 from app.services.discord_role_sync import sync_user_roles
 from app.services.discord_roles import DiscordUnavailableError
-from app.utils.sorting import by_text, order_by
+from app.utils.table import Column, ColumnValuesOut, Filters, Table, ValuesOf
 
 router = APIRouter(prefix="/admin/users", tags=["admin-users"])
 
@@ -48,68 +47,70 @@ def _build_admin_user_out(user: User) -> AdminUserOut:
     )
 
 
-SORTS = {
-    "id": User.id,
-    "nickname": by_text(User.nickname),
-    "email": by_text(User.email),
-    # a guest's number (9) is the highest, their place is below the cadets
-    "status": case((User.status == User.STATUS_GUEST, 0), (User.status == User.STATUS_UNKNOWN, -1), else_=User.status),
-    "discord": by_text(User.discord),
-    "sim_dcs": User.sim_dcs,
-    "sim_bms": User.sim_bms,
-    "created_at": User.created_at,
-}
+# every account has ROLE_USER, written down or not: the page does not show it, so an account with nothing else is an
+# empty cell
+_roles = func.replace("," + func.replace(User.roles, " ", "") + ",", ",ROLE_USER,", ",")
+
+TABLE = Table(
+    {
+        "id": Column(User.id, "number"),
+        "nickname": Column(User.nickname),
+        "email": Column(User.email),
+        "status": Column(
+            User.status,
+            "number",
+            # a guest's number (9) is the highest, their place is below the cadets
+            order=case(
+                (User.status == User.STATUS_GUEST, 0), (User.status == User.STATUS_UNKNOWN, -1), else_=User.status
+            ),
+        ),
+        "roles": Column(func.trim(_roles, ","), "list"),
+        "discord": Column(User.discord),
+        "discord_linked": Column(User.discord_id.is_not(None), "flag"),
+        "sim_dcs": Column(User.sim_dcs, "flag"),
+        "sim_bms": Column(User.sim_bms, "flag"),
+        "created_at": Column(User.created_at, "date"),
+        "disabled": Column(User.disabled, "flag"),
+    },
+    default="nickname",
+    tie=User.id,
+)
+
+
+def _listed(search: str | None) -> Select:
+    query = select(User)
+    if search:
+        pattern = f"%{search}%"
+        query = query.where(or_(User.nickname.ilike(pattern), User.email.ilike(pattern)))
+    return query
 
 
 @router.get("", response_model=AdminUserListOut)
 async def list_users(
+    filters: Filters,
     search: str | None = Query(None),
-    status_filter: int | None = Query(None, alias="status"),
-    role: str | None = Query(None),
-    sim: Literal["dcs", "bms"] | None = Query(None),
-    discord_linked: bool | None = Query(None),
-    disabled: bool | None = Query(None),
     sort: str | None = Query(None),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
     user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    query = select(User)
+    query = _listed(search).where(*TABLE.where(filters))
+    total = (await db.execute(select(func.count()).select_from(query.subquery()))).scalar_one()
 
-    if search:
-        pattern = f"%{search}%"
-        query = query.where(or_(User.nickname.ilike(pattern), User.email.ilike(pattern)))
+    result = await db.execute(query.order_by(*TABLE.order_by(sort)).offset(skip).limit(limit))
+    return AdminUserListOut(items=[_build_admin_user_out(u) for u in result.scalars().all()], total=total)
 
-    if status_filter is not None:
-        query = query.where(User.status == status_filter)
 
-    if role:
-        # the roles are one comma-separated text: the commas around keep ROLE_RADIO apart from ROLE_RADIO_LISTEN
-        query = query.where(("," + func.replace(User.roles, " ", "") + ",").contains(f",{role},", autoescape=True))
-
-    if sim is not None:
-        query = query.where(User.sim_dcs if sim == "dcs" else User.sim_bms)
-
-    if discord_linked is not None:
-        query = query.where(User.discord_id.is_not(None) if discord_linked else User.discord_id.is_(None))
-
-    if disabled is not None:
-        query = query.where(User.disabled == disabled)
-
-    # Count total
-    count_query = select(func.count()).select_from(query.subquery())
-    total = (await db.execute(count_query)).scalar_one()
-
-    # Fetch page
-    query = query.order_by(*order_by(sort, SORTS, "nickname", User.id)).offset(skip).limit(limit)
-    result = await db.execute(query)
-    users = result.scalars().all()
-
-    return AdminUserListOut(
-        items=[_build_admin_user_out(u) for u in users],
-        total=total,
-    )
+@router.get("/values", response_model=ColumnValuesOut)
+async def list_users_values(
+    asked: ValuesOf,
+    search: str | None = Query(None),
+    user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """The values of a column of the list, for its filter."""
+    return await TABLE.values(db, _listed(search), asked)
 
 
 @router.get("/{user_id}", response_model=AdminUserOut)
