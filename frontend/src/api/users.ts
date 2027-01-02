@@ -4,6 +4,7 @@ import type {
   AdminUserListResponse,
   AdminUserUpdate,
   UserMe,
+  UserMergeResult,
   UserModuleUpdateResponse,
   UserDcsStats,
   UserProfile,
@@ -72,6 +73,17 @@ export async function updateAdminUser(userId: number, payload: AdminUserUpdate):
 
 export async function disableAdminUser(userId: number): Promise<AdminUser> {
   const { data } = await apiClient.post<AdminUser>(`/admin/users/${userId}/disable`)
+  return data
+}
+
+/** What merging the account `closeId` into `keepId` would do; changes nothing. */
+export async function previewMergeUsers(keepId: number, closeId: number): Promise<UserMergeResult> {
+  const { data } = await apiClient.get<UserMergeResult>(`/admin/users/${keepId}/merge/${closeId}`)
+  return data
+}
+
+export async function mergeUsers(keepId: number, closeId: number): Promise<AdminUser> {
+  const { data } = await apiClient.post<AdminUser>(`/admin/users/${keepId}/merge/${closeId}`)
   return data
 }
 

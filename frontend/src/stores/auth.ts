@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import * as authApi from '@/api/auth'
+import type { DiscordCallbackResponse } from '@/types/api'
 import * as usersApi from '@/api/users'
 import type { UserMe } from '@/types/user'
 
@@ -55,7 +56,20 @@ export const useAuthStore = defineStore('auth', () => {
 
   /** Complete a Discord OAuth round trip: a login (new token) or a link to the current account. */
   async function completeDiscord(code: string, state: string) {
-    const data = await authApi.discordCallback(code, state)
+    return openDiscordSession(await authApi.discordCallback(code, state))
+  }
+
+  /** First Discord login, no account of their own: create it. */
+  async function discordSignup(signupToken: string) {
+    return openDiscordSession(await authApi.discordSignup(signupToken))
+  }
+
+  /** First Discord login, but the person already has an account: link it. */
+  async function discordSignupLink(signupToken: string, email: string, password: string) {
+    return openDiscordSession(await authApi.discordSignupLink(signupToken, email, password))
+  }
+
+  async function openDiscordSession(data: DiscordCallbackResponse) {
     if (data.access_token) {
       token.value = data.access_token
       localStorage.setItem('access_token', data.access_token)
@@ -82,5 +96,5 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  return { token, user, isAuthenticated, isAdmin, canSendRadio, canListenRadio, isMember, canSeeAllReplays, canOpenReplays, canReadSitacRecordings, canOpenSitacRecordings, canOpenReplaysPage, canUploadMissions, canManageCadets, login, register, completeDiscord, logout, fetchUser }
+  return { token, user, isAuthenticated, isAdmin, canSendRadio, canListenRadio, isMember, canSeeAllReplays, canOpenReplays, canReadSitacRecordings, canOpenSitacRecordings, canOpenReplaysPage, canUploadMissions, canManageCadets, login, register, completeDiscord, discordSignup, discordSignupLink, logout, fetchUser }
 })

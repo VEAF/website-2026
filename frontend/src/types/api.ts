@@ -7,6 +7,8 @@ export interface TokenResponse {
 export interface DiscordCallbackResponse {
   intent: 'login' | 'link'
   access_token: string | null
+  /** Set instead of access_token when no account matches: ask whether the person already has one. */
+  signup_token: string | null
   token_type: string
   created: boolean
   password_removed: boolean

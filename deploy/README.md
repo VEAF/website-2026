@@ -305,7 +305,7 @@ The index and the progress are kept in `./tiles-prefill` (`--state-dir`): run th
 
 ### Rate limiting
 
-`nginx.conf` limits `POST /api/auth/register` and `POST /api/auth/reset-password` per client IP (a burst of 6, then 1 per minute; beyond that, `429`).
+`nginx.conf` limits `POST /api/auth/register`, `POST /api/auth/reset-password` and `POST /api/auth/discord/signup/link` per client IP (a burst of 6, then 1 per minute; beyond that, `429`).
 The client IP is read from `X-Forwarded-For`, trusted only when the request comes from a private address (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), which is the case of a reverse proxy on the `webproxy` Docker network.
 If your reverse proxy reaches nginx from a public address, add it with `set_real_ip_from` in `nginx.conf`, otherwise all clients share the same limit.
 

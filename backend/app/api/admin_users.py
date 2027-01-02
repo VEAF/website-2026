@@ -1,5 +1,4 @@
 from datetime import UTC, datetime
-from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, or_, select
@@ -8,9 +7,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import require_admin
 from app.database import get_db
-from app.models.recruitment import RecruitmentEvent
 from app.models.user import User
-from app.schemas.user import AdminUserListOut, AdminUserOut, AdminUserUpdate
+from app.schemas.user import AdminUserListOut, AdminUserOut, AdminUserUpdate, UserMergeOut
+from app.services.accounts import (
+    MergeRefusedError,
+    disable_account,
+    merge_accounts,
+    plan_merge,
+    preview_discord,
+)
+from app.services.discord_role_sync import sync_user_roles
+from app.services.discord_roles import DiscordUnavailableError
 
 router = APIRouter(prefix="/admin/users", tags=["admin-users"])
 
@@ -146,38 +153,76 @@ async def disable_user(
             detail="Ce compte est déjà désactivé",
         )
 
-    original_email = target.email
-    now = datetime.now(UTC)
-
-    # Replace email and clear credentials
-    target.disabled = True
-    target.email = f"{uuid4()}@veaf.int"
-    target.password = None
-    target.password_request_token = None
-    target.password_request_expired_at = None
-    target.status = User.STATUS_UNKNOWN
-    target.roles = ""
-    target.discord_id = None
-    target.updated_at = now
-
-    # Build admin comment
-    disable_comment = f"compte {original_email} désactivé le {now.strftime('%d/%m/%Y')} par {user.nickname}"
-    if target.admin_comment:
-        target.admin_comment = f"{target.admin_comment}\n{disable_comment}"
-    else:
-        target.admin_comment = disable_comment
-
-    # Add recruitment event for audit trail
-    recruitment_event = RecruitmentEvent(
-        type=RecruitmentEvent.TYPE_DISABLED,
-        comment=f"compte désactivé par {user.nickname}",
-        event_at=now,
-        user_id=target.id,
-        validator_id=user.id,
-    )
-    db.add(recruitment_event)
-
+    disable_account(db, target, user)
     await db.commit()
     await db.refresh(target)
 
     return _build_admin_user_out(target)
+
+
+async def _accounts_to_merge(
+    db: AsyncSession, user_id: int, other_id: int, admin: User, *, lock: bool = False
+) -> tuple[User, User]:
+    """The kept account and the one to close."""
+    if other_id == admin.id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="C'est votre propre compte qui serait fermé : gardez-le, ou demandez à un autre administrateur",
+        )
+    query = select(User).where(User.id.in_([user_id, other_id])).order_by(User.id)
+    if lock:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    rows = await db.execute(query)
+    found = {u.id: u for u in rows.scalars()}
+    if user_id not in found or other_id not in found:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Utilisateur non trouvé")
+    return found[user_id], found[other_id]
+
+
+@router.get("/{user_id}/merge/{other_id}", response_model=UserMergeOut)
+async def preview_merge(
+    user_id: int, other_id: int, user: User = Depends(require_admin), db: AsyncSession = Depends(get_db)
+):
+    """What merging the account `other_id` into `user_id` would do; changes nothing."""
+    keep, close = await _accounts_to_merge(db, user_id, other_id, user)
+    try:
+        plan = await plan_merge(db, keep, close)
+    except MergeRefusedError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    effect, unread = None, False
+    try:
+        effect = await preview_discord(db, keep, close, plan)
+    except DiscordUnavailableError:
+        unread = True
+    return UserMergeOut(
+        keep=_build_admin_user_out(keep),
+        close=_build_admin_user_out(close),
+        status_after=User.STATUSES[effect.status if effect else plan.status],
+        discord_moves=plan.discord_moves,
+        player_moves=plan.player_moves,
+        roles_added=plan.roles_added,
+        roles_gained=effect.roles_gained if effect else [],
+        roles_lost=effect.roles_lost if effect else [],
+        discord_unread=unread,
+        modules_raised=plan.modules_raised,
+        moved=plan.moved,
+        left=plan.left,
+    )
+
+
+@router.post("/{user_id}/merge/{other_id}", response_model=AdminUserOut)
+async def merge_users(
+    user_id: int, other_id: int, user: User = Depends(require_admin), db: AsyncSession = Depends(get_db)
+):
+    """Merge the account `other_id` into `user_id`, and close it; returns the kept account."""
+    keep, close = await _accounts_to_merge(db, user_id, other_id, user, lock=True)
+    try:
+        await merge_accounts(db, keep, close, user)
+    except MergeRefusedError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    await db.commit()
+    # The merge holds whatever Discord answers: the hourly sync tries again
+    if await sync_user_roles(db, keep):
+        await db.commit()
+    await db.refresh(keep)
+    return _build_admin_user_out(keep)

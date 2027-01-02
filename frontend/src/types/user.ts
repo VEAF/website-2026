@@ -128,3 +128,23 @@ export interface UserDcsStats {
   has_player: boolean
   stats: DcsPlayerStats | null
 }
+
+/** What merging two accounts would do: everything goes to `keep`, and `close` is disabled. */
+export interface UserMergeResult {
+  keep: AdminUser
+  close: AdminUser
+  status_after: string
+  discord_moves: boolean
+  player_moves: boolean
+  roles_added: string[]
+  /** given or taken back by the read of the Discord roles that follows the merge */
+  roles_gained: string[]
+  roles_lost: string[]
+  /** Discord did not answer: what it would change is unknown */
+  discord_unread: boolean
+  modules_raised: number
+  /** table -> rows that move to the kept account */
+  moved: Record<string, number>
+  /** table -> rows that stay on the closed account, the kept one having its own */
+  left: Record<string, number>
+}
