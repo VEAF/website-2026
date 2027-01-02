@@ -8,7 +8,7 @@ from sqlalchemy.orm import selectinload
 from app.auth.dependencies import get_current_user
 from app.auth.permissions import can_add_event, can_choose_event, can_delete_event, can_edit_event, can_vote_event
 from app.database import get_db
-from app.models.calendar import CalendarEvent, Choice, Flight, Notification, Slot, Vote
+from app.models.calendar import CalendarEvent, Choice, Notification, Vote
 from app.models.module import Module
 from app.models.user import User
 from app.schemas.calendar import (
@@ -19,13 +19,12 @@ from app.schemas.calendar import (
     EventDetailOut,
     EventListOut,
     EventUpdate,
-    FlightOut,
-    SlotOut,
     TaskOut,
     VoteCreate,
     VoteOut,
 )
 from app.services.calendar import clone_event
+from app.services.event_view import DETAIL_OPTIONS, choice_out, event_detail_out, event_list_out
 
 router = APIRouter(prefix="/calendar", tags=["calendar"])
 
@@ -55,22 +54,7 @@ async def list_events(
     result = await db.execute(query)
     events = result.scalars().all()
 
-    return [
-        EventListOut(
-            id=e.id,
-            title=e.title,
-            start_date=e.start_date,
-            end_date=e.end_date,
-            type=e.type,
-            type_as_string=e.type_as_string,
-            type_color=e.type_color,
-            sim_dcs=e.sim_dcs,
-            sim_bms=e.sim_bms,
-            registration=e.registration,
-            owner_nickname=e.owner.nickname if e.owner else None,
-        )
-        for e in events
-    ]
+    return [event_list_out(e) for e in events]
 
 
 @router.get("/my-events", response_model=list[EventListOut])
@@ -92,22 +76,7 @@ async def my_events(user: User = Depends(get_current_user), db: AsyncSession = D
     result = await db.execute(query)
     events = result.scalars().all()
 
-    return [
-        EventListOut(
-            id=e.id,
-            title=e.title,
-            start_date=e.start_date,
-            end_date=e.end_date,
-            type=e.type,
-            type_as_string=e.type_as_string,
-            type_color=e.type_color,
-            sim_dcs=e.sim_dcs,
-            sim_bms=e.sim_bms,
-            registration=e.registration,
-            owner_nickname=e.owner.nickname if e.owner else None,
-        )
-        for e in events
-    ]
+    return [event_list_out(e) for e in events]
 
 
 @router.get("/events/{event_id}", response_model=EventDetailOut)
@@ -115,99 +84,13 @@ async def get_event(event_id: int, db: AsyncSession = Depends(get_db)):
     result = await db.execute(
         select(CalendarEvent)
         .where(CalendarEvent.id == event_id, CalendarEvent.deleted == False)  # noqa: E712
-        .options(
-            selectinload(CalendarEvent.owner),
-            selectinload(CalendarEvent.votes).selectinload(Vote.user),
-            selectinload(CalendarEvent.choices).selectinload(Choice.user),
-            selectinload(CalendarEvent.choices).selectinload(Choice.module),
-            selectinload(CalendarEvent.flights).selectinload(Flight.aircraft),
-            selectinload(CalendarEvent.flights).selectinload(Flight.slots).selectinload(Slot.user),
-            selectinload(CalendarEvent.modules),
-            selectinload(CalendarEvent.map).selectinload(Module.image_header),
-            selectinload(CalendarEvent.image),
-            selectinload(CalendarEvent.server),
-        )
+        .options(*DETAIL_OPTIONS)
     )
     event = result.scalar_one_or_none()
     if event is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
 
-    return EventDetailOut(
-        id=event.id,
-        title=event.title,
-        start_date=event.start_date,
-        end_date=event.end_date,
-        type=event.type,
-        type_as_string=event.type_as_string,
-        type_color=event.type_color,
-        sim_dcs=event.sim_dcs,
-        sim_bms=event.sim_bms,
-        registration=event.registration,
-        owner_nickname=event.owner.nickname,
-        description=event.description,
-        restrictions=event.get_restrictions_list(),
-        ato=event.ato,
-        debrief=event.debrief,
-        repeat_event=event.repeat_event,
-        deleted=event.deleted,
-        map_id=event.map_id,
-        map_name=event.map.name if event.map else None,
-        map_image_header_uuid=event.map.image_header.uuid if event.map and event.map.image_header else None,
-        server_id=event.server_id,
-        server_name=event.server.name if event.server else None,
-        image_id=event.image_id,
-        image_uuid=event.image.uuid if event.image else None,
-        owner_id=event.owner_id,
-        module_ids=[m.id for m in event.modules],
-        module_names=[m.name for m in event.modules],
-        restriction_labels=[CalendarEvent.RESTRICTIONS.get(r, "inconnu") for r in event.get_restrictions_list()],
-        votes=[
-            VoteOut(
-                id=v.id,
-                user_id=v.user_id,
-                user_nickname=v.user.nickname,
-                vote=v.vote,
-                comment=v.comment,
-                created_at=v.created_at,
-            )
-            for v in event.votes
-        ],
-        choices=[
-            ChoiceOut(
-                id=c.id,
-                user_id=c.user_id,
-                user_nickname=c.user.nickname,
-                module_id=c.module_id,
-                module_name=c.module.name if c.module else None,
-                module_type=c.module.type if c.module else None,
-                task=c.task,
-                task_as_string=c.task_as_string,
-                priority=c.priority,
-                comment=c.comment,
-            )
-            for c in event.choices
-        ],
-        flights=[
-            FlightOut(
-                id=f.id,
-                name=f.name,
-                mission=f.mission,
-                aircraft_id=f.aircraft_id,
-                aircraft_name=f.aircraft.name if f.aircraft else None,
-                nb_slots=f.nb_slots,
-                slots=[
-                    SlotOut(
-                        id=s.id,
-                        user_id=s.user_id,
-                        user_nickname=s.user.nickname if s.user else None,
-                        username=s.username,
-                    )
-                    for s in f.slots
-                ],
-            )
-            for f in event.flights
-        ],
-    )
+    return event_detail_out(event)
 
 
 @router.post("/events", response_model=EventDetailOut, status_code=status.HTTP_201_CREATED)
@@ -235,13 +118,11 @@ async def create_event(data: EventCreate, user: User = Depends(get_current_user)
         created_at=now,
         updated_at=now,
     )
-    db.add(event)
-    await db.flush()
-
+    # before the event is in the session: setting them afterwards would read the former ones, which fails in async
     if data.module_ids:
         result = await db.execute(select(Module).where(Module.id.in_(data.module_ids)))
         event.modules = list(result.scalars().all())
-
+    db.add(event)
     await db.commit()
     await db.refresh(event)
 
@@ -390,31 +271,15 @@ async def add_choice(
     )
     db.add(choice)
     await db.commit()
-    await db.refresh(choice)
-
-    result = await db.execute(select(Choice).where(Choice.id == choice.id).options(selectinload(Choice.module)))
-    choice = result.scalar_one()
-
-    return ChoiceOut(
-        id=choice.id,
-        user_id=choice.user_id,
-        user_nickname=user.nickname,
-        module_id=choice.module_id,
-        module_name=choice.module.name if choice.module else None,
-        module_type=choice.module.type if choice.module else None,
-        task=choice.task,
-        task_as_string=choice.task_as_string,
-        priority=choice.priority,
-        comment=choice.comment,
-    )
+    await db.refresh(choice, ["user", "module"])
+    return choice_out(choice)
 
 
 @router.put("/choices/{choice_id}", response_model=ChoiceOut)
 async def update_choice(
     choice_id: int, data: ChoiceUpdate, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
 ):
-    result = await db.execute(select(Choice).where(Choice.id == choice_id).options(selectinload(Choice.module)))
-    choice = result.scalar_one_or_none()
+    choice = await db.get(Choice, choice_id)
     if choice is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
     if choice.user_id != user.id and not user.is_admin:
@@ -431,23 +296,8 @@ async def update_choice(
 
     choice.updated_at = datetime.now(UTC)
     await db.commit()
-    await db.refresh(choice)
-
-    result = await db.execute(select(Choice).where(Choice.id == choice.id).options(selectinload(Choice.module)))
-    choice = result.scalar_one()
-
-    return ChoiceOut(
-        id=choice.id,
-        user_id=choice.user_id,
-        user_nickname=user.nickname,
-        module_id=choice.module_id,
-        module_name=choice.module.name if choice.module else None,
-        module_type=choice.module.type if choice.module else None,
-        task=choice.task,
-        task_as_string=choice.task_as_string,
-        priority=choice.priority,
-        comment=choice.comment,
-    )
+    await db.refresh(choice, ["user", "module"])
+    return choice_out(choice)
 
 
 @router.delete("/choices/{choice_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -456,8 +306,7 @@ async def delete_choice(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    result = await db.execute(select(Choice).where(Choice.id == choice_id))
-    choice = result.scalar_one_or_none()
+    choice = await db.get(Choice, choice_id)
     if choice is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
     if choice.user_id != user.id and not user.is_admin:

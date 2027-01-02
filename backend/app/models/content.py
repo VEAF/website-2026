@@ -45,10 +45,6 @@ class File(Base):
     def type_as_string(self) -> str:
         return self.TYPES.get(self.type, "inconnu")
 
-    @property
-    def is_image(self) -> bool:
-        return self.type == self.TYPE_IMAGE
-
     @classmethod
     def type_from_mime(cls, mime_type: str) -> int:
         return cls.MIME_TYPES.get(mime_type, cls.TYPE_UNKNOWN)

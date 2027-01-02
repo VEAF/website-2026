@@ -50,11 +50,6 @@ def can_choose_event(user: User, event: CalendarEvent) -> bool:
     return can_vote_event(user, event)
 
 
-def can_control_server(user: User) -> bool:
-    """Members can control servers."""
-    return user.is_member or user.is_admin
-
-
 def can_access_recruitment(user: User) -> bool:
     """Members can read and write cadet recruitment records."""
     return user.is_member or user.is_admin

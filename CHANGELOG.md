@@ -1,5 +1,6 @@
 ## next release
 
+- FIXED calendar - an event can be created with its modules: the site answered with an error, and the event was lost.
 - FIXED administration - a list left on a page that no longer exists (its last row was deleted) shows the last page, where it was empty.
 - IMPROVED VEAF flights - in Administration > Vols VEAF, the aircraft types of a flight are picked by name in a list that searches, where their DCS names were typed by hand. A type that is not in the list stays, and can still be typed.
 - IMPROVED pages - the titles and explanations that lay on the background photo are on a white card (radio, Mission Maker, campaigns, Discord, profile, administration), the footer is easier to read, and the light grey texts are darker. Each page has one title for a screen reader, where some had none or two.

@@ -125,10 +125,6 @@ class User(Base):
         return self.status == self.STATUS_CADET
 
     @property
-    def is_office(self) -> bool:
-        return self.status in self.STATUSES_OFFICE
-
-    @property
     def is_admin(self) -> bool:
         return self.has_role("ROLE_ADMIN")
 
@@ -144,16 +140,6 @@ class User(Base):
             and not self.need_presentation
             and self.cadet_flights >= self.CADET_MIN_FLIGHTS
         )
-
-    @property
-    def recruitment_status(self) -> str:
-        if self.status == self.STATUS_CADET:
-            return "cadet"
-        if self.status == self.STATUS_GUEST:
-            return "guest"
-        if self.status in self.STATUSES_MEMBER:
-            return "member"
-        return "unknown"
 
 
 class UserModule(Base):

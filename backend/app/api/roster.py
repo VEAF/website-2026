@@ -86,17 +86,15 @@ async def get_roster_office(db: AsyncSession = Depends(get_db)):
     )
 
 
-@router.get("/pilots", response_model=list[RosterUserOut])
-async def get_roster_pilots(group: str = "all", db: AsyncSession = Depends(get_db)):
-    # Query users with a subquery count of active modules
+async def _roster_users(db: AsyncSession, query: Select, group: str) -> list[RosterUserOut]:
+    """The users of `query` who belong to the group, by name, with their number of active modules."""
     active_module_count = (
         select(func.count())
         .where(UserModule.user_id == User.id, UserModule.active.is_(True))
         .correlate(User)
         .scalar_subquery()
     )
-    query = select(User, active_module_count.label("active_module_count"))
-    query = _apply_group_filter(query, group)
+    query = _apply_group_filter(query.add_columns(active_module_count.label("active_module_count")), group)
     query = query.order_by(User.nickname)
     result = await db.execute(query)
 
@@ -112,34 +110,17 @@ async def get_roster_pilots(group: str = "all", db: AsyncSession = Depends(get_d
         )
         for u, count in result.all()
     ]
+
+
+@router.get("/pilots", response_model=list[RosterUserOut])
+async def get_roster_pilots(group: str = "all", db: AsyncSession = Depends(get_db)):
+    return await _roster_users(db, select(User), group)
 
 
 @router.get("/bms", response_model=list[RosterUserOut])
 async def get_roster_bms(group: str = "all", db: AsyncSession = Depends(get_db)):
     """List users who have Falcon BMS (sim_bms=True)."""
-    active_module_count = (
-        select(func.count())
-        .where(UserModule.user_id == User.id, UserModule.active.is_(True))
-        .correlate(User)
-        .scalar_subquery()
-    )
-    query = select(User, active_module_count.label("active_module_count")).where(User.sim_bms.is_(True))
-    query = _apply_group_filter(query, group)
-    query = query.order_by(User.nickname)
-    result = await db.execute(query)
-
-    return [
-        RosterUserOut(
-            id=u.id,
-            nickname=u.nickname,
-            status=u.status,
-            status_as_string=u.status_as_string,
-            active_module_count=count or 0,
-            need_presentation=u.need_presentation,
-            is_ready_to_promote=u.is_ready_to_promote,
-        )
-        for u, count in result.all()
-    ]
+    return await _roster_users(db, select(User).where(User.sim_bms.is_(True)), group)
 
 
 @router.get("/modules/{module_id}", response_model=RosterModuleDetailOut)
