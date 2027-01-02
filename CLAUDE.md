@@ -31,7 +31,6 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 │   │   ├── config.py                  # Pydantic Settings (env vars)
 │   │   ├── database.py                # Async engine, session, get_db()
 │   │   ├── console.py                 # CLI entry point (Typer)
-│   │   ├── dependencies.py            # Shared FastAPI dependencies
 │   │   ├── api/                       # Route handlers (/api prefix)
 │   │   │   ├── router.py              # Mounts all routes
 │   │   │   ├── auth.py                # Login, register, refresh, password reset
@@ -42,8 +41,7 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 │   │   │   ├── sitac_bot.py           # The SITAC's recording from Discord and the DCS chat: the bot's sitac plugin, its own key (SITAC_BOT_KEY)
 │   │   │   ├── sitac_replay.py        # The SITAC's player: list of the recordings (D10 read rule), windows of a recording or a buffer, its radio
 │   │   │   ├── sitac_recordings_admin.py # ROLE_SITAC_RECORDINGS_ADMIN: export (signed link, streamed zip), import (checked), delete, keep
-│   │   │   ├── admin_users.py, admin_events.py, admin_modules.py, ...
-│   │   │   └── admin/                 # (sub-package, currently empty)
+│   │   │   └── admin_users.py, admin_events.py, admin_modules.py, ...
 │   │   ├── auth/                      # Auth layer
 │   │   │   ├── jwt.py                 # Token creation/validation
 │   │   │   ├── password.py            # Hashing (bcrypt)
@@ -67,6 +65,9 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 │   │   │   ├── acmi_bookmarks.py     # A Tacview bookmark per radio transmission, written into the .acmi as it streams (text or .zip.acmi)
 │   │   │   ├── replay_clock.py       # Where a Tacview file's time lies on the real clock despite the server's pauses (the bot's serverstats rows)
 │   │   │   ├── player_link.py        # Link site accounts to DCS players through Discord
+│   │   │   ├── accounts.py           # Two accounts of the same person merged into one
+│   │   │   ├── discord_roles.py, discord_role_sync.py, discord_status_sync.py  # The Discord roles read by the bot, the site's roles and the status (guest, cadet, member) that follow them
+│   │   │   ├── calendar.py, event_view.py  # Recurring events and copies; an event as the API answers it
 │   │   │   ├── discord_voice.py      # Discord voice channels (Gateway bot)
 │   │   │   ├── srs_gateway.py        # VEAF SRS gateway client (radio messages, SRS port from the bot, recorded radio and its mix)
 │   │   │   ├── radio_rules.py        # Who may send (role + ban), radio bans, send limit, guard frequencies
@@ -87,6 +88,7 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 │   │   │   ├── scheduler.py          # Task scheduler
 │   │   │   ├── calendar_auto.py      # Recurring calendar events
 │   │   │   ├── player_link.py        # Hourly account linking (DCSServerBot /getuser)
+│   │   │   ├── discord_role_sync.py  # Hourly: the roles and the status that Discord gives
 │   │   │   └── sitac_recording.py    # Retention of the saved SITAC recordings
 │   │   └── utils/
 │   │       └── cache.py              # In-memory TTLCache
@@ -99,10 +101,9 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 │   │   ├── unit/                     # Unit tests
 │   │   │   ├── test_permissions.py, test_sun_position.py, test_user_model.py
 │   │   │   └── services/test_dcsbot.py, test_email.py
-│   │   ├── integration/api/          # Integration tests (HTTP)
-│   │   │   ├── test_auth.py, test_admin_users.py, test_admin_events.py, ...
-│   │   │   └── test_calendar_events.py, test_urls.py, ...
-│   │   └── functional/              # Functional tests (empty for now)
+│   │   └── integration/api/          # Integration tests (HTTP)
+│   │       ├── test_auth.py, test_admin_users.py, test_admin_events.py, ...
+│   │       └── test_calendar_events.py, test_calendar_writes.py, test_urls.py, ...
 │   ├── uploads/                      # User-uploaded files
 │   └── var/                          # Runtime data (logs, etc.)
 ├── frontend/
@@ -118,7 +119,6 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 │   └── src/
 │       ├── main.ts                   # Vue app bootstrap (Pinia, Router, Toast)
 │       ├── App.vue                   # Root component (ConfirmModal mounted here)
-│       ├── config.ts                 # Runtime config
 │       ├── api/                      # Axios API clients
 │       │   ├── client.ts             # Base Axios instance (JWT injection, 401 refresh)
 │       │   ├── auth.ts, admin.ts, users.ts, calendar.ts, modules.ts, ...
@@ -128,8 +128,9 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 │       │   ├── auth.ts, calendar.ts, menu.ts, header.ts
 │       ├── composables/              # Vue composables
 │       │   ├── useConfirm.ts, useToast.ts, useMarkdown.ts, useRosterHelpers.ts
-│       │   └── useReplayPlayback.ts, useTimeshift.ts  # the SITAC player's core, and the timeshift of a live map
-│       │   └── useReplayGlide.ts     # a replay's aircraft moved at each frame of the screen, between two recorded frames
+│       │   ├── usePaginatedList.ts, useStoredRef.ts, useTableSort.ts  # the admin's lists, what the browser remembers, a table sorted in the page
+│       │   ├── useReplayPlayback.ts, useTimeshift.ts  # the SITAC player's core, and the timeshift of a live map
+│       │   ├── useReplayGlide.ts     # a replay's aircraft moved at each frame of the screen, between two recorded frames
 │       │   └── usePageWidth.ts       # a content page's width, wide or narrow, one choice for every page kept in the browser
 │       ├── components/
 │       │   ├── layout/               # AppHeader, AppFooter, NavMenu
@@ -146,11 +147,12 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 │       ├── router/                   # Vue Router (index.ts)
 │       ├── types/                    # TypeScript interfaces
 │       │   ├── api.ts, user.ts, calendar.ts, module.ts
-│       ├── constants/                # Shared constants (modules.ts)
+│       ├── constants/                # Shared constants: modules.ts, roles.ts (the site's roles and their labels)
 │       ├── utils/                    # Utilities (format.ts, keyedLayer.ts: the campaign map's symbols updated in place; esriImagery.ts: the Satellite base map, radioColours.ts: one colour per radio of the live radio, sitacLocal.ts: a SITAC recording's zip read in the browser, D19; fallbackTiles.ts: a failed base-map tile shows the one of a lower zoom; radioTimeline.ts: the radio traffic drawn on the SITAC's time bar, replayMotion.ts: where a replay's aircraft are between two recorded frames)
 │       └── assets/css/               # Tailwind layers + custom components
 ├── nginx/
 │   └── default.conf                  # Dev reverse proxy config
+├── deploy/                           # Production: its own docker-compose.yml, nginx, update.sh (README.md)
 ├── scripts/                          # Docker helper scripts
 │   ├── alembic.sh, console.sh, python.sh, uv.sh, npm.sh
 │   ├── start.sh, stop.sh, build.sh, upgrade.sh
@@ -158,10 +160,8 @@ VEAF Website 2026 — community web app for the Virtual European Air Force (DCS 
 │       ├── fixtures.sh               # Migrations + seed data
 │       ├── test.sh                   # Run backend tests
 │       └── convert-webp.sh           # Image conversion
-├── doc/                              # Documentation
-│   └── migrate_from_legacy_website_v1.md
-└── plans/                            # Implementation plans
-    └── refonte_python.md
+└── doc/                              # Documentation
+    └── migrate_from_legacy_website_v1.md
 ```
 
 ## Common Commands
@@ -231,12 +231,12 @@ npm run lint                         # ESLint (the CI runs it, with vue-tsc -b a
 - `app/models/` — SQLAlchemy 2.0 ORM models using `mapped_column` style
 - `app/schemas/` — Pydantic v2 DTOs with `from_attributes = True`
 - `app/commands/` — CLI commands (Typer). Entrypoint: `app/console.py`
-- `app/services/` — Business logic (to be expanded)
+- `app/services/` — Business logic, and what several routes answer the same way (`event_view.py`, `campaign_view.py`)
 - `app/utils/cache.py` — In-memory TTLCache (cachetools) with async decorator
 - `app/config.py` — Pydantic Settings from env vars
 - `app/database.py` — Async engine, session factory, `get_db()` dependency
 
-**Auth flow**: JWT access token (15min, Authorization header) + refresh token (7d, HttpOnly cookie). Dependencies: `get_current_user`, `get_optional_user`, `require_role`, `require_admin`.
+**Auth flow**: JWT access token (15min, Authorization header) + refresh token (7d, HttpOnly cookie). Dependencies: `get_current_user`, `get_optional_user`, `require_admin`.
 
 **Key model conventions**:
 - User status constants: 0=UNKNOWN, 1=CADET, 2=MEMBER, 3-8=OFFICE, 9=GUEST
@@ -262,10 +262,10 @@ npm run lint                         # ESLint (the CI runs it, with vue-tsc -b a
 
 **Layers**:
 - `src/api/` — Axios client (`client.ts`) with automatic JWT injection and 401 refresh. Endpoint modules: auth, users, calendar, modules, pages, servers
-- `src/stores/` — Pinia Composition API stores: `auth`, `calendar`, `menu`, `servers`
+- `src/stores/` — Pinia Composition API stores: `auth`, `calendar`, `header`, `menu`
 - `src/composables/` — Vue composables (e.g. `useConfirm` for confirmation modals)
 - `src/components/ui/` — Shared UI components (e.g. `ConfirmModal`)
-- `src/router/index.ts` — 18 public routes + 9 admin routes. Guards: `requiresAuth`, `requiresAdmin` via route meta
+- `src/router/index.ts` — The routes (`campaignRoutes.ts` for the maps). Guards via route meta: `requiresAuth`, `requiresAdmin`, and one per right (`requiresCadets`, `requiresMissionUpload`, `requiresReplays`, `requiresReplaysPage`)
 - `src/types/` — TypeScript interfaces for API responses
 - `src/views/` — Page components (public + `admin/` subfolder)
 - `src/components/layout/` — AppHeader, AppFooter, NavMenu

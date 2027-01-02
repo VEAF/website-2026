@@ -80,10 +80,6 @@ class Module(Base):
         return self.TYPES.get(self.type, "inconnu")
 
     @property
-    def is_with_level(self) -> bool:
-        return self.type in self.TYPES_WITH_LEVEL
-
-    @property
     def period_as_string(self) -> str:
         if self.period is None:
             return ""

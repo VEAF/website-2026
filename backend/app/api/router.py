@@ -23,7 +23,6 @@ from app.api import (
     discord_voice,
     files,
     header,
-    map,
     menu,
     metrics,
     mission_maker,
@@ -84,7 +83,6 @@ api_router.include_router(sitac_replay.router)
 api_router.include_router(sitac_recordings_admin.router)
 api_router.include_router(radio.admin_router)
 api_router.include_router(radio.ban_router)
-api_router.include_router(map.router)
 api_router.include_router(mission_maker.router)
 api_router.include_router(mission_upload.router)
 api_router.include_router(metrics.router)

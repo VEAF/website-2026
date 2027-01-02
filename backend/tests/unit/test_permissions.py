@@ -4,7 +4,6 @@ import pytest
 
 from app.auth.permissions import (
     can_add_event,
-    can_control_server,
     can_edit_event,
     can_listen_radio,
     can_send_radio,
@@ -96,16 +95,6 @@ def test_can_vote_restricted_event_admin_allowed():
 
     # WHEN / THEN
     assert can_vote_event(user, event) is True
-
-
-def test_can_control_server_member():
-    user = UserFactory.build(status=User.STATUS_MEMBER)
-    assert can_control_server(user) is True
-
-
-def test_can_control_server_guest():
-    user = UserFactory.build(status=User.STATUS_UNKNOWN)
-    assert can_control_server(user) is False
 
 
 def test_is_granted_level_all():
