@@ -1,8 +1,5 @@
 import axios from 'axios'
-import { expiredLoginPath } from '@/utils/loginPath'
-
-// A 401 of these is the answer to what was typed (a wrong password), not a session that ended
-const ANSWERS_401 = ['/auth/login', '/auth/register']
+import { loginPath } from '@/utils/loginPath'
 
 const apiClient = axios.create({
   baseURL: '/api',
@@ -29,7 +26,8 @@ apiClient.interceptors.response.use(
   async (error) => {
     const originalRequest = error.config
 
-    if (error.response?.status === 401 && !originalRequest._retry && !ANSWERS_401.includes(originalRequest.url)) {
+    // a 401 to a sign-in is the answer to a wrong password, not a session that ended
+    if (error.response?.status === 401 && !originalRequest._retry && originalRequest.url !== '/auth/login') {
       originalRequest._retry = true
 
       try {
@@ -40,7 +38,7 @@ apiClient.interceptors.response.use(
       } catch {
         localStorage.removeItem('access_token')
         // already there: reloading the page would only empty its form
-        if (window.location.pathname !== '/login') window.location.href = expiredLoginPath(window.location)
+        if (window.location.pathname !== '/login') window.location.href = loginPath(window.location, !!originalRequest.headers.Authorization)
         return Promise.reject(error)
       }
     }

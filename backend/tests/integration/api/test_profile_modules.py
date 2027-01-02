@@ -125,7 +125,7 @@ async def test_update_level_instructor_requires_member(client: AsyncClient, db_s
 
     # THEN
     assert response.status_code == 403
-    assert "members" in response.json()["detail"].lower()
+    assert "membres" in response.json()["detail"].lower()
 
 
 @pytest.mark.asyncio
