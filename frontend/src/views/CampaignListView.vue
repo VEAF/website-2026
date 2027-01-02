@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { serverStatusLabel } from '@/utils/serverStatus'
 import { onMounted, ref } from 'vue'
 import { getCampaigns } from '@/api/campaign'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
@@ -33,8 +34,10 @@ onMounted(async () => {
 
 <template>
   <div>
-    <h1 class="text-2xl font-bold mb-2">{{ t('listTitle') }}</h1>
-    <p class="text-gray-600 mb-6">{{ t('listIntro') }}</p>
+    <div class="card mb-6">
+      <h1 class="text-2xl font-bold mb-2">{{ t('listTitle') }}</h1>
+      <p class="text-gray-600">{{ t('listIntro') }}</p>
+    </div>
 
     <div v-if="loading" class="text-gray-500">{{ t('loading') }}</div>
     <div v-else-if="error" class="card text-red-700 bg-red-50">{{ error }}</div>
@@ -52,7 +55,7 @@ onMounted(async () => {
         <div class="text-sm text-gray-600 mt-1">{{ c.server_label || c.server_name }}</div>
         <div class="text-xs text-gray-500 mt-2">
           <span v-if="c.theatre">{{ c.theatre }} · </span>
-          <span v-if="c.server_status">{{ t('status') }} {{ c.server_status }} · </span>
+          <span v-if="c.server_status">{{ t('status') }} {{ locale.startsWith('fr') ? serverStatusLabel(c.server_status) : c.server_status }} · </span>
           <span v-if="c.updated_at">{{ t('updatedAt', { date: formatDate(c.updated_at) }) }}</span>
         </div>
       </RouterLink>

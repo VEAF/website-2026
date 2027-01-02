@@ -184,7 +184,7 @@ onMounted(loadFiles)
 
 <template>
   <div>
-    <AppBreadcrumb :show-title="false" />
+    <AppBreadcrumb />
 
     <!-- Search & Filters -->
     <div class="flex flex-col sm:flex-row gap-3 mb-4">
@@ -297,7 +297,7 @@ onMounted(loadFiles)
         <div class="flex items-center gap-3">
           <span class="text-sm text-gray-600">
             {{ total }} fichier{{ total > 1 ? 's' : '' }}
-            <span v-if="totalSize > 0" class="text-gray-400">&mdash; {{ formatFileSize(totalSize) }}</span>
+            <span v-if="totalSize > 0" class="text-gray-500">&mdash; {{ formatFileSize(totalSize) }}</span>
           </span>
           <select
             aria-label="Nombre de lignes par page"

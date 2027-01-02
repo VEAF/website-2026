@@ -112,7 +112,7 @@ async function download(flight?: number) {
 
 <template>
   <div>
-    <AppBreadcrumb :show-title="false" />
+    <AppBreadcrumb own-title />
 
     <div v-if="loading" class="card text-center py-8 text-gray-500">
       <i class="fa-solid fa-spinner fa-spin mr-2"></i>Chargement…

@@ -210,7 +210,7 @@ function formatShortDate(d: string) {
             >
               {{ eventStatus.text }}
             </span>
-            <span v-if="event.repeat_event !== 0" class="ml-2 text-gray-400" title="événement récurrent">
+            <span v-if="event.repeat_event !== 0" class="ml-2 text-gray-500" title="événement récurrent">
               <i class="fa-solid fa-clock"></i>
             </span>
           </div>
@@ -272,11 +272,11 @@ function formatShortDate(d: string) {
       <!-- Contenu onglet -->
       <div v-if="activeTab === 'description'" class="prose max-w-none mb-6">
         <div v-if="event.description" v-html="renderMarkdown(event.description)"></div>
-        <p v-else class="text-gray-400 italic">Aucune description.</p>
+        <p v-else class="text-gray-500 italic">Aucune description.</p>
       </div>
       <div v-else class="prose max-w-none mb-6">
         <div v-if="event.debrief" v-html="renderMarkdown(event.debrief)"></div>
-        <p v-else class="text-gray-400 italic">Aucun debrief.</p>
+        <p v-else class="text-gray-500 italic">Aucun debrief.</p>
       </div>
 
       <!-- Métadonnées -->
@@ -499,7 +499,7 @@ function formatShortDate(d: string) {
                   {{ v.user_nickname }}
                   <i v-if="v.vote === null" class="fa-solid fa-exclamation-circle text-yellow-500 ml-1" title="peut-être absent"></i>
                   <i v-if="v.comment" class="fa-solid fa-comment text-gray-400 ml-1" :title="v.comment"></i>
-                  <span v-if="v.created_at" class="text-xs text-gray-400 ml-1" :title="formatDate(v.created_at)">{{ formatShortDate(v.created_at) }}</span>
+                  <span v-if="v.created_at" class="text-xs text-gray-500 ml-1" :title="formatDate(v.created_at)">{{ formatShortDate(v.created_at) }}</span>
                 </td>
                 <template v-for="n in [1, 2, 3]" :key="n">
                   <template v-if="usersChoicesMap.get(v.user_id)?.[n]">

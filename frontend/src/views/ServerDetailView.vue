@@ -4,6 +4,7 @@ import { getDcsBotServer } from '@/api/servers'
 import { serverMapLink } from '@/utils/campaign'
 import { formatMissionName, shortMissionName } from '@/utils/format'
 import type { DcsBotServerDetailPage } from '@/types/api'
+import { serverStatusLabel } from '@/utils/serverStatus'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
 import SortableTh from '@/components/ui/SortableTh.vue'
 import { useTableSort } from '@/composables/useTableSort'
@@ -143,14 +144,14 @@ function visNm(m: number): string {
 
 <template>
   <div>
-    <AppBreadcrumb :page-title="pageData?.server.name ?? props.serverName" :show-title="false">
+    <AppBreadcrumb :page-title="pageData?.server.name ?? props.serverName">
       <template v-if="pageData" #after>
         <span
           :class="statusBadgeClass(pageData.server.status)"
           class="inline-flex items-center px-2 py-0.5 rounded-sm text-xs font-medium ml-2"
         >
           <i :class="statusIcon(pageData.server.status)" class="mr-1"></i>
-          {{ pageData.server.status }}
+          {{ serverStatusLabel(pageData.server.status) }}
         </span>
       </template>
     </AppBreadcrumb>
@@ -262,7 +263,7 @@ function visNm(m: number): string {
               </tr>
               <tr>
                 <th class="text-left py-1.5 pr-4 text-gray-600 w-40">
-                  <i class="fa-solid fa-clock mr-1"></i> Uptime
+                  <i class="fa-solid fa-clock mr-1"></i> En marche depuis
                 </th>
                 <td>{{ formatUptime(pageData.server.mission.uptime) }}</td>
               </tr>
@@ -431,7 +432,7 @@ function visNm(m: number): string {
                   >
                     {{ player.side }}
                   </span>
-                  <span v-else class="text-gray-400">-</span>
+                  <span v-else class="text-gray-500">-</span>
                 </td>
                 <td class="py-2 px-3">{{ player.unit_type ?? '-' }}</td>
               </tr>
@@ -469,19 +470,19 @@ function visNm(m: number): string {
         <!-- Secondary stats -->
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div class="stat-card-light">
-            <div class="text-sm text-gray-600 mb-1"><i class="fa-solid fa-crosshairs mr-1"></i>Kills</div>
+            <div class="text-sm text-gray-600 mb-1"><i class="fa-solid fa-crosshairs mr-1"></i>Victoires</div>
             <div class="text-2xl font-bold">{{ pageData.stats.total_kills }}</div>
           </div>
           <div class="stat-card-light">
-            <div class="text-sm text-gray-600 mb-1"><i class="fa-solid fa-skull mr-1"></i>Deaths</div>
+            <div class="text-sm text-gray-600 mb-1"><i class="fa-solid fa-skull mr-1"></i>Pertes</div>
             <div class="text-2xl font-bold">{{ pageData.stats.total_deaths }}</div>
           </div>
           <div class="stat-card-light">
-            <div class="text-sm text-gray-600 mb-1"><i class="fa-solid fa-crosshairs mr-1 text-red-600"></i>PvP Kills</div>
+            <div class="text-sm text-gray-600 mb-1"><i class="fa-solid fa-crosshairs mr-1 text-red-600"></i>Victoires PvP</div>
             <div class="text-2xl font-bold">{{ pageData.stats.total_pvp_kills }}</div>
           </div>
           <div class="stat-card-light">
-            <div class="text-sm text-gray-600 mb-1"><i class="fa-solid fa-skull-crossbones mr-1 text-red-600"></i>PvP Deaths</div>
+            <div class="text-sm text-gray-600 mb-1"><i class="fa-solid fa-skull-crossbones mr-1 text-red-600"></i>Pertes PvP</div>
             <div class="text-2xl font-bold">{{ pageData.stats.total_pvp_deaths }}</div>
           </div>
         </div>
@@ -557,19 +558,19 @@ function visNm(m: number): string {
             <div class="text-xl font-bold">{{ pageData.attendance.total_sorties }}</div>
           </div>
           <div v-if="pageData.attendance.total_kills != null" class="stat-card-light">
-            <div class="text-sm text-gray-600 mb-1"><i class="fa-solid fa-crosshairs mr-1"></i>Kills</div>
+            <div class="text-sm text-gray-600 mb-1"><i class="fa-solid fa-crosshairs mr-1"></i>Victoires</div>
             <div class="text-xl font-bold">{{ pageData.attendance.total_kills }}</div>
           </div>
           <div v-if="pageData.attendance.total_deaths != null" class="stat-card-light">
-            <div class="text-sm text-gray-600 mb-1"><i class="fa-solid fa-skull mr-1"></i>Deaths</div>
+            <div class="text-sm text-gray-600 mb-1"><i class="fa-solid fa-skull mr-1"></i>Pertes</div>
             <div class="text-xl font-bold">{{ pageData.attendance.total_deaths }}</div>
           </div>
           <div v-if="pageData.attendance.total_pvp_kills != null" class="stat-card-light">
-            <div class="text-sm text-gray-600 mb-1"><i class="fa-solid fa-crosshairs mr-1 text-red-600"></i>PvP Kills</div>
+            <div class="text-sm text-gray-600 mb-1"><i class="fa-solid fa-crosshairs mr-1 text-red-600"></i>Victoires PvP</div>
             <div class="text-xl font-bold">{{ pageData.attendance.total_pvp_kills }}</div>
           </div>
           <div v-if="pageData.attendance.total_pvp_deaths != null" class="stat-card-light">
-            <div class="text-sm text-gray-600 mb-1"><i class="fa-solid fa-skull-crossbones mr-1 text-red-600"></i>PvP Deaths</div>
+            <div class="text-sm text-gray-600 mb-1"><i class="fa-solid fa-skull-crossbones mr-1 text-red-600"></i>Pertes PvP</div>
             <div class="text-xl font-bold">{{ pageData.attendance.total_pvp_deaths }}</div>
           </div>
         </div>

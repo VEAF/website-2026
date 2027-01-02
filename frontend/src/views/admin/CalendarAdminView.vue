@@ -153,7 +153,7 @@ onMounted(loadEvents)
 
 <template>
   <div>
-    <AppBreadcrumb :show-title="false" />
+    <AppBreadcrumb />
 
     <!-- Search & Filters -->
     <div class="flex flex-col sm:flex-row gap-3 mb-4">

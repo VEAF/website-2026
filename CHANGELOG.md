@@ -1,5 +1,9 @@
 ## next release
 
+- IMPROVED pages - the titles and explanations that lay on the background photo are on a white card (radio, Mission Maker, campaigns, Discord, profile, administration), the footer is easier to read, and the light grey texts are darker. Each page has one title for a screen reader, where some had none or two.
+- IMPROVED servers - the status and the figures are in French (« En marche », « Arrêté », « Victoires », « Pertes »…), and a phone shows each server's mission, map and time under its name, where they were out of the screen.
+- IMPROVED roster - the groups and the lists keep their names on a phone and a small screen, where only icons were left.
+- FIXED pages - in Administration > Pages, a page with a long title no longer goes out of a phone's screen.
 - IMPROVED accessibility - windows (confirm, choice of an aircraft, profile, activity, ban, history, Discord support) keep the keyboard inside while they are open, and give the focus back to the button that opened them. Every field of the forms and filters has a name for a screen reader.
 - FIXED keyboard - the three choices of an event, the modules of the roster, a server's password and the account of a player are buttons: the keyboard reaches them, where only a mouse did. An empty choice says « Choisir un appareil » instead of an hourglass.
 - IMPROVED home - the top of the home page says what VEAF is, with three buttons: « Nous rejoindre », « Débuter sur nos serveurs » (the help page `/aide/debuter`) and « Voir le calendrier ».

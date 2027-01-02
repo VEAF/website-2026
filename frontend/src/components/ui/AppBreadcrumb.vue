@@ -9,13 +9,11 @@ interface BreadcrumbItem {
   icon?: string
 }
 
-const props = withDefaults(
-  defineProps<{
-    pageTitle?: string
-    showTitle?: boolean
-  }>(),
-  { showTitle: true },
-)
+const props = defineProps<{
+  pageTitle?: string
+  // the page has a title (h1) of its own; without it, the last segment is the title a screen reader finds
+  ownTitle?: boolean
+}>()
 
 const route = useRoute()
 
@@ -66,8 +64,6 @@ const lastItem = computed(() => items.value[items.value.length - 1] ?? null)
       </ol>
       <slot name="after" />
     </nav>
-    <h1 v-if="showTitle && lastItem" class="text-2xl font-bold mt-3">
-      {{ lastItem.label }}
-    </h1>
+    <h1 v-if="!ownTitle && lastItem" class="sr-only">{{ lastItem.label }}</h1>
   </div>
 </template>

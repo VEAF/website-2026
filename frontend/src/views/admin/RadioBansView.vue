@@ -89,14 +89,16 @@ onMounted(load)
 
 <template>
   <div>
-    <AppBreadcrumb />
-    <h1 class="text-2xl font-bold mb-2">Bannis radio</h1>
-    <p class="text-gray-600 mb-4 text-sm">
-      Une personne bannie ne peut plus envoyer de message radio, même si elle a le rôle Radio (donné à la main ou par
-      Discord). Elle voit seulement qu'elle n'a pas accès à la radio, sans le motif. On bannit depuis le journal
-      <RouterLink :to="{ name: 'admin-radio-messages' }" class="text-veaf-600 hover:underline">Messages radio</RouterLink>.
-      Un administrateur ne peut pas être banni.
-    </p>
+    <AppBreadcrumb own-title />
+    <div class="card mb-6">
+      <h1 class="text-2xl font-bold mb-2">Bannis radio</h1>
+      <p class="text-gray-600 text-sm">
+        Une personne bannie ne peut plus envoyer de message radio, même si elle a le rôle Radio (donné à la main ou par
+        Discord). Elle voit seulement qu'elle n'a pas accès à la radio, sans le motif. On bannit depuis le journal
+        <RouterLink :to="{ name: 'admin-radio-messages' }" class="text-veaf-600 hover:underline">Messages radio</RouterLink>.
+        Un administrateur ne peut pas être banni.
+      </p>
+    </div>
 
     <div class="flex flex-wrap gap-2 mb-4">
       <button

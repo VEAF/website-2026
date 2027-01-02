@@ -120,7 +120,7 @@ onMounted(() => {
 
 <template>
   <div class="page-container py-6">
-    <AppBreadcrumb :show-title="false">
+    <AppBreadcrumb>
       <template v-if="auth.isMember" #after>
         <RouterLink to="/calendar/new" class="btn-primary ml-auto">
           <i class="fa-solid fa-plus mr-1"></i><span class="hidden sm:inline">Créer un événement</span><span class="sm:hidden">Créer</span>

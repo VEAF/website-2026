@@ -37,10 +37,10 @@ const rosterLink = computed(() => {
         class="w-full bg-gray-700 flex items-center justify-center"
         :class="variant === 'banner' ? 'h-[56px] sm:h-[112px] md:h-[160px] lg:h-[200px]' : 'aspect-video'"
       >
-        <span class="text-gray-400 font-bold text-lg">{{ displayText }}</span>
+        <span class="text-gray-200 font-bold text-lg">{{ displayText }}</span>
       </div>
       <!-- Hover overlay -->
-      <div class="absolute inset-0 bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200">
+      <div aria-hidden="true" class="absolute inset-0 bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200">
         <span class="text-white font-bold translate-y-3 group-hover:translate-y-0 transition-transform duration-200"
               :class="variant === 'banner' ? 'text-xl md:text-3xl' : 'text-sm md:text-lg'">
           {{ displayText }}

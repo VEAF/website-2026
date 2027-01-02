@@ -58,7 +58,7 @@ const hasNext = computed(() => data.value?.has_next ?? false)
 
 <template>
   <div>
-    <AppBreadcrumb :show-title="false" />
+    <AppBreadcrumb own-title />
 
     <div class="card mb-6">
       <h1 class="text-2xl font-bold mb-4"><i class="fa-solid fa-trophy mr-2"></i>Classements</h1>
@@ -151,7 +151,7 @@ const hasNext = computed(() => data.value?.has_next ?? false)
         </button>
       </div>
 
-      <p class="text-xs text-gray-400 mt-3">Tous serveurs VEAF confondus, d'après DCSServerBot.</p>
+      <p class="text-xs text-gray-500 mt-3">Tous serveurs VEAF confondus, d'après DCSServerBot.</p>
     </div>
   </div>
 </template>

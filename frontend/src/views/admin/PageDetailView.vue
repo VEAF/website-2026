@@ -185,9 +185,9 @@ onMounted(loadPage)
 <template>
   <div>
     <!-- Header -->
-    <div class="flex items-start justify-between">
-      <AppBreadcrumb :page-title="page?.title ?? 'Chargement...'" :show-title="false" />
-      <a v-if="page" :href="'/' + page.path" target="_blank" class="btn-secondary mt-5" title="Ouvrir la page dans un nouvel onglet">
+    <div class="flex flex-wrap items-start justify-between gap-x-4">
+      <AppBreadcrumb class="min-w-0 max-w-full" :page-title="page?.title ?? 'Chargement...'" />
+      <a v-if="page" :href="'/' + page.path" target="_blank" class="btn-secondary mb-6" title="Ouvrir la page dans un nouvel onglet">
         <i class="fa-solid fa-up-right-from-square mr-1"></i>Ouvrir la page
       </a>
     </div>
@@ -298,7 +298,7 @@ onMounted(loadPage)
       </div>
 
       <!-- Blocks section -->
-      <div class="mb-4 flex justify-between items-center">
+      <div class="card mb-4 flex flex-wrap justify-between items-center gap-3">
         <h2 class="text-lg font-semibold">Blocs de contenu ({{ sortedBlocks.length }})</h2>
         <button class="btn-primary" @click="openNewBlock(sortedBlocks.length + 1)">
           <i class="fa-solid fa-plus mr-1"></i>Ajouter un bloc

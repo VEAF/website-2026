@@ -70,7 +70,7 @@ async function change(member: DiscordMember) {
 
 <template>
   <div>
-    <AppBreadcrumb :show-title="false" />
+    <AppBreadcrumb own-title />
 
     <div v-if="pageError" class="card py-8 text-center text-red-600" data-test="page-error">
       <i class="fa-solid fa-triangle-exclamation mr-2"></i>{{ pageError }}

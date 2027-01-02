@@ -218,7 +218,7 @@ function isLevelDisabled(moduleType: number, level: number): boolean {
 <template>
   <div>
     <!-- Header -->
-    <div class="flex items-center justify-between mb-6">
+    <div class="card flex flex-wrap items-center justify-between gap-3 mb-6">
       <h1 class="text-2xl font-bold">Mon profil</h1>
       <RouterLink
         v-if="auth.user"

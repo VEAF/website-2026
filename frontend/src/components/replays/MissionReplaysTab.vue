@@ -182,7 +182,7 @@ function iso(ms: number | null): string | null {
                   </span>
                 </li>
               </ul>
-              <p v-else class="mt-1 ml-4 text-sm text-gray-400" data-testid="mission-no-sitac">Pas d'enregistrement de la SITAC.</p>
+              <p v-else class="mt-1 ml-4 text-sm text-gray-500" data-testid="mission-no-sitac">Pas d'enregistrement de la SITAC.</p>
             </li>
           </ul>
           <div v-if="pages > 1" class="mt-3 flex items-center justify-end gap-2 text-sm">

@@ -101,13 +101,15 @@ onMounted(load)
 
 <template>
   <div>
-    <AppBreadcrumb />
-    <h1 class="text-2xl font-bold mb-2">Vols VEAF</h1>
-    <p class="text-gray-600 mb-4 text-sm">
-      Les indicatifs de vol standard de la VEAF (Archer…), ceux des missions. La fiche de contact de la carte de campagne
-      les propose pour l'indicatif d'un pilote, dans cet ordre ; les vols qui citent le type de l'appareil viennent en
-      premier. Les types sont les noms DCS (« F-16C_50 », « FA-18C_hornet », « A-10C_2 »…), séparés par des virgules.
-    </p>
+    <AppBreadcrumb own-title />
+    <div class="card mb-6">
+      <h1 class="text-2xl font-bold mb-2">Vols VEAF</h1>
+      <p class="text-gray-600 text-sm">
+        Les indicatifs de vol standard de la VEAF (Archer…), ceux des missions. La fiche de contact de la carte de campagne
+        les propose pour l'indicatif d'un pilote, dans cet ordre ; les vols qui citent le type de l'appareil viennent en
+        premier. Les types sont les noms DCS (« F-16C_50 », « FA-18C_hornet », « A-10C_2 »…), séparés par des virgules.
+      </p>
+    </div>
 
     <form class="card flex flex-wrap items-end gap-2 mb-4" data-test="add-form" @submit.prevent="add">
       <label class="flex flex-col text-sm">

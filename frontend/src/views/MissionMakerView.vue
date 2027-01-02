@@ -65,7 +65,7 @@ onMounted(fetchMatrix)
 
 <template>
   <div>
-    <div class="flex items-center justify-between mb-6">
+    <div class="card flex items-center justify-between mb-6">
       <h1 class="text-2xl font-bold">Mission Maker</h1>
       <button @click="exportCsv" class="btn-secondary text-sm">Export CSV</button>
     </div>
@@ -80,7 +80,7 @@ onMounted(fetchMatrix)
       <input v-model="search" type="search" class="input pl-9 w-full" placeholder="Rechercher un pilote..." data-test="search" />
     </div>
 
-    <div v-if="matrix" class="overflow-x-auto">
+    <div v-if="matrix" class="card overflow-x-auto">
       <table class="text-xs border-collapse">
         <thead>
           <tr>

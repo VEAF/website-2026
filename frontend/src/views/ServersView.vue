@@ -6,6 +6,7 @@ import { useAuthStore } from '@/stores/auth'
 import { formatMissionName, shortMissionName } from '@/utils/format'
 import { hasLiveMap, serverLiveKey, serverMapLink } from '@/utils/campaign'
 import type { DcsBotPage } from '@/types/api'
+import { serverStatusLabel } from '@/utils/serverStatus'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
 import SortableTh from '@/components/ui/SortableTh.vue'
 import { useTableSort } from '@/composables/useTableSort'
@@ -94,7 +95,7 @@ function formatAvgPlaytime(seconds: number): string {
 
 <template>
   <div>
-    <AppBreadcrumb :show-title="false">
+    <AppBreadcrumb>
       <template v-if="pageData && !loading" #after>
         <router-link
           v-if="auth.canUploadMissions"
@@ -132,17 +133,17 @@ function formatAvgPlaytime(seconds: number): string {
 
     <template v-else-if="pageData">
       <!-- Servers table -->
-      <div class="card mb-6 overflow-x-auto">
+      <div class="card px-3 sm:px-6 mb-6 overflow-x-auto">
         <table class="w-full text-sm">
           <thead>
             <tr class="border-b bg-gray-50">
-              <SortableTh v-model="sort" column="name" class="text-left py-2 px-3"><i class="fa-solid fa-hdd mr-1"></i>Serveur</SortableTh>
-              <SortableTh v-model="sort" column="status" class="text-left py-2 px-3"><i class="fa-solid fa-power-off mr-1"></i>Status</SortableTh>
-              <SortableTh v-model="sort" column="theatre" class="text-left py-2 px-3"><i class="fa-solid fa-globe mr-1"></i>Théâtre</SortableTh>
-              <SortableTh v-model="sort" column="mission" class="text-left py-2 px-3"><i class="fa-solid fa-fighter-jet mr-1"></i>Mission</SortableTh>
-              <th class="text-left py-2 px-3"><i class="fa-solid fa-sun mr-1"></i>Heure</th>
-              <SortableTh v-model="sort" column="players" desc-first class="text-center py-2 px-3"><i class="fa-solid fa-users mr-1"></i>Joueurs</SortableTh>
-              <SortableTh v-model="sort" column="uptime" desc-first class="text-left py-2 px-3"><i class="fa-solid fa-clock mr-1"></i>Uptime</SortableTh>
+              <SortableTh v-model="sort" column="name" class="text-left py-2 px-1.5 sm:px-3"><i class="hidden md:inline-block fa-solid fa-hdd mr-1"></i>Serveur</SortableTh>
+              <SortableTh v-model="sort" column="status" class="text-left py-2 px-1.5 sm:px-3"><i class="hidden md:inline-block fa-solid fa-power-off mr-1"></i>Statut</SortableTh>
+              <SortableTh v-model="sort" column="theatre" class="hidden md:table-cell text-left py-2 px-1.5 sm:px-3"><i class="fa-solid fa-globe mr-1"></i>Théâtre</SortableTh>
+              <SortableTh v-model="sort" column="mission" class="hidden md:table-cell text-left py-2 px-1.5 sm:px-3"><i class="fa-solid fa-fighter-jet mr-1"></i>Mission</SortableTh>
+              <th class="hidden md:table-cell text-left py-2 px-1.5 sm:px-3"><i class="fa-solid fa-sun mr-1"></i>Heure</th>
+              <SortableTh v-model="sort" column="players" desc-first class="text-center py-2 px-1.5 sm:px-3"><i class="hidden md:inline-block fa-solid fa-users mr-1"></i>Joueurs</SortableTh>
+              <SortableTh v-model="sort" column="uptime" desc-first class="hidden md:table-cell text-left py-2 px-1.5 sm:px-3"><i class="fa-solid fa-clock mr-1"></i>Depuis</SortableTh>
             </tr>
           </thead>
           <tbody>
@@ -156,7 +157,7 @@ function formatAvgPlaytime(seconds: number): string {
               :key="server.name"
               class="border-b hover:bg-gray-50"
             >
-              <td class="py-2 px-3 font-medium">
+              <td class="py-2 px-1.5 sm:px-3 font-medium">
                 <RouterLink
                   :to="{ name: 'server-detail', params: { serverName: server.name } }"
                   class="text-veaf-600 hover:text-veaf-800 hover:underline"
@@ -196,23 +197,28 @@ function formatAvgPlaytime(seconds: number): string {
                 >
                   <i class="fa-solid fa-tower-broadcast"></i>
                 </RouterLink>
+                <!-- on a phone, the mission under the name: its columns would go out of the screen -->
+                <div v-if="server.mission" class="md:hidden mt-1 text-xs font-normal text-gray-600" data-test="mission-line">
+                  {{ shortMissionName(server.mission.name) }}<br />
+                  {{ server.mission.theatre }}<template v-if="server.mission.date_time">, {{ server.mission.mission_time ?? server.mission.date_time }}</template>
+                </div>
               </td>
-              <td class="py-2 px-3">
+              <td class="py-2 px-1.5 sm:px-3">
                 <span
                   :class="statusBadgeClass(server.status)"
-                  class="inline-flex items-center px-2 py-0.5 rounded-sm text-xs font-medium"
+                  class="inline-flex items-center px-2 py-0.5 rounded-sm text-xs whitespace-nowrap font-medium"
                 >
                   <i :class="statusIcon(server.status)" class="mr-1"></i>
-                  {{ server.status }}
+                  {{ serverStatusLabel(server.status) }}
                 </span>
               </td>
-              <td class="py-2 px-3">
+              <td class="hidden md:table-cell py-2 px-1.5 sm:px-3">
                 {{ server.mission ? server.mission.theatre : '-' }}
               </td>
-              <td class="py-2 px-3" :title="server.mission ? formatMissionName(server.mission.name) : undefined">
+              <td class="hidden md:table-cell py-2 px-1.5 sm:px-3" :title="server.mission ? formatMissionName(server.mission.name) : undefined">
                 {{ server.mission ? shortMissionName(server.mission.name) : '-' }}
               </td>
-              <td class="py-2 px-3">
+              <td class="hidden md:table-cell py-2 px-1.5 sm:px-3">
                 <template v-if="server.mission?.date_time">
                   <i
                     v-if="server.mission.sun_state"
@@ -227,10 +233,10 @@ function formatAvgPlaytime(seconds: number): string {
                 </template>
                 <template v-else>-</template>
               </td>
-              <td class="py-2 px-3 text-center">
+              <td class="py-2 px-1.5 sm:px-3 text-center">
                 {{ server.status === 'Running' ? server.num_players : '-' }}
               </td>
-              <td class="py-2 px-3">
+              <td class="hidden md:table-cell py-2 px-1.5 sm:px-3">
                 {{ server.mission ? formatUptime(server.mission.uptime) : '-' }}
               </td>
             </tr>
@@ -267,19 +273,19 @@ function formatAvgPlaytime(seconds: number): string {
         <!-- Secondary stats row -->
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div class="stat-card-light">
-            <div class="text-sm text-gray-600 mb-1"><i class="fa-solid fa-crosshairs mr-1"></i>Kills</div>
+            <div class="text-sm text-gray-600 mb-1"><i class="fa-solid fa-crosshairs mr-1"></i>Victoires</div>
             <div class="text-2xl font-bold">{{ pageData.stats.total_kills }}</div>
           </div>
           <div class="stat-card-light">
-            <div class="text-sm text-gray-600 mb-1"><i class="fa-solid fa-skull mr-1"></i>Deaths</div>
+            <div class="text-sm text-gray-600 mb-1"><i class="fa-solid fa-skull mr-1"></i>Pertes</div>
             <div class="text-2xl font-bold">{{ pageData.stats.total_deaths }}</div>
           </div>
           <div class="stat-card-light">
-            <div class="text-sm text-gray-600 mb-1"><i class="fa-solid fa-crosshairs mr-1"></i>PvP Kills</div>
+            <div class="text-sm text-gray-600 mb-1"><i class="fa-solid fa-crosshairs mr-1"></i>Victoires PvP</div>
             <div class="text-2xl font-bold">{{ pageData.stats.total_pvp_kills }}</div>
           </div>
           <div class="stat-card-light">
-            <div class="text-sm text-gray-600 mb-1"><i class="fa-solid fa-skull-crossbones mr-1"></i>PvP Deaths</div>
+            <div class="text-sm text-gray-600 mb-1"><i class="fa-solid fa-skull-crossbones mr-1"></i>Pertes PvP</div>
             <div class="text-2xl font-bold">{{ pageData.stats.total_pvp_deaths }}</div>
           </div>
         </div>

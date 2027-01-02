@@ -327,7 +327,7 @@ function pickChannel(i: number, event: Event) {
               <button
                 type="button"
                 class="rounded-sm border px-1 font-mono text-[11px] leading-4"
-                :class="pttCaptureRadio === i ? 'border-veaf-400 bg-veaf-100' : radioKey(i) ? 'border-gray-300 bg-gray-50' : 'border-dashed border-gray-300 text-gray-400'"
+                :class="pttCaptureRadio === i ? 'border-veaf-400 bg-veaf-100' : radioKey(i) ? 'border-gray-300 bg-gray-50' : 'border-dashed border-gray-300 text-gray-500'"
                 :title="
                   pttCaptureRadio === i
                     ? 'Appuyez sur une touche (Échap : annuler)'
@@ -352,7 +352,7 @@ function pickChannel(i: number, event: Event) {
             <span
               v-if="channelLabel(i)"
               class="truncate text-xs"
-              :class="channelLabel(i) === 'Manuel' ? 'text-gray-400' : 'font-medium text-veaf-700'"
+              :class="channelLabel(i) === 'Manuel' ? 'text-gray-500' : 'font-medium text-veaf-700'"
               :data-test="`channel-${i}`"
               >{{ channelLabel(i) }}</span
             >
@@ -464,7 +464,7 @@ function pickChannel(i: number, event: Event) {
           <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
             <label
               class="inline-flex items-center gap-1"
-              :class="live.guardFrequency(r) === null ? 'text-gray-400' : 'text-red-700'"
+              :class="live.guardFrequency(r) === null ? 'text-gray-500' : 'text-red-700'"
               :title="
                 live.guardFrequency(r) === null
                   ? 'Pas de veille de la garde en FM (comme les radios FM de SRS)'

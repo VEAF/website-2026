@@ -59,12 +59,14 @@ onMounted(async () => {
 
 <template>
   <div>
-    <AppBreadcrumb />
-    <h1 class="text-2xl font-bold mb-2"><i class="fa-solid fa-tower-broadcast mr-1"></i>Message radio</h1>
-    <p class="text-gray-600 mb-6 text-sm">
-      Le texte est lu par une voix de synthèse sur les fréquences choisies du serveur SRS du serveur DCS. Chaque
-      message est journalisé avec son auteur.
-    </p>
+    <AppBreadcrumb own-title />
+    <div class="card mb-6">
+      <h1 class="text-2xl font-bold mb-2"><i class="fa-solid fa-tower-broadcast mr-1"></i>Message radio</h1>
+      <p class="text-gray-600 text-sm">
+        Le texte est lu par une voix de synthèse sur les fréquences choisies du serveur SRS du serveur DCS. Chaque
+        message est journalisé avec son auteur.
+      </p>
+    </div>
 
     <div v-if="loading" class="text-gray-500">Chargement...</div>
     <div v-else-if="!auth.user" class="card text-center py-8 text-gray-700" data-test="register">
