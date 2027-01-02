@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // The VEAF flights list in the admin: list, add, rename, remove, order.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import VeafFlightsView from '@/views/admin/VeafFlightsView.vue'
 
 vi.mock('@/api/campaignControl', () => ({
@@ -31,6 +31,19 @@ async function mountView() {
   return wrapper
 }
 
+/** Types in the list's search, and takes the first aircraft found. */
+async function pick(wrapper: VueWrapper, field: string, text: string) {
+  await wrapper.find(field).setValue(text)
+  await wrapper.find(field).trigger('keydown', { key: 'Enter' })
+}
+
+/** Types a name the list does not know, and goes down to the line that adds it. */
+async function addTyped(wrapper: VueWrapper, field: string, text: string) {
+  await wrapper.find(field).setValue(text)
+  await wrapper.find(field).trigger('keydown', { key: 'ArrowDown' })
+  await wrapper.find(field).trigger('keydown', { key: 'Enter' })
+}
+
 describe('VeafFlightsView', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -44,21 +57,24 @@ describe('VeafFlightsView', () => {
     // THEN
     const rows = wrapper.findAll('[data-test="flight-row"]')
     expect(rows.map((r) => r.text())).toEqual([expect.stringContaining('Archer'), expect.stringContaining('Viper')])
-    expect(rows[0].text()).toContain('F-16C_50')
+    expect(rows[0].text()).toContain('F-16CM bl.50')
   })
 
-  it('adds a flight with its types split on commas', async () => {
+  it('adds a flight with the DCS types of the aircraft picked, one of them typed', async () => {
     // GIVEN
     const wrapper = await mountView()
 
     // WHEN
     await wrapper.find('[data-test="new-name"]').setValue(' Arrow ')
-    await wrapper.find('[data-test="new-types"]').setValue('A-10C_2, , AH-64D_BLK_II')
+    await pick(wrapper, '#new-types', 'f16')
+    await wrapper.find('#new-types').trigger('keydown', { key: 'Enter' }) // a second Enter adds nothing
+    await pick(wrapper, '#new-types', 'apache') // finds nothing, and Enter adds nothing
+    await addTyped(wrapper, '#new-types', 'A-4E-C')
     await wrapper.find('[data-test="add-form"]').trigger('submit')
     await flushPromises()
 
     // THEN
-    expect(createVeafFlight).toHaveBeenCalledWith({ name: 'Arrow', aircraft_types: ['A-10C_2', 'AH-64D_BLK_II'] })
+    expect(createVeafFlight).toHaveBeenCalledWith({ name: 'Arrow', aircraft_types: ['F-16C_50', 'A-4E-C'] })
     expect(getAdminVeafFlights).toHaveBeenCalledTimes(2)
   })
 
@@ -74,6 +90,40 @@ describe('VeafFlightsView', () => {
 
     // THEN
     expect(updateVeafFlight).toHaveBeenCalledWith(2, { name: 'Cobra', aircraft_types: [] })
+  })
+
+  it('does not save over an aircraft typed and not added', async () => {
+    // GIVEN
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="new-name"]').setValue('Arrow')
+    await wrapper.find('#new-types').setValue('A-4E-C')
+
+    // WHEN
+    document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    await wrapper.find('[data-test="add-form"]').trigger('submit')
+    await flushPromises()
+
+    // THEN
+    expect(createVeafFlight).not.toHaveBeenCalled()
+    expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining('A-4E-C'))
+  })
+
+  it('keeps a type that is not in the list when the flight is edited', async () => {
+    // GIVEN
+    vi.mocked(getAdminVeafFlights).mockResolvedValue([{ ...ARCHER, aircraft_types: ['F-16C_50', 'Hercules'] }])
+    const wrapper = await mountView()
+
+    // WHEN
+    await wrapper.find('[data-test="edit"]').trigger('click')
+    await pick(wrapper, '#edit-types', 'hornet')
+    await wrapper.find('[data-test="save"]').trigger('click')
+    await flushPromises()
+
+    // THEN
+    expect(updateVeafFlight).toHaveBeenCalledWith(1, {
+      name: 'Archer',
+      aircraft_types: ['F-16C_50', 'Hercules', 'FA-18C_hornet'],
+    })
   })
 
   it('removes a flight once confirmed', async () => {
