@@ -10,6 +10,7 @@ import { useConfirm } from '@/composables/useConfirm'
 import { usePaginatedList } from '@/composables/usePaginatedList'
 import { useDebounce } from '@/composables/useDebounce'
 import { useToast } from '@/composables/useToast'
+import { formatDay } from '@/utils/format'
 
 const { confirm } = useConfirm()
 const toast = useToast()
@@ -158,12 +159,6 @@ async function handleDelete(p: Player) {
   }
 }
 
-function formatDate(dateStr: string | null): string {
-  if (!dateStr) return '-'
-  const d = new Date(dateStr)
-  return d.toLocaleDateString('fr-FR')
-}
-
 onMounted(() => {
   document.addEventListener('mousedown', onUserPickerClickOutside)
 })
@@ -294,8 +289,8 @@ onBeforeUnmount(() => {
               <span v-if="p.user_nickname">{{ p.user_nickname }}</span>
               <span v-else class="text-gray-500 italic">non associé</span>
             </td>
-            <td class="p-2">{{ formatDate(p.join_at) }}</td>
-            <td class="p-2">{{ formatDate(p.last_join_at) }}</td>
+            <td class="p-2">{{ formatDay(p.join_at) }}</td>
+            <td class="p-2">{{ formatDay(p.last_join_at) }}</td>
             <td class="p-2 space-x-3">
               <button class="text-veaf-600 hover:text-veaf-800 text-sm" title="Modifier" @click="openEdit(p)">
                 <i class="fa-solid fa-edit"></i>

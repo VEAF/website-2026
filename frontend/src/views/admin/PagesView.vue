@@ -5,7 +5,7 @@ import { getAdminPages, createAdminPage, updateAdminPage, deleteAdminPage } from
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
 import ListPagination from '@/components/ui/ListPagination.vue'
 import SortableTh from '@/components/ui/SortableTh.vue'
-import { parseRoleList } from '@/utils/format'
+import { formatDayTime, parseRoleList, slugify } from '@/utils/format'
 import type { Page } from '@/types/api'
 import { useConfirm } from '@/composables/useConfirm'
 import { usePaginatedList } from '@/composables/usePaginatedList'
@@ -31,26 +31,8 @@ const pageForm = ref({
 })
 const discordRolesInput = ref('')
 
-function slugify(value: string): string {
-  return value
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-}
-
 const pathManuallyEdited = ref(false)
 const routeManuallyEdited = ref(false)
-
-function routeSlugify(value: string): string {
-  return 'page_' + value
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '')
-}
 
 watch(
   () => pageForm.value.title,
@@ -59,7 +41,7 @@ watch(
       pageForm.value.path = slugify(title)
     }
     if (!editingPageId.value && !routeManuallyEdited.value) {
-      pageForm.value.route = routeSlugify(title)
+      pageForm.value.route = 'page_' + slugify(title, '_')
     }
   },
 )
@@ -158,17 +140,6 @@ async function handleDelete(p: Page) {
 
 function goToDetail(p: Page) {
   router.push({ name: 'admin-page-detail', params: { id: p.id } })
-}
-
-function formatDate(date: string | null): string {
-  if (!date) return '-'
-  return new Date(date).toLocaleDateString('fr-FR', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
 }
 </script>
 
@@ -315,7 +286,7 @@ function formatDate(date: string | null): string {
                 <i class="fa-brands fa-discord mr-1"></i>{{ p.discord_roles.join(', ') }}
               </span>
             </td>
-            <td class="p-2 text-xs">{{ formatDate(p.updated_at) }}</td>
+            <td class="p-2 text-xs">{{ formatDayTime(p.updated_at) }}</td>
             <td class="p-2 space-x-3">
               <a :href="'/' + p.path" target="_blank" class="text-veaf-600 hover:text-veaf-800 text-sm" title="Ouvrir la page">
                 <i class="fa-solid fa-up-right-from-square"></i>

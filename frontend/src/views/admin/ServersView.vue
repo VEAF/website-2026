@@ -8,6 +8,7 @@ import type { Server, ServerCreate } from '@/types/api'
 import { useConfirm } from '@/composables/useConfirm'
 import { usePaginatedList } from '@/composables/usePaginatedList'
 import { useToast } from '@/composables/useToast'
+import { slugify } from '@/utils/format'
 
 const { confirm } = useConfirm()
 const toast = useToast()
@@ -23,15 +24,6 @@ const serverForm = ref<ServerCreate>({
   sitac_recording: false,
   mission_upload: false,
 })
-
-function slugify(text: string): string {
-  return text
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-}
 
 function onNameInput() {
   if (!codeManuallyEdited.value) {

@@ -9,6 +9,7 @@ import { useToast } from '@/composables/useToast'
 import { useConfirm } from '@/composables/useConfirm'
 import { usePaginatedList } from '@/composables/usePaginatedList'
 import { useStoredRef } from '@/composables/useStoredRef'
+import { formatDayTime, formatStorageSize } from '@/utils/format'
 
 const toast = useToast()
 const { confirm } = useConfirm()
@@ -21,25 +22,6 @@ const typeOptions = [
   { value: 2, label: 'PDF' },
   { value: 0, label: 'Inconnu' },
 ]
-
-function formatFileSize(bytes: number): string {
-  if (bytes === 0) return '0 o'
-  const units = ['o', 'Ko', 'Mo', 'Go']
-  const i = Math.floor(Math.log(bytes) / Math.log(1024))
-  return (bytes / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 1) + ' ' + units[i]
-}
-
-function formatDateTime(dateStr: string | null): string {
-  if (!dateStr) return '-'
-  const d = new Date(dateStr)
-  return d.toLocaleDateString('fr-FR', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
 
 function fileUrl(uuid: string): string {
   return `/api/files/${uuid}`
@@ -199,9 +181,9 @@ async function handleDelete(file: AdminFile) {
                 {{ file.type_as_string ?? 'inconnu' }}
               </span>
             </td>
-            <td class="p-2 whitespace-nowrap">{{ formatFileSize(file.size) }}</td>
+            <td class="p-2 whitespace-nowrap">{{ formatStorageSize(file.size) }}</td>
             <td class="p-2">{{ file.owner_nickname ?? '-' }}</td>
-            <td class="p-2 whitespace-nowrap">{{ formatDateTime(file.created_at) }}</td>
+            <td class="p-2 whitespace-nowrap">{{ formatDayTime(file.created_at) }}</td>
             <td class="p-2 whitespace-nowrap">
               <a
                 :href="fileUrl(file.uuid)"
@@ -231,7 +213,7 @@ async function handleDelete(file: AdminFile) {
         @go="goToPage"
       >
         {{ total }} fichier{{ total > 1 ? 's' : '' }}
-        <span v-if="totalSize > 0" class="text-gray-500">&mdash; {{ formatFileSize(totalSize) }}</span>
+        <span v-if="totalSize > 0" class="text-gray-500">&mdash; {{ formatStorageSize(totalSize) }}</span>
       </ListPagination>
     </div>
 

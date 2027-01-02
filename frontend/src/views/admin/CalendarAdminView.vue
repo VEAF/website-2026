@@ -8,6 +8,7 @@ import { useToast } from '@/composables/useToast'
 import { useConfirm } from '@/composables/useConfirm'
 import { usePaginatedList } from '@/composables/usePaginatedList'
 import { useStoredRef } from '@/composables/useStoredRef'
+import { formatDayTime } from '@/utils/format'
 
 const toast = useToast()
 const { confirm } = useConfirm()
@@ -60,18 +61,6 @@ async function handleRestore(event: AdminEvent) {
   } catch (e) {
     toast.error(e)
   }
-}
-
-function formatDateTime(dateStr: string | null): string {
-  if (!dateStr) return '-'
-  const d = new Date(dateStr)
-  return d.toLocaleDateString('fr-FR', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
 }
 </script>
 
@@ -169,8 +158,8 @@ function formatDateTime(dateStr: string | null): string {
             class="border-b hover:bg-gray-50"
             :class="{ 'opacity-50': ev.deleted }"
           >
-            <td class="p-2 whitespace-nowrap">{{ formatDateTime(ev.start_date) }}</td>
-            <td class="p-2 whitespace-nowrap">{{ formatDateTime(ev.end_date) }}</td>
+            <td class="p-2 whitespace-nowrap">{{ formatDayTime(ev.start_date) }}</td>
+            <td class="p-2 whitespace-nowrap">{{ formatDayTime(ev.end_date) }}</td>
             <td class="p-2 font-medium">{{ ev.title }}</td>
             <td class="p-2">
               <span

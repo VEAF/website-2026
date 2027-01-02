@@ -10,6 +10,7 @@ import {
 import DiscordStatusRoles from '@/components/admin/DiscordStatusRoles.vue'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
 import SortableTh from '@/components/ui/SortableTh.vue'
+import { GRANTABLE_ROLES } from '@/constants/roles'
 import { useTableSort } from '@/composables/useTableSort'
 import { useConfirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
@@ -17,23 +18,6 @@ import type { DiscordGuildRole, DiscordRoleMapping } from '@/types/campaign'
 
 const { confirm } = useConfirm()
 const toast = useToast()
-
-// Only roles a Discord role may grant: the backend refuses any other (never ROLE_ADMIN)
-const roleOptions = [
-  { value: 'ROLE_CAMPAIGN_MAP', label: 'Carte de campagne : visiteur (obsolète, sans effet)' },
-  { value: 'ROLE_CAMPAIGN_ADVANCED', label: 'Carte de campagne : pilote avancé (obsolète, sans effet)' },
-  { value: 'ROLE_CAMPAIGN_CONTROLLER', label: 'Carte de campagne : contrôleur (GCI, contrôle aérien)' },
-  { value: 'ROLE_CAMPAIGN_GAMEMASTER', label: 'Carte de campagne : maître de jeu' },
-  { value: 'ROLE_CAMPAIGN_ADMIN', label: 'Campagne : administrateur (restaure même avec des joueurs)' },
-  { value: 'ROLE_RADIO', label: 'Radio : parler sur tous les serveurs (pour un invité ; membres et cadets le peuvent déjà)' },
-  { value: 'ROLE_RADIO_LISTEN', label: 'Radio : écouter tous les serveurs, sans émettre (pour un invité)' },
-  { value: 'ROLE_REPLAYS_ALL', label: 'Replays : voir tous les vols et télécharger les fichiers entiers (un membre ne voit que les siens)' },
-  { value: 'ROLE_SITAC_RECORDER', label: 'SITAC : enregistrer (garder la mémoire, magnétoscope, programmations, désactiver)' },
-  { value: 'ROLE_SITAC_BUFFER', label: 'SITAC : regarder la mémoire des deux dernières heures' },
-  { value: 'ROLE_SITAC_RECORDINGS_ADMIN', label: 'SITAC : administrer les enregistrements (exporter, importer, supprimer)' },
-  { value: 'ROLE_MISSION_UPLOAD', label: 'Missions : déposer un .miz sur un serveur (une mission peut lancer du code sur la machine)' },
-  { value: 'ROLE_CADETS', label: 'Cadets : donner ou retirer le rôle Discord des cadets (pour le coordinateur)' },
-]
 
 const mappings = ref<DiscordRoleMapping[]>([])
 // « Invité »: a virtual Discord role every user holds, Discord role or not (backend `GUEST_ROLE_ID`). A fixed entry:
@@ -204,7 +188,7 @@ onMounted(() => Promise.all([load(), loadGuildRoles()]))
       <div>
         <label for="form-role" class="block text-sm font-medium mb-1">Rôle du site</label>
         <select id="form-role" v-model="form.role" class="input" data-test="site-role-select">
-          <option v-for="r in roleOptions" :key="r.value" :value="r.value">{{ r.label }}</option>
+          <option v-for="r in GRANTABLE_ROLES" :key="r.value" :value="r.value">{{ r.label }}</option>
         </select>
       </div>
       <button type="submit" class="btn-primary"><i class="fa-solid fa-plus mr-1"></i>Ajouter</button>
