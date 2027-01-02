@@ -6,6 +6,7 @@ import { useCalendarStore } from '@/stores/calendar'
 import { getEvent, voteEvent, deleteEvent, copyEvent, addChoice, updateChoice, deleteChoice } from '@/api/calendar'
 import type { EventDetail, Choice } from '@/types/calendar'
 import { useConfirm } from '@/composables/useConfirm'
+import { setPageTitle } from '@/utils/pageTitle'
 import { renderMarkdown } from '@/composables/useMarkdown'
 import { useNow } from '@/composables/useNow'
 import { eventTimeBadge } from '@/utils/date'
@@ -33,6 +34,7 @@ const choiceModalChoice = ref<Choice | null>(null)
 onMounted(async () => {
   try {
     event.value = await getEvent(id)
+    setPageTitle(event.value.title)
   } finally {
     loading.value = false
   }

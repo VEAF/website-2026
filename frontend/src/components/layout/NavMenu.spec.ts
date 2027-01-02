@@ -35,3 +35,20 @@ describe('NavMenu radio item (type 14)', () => {
     expect(wrapper.find('a[href="/radio"]').text()).toBe('Radio')
   })
 })
+
+describe('a list of the menu', () => {
+  it('says whether it is open, and Escape closes it and gives the focus back to its button', async () => {
+    const wrapper = menu([item(1, 1, 'Serveurs', [item(2, 14, 'Radio')])])
+    document.body.append(wrapper.element)
+    const button = wrapper.get('button')
+    expect(button.attributes('aria-expanded')).toBe('false')
+
+    await button.trigger('click')
+    expect(button.attributes('aria-expanded')).toBe('true')
+
+    await wrapper.get('a[href="/radio"]').trigger('keydown', { key: 'Escape' })
+    expect(button.attributes('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(button.element)
+    wrapper.unmount()
+  })
+})

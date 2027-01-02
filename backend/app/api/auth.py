@@ -40,7 +40,11 @@ async def login(data: LoginRequest, response: Response, db: AsyncSession = Depen
     user = result.scalar_one_or_none()
 
     if user is None or user.password is None or not verify_password(data.password, user.password):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="E-mail ou mot de passe incorrect.")
+
+    # Said only to who knows the password: the token of a disabled account is refused everywhere
+    if user.disabled:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Ce compte est désactivé.")
 
     if await sync_user_roles(db, user):
         await db.commit()
@@ -66,7 +70,7 @@ async def register(
     # Check uniqueness
     existing = await db.execute(select(User).where((User.email == data.email) | (User.nickname == data.nickname)))
     if existing.scalar_one_or_none():
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email or nickname already exists")
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Cet e-mail ou ce pseudo est déjà utilisé.")
 
     user = User(
         email=data.email,
@@ -113,7 +117,7 @@ async def refresh(
     user_id = int(payload["sub"])
     user = await db.get(User, user_id)
     if user is None:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Utilisateur introuvable.")
     if not is_token_current(payload, user.token_version):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session revoked")
 
@@ -164,10 +168,14 @@ async def reset_password_confirm(data: ResetPasswordConfirm, db: AsyncSession = 
     user = result.scalar_one_or_none()
 
     if user is None:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid token")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Ce lien n'est plus valable : demandez-en un nouveau."
+        )
 
     if user.password_request_expired_at and user.password_request_expired_at < datetime.now(UTC):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Token expired")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Ce lien n'est plus valable : demandez-en un nouveau."
+        )
 
     user.password = hash_password(data.password)
     user.password_request_token = None
@@ -227,7 +235,10 @@ async def discord_authorize(
     response: Response, browser: str | None = Cookie(default=None, alias=DISCORD_BROWSER_COOKIE)
 ):
     if not settings.DISCORD_CLIENT_ID:
-        raise HTTPException(status_code=status.HTTP_501_NOT_IMPLEMENTED, detail="Discord SSO is not configured")
+        raise HTTPException(
+            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            detail="La connexion avec Discord n'est pas configurée sur ce site.",
+        )
 
     browser = browser or secrets.token_urlsafe(32)
     url = _discord_authorization_url({"intent": "login", "browser": browser}, "identify email")
@@ -247,7 +258,10 @@ async def discord_authorize(
 async def discord_link_authorize(user: User = Depends(get_current_user)):
     """Start linking a Discord account to the logged-in user (profile button)."""
     if not settings.DISCORD_CLIENT_ID:
-        raise HTTPException(status_code=status.HTTP_501_NOT_IMPLEMENTED, detail="Discord SSO is not configured")
+        raise HTTPException(
+            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            detail="La connexion avec Discord n'est pas configurée sur ce site.",
+        )
     if user.discord_id is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=DISCORD_ALREADY_LINKED_DETAIL)
 
@@ -266,7 +280,9 @@ async def discord_callback(
     # Validate state (CSRF protection) — check first to reject forged requests early.
     state_payload = discord_oauth_states.get(data.state)
     if state_payload is None:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired state parameter")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Cette connexion a expiré : reconnectez-vous avec Discord."
+        )
     intent = state_payload["intent"]
 
     if intent == "link":
@@ -298,7 +314,7 @@ async def discord_callback(
     ):
         raise HTTPException(
             status_code=status.HTTP_501_NOT_IMPLEMENTED,
-            detail="Discord SSO is not configured",
+            detail="La connexion avec Discord n'est pas configurée sur ce site.",
         )
 
     # Exchange code for Discord access token
@@ -317,7 +333,7 @@ async def discord_callback(
 
     if token_resp.status_code != 200:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="Failed to exchange Discord authorization code"
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Discord a refusé la connexion : réessayez."
         )
 
     discord_access_token = token_resp.json()["access_token"]
@@ -330,7 +346,9 @@ async def discord_callback(
         )
 
     if user_resp.status_code != 200:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Failed to fetch Discord user info")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Discord ne répond pas : réessayez dans un moment."
+        )
 
     discord_user = user_resp.json()
     discord_id = discord_user["id"]

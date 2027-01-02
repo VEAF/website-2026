@@ -15,6 +15,7 @@ export const campaignRoutes: RouteRecordRaw[] = [
     name: 'campaign',
     component: () => import('@/views/CampaignMapView.vue'),
     props: true,
+    meta: { title: 'Carte de situation' },
   },
   {
     // the save history of a campaign (game master or campaign admin; the backend refuses anyone else)
@@ -38,7 +39,7 @@ export const campaignRoutes: RouteRecordRaw[] = [
     name: 'campaign-fullscreen',
     component: () => import('@/views/CampaignMapView.vue'),
     props: (route) => ({ campaignKey: route.params.campaignKey, wide: true }),
-    meta: { wide: true },
+    meta: { title: 'Carte de situation', wide: true },
   },
   {
     // the SITAC's recordings are a tab of the Replays page (VMCT FEAT-REPLAYS-ONE-PAGE 02): the old address stays for
@@ -52,14 +53,14 @@ export const campaignRoutes: RouteRecordRaw[] = [
     name: 'sitac-replay',
     component: () => import('@/views/SitacReplayView.vue'),
     props: (route) => ({ kind: 'recording', id: route.params.id }),
-    meta: { requiresAuth: true, wide: true },
+    meta: { title: 'Enregistrement de la SITAC', requiresAuth: true, wide: true },
   },
   {
     // a recording's zip opened from the PC, read by the browser alone (D19): no role, nothing sent to the site
     path: '/sitac/recordings/local',
     name: 'sitac-local-replay',
     component: () => import('@/views/SitacLocalReplayView.vue'),
-    meta: { wide: true },
+    meta: { title: 'Enregistrement de mon PC', wide: true },
   },
   {
     // the buffer of a server replayed (ROLE_SITAC_BUFFER)
@@ -67,6 +68,6 @@ export const campaignRoutes: RouteRecordRaw[] = [
     name: 'sitac-buffer-replay',
     component: () => import('@/views/SitacReplayView.vue'),
     props: (route) => ({ kind: 'buffer', id: route.params.serverId }),
-    meta: { requiresAuth: true, wide: true },
+    meta: { title: 'Enregistrement de la SITAC', requiresAuth: true, wide: true },
   },
 ]

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
@@ -17,6 +17,14 @@ const loading = ref(false)
 const discordLoading = ref(false)
 const showLocalLogin = ref(false)
 const { discordUrl, open: openDiscordSupport } = useDiscordSupport()
+
+const emailRef = ref<HTMLInputElement | null>(null)
+
+async function openLocalLogin() {
+  showLocalLogin.value = true
+  await nextTick()
+  emailRef.value?.focus()
+}
 
 async function handleLogin() {
   loading.value = true
@@ -53,6 +61,10 @@ async function handleDiscordLogin() {
     <div class="card">
       <h1 class="text-2xl font-bold text-center mb-6">Connexion</h1>
 
+      <p v-if="route.query.expired" class="alert-info mb-4" role="status" data-test="expired">
+        Votre session a pris fin. Reconnectez-vous pour continuer.
+      </p>
+
       <button
         type="button"
         class="btn w-full text-white hover:opacity-90 text-lg py-3"
@@ -72,8 +84,8 @@ async function handleDiscordLogin() {
         <button
           v-if="!showLocalLogin"
           type="button"
-          class="text-sm text-gray-400 hover:text-gray-600 transition-colors"
-          @click="showLocalLogin = true"
+          class="text-sm text-gray-600 hover:text-gray-800 transition-colors"
+          @click="openLocalLogin"
         >
           <i class="fa-solid fa-envelope mr-1"></i>Se connecter avec un email et mot de passe
         </button>
@@ -92,7 +104,7 @@ async function handleDiscordLogin() {
         <form @submit.prevent="handleLogin" class="space-y-4">
           <div>
             <label class="label" for="email">Email</label>
-            <input id="email" v-model="email" type="email" class="input" required autocomplete="email" />
+            <input id="email" ref="emailRef" v-model="email" type="email" class="input" required autocomplete="email" />
           </div>
 
           <div>

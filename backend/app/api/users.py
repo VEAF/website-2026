@@ -123,10 +123,12 @@ async def update_my_module_level(
 ):
     module = await db.get(Module, module_id)
     if module is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Module not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Module introuvable.")
 
     if data.level == UserModule.LEVEL_INSTRUCTOR and not user.is_member:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Instructor level is reserved for members")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Le niveau instructeur est réservé aux membres."
+        )
 
     result = await db.execute(
         select(UserModule).where(UserModule.user_id == user.id, UserModule.module_id == module_id)
@@ -165,7 +167,7 @@ async def update_my_module_active(
 ):
     module = await db.get(Module, module_id)
     if module is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Module not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Module introuvable.")
 
     result = await db.execute(
         select(UserModule).where(UserModule.user_id == user.id, UserModule.module_id == module_id)
@@ -232,7 +234,7 @@ async def get_user_dcs_stats(user_id: int, db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(User).where(User.id == user_id).options(selectinload(User.player)))
     user = result.scalar_one_or_none()
     if user is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Utilisateur introuvable.")
     if user.player is None:
         return UserDcsStatsOut(has_player=False)
 
@@ -272,7 +274,7 @@ async def get_user_dcs_site_stats(
     result = await db.execute(select(User).where(User.id == user_id).options(selectinload(User.player)))
     user = result.scalar_one_or_none()
     if user is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Utilisateur introuvable.")
     if user.player is None:
         return UserSiteStatsOut(has_player=False)
 

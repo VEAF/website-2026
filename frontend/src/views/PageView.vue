@@ -3,6 +3,7 @@ import { ref, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { getPage } from '@/api/pages'
 import { getUrlBySlug } from '@/api/urls'
+import { setPageTitle } from '@/utils/pageTitle'
 import { renderMarkdown } from '@/composables/useMarkdown'
 import { usePageWidth } from '@/composables/usePageWidth'
 import type { Page, Url } from '@/types/api'
@@ -47,6 +48,7 @@ async function fetchContent() {
   // Step 1: Try loading as a CMS page
   try {
     page.value = await getPage(slug)
+    setPageTitle(page.value.title)
     loading.value = false
     return
   } catch {
@@ -67,6 +69,7 @@ async function fetchContent() {
   } catch {
     // Neither page nor URL found
     error.value = 'Page non trouvée'
+    setPageTitle(error.value)
   }
 
   loading.value = false

@@ -1,10 +1,26 @@
-import { createRouter, createWebHistory } from 'vue-router'
+import { START_LOCATION, createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { campaignRoutes } from './campaignRoutes'
+import { routeTitle, setPageTitle } from '@/utils/pageTitle'
 import { closeLiveRadioOutside } from '@/utils/liveRadioSession'
+
+/** The place left on a page, once its data is there again: until then the page is too short to scroll to it. */
+async function whenTallEnough(place: { left: number; top: number }) {
+  const until = Date.now() + 1500
+  while (document.documentElement.scrollHeight < place.top + window.innerHeight && Date.now() < until) {
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+  return place
+}
 
 const router = createRouter({
   history: createWebHistory(),
+  // A new page opens at its top, and « back » where it was left; a tab or a filter in the address moves nothing
+  scrollBehavior(to, from, saved) {
+    if (saved) return whenTallEnough(saved)
+    if (to.path === from.path) return false
+    return { top: 0 }
+  },
   routes: [
     {
       path: '/',
@@ -16,21 +32,25 @@ const router = createRouter({
       path: '/login',
       name: 'login',
       component: () => import('@/views/LoginView.vue'),
+      meta: { title: 'Connexion' },
     },
     {
       path: '/register',
       name: 'register',
       component: () => import('@/views/RegisterView.vue'),
+      meta: { title: 'Inscription' },
     },
     {
       path: '/reset-password',
       name: 'reset-password',
       component: () => import('@/views/ResetPasswordView.vue'),
+      meta: { title: 'Mot de passe oublié' },
     },
     {
       path: '/reset-password/:token',
       name: 'reset-password-confirm',
       component: () => import('@/views/ResetPasswordConfirmView.vue'),
+      meta: { title: 'Nouveau mot de passe' },
     },
     {
       path: '/calendar',
@@ -167,7 +187,7 @@ const router = createRouter({
       path: '/profile',
       name: 'profile',
       component: () => import('@/views/ProfileEditView.vue'),
-      meta: { requiresAuth: true },
+      meta: { title: 'Mon profil', requiresAuth: true },
     },
     ...campaignRoutes,
     {
@@ -184,11 +204,13 @@ const router = createRouter({
       name: 'map',
       component: () => import('@/views/MapView.vue'),
       props: true,
+      meta: { title: 'Carte' },
     },
     {
       path: '/mission-maker',
       name: 'mission-maker',
       component: () => import('@/views/MissionMakerView.vue'),
+      meta: { title: 'Mission Maker' },
     },
     {
       // TeamSpeak is no longer used: voice goes through Discord (and SRS in flight)
@@ -207,18 +229,20 @@ const router = createRouter({
       path: '/office',
       name: 'office',
       component: () => import('@/views/OfficeView.vue'),
+      meta: { title: "Le bureau de l'association" },
     },
     {
       path: '/recruitment/:userId',
       name: 'recruitment',
       component: () => import('@/views/RecruitmentView.vue'),
-      meta: { requiresAuth: true },
+      meta: { title: 'Historique de recrutement', requiresAuth: true },
       props: true,
     },
     {
       path: '/metrics',
       name: 'metrics',
       component: () => import('@/views/MetricsView.vue'),
+      meta: { title: 'Métriques' },
     },
     {
       path: '/design-system',
@@ -467,6 +491,7 @@ const router = createRouter({
       path: '/auth/discord/callback',
       name: 'discord-callback',
       component: () => import('@/views/DiscordCallbackView.vue'),
+      meta: { title: 'Connexion Discord' },
     },
     // Redirect old /pages/ URLs
     {
@@ -520,5 +545,10 @@ router.beforeEach(async (to) => {
 
 // The live radio plays on the radio page and the campaign map only: any other page stops it
 router.afterEach((to) => closeLiveRadioOutside(to.name))
+
+// A page whose name comes with its data (a page, an event, a profile) sets it itself, later
+router.afterEach((to, from, failure) => {
+  if (!failure && (to.path !== from.path || from === START_LOCATION)) setPageTitle(routeTitle(to))
+})
 
 export default router

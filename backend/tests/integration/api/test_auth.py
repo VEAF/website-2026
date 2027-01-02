@@ -90,6 +90,26 @@ async def test_login_with_non_bcrypt_hash_rejected(client: AsyncClient, db_sessi
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("password", "status", "detail"),
+    [("right", 403, "Ce compte est désactivé."), ("wrong", 401, "E-mail ou mot de passe incorrect.")],
+)
+async def test_login_says_an_account_is_disabled_to_its_owner_only(
+    client: AsyncClient, db_session: AsyncSession, password: str, status: int, detail: str
+):
+    # GIVEN
+    db_session.add(UserFactory.build(email="off@test.com", password=hash_password("right"), disabled=True))
+    await db_session.commit()
+
+    # WHEN
+    response = await client.post("/api/auth/login", json={"email": "off@test.com", "password": password})
+
+    # THEN
+    assert response.status_code == status
+    assert response.json()["detail"] == detail
+
+
+@pytest.mark.asyncio
 async def test_health(client: AsyncClient):
     response = await client.get("/api/health")
     assert response.status_code == 200
@@ -210,7 +230,7 @@ async def test_discord_callback_invalid_state(client: AsyncClient):
 
     # THEN
     assert response.status_code == 400
-    assert "state" in response.json()["detail"].lower()
+    assert response.json()["detail"] == "Cette connexion a expiré : reconnectez-vous avec Discord."
 
 
 @pytest.mark.asyncio

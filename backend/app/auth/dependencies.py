@@ -26,13 +26,13 @@ async def get_current_user(
     user_id = int(payload["sub"])
     user = await db.get(User, user_id)
     if user is None:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Utilisateur introuvable.")
 
     if not is_token_current(payload, user.token_version):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session revoked")
 
     if user.disabled:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Account disabled")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Ce compte est désactivé.")
 
     return user
 
@@ -77,7 +77,9 @@ async def get_user_if_token(
 def require_role(role: str):
     async def checker(user: User = Depends(get_current_user)) -> User:
         if not user.has_role(role):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient permissions")
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN, detail="Vous n'avez pas le droit de faire cette action."
+            )
         return user
 
     return checker
@@ -85,7 +87,9 @@ def require_role(role: str):
 
 def require_admin(user: User = Depends(get_current_user)) -> User:
     if not user.is_admin:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Cette action est réservée aux administrateurs."
+        )
     return user
 
 
