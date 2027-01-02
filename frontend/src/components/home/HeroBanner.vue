@@ -11,15 +11,21 @@
           tous.
         </p>
         <div class="flex flex-wrap justify-center gap-3 mt-6">
-          <RouterLink :to="{ name: 'discord-voice' }" class="btn-primary">
-            <i class="fa-brands fa-discord mr-1"></i>Nous rejoindre
+          <!-- /rejoindre (a redirection), /aide/debuter and the presentation live in the site's CMS -->
+          <RouterLink to="/rejoindre" class="btn-primary">
+            <i class="fa-solid fa-user-plus mr-1"></i>Nous rejoindre
           </RouterLink>
-          <!-- a page of the site's CMS, published from VEAF-Servers -->
           <RouterLink to="/aide/debuter" class="btn-secondary">
             <i class="fa-solid fa-plane mr-1"></i>Débuter sur nos serveurs
           </RouterLink>
           <RouterLink :to="{ name: 'calendar' }" class="btn-secondary">
             <i class="fa-solid fa-calendar-days mr-1"></i>Voir le calendrier
+          </RouterLink>
+          <RouterLink :to="{ name: 'discord-voice' }" class="btn-secondary">
+            <i class="fa-brands fa-discord mr-1"></i>Notre Discord
+          </RouterLink>
+          <RouterLink to="/fr/association/presentation-association" class="btn-secondary">
+            <i class="fa-solid fa-circle-info mr-1"></i>À propos
           </RouterLink>
         </div>
       </div>

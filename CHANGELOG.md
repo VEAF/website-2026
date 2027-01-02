@@ -1,5 +1,7 @@
 ## next release
 
+- CHANGED home - « Nous rejoindre » opens the page to join (`/rejoindre`), and two buttons are new: « Notre Discord » and « À propos » (the presentation of the association).
+- FIXED navigation - « back » works after a short address that sends to another site (`/rejoindre`…), where it sent there again.
 - FIXED calendar - an event can be created with its modules: the site answered with an error, and the event was lost.
 - FIXED administration - a list left on a page that no longer exists (its last row was deleted) shows the last page, where it was empty.
 - IMPROVED VEAF flights - in Administration > Vols VEAF, the aircraft types of a flight are picked by name in a list that searches, where their DCS names were typed by hand. A type that is not in the list stays, and can still be typed.
@@ -9,7 +11,7 @@
 - FIXED pages - in Administration > Pages, a page with a long title no longer goes out of a phone's screen.
 - IMPROVED accessibility - windows (confirm, choice of an aircraft, profile, activity, ban, history, Discord support) keep the keyboard inside while they are open, and give the focus back to the button that opened them. Every field of the forms and filters has a name for a screen reader.
 - FIXED keyboard - the three choices of an event, the modules of the roster, a server's password and the account of a player are buttons: the keyboard reaches them, where only a mouse did. An empty choice says « Choisir un appareil » instead of an hourglass.
-- IMPROVED home - the top of the home page says what VEAF is, with three buttons: « Nous rejoindre », « Débuter sur nos serveurs » (the help page `/aide/debuter`) and « Voir le calendrier ».
+- IMPROVED home - the top of the home page says what VEAF is, with buttons to start: « Débuter sur nos serveurs » (the help page `/aide/debuter`) and « Voir le calendrier ».
 - FIXED login - a wrong password says so: the site took it for an ended session, and reloaded the page without a word. A disabled account says it is disabled, to who knows its password.
 - IMPROVED login - when a session has ended, the sign-in page says so, then goes back to the page that was open. The server's messages that were in English are in French, and a lost connection has its own.
 - IMPROVED navigation - the browser tab carries the name of the page; a new page opens at its top, and « back » returns to the place left. The menu folds under 1,024 px, where it broke on three lines or went out of the screen.

@@ -17,6 +17,8 @@ const loading = ref(true)
 const error = ref('')
 const { width, toggle: toggleWidth } = usePageWidth()
 let countdownTimer: ReturnType<typeof setInterval> | null = null
+// how many addresses this page was asked to show; leaving counts as one more
+let visits = 0
 
 function clearCountdown() {
   if (countdownTimer) {
@@ -31,7 +33,7 @@ function startCountdown(seconds: number, target: string) {
     countdown.value--
     if (countdown.value <= 0) {
       clearCountdown()
-      window.location.href = target
+      window.location.replace(target)
     }
   }, 1000)
 }
@@ -44,25 +46,31 @@ async function fetchContent() {
   clearCountdown()
 
   const slug = route.params.slug as string
-  // a late answer must not rename the tab of the page gone to meanwhile
-  const nameTab = (title: string) => route.params.slug === slug && setPageTitle(title)
+  // a late answer must neither rename the tab nor send away the visitor gone to another page meanwhile
+  const visit = ++visits
+  const left = () => visit !== visits
 
   // Step 1: Try loading as a CMS page
   try {
-    page.value = await getPage(slug)
-    nameTab(page.value.title)
+    const found = await getPage(slug)
+    if (left()) return
+    page.value = found
+    setPageTitle(found.title)
     loading.value = false
     return
   } catch {
     // Page not found — try URL redirect
+    if (left()) return
   }
 
   // Step 2: Try loading as a URL redirect
   try {
     const url = await getUrlBySlug(slug)
+    if (left()) return
     if (url.delay === 0) {
-      // Instant redirect — keep loading state while browser navigates
-      window.location.href = url.target
+      // Instant redirect — keep loading state while browser navigates. It takes this page's place in the history:
+      // « back » would come here again, and be sent away again
+      window.location.replace(url.target)
       return
     }
     // Delayed redirect: show banner with countdown
@@ -70,8 +78,9 @@ async function fetchContent() {
     startCountdown(url.delay, url.target)
   } catch {
     // Neither page nor URL found
+    if (left()) return
     error.value = 'Page non trouvée'
-    nameTab(error.value)
+    setPageTitle(error.value)
   }
 
   loading.value = false
@@ -79,7 +88,10 @@ async function fetchContent() {
 
 onMounted(fetchContent)
 watch(() => route.params.slug, fetchContent)
-onUnmounted(clearCountdown)
+onUnmounted(() => {
+  visits++
+  clearCountdown()
+})
 </script>
 
 <template>
