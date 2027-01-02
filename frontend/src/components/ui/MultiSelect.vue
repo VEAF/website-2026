@@ -16,6 +16,8 @@ const props = withDefaults(defineProps<{
   options: MultiSelectOption[]
   placeholder?: string
   noResultsText?: string
+  // the id of the field, for its label
+  inputId?: string
 }>(), {
   placeholder: 'Rechercher...',
   noResultsText: 'Aucun résultat',
@@ -245,6 +247,7 @@ watch(search, () => {
 
       <!-- Search input -->
       <input
+        :id="inputId"
         ref="inputRef"
         v-model="search"
         type="text"
@@ -256,6 +259,7 @@ watch(search, () => {
         aria-autocomplete="list"
         :aria-expanded="isOpen"
         :aria-controls="listboxId"
+        :aria-activedescendant="isOpen && highlightedIndex >= 0 ? `${listboxId}-${highlightedIndex}` : undefined"
       />
 
       <!-- Chevron -->
@@ -304,6 +308,7 @@ watch(search, () => {
             <div
               v-for="(option, optionIndex) in group.options"
               :key="option.id"
+              :id="`${listboxId}-${flatIndex(sectionIndex, groupIndex, optionIndex)}`"
               role="option"
               :aria-selected="isSelected(option.id)"
               class="flex items-center px-3 py-1.5 text-sm cursor-pointer"

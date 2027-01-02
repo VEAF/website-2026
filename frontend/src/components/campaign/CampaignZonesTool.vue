@@ -172,7 +172,7 @@ onBeforeUnmount(() => {
     <div v-else-if="selected" class="mt-2" data-testid="zones-selected">
       <div class="text-gray-500">{{ t('zones.by', { name: selected.created_by_nickname }) }}</div>
       <div class="mt-1 flex gap-1">
-        <input v-model="rename" class="input w-full py-0.5 text-xs" maxlength="64" autocomplete="off" data-1p-ignore data-testid="zones-rename-input" />
+        <input v-model="rename" :aria-label="t('zones.name')" class="input w-full py-0.5 text-xs" maxlength="64" autocomplete="off" data-1p-ignore data-testid="zones-rename-input" />
         <button class="btn-secondary px-2 py-0.5 text-xs" data-testid="zones-rename" @click="saveRename">{{ t('zones.rename') }}</button>
       </div>
       <div class="mt-1 flex gap-1">

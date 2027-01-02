@@ -8,6 +8,8 @@ const props = withDefaults(defineProps<{
   modelValue: string
   rows?: number
   placeholder?: string
+  // the id of the field, for its label
+  inputId?: string
 }>(), {
   rows: 8,
   placeholder: '',
@@ -292,6 +294,7 @@ async function onPaste(e: ClipboardEvent) {
       @drop="onDrop"
     >
       <textarea
+        :id="inputId"
         ref="textarea"
         :value="modelValue"
         :rows="rows"

@@ -36,22 +36,22 @@ const number = (event: Event) => Number((event.target as HTMLSelectElement).valu
     </div>
     <div class="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1.5 text-xs">
       <span>{{ t('scope.vector') }}</span>
-      <select class="input py-0.5 text-xs" autocomplete="off" data-1p-ignore :value="scope.settings.value.vectorSeconds" data-testid="scope-vector" @change="scope.change({ vectorSeconds: number($event) })">
+      <select class="input py-0.5 text-xs" autocomplete="off" data-1p-ignore :aria-label="t('scope.vector')" :value="scope.settings.value.vectorSeconds" data-testid="scope-vector" @change="scope.change({ vectorSeconds: number($event) })">
         <option v-for="s in VECTOR_SECONDS" :key="s" :value="s">{{ t('scope.seconds', { n: s }) }}</option>
       </select>
       <span>{{ t('scope.trail') }}</span>
       <span class="flex items-center gap-1">
-        <select class="input py-0.5 text-xs" autocomplete="off" data-1p-ignore :value="scope.settings.value.trailSeconds" data-testid="scope-trail" @change="scope.change({ trailSeconds: number($event) })">
+        <select class="input py-0.5 text-xs" autocomplete="off" data-1p-ignore :aria-label="t('scope.trail')" :value="scope.settings.value.trailSeconds" data-testid="scope-trail" @change="scope.change({ trailSeconds: number($event) })">
           <option v-for="s in TRAIL_SECONDS" :key="s" :value="s">{{ s ? t('scope.seconds', { n: s }) : t('scope.trailNone') }}</option>
         </select>
         <span class="text-gray-500">{{ t('scope.trailInterval') }}</span>
-        <select class="input py-0.5 text-xs" autocomplete="off" data-1p-ignore :value="scope.settings.value.trailInterval" @change="scope.change({ trailInterval: number($event) })">
+        <select class="input py-0.5 text-xs" autocomplete="off" data-1p-ignore :aria-label="t('scope.trailInterval')" :value="scope.settings.value.trailInterval" @change="scope.change({ trailInterval: number($event) })">
           <option v-for="s in TRAIL_INTERVALS" :key="s" :value="s">{{ t('scope.seconds', { n: s }) }}</option>
         </select>
       </span>
       <span>{{ t('scope.fuelPercent') }}</span>
       <span class="flex items-center gap-1">
-        <input type="number" min="1" max="99" class="input w-16 py-0.5 text-xs" autocomplete="off" data-1p-ignore :value="scope.settings.value.fuelPercent" data-testid="scope-fuel" @change="fuel" />
+        <input type="number" min="1" max="99" class="input w-16 py-0.5 text-xs" autocomplete="off" data-1p-ignore :aria-label="t('scope.fuelPercent')" :value="scope.settings.value.fuelPercent" data-testid="scope-fuel" @change="fuel" />
         <span class="text-gray-500">%</span>
       </span>
     </div>

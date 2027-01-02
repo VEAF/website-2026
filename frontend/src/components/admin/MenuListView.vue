@@ -268,6 +268,7 @@ onMounted(async () => {
         />
       </div>
       <select
+        aria-label="Type"
         :value="typeFilter ?? ''"
         @change="
           typeFilter =
@@ -283,6 +284,7 @@ onMounted(async () => {
         </option>
       </select>
       <select
+        aria-label="Statut"
         :value="enabledFilter ?? ''"
         @change="
           enabledFilter =
@@ -313,12 +315,12 @@ onMounted(async () => {
       <form class="space-y-4" @submit.prevent="handleSubmit">
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label class="label">Libellé</label>
-            <input v-model="itemForm.label" type="text" class="input" maxlength="64" />
+            <label for="item-form-label" class="label">Libellé</label>
+            <input id="item-form-label" v-model="itemForm.label" type="text" class="input" maxlength="64" />
           </div>
           <div>
-            <label class="label">Type</label>
-            <select v-model.number="itemForm.type" class="input" required>
+            <label for="item-form-type" class="label">Type</label>
+            <select id="item-form-type" v-model.number="itemForm.type" class="input" required>
               <option v-for="opt in typeOptions" :key="opt.value" :value="opt.value">
                 {{ opt.label }}
               </option>
@@ -328,12 +330,12 @@ onMounted(async () => {
 
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
-            <label class="label">Icône (classe FA)</label>
-            <input v-model="itemForm.icon" type="text" class="input" maxlength="64" placeholder="ex: fa-solid fa-home" />
+            <label for="item-form-icon" class="label">Icône (classe FA)</label>
+            <input id="item-form-icon" v-model="itemForm.icon" type="text" class="input" maxlength="64" placeholder="ex: fa-solid fa-home" />
           </div>
           <div>
-            <label class="label">Classes CSS</label>
-            <input v-model="itemForm.theme_classes" type="text" class="input" maxlength="255" />
+            <label for="item-form-theme-classes" class="label">Classes CSS</label>
+            <input id="item-form-theme-classes" v-model="itemForm.theme_classes" type="text" class="input" maxlength="255" />
           </div>
           <div>
             <label class="label" for="menu-item-place">Place</label>
@@ -345,16 +347,17 @@ onMounted(async () => {
 
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
-            <label class="label">Restriction d'accès</label>
-            <select v-model.number="itemForm.restriction" class="input">
+            <label for="item-form-restriction" class="label">Restriction d'accès</label>
+            <select id="item-form-restriction" v-model.number="itemForm.restriction" class="input">
               <option v-for="opt in restrictionOptions" :key="opt.value" :value="opt.value">
                 {{ opt.label }}
               </option>
             </select>
           </div>
           <div>
-            <label class="label">Menu parent</label>
+            <label class="label" for="menu-parent">Menu parent</label>
             <select
+              id="menu-parent"
               :value="itemForm.menu_id ?? ''"
               @change="onParentChange"
               class="input"
@@ -381,13 +384,14 @@ onMounted(async () => {
 
         <!-- Type-specific fields -->
         <div v-if="itemForm.type === 2">
-          <label class="label">URL personnalisée</label>
-          <input v-model="itemForm.link" type="url" class="input" placeholder="https://..." />
+          <label for="item-form-link" class="label">URL personnalisée</label>
+          <input id="item-form-link" v-model="itemForm.link" type="url" class="input" placeholder="https://..." />
         </div>
 
         <div v-if="itemForm.type === 3">
-          <label class="label">URL (redirection)</label>
+          <label class="label" for="menu-url">URL (redirection)</label>
           <select
+            id="menu-url"
             :value="itemForm.url_id ?? ''"
             @change="
               itemForm.url_id =
@@ -405,8 +409,9 @@ onMounted(async () => {
         </div>
 
         <div v-if="itemForm.type === 4">
-          <label class="label">Page</label>
+          <label class="label" for="menu-page">Page</label>
           <select
+            id="menu-page"
             :value="itemForm.page_id ?? ''"
             @change="
               itemForm.page_id =

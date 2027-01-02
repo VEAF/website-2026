@@ -61,10 +61,10 @@ async function remove(note: MapNote) {
         :data-testid="`note-${n.id}`"
       >
         <form v-if="editing === n.id" class="space-y-1" @submit.prevent="save(n)">
-          <select v-model="kind" class="input w-full py-1 text-sm" autocomplete="off" data-1p-ignore data-testid="note-kind">
+          <select v-model="kind" :aria-label="t('note.kind')" class="input w-full py-1 text-sm" autocomplete="off" data-1p-ignore data-testid="note-kind">
             <option v-for="k in NOTE_KINDS" :key="k" :value="k">{{ t(`note.${k}`) }}</option>
           </select>
-          <textarea v-model="text" rows="2" maxlength="200" class="input w-full py-1 text-sm" autocomplete="off" data-1p-ignore data-testid="note-text"></textarea>
+          <textarea v-model="text" :aria-label="t('note.text')" rows="2" maxlength="200" class="input w-full py-1 text-sm" autocomplete="off" data-1p-ignore data-testid="note-text"></textarea>
           <div class="flex justify-end gap-1">
             <button type="button" class="btn-secondary px-2 py-0.5 text-xs" @click="editing = null">{{ t('action.cancel') }}</button>
             <button type="submit" class="btn-primary px-2 py-0.5 text-xs" :disabled="!text.trim()">{{ t('note.save') }}</button>

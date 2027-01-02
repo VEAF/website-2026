@@ -177,14 +177,22 @@ function formatDate(dateStr: string | null): string {
   return new Date(dateStr).toLocaleDateString('fr-FR')
 }
 
-function activityClass(moduleId: number, button: 'active' | 'hangar' | 'notowned'): string {
-  const myMod = getMyModule(moduleId)
-  const owned = myMod !== null
-  const active = myMod?.active ?? false
+type Activity = 'active' | 'hangar' | 'notowned'
 
-  if (button === 'active' && owned && active) return 'bg-green-600 text-white border-green-600'
-  if (button === 'hangar' && owned && !active) return 'bg-yellow-500 text-white border-yellow-500'
-  if (button === 'notowned' && !owned) return 'bg-red-600 text-white border-red-600'
+function activityOf(moduleId: number): Activity {
+  const myMod = getMyModule(moduleId)
+  if (!myMod) return 'notowned'
+  return myMod.active ? 'active' : 'hangar'
+}
+
+const ACTIVITY_CLASSES: Record<Activity, string> = {
+  active: 'bg-green-600 text-white border-green-600',
+  hangar: 'bg-yellow-500 text-white border-yellow-500',
+  notowned: 'bg-red-600 text-white border-red-600',
+}
+
+function activityClass(moduleId: number, button: Activity): string {
+  if (activityOf(moduleId) === button) return ACTIVITY_CLASSES[button]
   return 'bg-white text-gray-500 border-gray-300 hover:bg-gray-50'
 }
 
@@ -364,6 +372,8 @@ function isLevelDisabled(moduleType: number, level: number): boolean {
                       :class="activityClass(mod.id, 'active')"
                       class="px-2 py-1.5 text-xs rounded-l-md border transition-colors"
                       title="Je vole dessus"
+                      :aria-label="`${mod.long_name} : je vole dessus`"
+                      :aria-pressed="activityOf(mod.id) === 'active'"
                       @click="handleActiveChange(mod.id, true)"
                     >
                       <i class="fa-solid fa-plane"></i>
@@ -372,6 +382,8 @@ function isLevelDisabled(moduleType: number, level: number): boolean {
                       :class="activityClass(mod.id, 'hangar')"
                       class="px-2 py-1.5 text-xs border-t border-b transition-colors"
                       title="Au hangar"
+                      :aria-label="`${mod.long_name} : au hangar`"
+                      :aria-pressed="activityOf(mod.id) === 'hangar'"
                       @click="handleActiveChange(mod.id, false)"
                     >
                       <i class="fa-solid fa-warehouse"></i>
@@ -380,6 +392,8 @@ function isLevelDisabled(moduleType: number, level: number): boolean {
                       :class="activityClass(mod.id, 'notowned')"
                       class="px-2 py-1.5 text-xs rounded-r-md border transition-colors"
                       title="Je ne l'ai pas"
+                      :aria-label="`${mod.long_name} : je ne l'ai pas`"
+                      :aria-pressed="activityOf(mod.id) === 'notowned'"
                       @click="handleNotOwned(mod.id)"
                     >
                       <i class="fa-solid fa-circle-xmark"></i>
@@ -393,6 +407,8 @@ function isLevelDisabled(moduleType: number, level: number): boolean {
                       :disabled="isLevelDisabled(mod.type, 1)"
                       class="px-2 py-1.5 text-xs rounded-l-md border transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
                       title="Débutant"
+                      :aria-label="`${mod.long_name} : niveau débutant`"
+                      :aria-pressed="getMyModule(mod.id)?.level === 1"
                       @click="handleLevelChange(mod.id, 1)"
                     >
                       <i class="fa-solid fa-book-open-reader"></i>
@@ -402,6 +418,8 @@ function isLevelDisabled(moduleType: number, level: number): boolean {
                       :disabled="isLevelDisabled(mod.type, 2)"
                       class="px-2 py-1.5 text-xs border-t border-b transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
                       title="Mission"
+                      :aria-label="`${mod.long_name} : niveau mission`"
+                      :aria-pressed="getMyModule(mod.id)?.level === 2"
                       @click="handleLevelChange(mod.id, 2)"
                     >
                       <i class="fa-solid fa-shield-halved"></i>
@@ -411,6 +429,8 @@ function isLevelDisabled(moduleType: number, level: number): boolean {
                       :disabled="isLevelDisabled(mod.type, 3)"
                       class="px-2 py-1.5 text-xs rounded-r-md border transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
                       title="Instructeur"
+                      :aria-label="`${mod.long_name} : niveau instructeur`"
+                      :aria-pressed="getMyModule(mod.id)?.level === 3"
                       @click="handleLevelChange(mod.id, 3)"
                     >
                       <i class="fa-solid fa-user-tie"></i>

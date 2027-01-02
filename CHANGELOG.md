@@ -1,5 +1,7 @@
 ## next release
 
+- IMPROVED accessibility - windows (confirm, choice of an aircraft, profile, activity, ban, history, Discord support) keep the keyboard inside while they are open, and give the focus back to the button that opened them. Every field of the forms and filters has a name for a screen reader.
+- FIXED keyboard - the three choices of an event, the modules of the roster, a server's password and the account of a player are buttons: the keyboard reaches them, where only a mouse did. An empty choice says « Choisir un appareil » instead of an hourglass.
 - IMPROVED home - the top of the home page says what VEAF is, with three buttons: « Nous rejoindre », « Débuter sur nos serveurs » (the help page `/aide/debuter`) and « Voir le calendrier ».
 - FIXED login - a wrong password says so: the site took it for an ended session, and reloaded the page without a word. A disabled account says it is disabled, to who knows its password.
 - IMPROVED login - when a session has ended, the sign-in page says so, then goes back to the page that was open. The server's messages that were in English are in French, and a lost connection has its own.

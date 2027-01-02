@@ -258,13 +258,13 @@ onBeforeUnmount(() => {
       <form class="space-y-4" @submit.prevent="handleSubmit">
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label class="label">UCID</label>
-            <input v-model="playerForm.ucid" type="text" class="input font-mono" maxlength="64" required />
+            <label for="player-form-ucid" class="label">UCID</label>
+            <input id="player-form-ucid" v-model="playerForm.ucid" type="text" class="input font-mono" maxlength="64" required />
             <p class="text-xs text-gray-500 mt-1">Identifiant unique du joueur DCS</p>
           </div>
           <div>
-            <label class="label">Pseudo</label>
-            <input v-model="playerForm.nickname" type="text" class="input" maxlength="128" />
+            <label for="player-form-nickname" class="label">Pseudo</label>
+            <input id="player-form-nickname" v-model="playerForm.nickname" type="text" class="input" maxlength="128" />
             <p class="text-xs text-gray-500 mt-1">Dernier pseudo utilisé en jeu</p>
           </div>
         </div>
@@ -293,14 +293,15 @@ onBeforeUnmount(() => {
               v-if="userDropdownOpen"
               class="absolute z-50 mt-1 w-full bg-white border border-gray-300 rounded-md shadow-lg max-h-60 overflow-auto"
             >
-              <div
+              <button
                 v-for="u in userResults"
                 :key="u.id"
-                class="px-3 py-1.5 text-sm text-gray-900 cursor-pointer hover:bg-gray-100"
+                type="button"
+                class="block w-full text-left px-3 py-1.5 text-sm text-gray-900 hover:bg-gray-100"
                 @click="selectUser(u)"
               >
                 {{ u.nickname }}
-              </div>
+              </button>
               <div v-if="!userResults.length" class="px-3 py-3 text-sm text-gray-500 text-center">
                 {{ userSearching ? 'Recherche...' : 'Aucun résultat' }}
               </div>

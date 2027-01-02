@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import { useModalFocus } from '@/composables/useModalFocus'
 import type { UserUpdate } from '@/types/user'
 
 const props = defineProps<{
@@ -15,6 +16,9 @@ const emit = defineEmits<{
   save: [data: UserUpdate]
   close: []
 }>()
+
+const panelRef = ref<HTMLElement | null>(null)
+useModalFocus(panelRef)
 
 const form = ref({ ...props.initialData })
 
@@ -56,6 +60,7 @@ function onKeydown(e: KeyboardEvent) {
 
         <!-- Modal panel -->
         <div
+          ref="panelRef"
           role="dialog"
           aria-modal="true"
           aria-labelledby="profile-edit-title"
@@ -67,8 +72,8 @@ function onKeydown(e: KeyboardEvent) {
 
           <form @submit.prevent="onSubmit" class="space-y-4">
             <div>
-              <label class="label">Discord</label>
-              <input v-model="form.discord" type="text" class="input" />
+              <label for="form-discord" class="label">Discord</label>
+              <input id="form-discord" v-model="form.discord" type="text" class="input" />
             </div>
 
             <div class="flex space-x-6">

@@ -245,6 +245,8 @@ function formatShortDate(d: string) {
       <div class="border-b border-gray-200 mb-4">
         <nav class="flex space-x-4">
           <button
+            type="button"
+            :aria-pressed="activeTab === 'description'"
             @click="activeTab = 'description'"
             class="pb-2 text-sm font-medium border-b-2 transition-colors"
             :class="activeTab === 'description'
@@ -254,6 +256,8 @@ function formatShortDate(d: string) {
             Description
           </button>
           <button
+            type="button"
+            :aria-pressed="activeTab === 'debrief'"
             @click="activeTab = 'debrief'"
             class="pb-2 text-sm font-medium border-b-2 transition-colors"
             :class="activeTab === 'debrief'
@@ -282,7 +286,7 @@ function formatShortDate(d: string) {
           <strong>Serveur :</strong> {{ event.server_name }}
         </div>
         <div v-if="event.sim_dcs || event.sim_bms">
-          <strong>Réservé au(x) simulateur(s) :</strong>
+          <strong>Réservé au(x) simulateur(s) :</strong>{{ ' ' }}
           <span v-if="event.sim_dcs">DCS</span>
           <span v-if="event.sim_dcs && event.sim_bms">, </span>
           <span v-if="event.sim_bms">BMS</span>
@@ -291,12 +295,12 @@ function formatShortDate(d: string) {
           <strong>Restriction de carte :</strong> {{ event.map_name }}
         </div>
         <div>
-          <strong>Restriction de profil :</strong>
+          <strong>Restriction de profil :</strong>{{ ' ' }}
           <span v-if="event.restriction_labels.length">{{ event.restriction_labels.join(', ') }}</span>
           <span v-else>ouvert à tout le monde</span>
         </div>
         <div>
-          <strong>Restriction de module :</strong>
+          <strong>Restriction de module :</strong>{{ ' ' }}
           <span v-if="event.module_names.length">{{ event.module_names.join(', ') }}</span>
           <span v-else>ouvert à tous les modules</span>
         </div>
@@ -357,8 +361,10 @@ function formatShortDate(d: string) {
 
       <!-- Boutons de vote (user authentifié + autorisé) -->
       <div v-else-if="auth.isAuthenticated && canVote.allowed">
-        <div class="grid grid-cols-3 gap-3">
+        <div class="grid grid-cols-3 gap-3" role="group" aria-label="Ma participation">
           <button
+            type="button"
+            :aria-pressed="userVote?.vote === true"
             @click="handleVote(true)"
             class="py-2 rounded-md font-medium text-sm transition-colors text-center"
             :class="userVote?.vote === true
@@ -368,6 +374,8 @@ function formatShortDate(d: string) {
             Oui
           </button>
           <button
+            type="button"
+            :aria-pressed="userVote !== undefined && userVote.vote === null"
             @click="handleVote(null)"
             class="py-2 rounded-md font-medium text-sm transition-colors text-center"
             :class="userVote !== undefined && userVote.vote === null
@@ -377,6 +385,8 @@ function formatShortDate(d: string) {
             Peut-être
           </button>
           <button
+            type="button"
+            :aria-pressed="userVote?.vote === false"
             @click="handleVote(false)"
             class="py-2 rounded-md font-medium text-sm transition-colors text-center"
             :class="userVote?.vote === false
@@ -398,22 +408,28 @@ function formatShortDate(d: string) {
         v-if="auth.isAuthenticated && userVote && userVote.vote !== false && !isFinished"
         class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-6"
       >
-        <div v-for="n in [1, 2, 3]" :key="n" class="bg-gray-800 text-white rounded-lg p-4 cursor-pointer hover:bg-gray-700 transition-colors" @click="openChoiceModal(n)">
-          <div class="flex items-center justify-between mb-3">
+        <button
+          v-for="n in [1, 2, 3]"
+          :key="n"
+          type="button"
+          class="text-left bg-gray-800 text-white rounded-lg p-4 hover:bg-gray-700 transition-colors"
+          @click="openChoiceModal(n)"
+        >
+          <span class="flex items-center justify-between mb-3">
             <span class="font-medium">Choix {{ n }}</span>
             <i class="fa-solid fa-pen-to-square text-gray-400"></i>
-          </div>
-          <div v-if="userChoices[n]" class="flex items-center justify-between">
+          </span>
+          <span v-if="userChoices[n]" class="flex items-center justify-between">
             <i :class="moduleTypeIcon(userChoices[n]!.module_type)" class="text-3xl"></i>
-            <div class="text-right">
-              <div class="font-medium">{{ userChoices[n]!.module_name }}</div>
-              <div class="text-sm text-gray-300">{{ userChoices[n]!.task_as_string }}</div>
-            </div>
-          </div>
-          <div v-else class="text-center py-2">
-            <i class="fa-solid fa-hourglass-start text-3xl text-gray-500"></i>
-          </div>
-        </div>
+            <span class="text-right">
+              <span class="block font-medium">{{ userChoices[n]!.module_name }}</span>
+              <span class="block text-sm text-gray-300">{{ userChoices[n]!.task_as_string }}</span>
+            </span>
+          </span>
+          <span v-else class="block text-center py-3 text-sm text-gray-300">
+            <i class="fa-solid fa-plus mr-1"></i>Choisir un appareil
+          </span>
+        </button>
       </div>
     </div>
 

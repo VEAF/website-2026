@@ -391,9 +391,9 @@ watch(
             </div>
             <div class="flex items-center gap-1">
               {{ t('rec.from') }}
-              <input v-model="newStart" type="time" class="input py-1 text-sm" autocomplete="off" data-1p-ignore data-testid="schedule-start" />
+              <input v-model="newStart" :aria-label="t('rec.from')" type="time" class="input py-1 text-sm" autocomplete="off" data-1p-ignore data-testid="schedule-start" />
               {{ t('rec.to') }}
-              <input v-model="newEnd" type="time" class="input py-1 text-sm" autocomplete="off" data-1p-ignore data-testid="schedule-end" />
+              <input v-model="newEnd" :aria-label="t('rec.to')" type="time" class="input py-1 text-sm" autocomplete="off" data-1p-ignore data-testid="schedule-end" />
             </div>
             <div class="flex items-center gap-1">
               <input

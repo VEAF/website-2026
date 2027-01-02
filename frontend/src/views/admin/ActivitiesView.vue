@@ -217,6 +217,7 @@ onMounted(loadEvents)
         />
       </div>
       <select
+        aria-label="Type"
         :value="typeFilter ?? ''"
         class="input w-full sm:w-48"
         @change="typeFilter = ($event.target as HTMLSelectElement).value === '' ? null : Number(($event.target as HTMLSelectElement).value)"
@@ -234,12 +235,12 @@ onMounted(loadEvents)
       <form class="space-y-4" @submit.prevent="handleEditSubmit">
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label class="label">Date</label>
-            <input v-model="editForm.event_at" type="datetime-local" class="input" />
+            <label for="edit-form-event-at" class="label">Date</label>
+            <input id="edit-form-event-at" v-model="editForm.event_at" type="datetime-local" class="input" />
           </div>
           <div>
-            <label class="label">Commentaire</label>
-            <input v-model="editForm.comment" type="text" class="input" maxlength="255" />
+            <label for="edit-form-comment" class="label">Commentaire</label>
+            <input id="edit-form-comment" v-model="editForm.comment" type="text" class="input" maxlength="255" />
           </div>
         </div>
         <div class="flex justify-end space-x-3">
@@ -319,6 +320,7 @@ onMounted(loadEvents)
             {{ total }} activité{{ total > 1 ? 's' : '' }}
           </span>
           <select
+            aria-label="Nombre de lignes par page"
             :value="pageSize"
             class="input text-sm py-1 w-auto"
             @change="pageSize = Number(($event.target as HTMLSelectElement).value)"

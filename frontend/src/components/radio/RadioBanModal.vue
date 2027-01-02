@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useModalFocus } from '@/composables/useModalFocus'
 
 const props = defineProps<{
   visible: boolean
@@ -12,6 +13,9 @@ const emit = defineEmits<{
   submit: [reason: string, endsAt: string | null]
   close: []
 }>()
+
+const panelRef = ref<HTMLElement | null>(null)
+useModalFocus(panelRef)
 
 const reason = ref('')
 const forGood = ref(true)
@@ -52,13 +56,15 @@ function onKeydown(e: KeyboardEvent) {
     <div v-if="visible" class="fixed inset-0 z-50 flex items-center justify-center" @keydown="onKeydown">
       <div class="absolute inset-0 bg-black/50" @click="emit('close')" />
       <form
+        ref="panelRef"
         role="dialog"
         aria-modal="true"
+        aria-labelledby="ban-title"
         class="relative bg-white rounded-lg shadow-lg border border-gray-200 p-6 max-w-md w-full mx-4 space-y-4"
         data-test="ban-form"
         @submit.prevent="onSubmit"
       >
-        <h3 class="text-lg font-semibold text-gray-900">
+        <h3 id="ban-title" class="text-lg font-semibold text-gray-900">
           <i class="fa-solid fa-ban mr-1"></i>Bannir {{ nickname }} de la radio
         </h3>
         <p class="text-sm text-gray-600">

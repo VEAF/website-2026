@@ -169,6 +169,7 @@ onMounted(loadUrls)
         />
       </div>
       <select
+        aria-label="Statut"
         :value="statusFilter ?? ''"
         @change="statusFilter = ($event.target as HTMLSelectElement).value === '' ? null : ($event.target as HTMLSelectElement).value === 'true'"
         class="input w-40"
@@ -190,21 +191,21 @@ onMounted(loadUrls)
       <form class="space-y-4" @submit.prevent="handleSubmit">
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label class="label">Slug</label>
-            <input v-model="urlForm.slug" type="text" class="input" maxlength="255" required />
+            <label for="url-form-slug" class="label">Slug</label>
+            <input id="url-form-slug" v-model="urlForm.slug" type="text" class="input" maxlength="255" required />
             <p class="text-xs text-gray-500 mt-1">Identifiant dans l'URL (ex: discord, facebook)</p>
           </div>
           <div>
-            <label class="label">Cible</label>
-            <input v-model="urlForm.target" type="text" class="input" maxlength="255" required />
+            <label for="url-form-target" class="label">Cible</label>
+            <input id="url-form-target" v-model="urlForm.target" type="text" class="input" maxlength="255" required />
             <p class="text-xs text-gray-500 mt-1">URL de destination</p>
           </div>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label class="label">Délai (secondes)</label>
-            <input v-model.number="urlForm.delay" type="number" min="0" class="input" required />
+            <label for="url-form-delay" class="label">Délai (secondes)</label>
+            <input id="url-form-delay" v-model.number="urlForm.delay" type="number" min="0" class="input" required />
             <p class="text-xs text-gray-500 mt-1">0 = redirection instantanée, > 0 = affiche un bandeau avec décompte</p>
           </div>
           <div class="flex items-end">

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, RouterLink } from 'vue-router'
+import { useModalFocus } from '@/composables/useModalFocus'
 import { getUser } from '@/api/users'
 import { setPageTitle } from '@/utils/pageTitle'
 import { addRecruitmentEvent, getRecruitmentHistory, TYPE_PRESENTATION, TYPE_ACTIVITY } from '@/api/recruitment'
@@ -23,6 +24,8 @@ const user = ref<UserProfile | null>(null)
 const loading = ref(true)
 const showActivityModal = ref(false)
 const showHistoryModal = ref(false)
+const historyPanelRef = ref<HTMLElement | null>(null)
+useModalFocus(historyPanelRef)
 const historyEvents = ref<RecruitmentEvent[]>([])
 const historyLoading = ref(false)
 const actionLoading = ref(false)
@@ -301,12 +304,14 @@ onMounted(async () => {
         >
           <div class="absolute inset-0 bg-black/50" @click="showHistoryModal = false" />
           <div
+            ref="historyPanelRef"
             role="dialog"
             aria-modal="true"
+            aria-labelledby="history-title"
             class="relative bg-white rounded-lg shadow-lg border border-gray-200 p-6 max-w-lg w-full mx-4 max-h-[80vh] flex flex-col"
           >
-            <h3 class="text-lg font-semibold text-gray-900 mb-4">
-              Evénements de {{ user?.nickname }}
+            <h3 id="history-title" class="text-lg font-semibold text-gray-900 mb-4">
+              Événements de {{ user?.nickname }}
             </h3>
 
             <div v-if="historyLoading" class="text-center py-6 text-gray-500">Chargement...</div>
@@ -315,7 +320,7 @@ onMounted(async () => {
               Aucun événement
             </div>
 
-            <div v-else class="overflow-y-auto space-y-2 text-sm">
+            <div v-else tabindex="0" role="region" aria-labelledby="history-title" class="overflow-y-auto space-y-2 text-sm">
               <div v-for="e in historyEvents" :key="e.id" class="border-b border-gray-100 pb-2">
                 <span class="text-gray-500">{{ e.event_at ? new Date(e.event_at).toLocaleDateString('fr-FR') : '' }}</span>
                 - <span class="font-medium capitalize">{{ e.type_as_string }}</span>

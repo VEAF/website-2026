@@ -1,7 +1,12 @@
 <script setup lang="ts">
+import { ref } from 'vue'
+import { useModalFocus } from '@/composables/useModalFocus'
 import { useDiscordSupport } from '@/composables/useDiscordSupport'
 
 const { visible, discordUrl, close } = useDiscordSupport()
+
+const panelRef = ref<HTMLElement | null>(null)
+useModalFocus(panelRef)
 
 function openDiscord() {
   window.open(discordUrl.value, '_blank')
@@ -38,6 +43,7 @@ function onKeydown(e: KeyboardEvent) {
 
         <!-- Modal panel -->
         <div
+          ref="panelRef"
           role="dialog"
           aria-modal="true"
           aria-labelledby="discord-support-title"
@@ -65,6 +71,7 @@ function onKeydown(e: KeyboardEvent) {
               <i class="fa-solid fa-xmark mr-1"></i>Fermer
             </button>
             <button
+              data-autofocus
               class="text-white font-medium py-2 px-4 rounded-md text-sm transition-colors hover:opacity-90"
               style="background-color: #5865F2"
               @click="openDiscord"
