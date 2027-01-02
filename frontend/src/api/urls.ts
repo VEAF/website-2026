@@ -1,4 +1,5 @@
 import apiClient from './client'
+import type { PageRequest } from './table'
 import type { Url, UrlCreate, UrlUpdate, AdminUrlListResponse } from '@/types/api'
 
 // --- Public ---
@@ -10,13 +11,7 @@ export async function getUrlBySlug(slug: string): Promise<Url> {
 
 // --- Admin ---
 
-export async function getAdminUrls(params?: {
-  search?: string
-  status?: boolean
-  sort?: string
-  skip?: number
-  limit?: number
-}): Promise<AdminUrlListResponse> {
+export async function getAdminUrls(params: Partial<PageRequest>): Promise<AdminUrlListResponse> {
   const { data } = await apiClient.get<AdminUrlListResponse>('/admin/urls', { params })
   return data
 }

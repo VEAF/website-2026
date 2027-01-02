@@ -4,33 +4,43 @@ import { createRadioBan, getRadioMessages } from '@/api/radio'
 import RadioBanModal from '@/components/radio/RadioBanModal.vue'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
 import ListPagination from '@/components/ui/ListPagination.vue'
-import SortableTh from '@/components/ui/SortableTh.vue'
+import TableHead from '@/components/ui/TableHead.vue'
 import { useToast } from '@/composables/useToast'
 import { usePaginatedList } from '@/composables/usePaginatedList'
 import type { RadioMessageLog } from '@/types/radio'
+import type { Columns } from '@/utils/table'
 
 const toast = useToast()
 
 const COALITIONS: Record<number, string> = { 0: 'Tous', 1: 'Rouge', 2: 'Bleu' }
 
-const acceptedFilter = ref<boolean | null>(null)
-
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleString('fr-FR')
 }
 
-function outcome(m: RadioMessageLog): string {
-  if (m.status_code === 202) return 'Accepté'
-  if (m.status_code === null) return 'Passerelle injoignable'
-  return `Refusé (${m.status_code})`
+function outcome(statusCode: number | null): string {
+  if (statusCode === 202) return 'Accepté'
+  if (statusCode === null) return 'Passerelle injoignable'
+  return `Refusé (${statusCode})`
+}
+
+const columns: Columns = {
+  created_at: { label: 'Date', kind: 'date' },
+  author: { label: 'Auteur' },
+  server: { label: 'Serveur' },
+  frequencies: { label: 'Fréquences' },
+  coalition: { label: 'Coalition', format: (v) => COALITIONS[Number(v)] ?? String(v) },
+  text: { label: 'Texte' },
+  result: { label: 'Résultat', format: (v) => outcome(Number(v)), empty: outcome(null) },
 }
 
 const {
-  items: messages, total, loading, searchInput, onSearchInput, sort,
+  items: messages, total, loading, searchInput, onSearchInput, table,
   currentPage, totalPages, goToPage, load,
 } = usePaginatedList({
-  fetch: (page) => getRadioMessages({ ...page, accepted: acceptedFilter.value ?? undefined }),
-  filters: [acceptedFilter],
+  url: '/admin/radio-messages',
+  columns,
+  fetch: getRadioMessages,
   sort: '-created_at',
 })
 
@@ -90,26 +100,11 @@ async function ban(reason: string, endsAt: string | null) {
           @input="onSearchInput"
         />
       </div>
-      <select v-model="acceptedFilter" class="input w-full sm:w-52" aria-label="Tous les résultats" data-test="filter-accepted">
-        <option :value="null">Tous les résultats</option>
-        <option :value="true">Acceptés</option>
-        <option :value="false">Refusés ou perdus</option>
-      </select>
     </div>
 
     <div class="card overflow-x-auto">
       <table class="w-full text-sm">
-        <thead>
-          <tr class="border-b text-left">
-            <SortableTh v-model="sort" column="created_at" desc-first class="p-2">Date</SortableTh>
-            <SortableTh v-model="sort" column="author" class="p-2">Auteur</SortableTh>
-            <SortableTh v-model="sort" column="server" class="p-2">Serveur</SortableTh>
-            <th class="p-2">Fréquences</th>
-            <SortableTh v-model="sort" column="coalition" class="p-2">Coalition</SortableTh>
-            <th class="p-2">Texte</th>
-            <SortableTh v-model="sort" column="result" class="p-2">Résultat</SortableTh>
-          </tr>
-        </thead>
+        <TableHead :table="table" />
         <tbody>
           <tr v-if="!messages.length && !loading">
             <td colspan="7" class="p-4 text-center text-gray-500">Aucun message radio</td>
@@ -142,7 +137,7 @@ async function ban(reason: string, endsAt: string | null) {
               <div v-if="m.voice" class="text-xs text-gray-500">Voix : {{ m.voice }}</div>
             </td>
             <td class="p-2">
-              <span :class="m.status_code === 202 ? 'text-green-700' : 'text-red-700'">{{ outcome(m) }}</span>
+              <span :class="m.status_code === 202 ? 'text-green-700' : 'text-red-700'">{{ outcome(m.status_code) }}</span>
               <div v-if="m.gateway_id" class="text-xs text-gray-500 font-mono">{{ m.gateway_id }}</div>
               <div v-if="m.error" class="text-xs text-gray-500">{{ m.error }}</div>
             </td>

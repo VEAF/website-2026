@@ -4,18 +4,16 @@ import { getAdminFiles, deleteAdminFile } from '@/api/files'
 import type { AdminFile } from '@/api/files'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
 import ListPagination from '@/components/ui/ListPagination.vue'
-import SortableTh from '@/components/ui/SortableTh.vue'
+import TableHead from '@/components/ui/TableHead.vue'
 import { useToast } from '@/composables/useToast'
 import { useConfirm } from '@/composables/useConfirm'
 import { usePaginatedList } from '@/composables/usePaginatedList'
 import { useStoredRef } from '@/composables/useStoredRef'
 import { formatDayTime, formatStorageSize } from '@/utils/format'
+import type { Columns } from '@/utils/table'
 
 const toast = useToast()
 const { confirm } = useConfirm()
-
-// Search and filters (restored from localStorage)
-const typeFilter = useStoredRef<number | null>('admin.files.typeFilter', null)
 
 const typeOptions = [
   { value: 1, label: 'Image' },
@@ -68,14 +66,27 @@ function updatePreviewPos(event: MouseEvent) {
   previewPos.value = { x: clampedX, y: clampedY }
 }
 
+const columns: Columns = {
+  preview: { label: 'Aperçu', kind: 'actions' },
+  original_name: { label: 'Nom original' },
+  uuid: { label: 'UUID' },
+  type: { label: 'Type', format: (v) => typeOptions.find((t) => t.value === v)?.label ?? 'Inconnu' },
+  size: { label: 'Taille', kind: 'number', unit: { label: 'Mo', factor: 1024 * 1024 }, format: (v) => formatStorageSize(Number(v)) },
+  owner: { label: 'Propriétaire' },
+  created_at: { label: 'Créé le', kind: 'date' },
+  actions: { label: 'Actions', kind: 'actions' },
+}
+
 const {
-  items: files, total, answer, loading, searchInput, onSearchInput, sort,
+  items: files, total, answer, loading, searchInput, onSearchInput, table,
   currentPage, pageSize, totalPages, goToPage, load: loadFiles,
 } = usePaginatedList({
-  fetch: (page) => getAdminFiles({ ...page, type: typeFilter.value ?? undefined }),
-  filters: [typeFilter],
+  url: '/admin/files',
+  columns,
+  fetch: getAdminFiles,
   sort: useStoredRef('admin.files.sort', '-created_at'),
   search: useStoredRef('admin.files.search', ''),
+  filters: useStoredRef('admin.files.filters', {}),
   currentPage: useStoredRef('admin.files.currentPage', 1),
   pageSize: useStoredRef('admin.files.pageSize', 50),
 })
@@ -111,34 +122,12 @@ async function handleDelete(file: AdminFile) {
           @input="onSearchInput"
         />
       </div>
-      <select
-        aria-label="Type"
-        :value="typeFilter ?? ''"
-        class="input w-full sm:w-48"
-        @change="typeFilter = ($event.target as HTMLSelectElement).value === '' ? null : Number(($event.target as HTMLSelectElement).value)"
-      >
-        <option value="">Tous les types</option>
-        <option v-for="opt in typeOptions" :key="opt.value" :value="opt.value">
-          {{ opt.label }}
-        </option>
-      </select>
     </div>
 
     <!-- Files table -->
     <div class="card overflow-x-auto">
       <table class="w-full text-sm">
-        <thead>
-          <tr class="border-b text-left">
-            <th class="p-2">Aperçu</th>
-            <SortableTh v-model="sort" column="original_name" class="p-2">Nom original</SortableTh>
-            <th class="p-2">UUID</th>
-            <SortableTh v-model="sort" column="type" class="p-2">Type</SortableTh>
-            <SortableTh v-model="sort" column="size" desc-first class="p-2">Taille</SortableTh>
-            <SortableTh v-model="sort" column="owner" class="p-2">Propriétaire</SortableTh>
-            <SortableTh v-model="sort" column="created_at" desc-first class="p-2">Créé le</SortableTh>
-            <th class="p-2">Actions</th>
-          </tr>
-        </thead>
+        <TableHead :table="table" />
         <tbody>
           <tr v-if="loading && !files.length">
             <td colspan="8" class="p-4 text-center text-gray-500">Chargement...</td>

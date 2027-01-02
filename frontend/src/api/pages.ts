@@ -1,4 +1,5 @@
 import apiClient from './client'
+import type { PageRequest } from './table'
 import type {
   Page,
   MenuItem,
@@ -21,14 +22,7 @@ export async function getMenu(): Promise<MenuItem[]> {
 
 // --- Admin pages ---
 
-export async function getAdminPages(params?: {
-  search?: string
-  enabled?: boolean
-  restriction?: number
-  sort?: string
-  skip?: number
-  limit?: number
-}): Promise<AdminPageListResponse> {
+export async function getAdminPages(params: Partial<PageRequest>): Promise<AdminPageListResponse> {
   const { data } = await apiClient.get<AdminPageListResponse>('/admin/pages', { params })
   return data
 }

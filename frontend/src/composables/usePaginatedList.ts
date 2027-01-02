@@ -1,14 +1,11 @@
-import { computed, onMounted, ref, shallowRef, watch, type ComputedRef, type Ref, type ShallowRef, type WatchSource } from 'vue'
+import {
+  computed, onMounted, reactive, ref, shallowRef, watch,
+  type ComputedRef, type Ref, type ShallowRef, type WatchSource,
+} from 'vue'
+import { getColumnValues, type PageRequest } from '@/api/table'
 import { useDebounce } from '@/composables/useDebounce'
 import { useToast } from '@/composables/useToast'
-
-/** What every paginated list asks the backend, besides its own filters. */
-export interface PageRequest {
-  skip: number
-  limit: number
-  search?: string
-  sort?: string
-}
+import type { Columns, TableFilters, TableModel } from '@/utils/table'
 
 interface PageAnswer<Item> {
   items: Item[]
@@ -16,14 +13,20 @@ interface PageAnswer<Item> {
 }
 
 interface PaginatedListOptions<Answer> {
-  /** Asks the backend for a page, the list's own filters added to `page`. */
+  /** The address of the list: the values of a column are read under it. */
+  url: string
+  /** Its columns, for the `TableHead`; the backend knows them by the same names. */
+  columns: Columns | (() => Columns)
+  /** Asks the backend for a page. */
   fetch: (page: PageRequest) => Promise<Answer>
-  /** The list's own filters: a change goes back to the first page. */
-  filters?: WatchSource[]
+  /** What the list asks besides (`fetch` adds it too), and what changes it: a change goes back to the first page. */
+  params?: () => Record<string, unknown>
+  watched?: WatchSource[]
   /** The first sort, as the backend's `sort` parameter. */
   sort: string | Ref<string>
   /** Refs kept by the caller for a list that remembers them (`useStoredRef`), or that opens on a search. */
   search?: Ref<string>
+  filters?: Ref<TableFilters>
   currentPage?: Ref<number>
   pageSize?: Ref<number>
 }
@@ -37,7 +40,9 @@ export interface PaginatedList<Item, Answer> {
   /** What is typed in the search field; the search itself follows once the typing stops. */
   searchInput: Ref<string>
   onSearchInput: (event: Event) => void
-  sort: Ref<string>
+  /** What the `TableHead` of the list shows and changes: its sort and its filters. */
+  table: TableModel
+  filters: Ref<TableFilters>
   currentPage: Ref<number>
   pageSize: Ref<number>
   totalPages: ComputedRef<number>
@@ -49,6 +54,7 @@ export interface PaginatedList<Item, Answer> {
  * A list the backend sorts, filters and cuts in pages: the admin's tables (`ListPagination` shows the page buttons).
  *
  * Loads the first page when the component is mounted, then again at each change of page, sort, search or filter.
+ * Every column sorts and filters: `table` goes to the list's `TableHead`.
  */
 export function usePaginatedList<Answer extends PageAnswer<unknown>>(
   options: PaginatedListOptions<Answer>,
@@ -72,6 +78,13 @@ export function usePaginatedList<Answer extends PageAnswer<unknown>>(
   }
 
   const sort = ref(options.sort)
+  const filters = options.filters ?? ref<TableFilters>({})
+  const columns = computed(() => (typeof options.columns === 'function' ? options.columns() : options.columns))
+  // a filter the browser remembers may name a column that is gone
+  const filtersText = computed(() => {
+    const known = Object.entries(filters.value).filter(([column]) => columns.value[column])
+    return known.length ? JSON.stringify(Object.fromEntries(known)) : undefined
+  })
   const currentPage = options.currentPage ?? ref(1)
   const pageSize = options.pageSize ?? ref(50)
   const pagesOf = (count: number) => Math.max(1, Math.ceil(count / pageSize.value))
@@ -88,6 +101,7 @@ export function usePaginatedList<Answer extends PageAnswer<unknown>>(
         limit: pageSize.value,
         search: search.value || undefined,
         sort: sort.value || undefined,
+        filters: filtersText.value,
       })
       if (request !== lastRequest) return // a later choice was asked meanwhile
       answer.value = result
@@ -113,14 +127,29 @@ export function usePaginatedList<Answer extends PageAnswer<unknown>>(
     load()
   }
 
-  watch([sort, search, pageSize, ...(options.filters ?? [])], () => {
+  watch([sort, search, pageSize, filtersText, ...(options.watched ?? [])], () => {
     currentPage.value = 1
     load()
   })
 
   onMounted(load)
 
+  const table = reactive({
+    columns,
+    sort,
+    filters,
+    shown: total,
+    values: (column: string, find: string) =>
+      getColumnValues(options.url, {
+        ...options.params?.(),
+        column,
+        find: find || undefined,
+        search: search.value || undefined,
+        filters: filtersText.value,
+      }),
+  }) as unknown as TableModel
+
   return {
-    items, total, answer, loading, searchInput, onSearchInput, sort, currentPage, pageSize, totalPages, goToPage, load,
+    items, total, answer, loading, searchInput, onSearchInput, table, filters, currentPage, pageSize, totalPages, goToPage, load,
   }
 }

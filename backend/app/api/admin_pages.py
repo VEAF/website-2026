@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -19,7 +19,7 @@ from app.schemas.content import (
     PageCreate,
     PageUpdate,
 )
-from app.utils.sorting import by_text, order_by
+from app.utils.table import Column, ColumnValuesOut, Filters, Table, ValuesOf
 
 router = APIRouter(prefix="/admin/pages", tags=["admin-pages"])
 
@@ -66,52 +66,57 @@ def _normalize_block_numbers(page: Page) -> None:
 # --- Page endpoints ---
 
 
-SORTS = {
-    "title": by_text(Page.title),
-    "route": by_text(Page.route),
-    "path": by_text(Page.path),
-    "enabled": Page.enabled,
-    "restriction": Page.restriction,
-    "updated_at": Page.updated_at,
-}
+TABLE = Table(
+    {
+        "title": Column(Page.title),
+        "route": Column(Page.route),
+        "path": Column(Page.path),
+        "enabled": Column(Page.enabled, "flag"),
+        "restriction": Column(Page.restriction, "number"),
+        "updated_at": Column(Page.updated_at, "date"),
+    },
+    default="title",
+    tie=Page.id,
+)
+
+
+def _listed(search: str | None) -> Select:
+    query = select(Page)
+    if search:
+        pattern = f"%{search}%"
+        query = query.where(or_(Page.title.ilike(pattern), Page.route.ilike(pattern), Page.path.ilike(pattern)))
+    return query
 
 
 @router.get("", response_model=AdminPageListOut)
 async def list_pages(
+    filters: Filters,
     search: str | None = Query(None),
-    enabled: bool | None = Query(None),
-    restriction: int | None = Query(None),
     sort: str | None = Query(None),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
     _auth: User | None = Depends(require_admin_or_pages_key),
     db: AsyncSession = Depends(get_db),
 ):
-    query = select(Page)
+    query = _listed(search).where(*TABLE.where(filters))
+    total = (await db.execute(select(func.count()).select_from(query.subquery()))).scalar_one()
 
-    if search:
-        pattern = f"%{search}%"
-        query = query.where(or_(Page.title.ilike(pattern), Page.route.ilike(pattern), Page.path.ilike(pattern)))
-
-    if enabled is not None:
-        query = query.where(Page.enabled == enabled)
-
-    if restriction is not None:
-        query = query.where(Page.restriction == restriction)
-
-    # Count total
-    count_query = select(func.count()).select_from(query.subquery())
-    total = (await db.execute(count_query)).scalar_one()
-
-    # Fetch page (no blocks for list view)
-    query = query.order_by(*order_by(sort, SORTS, "title", Page.id)).offset(skip).limit(limit)
-    result = await db.execute(query)
-    pages = result.scalars().all()
-
+    # no blocks for list view
+    result = await db.execute(query.order_by(*TABLE.order_by(sort)).offset(skip).limit(limit))
     return AdminPageListOut(
-        items=[_build_admin_page_out(p, include_blocks=False) for p in pages],
-        total=total,
+        items=[_build_admin_page_out(p, include_blocks=False) for p in result.scalars().all()], total=total
     )
+
+
+@router.get("/values", response_model=ColumnValuesOut)
+async def list_pages_values(
+    asked: ValuesOf,
+    search: str | None = Query(None),
+    _auth: User | None = Depends(require_admin_or_pages_key),
+    db: AsyncSession = Depends(get_db),
+):
+    """The values of a column of the list, for its filter."""
+    return await TABLE.values(db, _listed(search), asked)
 
 
 @router.post("", response_model=AdminPageOut, status_code=status.HTTP_201_CREATED)

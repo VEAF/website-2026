@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import axios from 'axios'
 import { deleteRecording, getRecordingExportLink, getReplayList, importRecording, setRecordingKeep } from '@/api/sitacReplay'
-import SortableTh from '@/components/ui/SortableTh.vue'
+import ListPagination from '@/components/ui/ListPagination.vue'
+import TableHead from '@/components/ui/TableHead.vue'
 import type { ReplayItem, ReplayList } from '@/types/sitacReplay'
 import { useConfirm } from '@/composables/useConfirm'
+import { useTable } from '@/composables/useTable'
 import { useToast } from '@/composables/useToast'
 import { flightOf, lengthLabel, spansOf } from '@/utils/bufferTimeline'
+import { readAll } from '@/utils/readAll'
 import { formatFileSize } from '@/utils/replays'
 import { SITAC_ORIGINS as ORIGINS, SITAC_RADIO as RADIO } from '@/utils/sitacRecordings'
 
@@ -17,6 +20,7 @@ import { SITAC_ORIGINS as ORIGINS, SITAC_RADIO as RADIO } from '@/utils/sitacRec
 // Ticket 04: ROLE_SITAC_RECORDINGS_ADMIN sees them all, exports, imports, deletes and keeps them; anyone opens an
 // exported file from their PC (`SitacLocalReplayView`, D19).
 const PAGE_SIZE = 50
+const BATCH = 100 // the most the backend gives at once
 
 const { confirm } = useConfirm()
 const toast = useToast()
@@ -85,7 +89,6 @@ async function importPicked(event: Event) {
   try {
     await importRecording(file, (done) => (importing.value = done))
     toast.success('Enregistrement importé : il est dans la liste, pour tous ceux qui ont le droit de le voir.')
-    page.value = 1
     await load()
   } catch (e) {
     toast.error(failure(e, 'Impossible d’importer ce fichier.'))
@@ -97,23 +100,21 @@ async function importPicked(event: Event) {
 const data = ref<ReplayList | null>(null)
 const loading = ref(true)
 const error = ref<string | null>(null)
-const page = ref(1)
-const server = ref('')
-const sort = ref('-started_at')
 let lastRequest = 0
 
 async function load() {
   const request = ++lastRequest
   loading.value = true
   try {
-    const answer = await getReplayList({
-      server: server.value || undefined,
-      sort: sort.value,
-      skip: (page.value - 1) * PAGE_SIZE,
-      limit: PAGE_SIZE,
+    // the whole list: the table sorts and filters it here
+    let first: ReplayList | null = null
+    const items = await readAll(async (skip) => {
+      const answer = await getReplayList({ skip, limit: BATCH })
+      first ??= answer
+      return { rows: answer.items, more: skip + answer.items.length < answer.total }
     })
     if (request !== lastRequest) return // a later choice was asked meanwhile
-    data.value = answer
+    data.value = { ...first!, items, total: items.length }
     error.value = null
   } catch (e) {
     if (request !== lastRequest) return
@@ -124,14 +125,27 @@ async function load() {
   }
 }
 
-watch([server, sort], () => go(1))
-
-function go(to: number) {
-  page.value = to
-  void load()
-}
-
-const pages = computed(() => Math.max(1, Math.ceil((data.value?.total ?? 0) / PAGE_SIZE)))
+const lasted = (r: ReplayItem) => (r.ended_at ? Date.parse(r.ended_at) - Date.parse(r.started_at) : null)
+const { table, shown, page, pages } = useTable(
+  () => data.value?.items ?? [],
+  () => ({
+    started_at: { label: 'Date', kind: 'date' },
+    server: { label: 'Serveur', value: (r) => r.server_name },
+    mission: { label: 'Mission' },
+    duration: {
+      label: 'Durée', kind: 'number', value: lasted, format: (ms) => lengthLabel(Number(ms)),
+      unit: { label: 'min', factor: 60_000 }, class: 'text-right',
+    },
+    origin: { label: 'Origine', value: (r) => [ORIGINS[r.origin] ?? r.origin, ...(r.by ? [r.by] : [])] },
+    radio: { label: 'Radio', value: (r) => RADIO[r.radio_status ?? 'none'] },
+    size: {
+      label: 'Taille', kind: 'number', value: (r) => r.size_bytes, format: (size) => formatFileSize(Number(size)),
+      unit: { label: 'Mo', factor: 1024 * 1024 }, class: 'text-right',
+    },
+    ...(data.value?.can_manage && { actions: { label: 'Actions', kind: 'actions', class: 'text-right' } }),
+  }),
+  { sort: '-started_at', pageSize: PAGE_SIZE },
+)
 const unlinked = computed(() => !!data.value && !data.value.see_all && !data.value.has_player)
 
 function when(iso: string | null): string {
@@ -220,39 +234,16 @@ onMounted(load)
             se fait tout seul dans l'heure. Si ça ne marche pas, demande à un administrateur.
           </p>
         </div>
-        <div v-else-if="data.items.length === 0 && !server" class="py-8 text-center text-gray-500" data-testid="recordings-empty">
+        <div v-else-if="data.items.length === 0" class="py-8 text-center text-gray-500" data-testid="recordings-empty">
           Aucun enregistrement{{ data.see_all ? '' : ' où tu as volé' }}.
         </div>
         <template v-else>
-          <div class="mb-3 flex flex-wrap items-center gap-3 text-sm text-gray-600">
-            <span>{{ data.total }} enregistrement{{ data.total > 1 ? 's' : '' }}</span>
-            <select
-              v-if="data.servers.length > 1 || server"
-              v-model="server"
-              class="input w-auto"
-              aria-label="Serveur"
-              data-testid="filter-server"
-            >
-              <option value="">Tous les serveurs</option>
-              <option v-for="name in data.servers" :key="name" :value="name">{{ name }}</option>
-            </select>
-          </div>
+          <p class="mb-3 text-sm text-gray-600">{{ data.total }} enregistrement{{ data.total > 1 ? 's' : '' }}</p>
           <div class="overflow-x-auto">
             <table class="w-full text-sm">
-              <thead>
-                <tr class="border-b border-gray-200 text-left">
-                  <SortableTh v-model="sort" column="started_at" desc-first class="py-2 pr-3">Date</SortableTh>
-                  <SortableTh v-model="sort" column="server" class="py-2 pr-3">Serveur</SortableTh>
-                  <SortableTh v-model="sort" column="mission" class="py-2 pr-3">Mission</SortableTh>
-                  <SortableTh v-model="sort" column="duration" desc-first class="py-2 pr-3 text-right">Durée</SortableTh>
-                  <SortableTh v-model="sort" column="origin" class="py-2 pr-3">Origine</SortableTh>
-                  <th class="py-2 pr-3">Radio</th>
-                  <SortableTh v-model="sort" column="size" desc-first class="py-2 text-right">Taille</SortableTh>
-                  <th v-if="data.can_manage" class="py-2 pl-3 text-right">Actions</th>
-                </tr>
-              </thead>
+              <TableHead :table="table" cell-class="py-2 pr-3" row-class="border-b border-gray-200 text-left" />
               <tbody>
-                <tr v-for="r in data.items" :key="r.id" class="border-b border-gray-100 hover:bg-gray-50" data-testid="recording-row">
+                <tr v-for="r in shown" :key="r.id" class="border-b border-gray-100 hover:bg-gray-50" data-testid="recording-row">
                   <td class="py-2 pr-3 whitespace-nowrap">
                     <RouterLink :to="{ name: 'sitac-replay', params: { id: r.id } }" class="text-veaf-700 hover:underline">
                       <i class="fa-solid fa-play mr-1 text-xs"></i>{{ when(r.started_at) }}
@@ -306,11 +297,7 @@ onMounted(load)
               </tbody>
             </table>
           </div>
-          <div v-if="pages > 1" class="mt-3 flex items-center justify-end gap-2 text-sm">
-            <button class="btn-secondary px-2 py-1" :disabled="page <= 1" @click="go(page - 1)">Précédent</button>
-            <span>{{ page }} / {{ pages }}</span>
-            <button class="btn-secondary px-2 py-1" :disabled="page >= pages" @click="go(page + 1)">Suivant</button>
-          </div>
+          <ListPagination class="mt-3" :page="page" :pages="pages" @go="page = $event" />
         </template>
       </div>
     </template>

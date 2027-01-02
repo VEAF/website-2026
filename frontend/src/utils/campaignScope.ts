@@ -610,37 +610,6 @@ export function filterVerdict(
 
 // --- the track list
 
-export const CONTACT_COLUMNS = ['name', 'type', 'altitude', 'speed', 'heading', 'bullseye'] as const
-export type ContactColumn = (typeof CONTACT_COLUMNS)[number]
-
-/** The contacts whose name or type holds `query` (case and accents ignored). */
-export function searchContacts<T extends Pick<ScopeContact, 'name' | 'type'>>(contacts: T[], query: string): T[] {
-  const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
-  const q = fold(query.trim())
-  return q ? contacts.filter((c) => fold(`${c.name} ${c.type}`).includes(q)) : contacts
-}
-
-/** Sorted by a column (a contact without the value last), `bullseye` the range from the side's bullseye. */
-export function sortContacts<T extends ScopeContact>(
-  contacts: T[],
-  column: ContactColumn,
-  ascending: boolean,
-  bullseye: LatLon | null,
-): T[] {
-  const key = (c: T): string | number | undefined => {
-    if (column === 'name' || column === 'type') return c[column].toLowerCase()
-    if (column === 'bullseye') return bullseye ? distanceMeters(bullseye, c.pos) : undefined
-    return c[column]
-  }
-  return [...contacts].sort((a, b) => {
-    const ka = key(a)
-    const kb = key(b)
-    if (ka === undefined || kb === undefined) return ka === kb ? 0 : ka === undefined ? 1 : -1
-    const order = ka < kb ? -1 : ka > kb ? 1 : 0
-    return ascending ? order : -order
-  })
-}
-
 /** « Suivre »: follows the contact it is set on until the user pans the map, or the contact leaves the feed. */
 export function followAfter(
   following: string | null,

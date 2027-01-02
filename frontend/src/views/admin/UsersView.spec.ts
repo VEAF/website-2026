@@ -42,16 +42,6 @@ describe('UsersView', () => {
     expect(lastParams()).toMatchObject({ sort: '-created_at' })
   })
 
-  it('filters by role, simulator, Discord link and disabled account', async () => {
-    const wrapper = await mountView()
-    await wrapper.find('[data-test="filter-role"]').setValue('ROLE_RADIO')
-    await wrapper.find('[data-test="filter-sim"]').setValue('bms')
-    await wrapper.find('[data-test="filter-linked"]').findAll('option')[2].setValue()
-    await wrapper.find('[data-test="filter-disabled"]').findAll('option')[2].setValue()
-    await flushPromises()
-    expect(lastParams()).toMatchObject({ role: 'ROLE_RADIO', sim: 'bms', discord_linked: false, disabled: true })
-  })
-
   it('a slow answer to an earlier sort does not replace the latest one', async () => {
     const wrapper = await mountView()
     let answerFirst: (v: { items: AdminUser[]; total: number }) => void = () => {}

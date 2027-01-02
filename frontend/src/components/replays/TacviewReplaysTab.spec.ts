@@ -24,20 +24,24 @@ const LIST: ReplayList = {
       aircraft: 3,
     },
   ],
-  total: 60,
+  total: 1,
   offset: 0,
   limit: 25,
   indexed: true,
 }
 
-async function mountAt(query: Record<string, string> = {}, context: Partial<ReplayContext> = {}) {
+async function mountAt(query: Record<string, string> = {}, context: Partial<ReplayContext> = {}, all = LIST.rows) {
   vi.mocked(getReplayContext).mockResolvedValue({
     servers: ['VEAF - Public 1', 'VEAF - Public 2'],
     has_player: true,
     can_see_all: true,
     ...context,
   })
-  vi.mocked(getReplays).mockResolvedValue(LIST)
+  vi.mocked(getReplays).mockImplementation(async ({ offset = 0, limit = 25 }) => ({
+    ...LIST,
+    rows: all.slice(offset, offset + limit),
+    total: all.length,
+  }))
   const router: Router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -46,7 +50,7 @@ async function mountAt(query: Record<string, string> = {}, context: Partial<Repl
     ],
   })
   await router.push({ name: 'replays', query })
-  const wrapper = mount(TacviewReplaysTab, { global: { plugins: [router] } })
+  const wrapper = mount(TacviewReplaysTab, { attachTo: document.body, global: { plugins: [router] } })
   await flushPromises()
   return { wrapper, router }
 }
@@ -60,9 +64,9 @@ describe('TacviewReplaysTab', () => {
   it('lists the recordings of the first page', async () => {
     const { wrapper } = await mountAt()
 
-    expect(lastCall()).toMatchObject({ offset: 0, limit: 25, mine: false })
+    expect(lastCall()).toMatchObject({ offset: 0, limit: 100, mine: false })
     expect(wrapper.findAll('[data-test="replay-row"]')).toHaveLength(1)
-    expect(wrapper.text()).toContain('60 enregistrements')
+    expect(wrapper.text()).toContain('1 enregistrement')
     expect(wrapper.text()).toContain('Foothold')
     // the retention is the bot's setting: no figure written in the page (FIX-SITE-DOC-REVIEW-6-44 04)
     expect(wrapper.text()).not.toMatch(/\d+ jours/)
@@ -84,54 +88,61 @@ describe('TacviewReplaysTab', () => {
     expect(wrapper.text()).not.toContain('Durée')
   })
 
-  it('reads the filters from the address and sends them', async () => {
-    await mountAt({ server: 'VEAF - Public 1', from: '2026-12-01', to: '2026-12-18', pilot: 'Viper', page: '2' })
+  it('reads the whole list, and the filters of its columns from the address', async () => {
+    const row = (id: number, server_name: string) => ({ ...LIST.rows[0], id, server_name })
+    const all = Array.from({ length: 130 }, (_, i) => row(i, i < 110 ? 'VEAF - Public 1' : 'VEAF - Public 2'))
+    const filters = JSON.stringify({ server: { in: ['VEAF - Public 2'] } })
+    const { wrapper } = await mountAt({ pilot: 'Viper', filters }, {}, all)
 
-    expect(lastCall()).toEqual({
-      server_name: 'VEAF - Public 1',
-      date_from: '2026-12-01',
-      date_to: '2026-12-18',
-      pilot: 'Viper',
-      mine: false,
-      show_empty: false,
-      offset: 25,
-      limit: 25,
-    })
+    expect(vi.mocked(getReplays).mock.calls.map(([asked]) => asked)).toEqual([
+      { pilot: 'Viper', mine: false, show_empty: false, offset: 0, limit: 100 },
+      { pilot: 'Viper', mine: false, show_empty: false, offset: 100, limit: 100 },
+    ])
+    expect(wrapper.findAll('[data-test="replay-row"]')).toHaveLength(20)
+    expect(wrapper.text()).toContain('20 sur 130 lignes')
   })
 
-  it('a new server filter goes back to the first page', async () => {
-    const { wrapper, router } = await mountAt({ page: '2' })
+  it('cuts the list in pages of 25, and goes back to the first on a sort, kept in the address', async () => {
+    const all = Array.from({ length: 30 }, (_, i) => ({ ...LIST.rows[0], id: i, aircraft: i }))
+    const { wrapper, router } = await mountAt({}, {}, all)
+    expect(wrapper.findAll('[data-test="replay-row"]')).toHaveLength(25)
+    await wrapper.findAll('button').find((b) => b.text() === 'Suivant')!.trigger('click')
+    expect(wrapper.findAll('[data-test="replay-row"]')).toHaveLength(5)
 
-    await wrapper.find('[data-test="filter-server"]').setValue('VEAF - Public 2')
+    await wrapper.find('[data-sort="aircraft"]').trigger('click')
     await flushPromises()
 
-    expect(router.currentRoute.value.query).toEqual({ server: 'VEAF - Public 2' })
-    expect(lastCall()).toMatchObject({ server_name: 'VEAF - Public 2', offset: 0 })
+    expect(router.currentRoute.value.query).toEqual({ sort: '-aircraft' })
+    expect(wrapper.findAll('[data-test="replay-row"]')).toHaveLength(25)
+    expect(wrapper.find('[data-test="replay-row"]').text()).toContain('29')
+    expect(getReplays).toHaveBeenCalledOnce()
   })
 
-  it('a filter keeps the tab of the Replays page, and « Effacer les filtres » keeps only it', async () => {
-    // GIVEN the Tacview tab of the Replays page, filtered on a server
-    const { wrapper, router } = await mountAt({ tab: 'tacview', server: 'VEAF - Public 1' })
+  it('the filter of a column goes in the address and keeps the tab; « Effacer tous les filtres » takes it off', async () => {
+    const { wrapper, router } = await mountAt({ tab: 'tacview', pilot: 'Viper' })
 
-    // WHEN a date is chosen, then the filters cleared
-    await wrapper.find('[data-test="filter-from"]').setValue('2026-12-01')
+    await wrapper.find('[data-filter="mission"]').trigger('click')
     await flushPromises()
-    expect(router.currentRoute.value.query).toEqual({ tab: 'tacview', server: 'VEAF - Public 1', from: '2026-12-01' })
-    await wrapper.find('[data-test="filter-clear"]').trigger('click')
+    const menu = document.querySelector<HTMLElement>('[data-test="column-menu"]')!
+    const search = menu.querySelector<HTMLInputElement>('[data-test="search"]')!
+    search.value = 'foot'
+    search.dispatchEvent(new Event('input'))
+    menu.dispatchEvent(new Event('submit', { cancelable: true }))
     await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ tab: 'tacview', pilot: 'Viper', filters: '{"mission":{"has":"foot"}}' })
 
-    // THEN the tab stays
-    expect(router.currentRoute.value.query).toEqual({ tab: 'tacview' })
+    await wrapper.find('[data-test="clear-filters"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ tab: 'tacview', pilot: 'Viper' })
   })
 
-  it('a date filter is sent as the day typed', async () => {
-    const { wrapper } = await mountAt()
-
-    await wrapper.find('[data-test="filter-from"]').setValue('2026-12-10')
-    await flushPromises()
-
-    expect(lastCall()).toMatchObject({ date_from: '2026-12-10' })
+  it('a date filter reads the time of the recording in UTC, on the clock of the visitor', async () => {
+    const keep = async (from: string) =>
+      (await mountAt({ filters: JSON.stringify({ date: { from } }) })).wrapper.findAll('[data-test="replay-row"]').length
+    expect(await keep('2026-12-18T20:30:00.000Z')).toBe(1)
+    expect(await keep('2026-12-18T20:31:00.000Z')).toBe(0)
   })
+
 
   it('the pilot box filters once typing pauses, and suggests names', async () => {
     vi.useFakeTimers()
@@ -166,13 +177,13 @@ describe('TacviewReplaysTab', () => {
   })
 
   it('a member sees their own flights only: no pilot filter, no « Mes vols »', async () => {
-    const { wrapper } = await mountAt({ pilot: 'Viper', mine: '1', server: 'VEAF - Public 1' }, { can_see_all: false })
+    const { wrapper } = await mountAt({ pilot: 'Viper', mine: '1' }, { can_see_all: false })
 
     expect(wrapper.find('[data-test="filter-pilot"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="filter-mine"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="own-only"]').exists()).toBe(true)
     // a pilot name left in the address is not sent: the backend would refuse it
-    expect(lastCall()).toMatchObject({ server_name: 'VEAF - Public 1', pilot: undefined, mine: false })
+    expect(lastCall()).toMatchObject({ pilot: undefined, mine: false })
   })
 
   it('« Afficher les enregistrements vides » asks for them, for ROLE_REPLAYS_ALL only', async () => {
@@ -201,10 +212,9 @@ describe('TacviewReplaysTab', () => {
   })
 
   it('says the bot is down on a 503', async () => {
-    vi.mocked(getReplays).mockRejectedValue({ response: { status: 503 } })
     const { wrapper } = await mountAt()
     vi.mocked(getReplays).mockRejectedValue({ response: { status: 503 } })
-    await wrapper.find('[data-test="filter-to"]').setValue('2026-12-18')
+    await wrapper.find('[data-test="filter-mine"]').trigger('click')
     await flushPromises()
 
     expect(wrapper.find('[data-test="error"]').text()).toContain('ne répond pas')

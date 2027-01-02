@@ -60,6 +60,7 @@ function requests({ url }: List): Record<string, unknown>[] {
 
 async function open(list: List): Promise<VueWrapper> {
   const wrapper = mount(list.view, {
+    attachTo: document.body,
     global: { stubs: { AppBreadcrumb: true, RouterLink: true, MergeAccounts: true, MenuTreeView: true } },
   })
   await flushPromises()
@@ -117,6 +118,36 @@ describe.each(LISTS)('the list of $name', (list) => {
     expect(last.skip).toBe(0)
     expect(String(last.sort).replace('-', '')).toBe(list.column)
     expect(requests(list)).toHaveLength(3)
+  })
+
+  it('filters every column, from the first page, on the values the backend gives', async () => {
+    get.mockImplementation(async (url) => ({
+      data: url.endsWith('/values')
+        ? { values: [{ value: null, count: 3 }], more: false }
+        : { items: [], total, total_size: 0 },
+    }))
+    const wrapper = await open(list)
+    const columns = wrapper.findAll('[data-sort]').map((b) => b.attributes('data-sort')!)
+    expect(wrapper.findAll('[data-filter]').map((b) => b.attributes('data-filter'))).toEqual(columns)
+    await button(wrapper, 'Suivant')!.trigger('click')
+    await flushPromises()
+
+    for (const column of columns) {
+      await wrapper.find(`[data-filter="${column}"]`).trigger('click')
+      await flushPromises()
+      const asked = get.mock.lastCall!
+      expect(asked[0]).toBe(`${list.url}/values`)
+      expect(asked[1]?.params).toMatchObject({ column })
+      const menu = document.querySelector<HTMLFormElement>('[data-test="column-menu"]')!
+      menu.querySelector<HTMLElement>('[data-value="null"]')!.click()
+      await flushPromises()
+      menu.dispatchEvent(new Event('submit', { cancelable: true }))
+      await flushPromises()
+      const last = requests(list).at(-1)!
+      expect(last.skip).toBe(0)
+      expect(JSON.parse(String(last.filters))[column]).toEqual({ out: [null] })
+    }
+    wrapper.unmount()
   })
 
   it('searches once the typing stops, from the first page', async () => {
@@ -204,12 +235,11 @@ describe('what a list remembers of its filters', () => {
   it('events and files come back with their filters, users and activities without', async () => {
     for (const { stored } of LISTS.filter((l) => l.stored)) {
       localStorage.setItem(`${stored}search`, '"alpha"')
-      localStorage.setItem(`${stored}typeFilter`, '2')
-      localStorage.setItem(`${stored}statusFilter`, '2')
+      localStorage.setItem(`${stored}filters`, '{"type":{"in":[2]},"gone":{"in":[1]}}')
     }
     for (const name of ['events', 'files', 'users', 'activities']) await open(list(name))
-    expect(requests(list('events'))[0]).toMatchObject({ search: 'alpha', type: 2 })
-    expect(requests(list('files'))[0]).toMatchObject({ search: 'alpha', type: 2 })
+    expect(requests(list('events'))[0]).toMatchObject({ search: 'alpha', filters: '{"type":{"in":[2]}}' })
+    expect(requests(list('files'))[0]).toMatchObject({ search: 'alpha', filters: '{"type":{"in":[2]}}' })
     expect(requests(list('users'))[0]).toEqual({ skip: 0, limit: 50, sort: 'nickname' })
     expect(requests(list('activities'))[0]).toEqual({ skip: 0, limit: 50, sort: '-event_at' })
   })
@@ -224,7 +254,7 @@ describe('what a list remembers of its filters', () => {
   it('users opened on a status ask for that status', async () => {
     route.query = { status: '1' }
     await open(list('users'))
-    expect(requests(list('users'))[0]).toMatchObject({ status: 1 })
+    expect(requests(list('users'))[0]).toMatchObject({ filters: '{"status":{"in":[1]}}' })
   })
 
   it('something unreadable in the browser counts as nothing', async () => {

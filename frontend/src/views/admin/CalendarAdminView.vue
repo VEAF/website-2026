@@ -2,23 +2,18 @@
 import { getAdminEvents, restoreAdminEvent } from '@/api/calendar'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
 import ListPagination from '@/components/ui/ListPagination.vue'
-import SortableTh from '@/components/ui/SortableTh.vue'
+import TableHead from '@/components/ui/TableHead.vue'
 import type { AdminEvent } from '@/types/calendar'
 import { useToast } from '@/composables/useToast'
 import { useConfirm } from '@/composables/useConfirm'
 import { usePaginatedList } from '@/composables/usePaginatedList'
 import { useStoredRef } from '@/composables/useStoredRef'
 import { formatDayTime } from '@/utils/format'
+import type { Columns } from '@/utils/table'
 
 const toast = useToast()
 const { confirm } = useConfirm()
 
-// Search and filters (restored from localStorage)
-const typeFilter = useStoredRef<number | null>('admin.events.typeFilter', null)
-const deletedFilter = useStoredRef<boolean | null>('admin.events.deletedFilter', null)
-const dateFrom = useStoredRef<string>('admin.events.dateFrom', '')
-const dateTo = useStoredRef<string>('admin.events.dateTo', '')
-const simFilter = useStoredRef<'dcs' | 'bms' | null>('admin.events.simFilter', null)
 
 const typeOptions = [
   { value: 1, label: 'Training' },
@@ -29,22 +24,29 @@ const typeOptions = [
   { value: 6, label: 'ATC / GCI' },
 ]
 
+const columns: Columns = {
+  start_date: { label: 'Début', kind: 'date' },
+  end_date: { label: 'Fin', kind: 'date' },
+  title: { label: 'Titre' },
+  type: { label: 'Type', format: (v) => typeOptions.find((t) => t.value === v)?.label ?? 'Inconnu' },
+  sim_dcs: { label: 'DCS', kind: 'flag' },
+  sim_bms: { label: 'BMS', kind: 'flag' },
+  map: { label: 'Carte' },
+  owner: { label: 'Créateur' },
+  deleted: { label: 'Supprimé', kind: 'flag' },
+  actions: { label: 'Actions', kind: 'actions' },
+}
+
 const {
-  items: events, total, loading, searchInput, onSearchInput, sort,
+  items: events, total, loading, searchInput, onSearchInput, table,
   currentPage, pageSize, totalPages, goToPage, load: loadEvents,
 } = usePaginatedList({
-  fetch: (page) =>
-    getAdminEvents({
-      ...page,
-      type: typeFilter.value ?? undefined,
-      deleted: deletedFilter.value ?? undefined,
-      date_from: dateFrom.value || undefined,
-      date_to: dateTo.value || undefined,
-      sim: simFilter.value ?? undefined,
-    }),
-  filters: [typeFilter, deletedFilter, dateFrom, dateTo, simFilter],
+  url: '/admin/events',
+  columns,
+  fetch: getAdminEvents,
   sort: useStoredRef('admin.events.sort', '-start_date'),
   search: useStoredRef('admin.events.search', ''),
+  filters: useStoredRef('admin.events.filters', {}),
   currentPage: useStoredRef('admin.events.currentPage', 1),
   pageSize: useStoredRef('admin.events.pageSize', 50),
 })
@@ -80,71 +82,12 @@ async function handleRestore(event: AdminEvent) {
           @input="onSearchInput"
         />
       </div>
-      <select
-        aria-label="Type"
-        :value="typeFilter ?? ''"
-        class="input w-full sm:w-48"
-        @change="typeFilter = ($event.target as HTMLSelectElement).value === '' ? null : Number(($event.target as HTMLSelectElement).value)"
-      >
-        <option value="">Tous les types</option>
-        <option v-for="opt in typeOptions" :key="opt.value" :value="opt.value">
-          {{ opt.label }}
-        </option>
-      </select>
-      <select
-        aria-label="Actifs ou supprimés"
-        :value="deletedFilter === null ? '' : deletedFilter ? 'true' : 'false'"
-        class="input w-full sm:w-48"
-        @change="deletedFilter = ($event.target as HTMLSelectElement).value === '' ? null : ($event.target as HTMLSelectElement).value === 'true'"
-      >
-        <option value="">Tous</option>
-        <option value="false">Actifs seulement</option>
-        <option value="true">Supprimés seulement</option>
-      </select>
-      <select v-model="simFilter" class="input w-full sm:w-48" aria-label="Simulateur" data-test="filter-sim">
-        <option :value="null">Tous les simulateurs</option>
-        <option value="dcs">DCS</option>
-        <option value="bms">BMS</option>
-      </select>
-    </div>
-    <div class="flex flex-col sm:flex-row gap-3 mb-4">
-      <div class="flex items-center gap-2">
-        <label class="text-sm text-gray-600 whitespace-nowrap" for="date-from">Du</label>
-        <input
-          id="date-from"
-          v-model="dateFrom"
-          type="date"
-          class="input"
-        />
-      </div>
-      <div class="flex items-center gap-2">
-        <label class="text-sm text-gray-600 whitespace-nowrap" for="date-to">Au</label>
-        <input
-          id="date-to"
-          v-model="dateTo"
-          type="date"
-          class="input"
-        />
-      </div>
     </div>
 
     <!-- Events table -->
     <div class="card overflow-x-auto">
       <table class="w-full text-sm">
-        <thead>
-          <tr class="border-b text-left">
-            <SortableTh v-model="sort" column="start_date" desc-first class="p-2">Début</SortableTh>
-            <SortableTh v-model="sort" column="end_date" desc-first class="p-2">Fin</SortableTh>
-            <SortableTh v-model="sort" column="title" class="p-2">Titre</SortableTh>
-            <SortableTh v-model="sort" column="type" class="p-2">Type</SortableTh>
-            <SortableTh v-model="sort" column="sim_dcs" desc-first class="p-2">DCS</SortableTh>
-            <SortableTh v-model="sort" column="sim_bms" desc-first class="p-2">BMS</SortableTh>
-            <SortableTh v-model="sort" column="map" class="p-2">Carte</SortableTh>
-            <SortableTh v-model="sort" column="owner" class="p-2">Créateur</SortableTh>
-            <SortableTh v-model="sort" column="deleted" desc-first class="p-2">Supprimé</SortableTh>
-            <th class="p-2">Actions</th>
-          </tr>
-        </thead>
+        <TableHead :table="table" />
         <tbody>
           <tr v-if="loading && !events.length">
             <td colspan="10" class="p-4 text-center text-gray-500">Chargement...</td>

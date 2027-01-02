@@ -1,5 +1,6 @@
 """Integration tests for admin file endpoints."""
 
+import json
 import os
 
 import pytest
@@ -124,7 +125,9 @@ async def test_list_files_filter_by_type(client: AsyncClient, db_session: AsyncS
     await _create_file(db_session, owner_id=admin.id, type=File.TYPE_PDF, mime_type="application/pdf", extension="pdf")
 
     # WHEN
-    response = await client.get(f"/api/admin/files?type={File.TYPE_PDF}", headers=headers)
+    response = await client.get(
+        "/api/admin/files", headers=headers, params={"filters": json.dumps({"type": {"in": [File.TYPE_PDF]}})}
+    )
 
     # THEN
     assert response.status_code == 200
@@ -214,7 +217,9 @@ async def test_list_files_total_size_with_type_filter(client: AsyncClient, db_se
     )
 
     # WHEN — filter by image only
-    response = await client.get(f"/api/admin/files?type={File.TYPE_IMAGE}", headers=headers)
+    response = await client.get(
+        "/api/admin/files", headers=headers, params={"filters": json.dumps({"type": {"in": [File.TYPE_IMAGE]}})}
+    )
 
     # THEN — total_size should only include images
     assert response.status_code == 200

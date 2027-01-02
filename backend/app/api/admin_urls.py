@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -10,50 +10,58 @@ from app.database import get_db
 from app.models.content import Url
 from app.models.user import User
 from app.schemas.content import AdminUrlListOut, UrlCreate, UrlOut, UrlUpdate
-from app.utils.sorting import by_text, order_by
+from app.utils.table import Column, ColumnValuesOut, Filters, Table, ValuesOf
 
 router = APIRouter(prefix="/admin/urls", tags=["admin-urls"])
 
 
-SORTS = {
-    "slug": by_text(Url.slug),
-    "target": by_text(Url.target),
-    "delay": Url.delay,
-    "status": Url.status,
-    "updated_at": Url.updated_at,
-}
+TABLE = Table(
+    {
+        "slug": Column(Url.slug),
+        "target": Column(Url.target),
+        "delay": Column(Url.delay, "number"),
+        "status": Column(Url.status, "flag"),
+        "updated_at": Column(Url.updated_at, "date"),
+    },
+    default="slug",
+    tie=Url.id,
+)
+
+
+def _listed(search: str | None) -> Select:
+    query = select(Url)
+    if search:
+        pattern = f"%{search}%"
+        query = query.where(or_(Url.slug.ilike(pattern), Url.target.ilike(pattern)))
+    return query
 
 
 @router.get("", response_model=AdminUrlListOut)
 async def list_urls(
+    filters: Filters,
     search: str | None = Query(None),
-    status_filter: bool | None = Query(None, alias="status"),
     sort: str | None = Query(None),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
     user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    query = select(Url)
+    query = _listed(search).where(*TABLE.where(filters))
+    total = (await db.execute(select(func.count()).select_from(query.subquery()))).scalar_one()
 
-    if search:
-        pattern = f"%{search}%"
-        query = query.where(or_(Url.slug.ilike(pattern), Url.target.ilike(pattern)))
+    result = await db.execute(query.order_by(*TABLE.order_by(sort)).offset(skip).limit(limit))
+    return AdminUrlListOut(items=[UrlOut.model_validate(u) for u in result.scalars().all()], total=total)
 
-    if status_filter is not None:
-        query = query.where(Url.status == status_filter)
 
-    count_query = select(func.count()).select_from(query.subquery())
-    total = (await db.execute(count_query)).scalar_one()
-
-    query = query.order_by(*order_by(sort, SORTS, "slug", Url.id)).offset(skip).limit(limit)
-    result = await db.execute(query)
-    urls = result.scalars().all()
-
-    return AdminUrlListOut(
-        items=[UrlOut.model_validate(u) for u in urls],
-        total=total,
-    )
+@router.get("/values", response_model=ColumnValuesOut)
+async def list_urls_values(
+    asked: ValuesOf,
+    search: str | None = Query(None),
+    user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """The values of a column of the list, for its filter."""
+    return await TABLE.values(db, _listed(search), asked)
 
 
 @router.post("", response_model=UrlOut, status_code=status.HTTP_201_CREATED)

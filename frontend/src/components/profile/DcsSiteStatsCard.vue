@@ -2,10 +2,11 @@
 import { computed, onMounted, ref } from 'vue'
 import { getUserSiteStats } from '@/api/dcsStats'
 import type { UserSiteStats } from '@/types/dcsStats'
-import SortableTh from '@/components/ui/SortableTh.vue'
-import { useTableSort } from '@/composables/useTableSort'
+import TableHead from '@/components/ui/TableHead.vue'
+import { useTable } from '@/composables/useTable'
 import { PERIOD_LABELS, aircraftLabel, formatBotDateTime, formatDuration, formatFlightHours } from '@/utils/dcsStats'
 import { shortMissionName } from '@/utils/format'
+import { botDate } from '@/utils/replays'
 import type { StatsPeriod } from '@/types/dcsStats'
 
 // Per aircraft, last sessions, K/D standing and carrier record, from the bot's site statistics.
@@ -36,27 +37,31 @@ const maxAircraft = computed(() => Math.max(...aircraft.value.map((a) => a.playt
 const standing = computed(() => data.value?.standing ?? null)
 const carrier = computed(() => data.value?.carrier ?? null)
 
-const { sort: sessionSort, sorted: sessions } = useTableSort(
+const when = (time: string | null) => botDate(time)?.toISOString()
+const { table: sessionTable, shown: sessions } = useTable(
   () => data.value?.recent ?? [],
   {
-    date: (s) => s.hop_on,
-    aircraft: (s) => (s.slot ? aircraftLabel(s.slot) : null),
-    server: (s) => s.server_name,
-    mission: (s) => (s.mission_name ? shortMissionName(s.mission_name) : null),
-    duration: (s) => s.playtime,
+    date: { label: 'Date', kind: 'date', value: (s) => when(s.hop_on) },
+    aircraft: { label: 'Appareil', value: (s) => (s.slot ? aircraftLabel(s.slot) : null) },
+    server: { label: 'Serveur', value: (s) => s.server_name },
+    mission: { label: 'Mission', value: (s) => (s.mission_name ? shortMissionName(s.mission_name) : null) },
+    duration: {
+      label: 'Durée', kind: 'number', value: (s) => s.playtime, format: (s) => formatDuration(Number(s)),
+      unit: { label: 'min', factor: 60 }, class: 'text-right',
+    },
   },
-  '-date',
+  { sort: '-date' },
 )
-const { sort: trapSort, sorted: traps } = useTableSort(
+const { table: trapTable, shown: traps } = useTable(
   () => carrier.value?.traps ?? [],
   {
-    date: (t) => t.time,
-    aircraft: (t) => aircraftLabel(t.unit_type),
-    grade: (t) => t.grade,
-    points: (t) => t.points,
-    wire: (t) => t.wire,
+    date: { label: 'Date', kind: 'date', value: (t) => when(t.time) },
+    aircraft: { label: 'Appareil', value: (t) => aircraftLabel(t.unit_type) },
+    grade: { label: 'Note LSO' },
+    points: { label: 'Points', kind: 'number', class: 'text-right' },
+    wire: { label: 'Brin', kind: 'number', descFirst: false, class: 'text-right' },
   },
-  '-date',
+  { sort: '-date' },
 )
 
 const standingBand = computed(() => {
@@ -133,15 +138,7 @@ const visible = computed(
       <h3 class="font-bold mb-2 border-b pb-1"><i class="fa-solid fa-clock-rotate-left mr-1"></i> Dernières sessions</h3>
       <div class="overflow-x-auto">
         <table class="w-full text-sm">
-          <thead>
-            <tr class="border-b bg-gray-50">
-              <SortableTh v-model="sessionSort" column="date" desc-first class="text-left py-2 px-3">Date</SortableTh>
-              <SortableTh v-model="sessionSort" column="aircraft" class="text-left py-2 px-3">Appareil</SortableTh>
-              <SortableTh v-model="sessionSort" column="server" class="text-left py-2 px-3">Serveur</SortableTh>
-              <SortableTh v-model="sessionSort" column="mission" class="text-left py-2 px-3">Mission</SortableTh>
-              <SortableTh v-model="sessionSort" column="duration" desc-first class="text-right py-2 px-3">Durée</SortableTh>
-            </tr>
-          </thead>
+          <TableHead :table="sessionTable" cell-class="py-2 px-3" row-class="border-b bg-gray-50 text-left" />
           <tbody>
             <tr v-for="(s, i) in sessions" :key="i" class="border-b hover:bg-gray-50">
               <td class="py-2 px-3 whitespace-nowrap">{{ formatBotDateTime(s.hop_on) }}</td>
@@ -192,15 +189,7 @@ const visible = computed(
 
       <div v-if="carrier.traps.length" class="overflow-x-auto">
         <table class="w-full text-sm">
-          <thead>
-            <tr class="border-b bg-gray-50">
-              <SortableTh v-model="trapSort" column="date" desc-first class="text-left py-2 px-3">Date</SortableTh>
-              <SortableTh v-model="trapSort" column="aircraft" class="text-left py-2 px-3">Appareil</SortableTh>
-              <SortableTh v-model="trapSort" column="grade" class="text-left py-2 px-3">Note LSO</SortableTh>
-              <SortableTh v-model="trapSort" column="points" desc-first class="text-right py-2 px-3">Points</SortableTh>
-              <SortableTh v-model="trapSort" column="wire" class="text-right py-2 px-3">Brin</SortableTh>
-            </tr>
-          </thead>
+          <TableHead :table="trapTable" cell-class="py-2 px-3" row-class="border-b bg-gray-50 text-left" />
           <tbody>
             <tr v-for="(t, i) in traps" :key="i" class="border-b hover:bg-gray-50">
               <td class="py-2 px-3 whitespace-nowrap">

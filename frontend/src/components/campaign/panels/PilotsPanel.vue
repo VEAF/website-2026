@@ -15,12 +15,15 @@ const { t } = useCampaignMessages()
 
 const ranked = computed(() => rankPlayers(props.sitac.playerStats))
 const board = computed(() => awards(ranked.value))
-const rows = computed(() =>
-  ranked.value.map((r) => ({ ...r.stats, rank: r.rank, name: r.name, points: r.points, kills: r.kills, deaths: r.deaths })),
-)
 const kills = computed(() => statColumns(ranked.value))
+const rows = computed(() =>
+  ranked.value.map((r) => ({
+    ...Object.fromEntries(kills.value.map((c) => [c, r.stats[c] ?? 0])),
+    rank: r.rank, name: r.name, points: r.points, kills: r.kills, deaths: r.deaths,
+  })),
+)
 const columns = computed<Column[]>(() => [
-  { key: 'rank', label: '#', numeric: true },
+  { key: 'rank', label: '#', numeric: true, descFirst: false },
   { key: 'name', label: t('col.pilot') },
   { key: 'points', label: t('col.points'), numeric: true },
   ...kills.value.map((c) => ({ key: c, label: t(`stat.${c}`, {}, c), numeric: true })),
@@ -112,8 +115,7 @@ function pick(name: string) {
       <SortableTable
         :columns="columns"
         :rows="rows"
-        initial-sort="points"
-        initial-desc
+        initial-sort="-points"
         clickable
         @row-click="(r) => pick(String(r.name))"
       >
@@ -133,7 +135,7 @@ function pick(name: string) {
             ></i
           ></span>
           <span v-else-if="column.key === 'points'" class="font-semibold text-veaf-800">{{ value }}</span>
-          <span v-else :class="{ 'text-gray-300': !value }">{{ value ?? 0 }}</span>
+          <span v-else :class="{ 'text-gray-300': !value }">{{ value }}</span>
         </template>
       </SortableTable>
     </div>

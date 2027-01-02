@@ -1,4 +1,5 @@
 import apiClient from './client'
+import type { PageRequest } from './table'
 
 export const TYPE_PRESENTATION = 2
 export const TYPE_ACTIVITY = 4
@@ -55,13 +56,7 @@ export interface AdminRecruitmentEventUpdate {
   event_at: string | null
 }
 
-export async function getAdminRecruitmentEvents(params?: {
-  search?: string
-  type?: number
-  sort?: string
-  skip?: number
-  limit?: number
-}): Promise<AdminRecruitmentEventListResponse> {
+export async function getAdminRecruitmentEvents(params: Partial<PageRequest>): Promise<AdminRecruitmentEventListResponse> {
   const { data } = await apiClient.get<AdminRecruitmentEventListResponse>('/admin/recruitment', {
     params,
   })

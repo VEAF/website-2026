@@ -3,18 +3,16 @@ import { ref } from 'vue'
 import { getAdminUrls, createAdminUrl, updateAdminUrl, deleteAdminUrl } from '@/api/urls'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
 import ListPagination from '@/components/ui/ListPagination.vue'
-import SortableTh from '@/components/ui/SortableTh.vue'
+import TableHead from '@/components/ui/TableHead.vue'
 import type { Url } from '@/types/api'
 import { useConfirm } from '@/composables/useConfirm'
 import { usePaginatedList } from '@/composables/usePaginatedList'
 import { useToast } from '@/composables/useToast'
 import { formatDayTime } from '@/utils/format'
+import type { Columns } from '@/utils/table'
 
 const { confirm } = useConfirm()
 const toast = useToast()
-
-// Search & filters
-const statusFilter = ref<boolean | null>(null)
 
 // Form
 const showForm = ref(false)
@@ -26,12 +24,22 @@ const urlForm = ref({
   status: true,
 })
 
+const columns: Columns = {
+  slug: { label: 'Slug' },
+  target: { label: 'Cible' },
+  delay: { label: 'Délai', kind: 'number' },
+  status: { label: 'Activé', kind: 'flag' },
+  updated_at: { label: 'Modifié le', kind: 'date' },
+  actions: { label: 'Actions', kind: 'actions' },
+}
+
 const {
-  items: urls, total, loading, searchInput, onSearchInput, sort,
+  items: urls, total, loading, searchInput, onSearchInput, table,
   currentPage, totalPages, goToPage, load: loadUrls,
 } = usePaginatedList({
-  fetch: (page) => getAdminUrls({ ...page, status: statusFilter.value ?? undefined }),
-  filters: [statusFilter],
+  url: '/admin/urls',
+  columns,
+  fetch: getAdminUrls,
   sort: 'slug',
 })
 
@@ -106,16 +114,6 @@ function truncateTarget(target: string, maxLen = 50): string {
           class="input pl-9 w-full"
         />
       </div>
-      <select
-        aria-label="Statut"
-        :value="statusFilter ?? ''"
-        @change="statusFilter = ($event.target as HTMLSelectElement).value === '' ? null : ($event.target as HTMLSelectElement).value === 'true'"
-        class="input w-40"
-      >
-        <option value="">Tous les statuts</option>
-        <option value="true">Activé</option>
-        <option value="false">Désactivé</option>
-      </select>
       <button class="btn-primary" @click="openNew">
         <i class="fa-solid fa-plus mr-1"></i>Ajouter une URL
       </button>
@@ -168,16 +166,7 @@ function truncateTarget(target: string, maxLen = 50): string {
     <!-- URLs table -->
     <div class="card overflow-x-auto">
       <table class="w-full text-sm">
-        <thead>
-          <tr class="border-b text-left">
-            <SortableTh v-model="sort" column="slug" class="p-2">Slug</SortableTh>
-            <SortableTh v-model="sort" column="target" class="p-2">Cible</SortableTh>
-            <SortableTh v-model="sort" column="delay" desc-first class="p-2">Délai</SortableTh>
-            <SortableTh v-model="sort" column="status" desc-first class="p-2">Activé</SortableTh>
-            <SortableTh v-model="sort" column="updated_at" desc-first class="p-2">Modifié le</SortableTh>
-            <th class="p-2">Actions</th>
-          </tr>
-        </thead>
+        <TableHead :table="table" />
         <tbody>
           <tr v-if="!urls.length">
             <td colspan="6" class="p-4 text-center text-gray-500">Aucune URL</td>

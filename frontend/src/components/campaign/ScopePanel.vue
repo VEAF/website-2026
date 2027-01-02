@@ -3,28 +3,29 @@
 // searched, a click selects the contact on the map), the filters, the open BRAA lines and, for who has the contact cards,
 // the setting common to all of them.
 import { computed, ref, watch } from 'vue'
+import TableHead from '@/components/ui/TableHead.vue'
 import type { CampaignSitac } from '@/types/campaign'
 import { useCampaignMessages } from '@/composables/useCampaignMessages'
 import { useCampaignControl } from '@/composables/useCampaignControl'
 import { useCampaignScope } from '@/composables/useCampaignScope'
+import { useTable } from '@/composables/useTable'
 import { sideColor } from '@/utils/campaign'
 import {
-  CONTACT_COLUMNS,
   DEFAULT_FILTERS,
   bullseyeReadout,
+  formatAltitude,
   formatFlightLevel,
   formatHeading,
   formatSpeed,
   magneticVariation,
   ownBullseye,
   refLabel,
-  searchContacts,
-  sortContacts,
-  type ContactColumn,
+  type ScopeContact,
   type ScopeFilters,
   type BraaLine,
 } from '@/utils/campaignScope'
-import type { DistanceUnit } from '@/utils/mapTools'
+import { distanceMeters, type DistanceUnit } from '@/utils/mapTools'
+import { matchesSearch } from '@/utils/table'
 import { MAX_REPORT_DISTANCE, NO_COMMON_SETTINGS, type CommonCardSettings } from '@/utils/campaignControl'
 import { COORD_FORMATS, type CoordFormat } from '@/types/campaignControl'
 import { SHEET_FIELDS } from '@/utils/campaignScope'
@@ -32,7 +33,7 @@ import ScopeBlockFields from './ScopeBlockFields.vue'
 import ScopeSheetFields from './ScopeSheetFields.vue'
 
 const props = defineProps<{ sitac: CampaignSitac; unit: DistanceUnit }>()
-const { t } = useCampaignMessages()
+const { t, locale } = useCampaignMessages()
 const scope = useCampaignScope()
 const control = useCampaignControl()
 
@@ -57,30 +58,49 @@ watch(
   },
   { immediate: true },
 )
+const FEET = 3.28084
+const KNOTS = 1.943844
 const query = ref('')
-const column = ref<ContactColumn>('name')
-const ascending = ref(true)
 const bullseye = computed(() => ownBullseye(props.sitac))
 const variation = computed(() => magneticVariation(props.sitac))
 
-const rows = computed(() =>
-  sortContacts(searchContacts(scope.contacts.value, query.value), column.value, ascending.value, bullseye.value),
+// the values as the table shows them, in the settings' unit
+const nautical = computed(() => props.unit === 'nm')
+const searched = computed(() => scope.contacts.value.filter((c) => matchesSearch(query.value, `${c.name} ${c.type}`)))
+const rangeOf = (c: ScopeContact) => (bullseye.value ? distanceMeters(bullseye.value, c.pos) : null)
+const { table, shown: rows } = useTable(
+  () => searched.value,
+  () => ({
+    name: { label: t('scope.column.name') },
+    type: { label: t('scope.column.type') },
+    altitude: {
+      label: t('scope.column.altitude'), kind: 'number', format: (m) => formatAltitude(Number(m), props.unit),
+      unit: nautical.value ? { label: 'ft', factor: 1 / FEET } : { label: 'm', factor: 1 },
+    },
+    speed: {
+      label: t('scope.column.speed'), kind: 'number', format: (mps) => formatSpeed(Number(mps), props.unit),
+      unit: nautical.value ? { label: 'kt', factor: 1 / KNOTS } : { label: 'km/h', factor: 1 / 3.6 },
+    },
+    heading: {
+      label: t('scope.column.heading'), kind: 'number', format: (heading) => formatHeading(Number(heading)),
+      unit: { label: '°', factor: 1 }, descFirst: false,
+    },
+    bullseye: {
+      label: t('scope.column.bullseye'), kind: 'number', value: rangeOf, descFirst: false,
+      format: (m) => (nautical.value ? `${Math.round(Number(m) / 1852)} NM` : `${Math.round(Number(m) / 1000)} km`),
+      unit: nautical.value ? { label: 'NM', factor: 1852 } : { label: 'km', factor: 1000 },
+    },
+  }),
+  { sort: 'name', locale: () => locale.value },
 )
-
-function sortBy(c: ContactColumn) {
-  if (column.value === c) ascending.value = !ascending.value
-  else {
-    column.value = c
-    ascending.value = true
-  }
-}
+const COLUMNS = ['name', 'type', 'altitude', 'speed', 'heading', 'bullseye'] as const
 
 function pick(id: string) {
   scope.select(id)
   scope.focusRequest.value = id
 }
 
-function cell(c: (typeof rows.value)[number], col: ContactColumn): string {
+function cell(c: (typeof rows.value)[number], col: (typeof COLUMNS)[number]): string {
   switch (col) {
     case 'name':
       return c.name
@@ -98,8 +118,6 @@ function cell(c: (typeof rows.value)[number], col: ContactColumn): string {
 }
 
 // --- filters: the bands in the settings' unit (feet or metres, knots or km/h), stored in metres and m/s
-const FEET = 3.28084
-const KNOTS = 1.943844
 const altFactor = computed(() => (props.unit === 'nm' ? FEET : 1))
 const speedFactor = computed(() => (props.unit === 'nm' ? KNOTS : 3.6))
 const filters = computed(() => scope.settings.value.filters)
@@ -156,30 +174,25 @@ function refName(line: BraaLine, end: 'from' | 'to'): string {
       <div v-if="tab === 'contacts'">
         <input v-model="query" class="input mb-2 w-full py-1 text-xs" :placeholder="t('scope.search')" autocomplete="off" data-1p-ignore data-testid="scope-search" />
         <p v-if="!scope.contacts.value.length" class="text-gray-500">{{ t('scope.noContact') }}</p>
-        <table v-else class="w-full text-xs" data-testid="scope-contacts">
-          <thead>
-            <tr class="text-left text-gray-500">
-              <th v-for="col in CONTACT_COLUMNS" :key="col" class="cursor-pointer whitespace-nowrap px-1 py-1" :data-column="col" @click="sortBy(col)">
-                {{ t(`scope.column.${col}`) }}
-                <i v-if="column === col" :class="['fa-solid', ascending ? 'fa-caret-up' : 'fa-caret-down']"></i>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="c in rows"
-              :key="c.id"
-              class="cursor-pointer border-t border-gray-100 hover:bg-veaf-50"
-              :class="{ 'bg-veaf-50': scope.selected.value === c.id }"
-              :data-contact="c.id"
-              @click="pick(c.id)"
-            >
-              <td v-for="col in CONTACT_COLUMNS" :key="col" class="whitespace-nowrap px-1 py-1" :style="col === 'name' ? { color: sideColor(c.side) } : {}">
-                {{ cell(c, col) }}
-              </td>
-            </tr>
-          </tbody>
-        </table>
+        <div v-else class="overflow-x-auto">
+          <table class="w-full text-xs" data-testid="scope-contacts">
+            <TableHead :table="table" cell-class="px-1 py-1" row-class="text-left text-gray-500" />
+            <tbody>
+              <tr
+                v-for="c in rows"
+                :key="c.id"
+                class="cursor-pointer border-t border-gray-100 hover:bg-veaf-50"
+                :class="{ 'bg-veaf-50': scope.selected.value === c.id }"
+                :data-contact="c.id"
+                @click="pick(c.id)"
+              >
+                <td v-for="col in COLUMNS" :key="col" class="whitespace-nowrap px-1 py-1" :style="col === 'name' ? { color: sideColor(c.side) } : {}">
+                  {{ cell(c, col) }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </div>
 
       <div v-else-if="tab === 'filters'" class="space-y-3 text-xs" data-testid="scope-filters">

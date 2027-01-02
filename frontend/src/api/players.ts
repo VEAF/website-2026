@@ -1,15 +1,10 @@
 import apiClient from './client'
+import type { PageRequest } from './table'
 import type { Player, PlayerCreate, PlayerUpdate, AdminPlayerListResponse } from '@/types/api'
 
 // --- Admin ---
 
-export async function getAdminPlayers(params?: {
-  search?: string
-  linked?: boolean
-  sort?: string
-  skip?: number
-  limit?: number
-}): Promise<AdminPlayerListResponse> {
+export async function getAdminPlayers(params: Partial<PageRequest>): Promise<AdminPlayerListResponse> {
   const { data } = await apiClient.get<AdminPlayerListResponse>('/admin/players', { params })
   return data
 }

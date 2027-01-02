@@ -1,4 +1,5 @@
 import apiClient from './client'
+import type { PageRequest } from './table'
 import type {
   AdminUser,
   AdminUserListResponse,
@@ -51,17 +52,7 @@ export async function getUser(nickname: string): Promise<UserProfile> {
 
 // --- Admin User endpoints ---
 
-export async function getAdminUsers(params?: {
-  search?: string
-  status?: number
-  role?: string
-  sim?: 'dcs' | 'bms'
-  discord_linked?: boolean
-  disabled?: boolean
-  sort?: string
-  skip?: number
-  limit?: number
-}): Promise<AdminUserListResponse> {
+export async function getAdminUsers(params: Partial<PageRequest>): Promise<AdminUserListResponse> {
   const { data } = await apiClient.get<AdminUserListResponse>('/admin/users', { params })
   return data
 }

@@ -1,4 +1,5 @@
 import apiClient from './client'
+import type { PageRequest } from './table'
 import type { EventListItem, EventDetail, EventCreate, EventUpdate, VoteCreate, Vote, ChoiceCreate, Choice, TaskType, AdminEvent, AdminEventListResponse } from '@/types/calendar'
 
 export async function getEvents(fromDate?: string, toDate?: string): Promise<EventListItem[]> {
@@ -64,17 +65,7 @@ export async function getTasks(): Promise<TaskType[]> {
 
 // --- Admin Event endpoints ---
 
-export async function getAdminEvents(params?: {
-  search?: string
-  type?: number
-  deleted?: boolean
-  sim?: string
-  date_from?: string
-  date_to?: string
-  sort?: string
-  skip?: number
-  limit?: number
-}): Promise<AdminEventListResponse> {
+export async function getAdminEvents(params: Partial<PageRequest>): Promise<AdminEventListResponse> {
   const { data } = await apiClient.get<AdminEventListResponse>('/admin/events', { params })
   return data
 }

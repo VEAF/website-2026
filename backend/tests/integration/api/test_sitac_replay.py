@@ -150,31 +150,6 @@ async def test_a_member_without_a_dcs_player_sees_nothing_and_a_guest_is_refused
     assert (await client.get("/api/sitac-replay")).status_code == 401
 
 
-async def test_the_list_sorts_and_filters_on_all_the_recordings(client, db_session, harness, server):
-    # GIVEN three recordings, the latest one still running
-    admin = await _user(db_session, roles="ROLE_ADMIN")
-    rows = [await _recording(db_session, harness, server, [], start=START + i * 86400) for i in range(3)]
-    for row, name, size in zip(rows, ("Alpha", "bravo", "Alpha"), (30, 10, 20)):
-        row.server_name, row.size_bytes = name, size
-    rows[2].ended_at = None
-    await db_session.commit()
-
-    async def ids(**params):
-        listed = (await client.get("/api/sitac-replay", headers=_auth(admin), params=params)).json()
-        assert listed["servers"] == ["Alpha", "bravo"]
-        return [rows.index(next(r for r in rows if r.id == item["id"])) for item in listed["items"]]
-
-    # WHEN / THEN
-    assert await ids() == [2, 1, 0]
-    assert await ids(sort="started_at") == [0, 1, 2]
-    assert await ids(sort="-size", limit=2) == [0, 2]
-    assert await ids(sort="server") == [2, 0, 1]
-    assert await ids(sort="duration") == [1, 0, 2]
-    assert await ids(sort="-duration") == [1, 0, 2]
-    assert await ids(sort="nothing") == [2, 1, 0]
-    assert await ids(server="Alpha", sort="size") == [2, 0]
-
-
 # --- what the player reads ---------------------------------------------------------------------------------------------
 
 

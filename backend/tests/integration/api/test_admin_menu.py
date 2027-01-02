@@ -1,3 +1,4 @@
+import json
 import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -135,7 +136,9 @@ async def test_list_menu_items_filter_type(client: AsyncClient, db_session: Asyn
     await _create_menu_item(db_session, type=MenuItem.TYPE_LINK)
 
     # WHEN
-    response = await client.get("/api/admin/menu", headers=headers, params={"type": MenuItem.TYPE_MENU})
+    response = await client.get(
+        "/api/admin/menu", headers=headers, params={"filters": json.dumps({"type": {"in": [MenuItem.TYPE_MENU]}})}
+    )
 
     # THEN
     assert response.status_code == 200
@@ -152,7 +155,9 @@ async def test_list_menu_items_filter_enabled(client: AsyncClient, db_session: A
     await _create_menu_item(db_session, enabled=False)
 
     # WHEN
-    response = await client.get("/api/admin/menu", headers=headers, params={"enabled": True})
+    response = await client.get(
+        "/api/admin/menu", headers=headers, params={"filters": json.dumps({"enabled": {"in": [True]}})}
+    )
 
     # THEN
     assert response.status_code == 200

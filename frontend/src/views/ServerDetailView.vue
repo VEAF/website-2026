@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { getDcsBotServer } from '@/api/servers'
 import { serverMapLink } from '@/utils/campaign'
 import { formatMissionName, shortMissionName } from '@/utils/format'
 import type { DcsBotServerDetailPage } from '@/types/api'
 import { serverStatusLabel } from '@/utils/serverStatus'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
-import SortableTh from '@/components/ui/SortableTh.vue'
-import { useTableSort } from '@/composables/useTableSort'
+import TableHead from '@/components/ui/TableHead.vue'
+import { useTable } from '@/composables/useTable'
 import ServerSiteStats from '@/components/stats/ServerSiteStats.vue'
 
 const POLL_INTERVAL = 60_000
@@ -18,11 +18,29 @@ const pageData = ref<DcsBotServerDetailPage | null>(null)
 const loading = ref(true)
 const error = ref(false)
 const showPassword = ref(false)
-const { sort: playerSort, sorted: players } = useTableSort(() => pageData.value?.server.players ?? [], {
-  nick: (p) => p.nick,
-  callsign: (p) => p.callsign,
-  side: (p) => p.side,
-  unit_type: (p) => p.unit_type,
+const { table: playerTable, shown: players } = useTable(() => pageData.value?.server.players ?? [], {
+  nick: { label: 'Pseudo', icon: 'fa-solid fa-user' },
+  callsign: { label: 'Callsign', icon: 'fa-solid fa-id-badge' },
+  side: { label: 'Camp', icon: 'fa-solid fa-flag' },
+  unit_type: { label: 'Appareil', icon: 'fa-solid fa-plane' },
+})
+const periods = computed(() => {
+  const a = pageData.value?.attendance
+  if (!a) return []
+  return [
+    { days: 1, label: '24 heures', players: a.unique_players_24h, hours: a.total_playtime_hours_24h, discord: a.discord_members_24h },
+    { days: 7, label: '7 jours', players: a.unique_players_7d, hours: a.total_playtime_hours_7d, discord: a.discord_members_7d },
+    { days: 30, label: '30 jours', players: a.unique_players_30d, hours: a.total_playtime_hours_30d, discord: a.discord_members_30d },
+  ]
+})
+const { table: periodTable, shown: shownPeriods } = useTable(() => periods.value, {
+  period: { label: 'Période', value: (p) => p.label, order: (p) => p.days, icon: 'fa-solid fa-calendar' },
+  players: { label: 'Joueurs uniques', kind: 'number', icon: 'fa-solid fa-user' },
+  hours: {
+    label: 'Temps de jeu total', kind: 'number', format: (hours) => `${Number(hours).toFixed(1)}h`,
+    unit: { label: 'h', factor: 1 }, icon: 'fa-solid fa-clock',
+  },
+  discord: { label: 'Membres Discord', kind: 'number', icon: 'fa-brands fa-discord' },
 })
 let pollTimer: ReturnType<typeof setInterval> | null = null
 
@@ -408,14 +426,7 @@ function visNm(m: number): string {
         </h2>
         <div class="overflow-x-auto">
           <table class="w-full text-sm">
-            <thead>
-              <tr class="border-b bg-gray-50">
-                <SortableTh v-model="playerSort" column="nick" class="text-left py-2 px-3"><i class="fa-solid fa-user mr-1"></i>Pseudo</SortableTh>
-                <SortableTh v-model="playerSort" column="callsign" class="text-left py-2 px-3"><i class="fa-solid fa-id-badge mr-1"></i>Callsign</SortableTh>
-                <SortableTh v-model="playerSort" column="side" class="text-left py-2 px-3"><i class="fa-solid fa-flag mr-1"></i>Camp</SortableTh>
-                <SortableTh v-model="playerSort" column="unit_type" class="text-left py-2 px-3"><i class="fa-solid fa-plane mr-1"></i>Appareil</SortableTh>
-              </tr>
-            </thead>
+            <TableHead :table="playerTable" cell-class="py-2 px-3" row-class="border-b bg-gray-50 text-left" />
             <tbody>
               <tr
                 v-for="(player, index) in players"
@@ -520,32 +531,13 @@ function visNm(m: number): string {
         <!-- Period comparison table -->
         <div class="mb-6 overflow-x-auto">
           <table class="w-full text-sm">
-            <thead>
-              <tr class="border-b bg-gray-50">
-                <th class="text-left py-2 px-3"><i class="fa-solid fa-calendar mr-1"></i>Période</th>
-                <th class="text-left py-2 px-3"><i class="fa-solid fa-user mr-1"></i>Joueurs uniques</th>
-                <th class="text-left py-2 px-3"><i class="fa-solid fa-clock mr-1"></i>Temps de jeu total</th>
-                <th class="text-left py-2 px-3"><i class="fa-brands fa-discord mr-1"></i>Membres Discord</th>
-              </tr>
-            </thead>
+            <TableHead :table="periodTable" cell-class="py-2 px-3" row-class="border-b bg-gray-50 text-left" />
             <tbody>
-              <tr class="border-b hover:bg-gray-50">
-                <td class="py-2 px-3">24 heures</td>
-                <td class="py-2 px-3">{{ pageData.attendance.unique_players_24h }}</td>
-                <td class="py-2 px-3">{{ pageData.attendance.total_playtime_hours_24h.toFixed(1) }}h</td>
-                <td class="py-2 px-3">{{ pageData.attendance.discord_members_24h }}</td>
-              </tr>
-              <tr class="border-b hover:bg-gray-50">
-                <td class="py-2 px-3">7 jours</td>
-                <td class="py-2 px-3">{{ pageData.attendance.unique_players_7d }}</td>
-                <td class="py-2 px-3">{{ pageData.attendance.total_playtime_hours_7d.toFixed(1) }}h</td>
-                <td class="py-2 px-3">{{ pageData.attendance.discord_members_7d }}</td>
-              </tr>
-              <tr class="hover:bg-gray-50">
-                <td class="py-2 px-3">30 jours</td>
-                <td class="py-2 px-3">{{ pageData.attendance.unique_players_30d }}</td>
-                <td class="py-2 px-3">{{ pageData.attendance.total_playtime_hours_30d.toFixed(1) }}h</td>
-                <td class="py-2 px-3">{{ pageData.attendance.discord_members_30d }}</td>
+              <tr v-for="p in shownPeriods" :key="p.days" class="border-b last:border-b-0 hover:bg-gray-50">
+                <td class="py-2 px-3">{{ p.label }}</td>
+                <td class="py-2 px-3">{{ p.players }}</td>
+                <td class="py-2 px-3">{{ p.hours.toFixed(1) }}h</td>
+                <td class="py-2 px-3">{{ p.discord }}</td>
               </tr>
             </tbody>
           </table>

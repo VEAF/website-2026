@@ -3,11 +3,11 @@ import { ref, computed, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { getRosterModuleDetail } from '@/api/roster'
 import type { RosterModuleDetail } from '@/api/roster'
-import SortableTh from '@/components/ui/SortableTh.vue'
+import TableHead from '@/components/ui/TableHead.vue'
 import { useRosterHelpers } from '@/composables/useRosterHelpers'
-import { useTableSort } from '@/composables/useTableSort'
+import { useTable } from '@/composables/useTable'
 import { TYPES_WITH_LEVEL } from '@/constants/modules'
-import { matchesSearch } from '@/utils/tableSort'
+import { matchesSearch } from '@/utils/table'
 
 const props = defineProps<{
   moduleId: number
@@ -26,20 +26,28 @@ const loading = ref(true)
 let fetchId = 0
 
 const search = ref('')
-const shown = computed(() => (detail.value?.users ?? []).filter((u) => matchesSearch(search.value, u.nickname)))
-const { sort, sorted } = useTableSort(
-  () => shown.value,
-  {
-    nickname: (u) => u.nickname,
-    status: (u) => statusRank(u.status),
-    active: (u) => Number(u.active),
-    // as the icons: no level given reads as a beginner
-    level: (u) => Math.max(u.level, 1),
-  },
-  'nickname',
-)
-
+const searched = computed(() => (detail.value?.users ?? []).filter((u) => matchesSearch(search.value, u.nickname)))
 const hasLevel = computed(() => TYPES_WITH_LEVEL.includes(props.moduleType))
+
+const LEVELS = ['Débutant', 'Mission', 'Instructeur']
+const { table, shown } = useTable(
+  () => searched.value,
+  () => ({
+    status: { label: 'Statut', value: (u) => statusIcon(u.status).title, order: (u) => statusRank(u.status), class: 'w-24' },
+    nickname: { label: 'Pseudo' },
+    active: {
+      label: 'Activité', kind: 'flag', format: (active) => (active ? 'Vole dessus' : 'Au hangar'), class: 'text-right',
+    },
+    ...(hasLevel.value && {
+      // as the icons: no level given reads as a beginner
+      level: {
+        label: 'Niveau', value: (u) => Math.max(u.level, 1), order: (u) => u.level,
+        format: (level) => LEVELS[Number(level) - 1] ?? String(level), descFirst: true, class: 'text-right',
+      },
+    }),
+  }),
+  { sort: 'nickname' },
+)
 
 async function fetchDetail() {
   const id = ++fetchId
@@ -132,20 +140,13 @@ watch([() => props.moduleId, () => props.group], fetchDetail, { immediate: true 
         <input v-model="search" type="search" class="input pl-9 w-full" placeholder="Rechercher un pilote..." data-test="search" />
       </div>
       <table class="w-full text-sm">
-        <thead>
-          <tr class="border-b text-left">
-            <SortableTh v-model="sort" column="status" class="w-24 py-2 px-3">Statut</SortableTh>
-            <SortableTh v-model="sort" column="nickname" class="py-2 px-3">Pseudo</SortableTh>
-            <SortableTh v-model="sort" column="active" desc-first class="py-2 px-3 text-right">Activité</SortableTh>
-            <SortableTh v-if="hasLevel" v-model="sort" column="level" desc-first class="py-2 px-3 text-right">Niveau</SortableTh>
-          </tr>
-        </thead>
+        <TableHead :table="table" cell-class="py-2 px-3" />
         <tbody>
-          <tr v-if="!sorted.length">
+          <tr v-if="!shown.length">
             <td :colspan="hasLevel ? 4 : 3" class="py-4 px-3 text-center text-gray-500">Aucun pilote</td>
           </tr>
           <tr
-            v-for="u in sorted"
+            v-for="u in shown"
             :key="u.id"
             class="border-b hover:bg-gray-50"
           >

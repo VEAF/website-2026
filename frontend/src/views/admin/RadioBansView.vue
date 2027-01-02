@@ -3,11 +3,12 @@ import { ref } from 'vue'
 import { getRadioBans, liftRadioBan } from '@/api/radio'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
 import ListPagination from '@/components/ui/ListPagination.vue'
-import SortableTh from '@/components/ui/SortableTh.vue'
+import TableHead from '@/components/ui/TableHead.vue'
 import { useConfirm } from '@/composables/useConfirm'
 import { usePaginatedList } from '@/composables/usePaginatedList'
 import { useToast } from '@/composables/useToast'
 import type { RadioBan } from '@/types/radio'
+import type { Columns } from '@/utils/table'
 
 const toast = useToast()
 const { confirm } = useConfirm()
@@ -24,12 +25,24 @@ function pastLabel(b: RadioBan): string {
   return 'Expiré'
 }
 
+const columns: Columns = {
+  user: { label: 'Personne' },
+  reason: { label: 'Motif' },
+  created_at: { label: 'Banni le', kind: 'date' },
+  created_by: { label: 'Par' },
+  ends_at: { label: "Jusqu'au", kind: 'date', descFirst: false, empty: 'Définitif' },
+  actions: { label: '', kind: 'actions' },
+}
+
 const {
-  items: bans, total, loading, searchInput, onSearchInput, sort,
+  items: bans, total, loading, searchInput, onSearchInput, table,
   currentPage, totalPages, goToPage, load,
 } = usePaginatedList({
+  url: '/admin/radio-bans',
+  columns,
   fetch: (page) => getRadioBans({ ...page, active: show.value === 'active' }),
-  filters: [show],
+  params: () => ({ active: show.value === 'active' }),
+  watched: [show],
   sort: '-created_at',
 })
 
@@ -93,16 +106,7 @@ async function lift(b: RadioBan) {
 
     <div class="card overflow-x-auto">
       <table class="w-full text-sm">
-        <thead>
-          <tr class="border-b text-left">
-            <SortableTh v-model="sort" column="user" class="p-2">Personne</SortableTh>
-            <th class="p-2">Motif</th>
-            <SortableTh v-model="sort" column="created_at" desc-first class="p-2">Banni le</SortableTh>
-            <SortableTh v-model="sort" column="created_by" class="p-2">Par</SortableTh>
-            <SortableTh v-model="sort" column="ends_at" class="p-2">Jusqu'au</SortableTh>
-            <th class="p-2"></th>
-          </tr>
-        </thead>
+        <TableHead :table="table" />
         <tbody>
           <tr v-if="!bans.length && !loading">
             <td colspan="6" class="p-4 text-center text-gray-500">

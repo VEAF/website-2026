@@ -4,20 +4,17 @@ import { useRouter } from 'vue-router'
 import { getAdminPages, createAdminPage, updateAdminPage, deleteAdminPage } from '@/api/pages'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
 import ListPagination from '@/components/ui/ListPagination.vue'
-import SortableTh from '@/components/ui/SortableTh.vue'
+import TableHead from '@/components/ui/TableHead.vue'
 import { formatDayTime, parseRoleList, slugify } from '@/utils/format'
 import type { Page } from '@/types/api'
 import { useConfirm } from '@/composables/useConfirm'
 import { usePaginatedList } from '@/composables/usePaginatedList'
 import { useToast } from '@/composables/useToast'
+import type { Columns } from '@/utils/table'
 
 const router = useRouter()
 const { confirm } = useConfirm()
 const toast = useToast()
-
-// Search & filters
-const enabledFilter = ref<boolean | null>(null)
-const restrictionFilter = ref<number | null>(null)
 
 // Form
 const showForm = ref(false)
@@ -68,17 +65,23 @@ const restrictionOptions = [
   { value: 3, label: 'Membre' },
 ]
 
+const columns: Columns = {
+  title: { label: 'Titre' },
+  route: { label: 'Route' },
+  path: { label: 'Chemin' },
+  enabled: { label: 'Activé', kind: 'flag' },
+  restriction: { label: 'Restriction', format: (v) => restrictionLabels[Number(v)] ?? '-' },
+  updated_at: { label: 'Modifié le', kind: 'date' },
+  actions: { label: 'Actions', kind: 'actions' },
+}
+
 const {
-  items: pages, total, loading, searchInput, onSearchInput, sort,
+  items: pages, total, loading, searchInput, onSearchInput, table,
   currentPage, totalPages, goToPage, load: loadPages,
 } = usePaginatedList({
-  fetch: (page) =>
-    getAdminPages({
-      ...page,
-      enabled: enabledFilter.value ?? undefined,
-      restriction: restrictionFilter.value ?? undefined,
-    }),
-  filters: [enabledFilter, restrictionFilter],
+  url: '/admin/pages',
+  columns,
+  fetch: getAdminPages,
   sort: 'title',
 })
 
@@ -159,27 +162,6 @@ function goToDetail(p: Page) {
           class="input pl-9 w-full"
         />
       </div>
-      <select
-        aria-label="Statut"
-        :value="enabledFilter ?? ''"
-        @change="enabledFilter = ($event.target as HTMLSelectElement).value === '' ? null : ($event.target as HTMLSelectElement).value === 'true'"
-        class="input w-40"
-      >
-        <option value="">Tous les statuts</option>
-        <option value="true">Activé</option>
-        <option value="false">Désactivé</option>
-      </select>
-      <select
-        aria-label="Restriction"
-        :value="restrictionFilter ?? ''"
-        @change="restrictionFilter = ($event.target as HTMLSelectElement).value === '' ? null : Number(($event.target as HTMLSelectElement).value)"
-        class="input w-48"
-      >
-        <option value="">Toutes les restrictions</option>
-        <option v-for="opt in restrictionOptions" :key="opt.value" :value="opt.value">
-          {{ opt.label }}
-        </option>
-      </select>
       <button class="btn-primary" @click="openNew">
         <i class="fa-solid fa-plus mr-1"></i>Ajouter une page
       </button>
@@ -249,17 +231,7 @@ function goToDetail(p: Page) {
     <!-- Pages table -->
     <div class="card overflow-x-auto">
       <table class="w-full text-sm">
-        <thead>
-          <tr class="border-b text-left">
-            <SortableTh v-model="sort" column="title" class="p-2">Titre</SortableTh>
-            <SortableTh v-model="sort" column="route" class="p-2">Route</SortableTh>
-            <SortableTh v-model="sort" column="path" class="p-2">Chemin</SortableTh>
-            <SortableTh v-model="sort" column="enabled" desc-first class="p-2">Activé</SortableTh>
-            <SortableTh v-model="sort" column="restriction" class="p-2">Restriction</SortableTh>
-            <SortableTh v-model="sort" column="updated_at" desc-first class="p-2">Modifié le</SortableTh>
-            <th class="p-2">Actions</th>
-          </tr>
-        </thead>
+        <TableHead :table="table" />
         <tbody>
           <tr v-if="!pages.length">
             <td colspan="7" class="p-4 text-center text-gray-500">Aucune page</td>

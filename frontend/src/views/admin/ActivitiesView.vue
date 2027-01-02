@@ -9,12 +9,13 @@ import {
 import type { AdminRecruitmentEvent } from '@/api/recruitment'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
 import ListPagination from '@/components/ui/ListPagination.vue'
-import SortableTh from '@/components/ui/SortableTh.vue'
+import TableHead from '@/components/ui/TableHead.vue'
 import { useToast } from '@/composables/useToast'
 import { useConfirm } from '@/composables/useConfirm'
 import { usePaginatedList } from '@/composables/usePaginatedList'
 import { useStoredRef } from '@/composables/useStoredRef'
 import { formatDayTime } from '@/utils/format'
+import type { Columns } from '@/utils/table'
 
 const toast = useToast()
 const { confirm } = useConfirm()
@@ -22,7 +23,6 @@ const route = useRoute()
 
 // Search and filters
 const initialSearch = typeof route.query.search === 'string' ? route.query.search : ''
-const typeFilter = ref<number | null>(null)
 // a search opens on its first page, not on the page of the last visit
 const rememberedPage = useStoredRef('admin.activities.currentPage', 1)
 if (initialSearch) rememberedPage.value = 1
@@ -63,12 +63,22 @@ function toDatetimeLocal(dateStr: string | null): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
+const columns: Columns = {
+  user: { label: 'Utilisateur' },
+  type: { label: 'Type', format: (v) => typeOptions.find((t) => t.value === v)?.label ?? String(v) },
+  event_at: { label: 'Date', kind: 'date' },
+  comment: { label: 'Commentaire' },
+  validator: { label: 'Validateur' },
+  actions: { label: 'Actions', kind: 'actions' },
+}
+
 const {
-  items: events, total, loading, searchInput, onSearchInput, sort,
+  items: events, total, loading, searchInput, onSearchInput, table,
   currentPage, pageSize, totalPages, goToPage, load: loadEvents,
 } = usePaginatedList({
-  fetch: (page) => getAdminRecruitmentEvents({ ...page, type: typeFilter.value ?? undefined }),
-  filters: [typeFilter],
+  url: '/admin/recruitment',
+  columns,
+  fetch: getAdminRecruitmentEvents,
   sort: useStoredRef('admin.activities.sort', '-event_at'),
   search: ref(initialSearch),
   currentPage: rememberedPage,
@@ -133,17 +143,6 @@ async function handleDelete(event: AdminRecruitmentEvent) {
           @input="onSearchInput"
         />
       </div>
-      <select
-        aria-label="Type"
-        :value="typeFilter ?? ''"
-        class="input w-full sm:w-48"
-        @change="typeFilter = ($event.target as HTMLSelectElement).value === '' ? null : Number(($event.target as HTMLSelectElement).value)"
-      >
-        <option value="">Tous les types</option>
-        <option v-for="opt in typeOptions" :key="opt.value" :value="opt.value">
-          {{ opt.label }}
-        </option>
-      </select>
     </div>
 
     <!-- Edit form -->
@@ -174,16 +173,7 @@ async function handleDelete(event: AdminRecruitmentEvent) {
     <!-- Activities table -->
     <div class="card overflow-x-auto">
       <table class="w-full text-sm">
-        <thead>
-          <tr class="border-b text-left">
-            <SortableTh v-model="sort" column="user" class="p-2">Utilisateur</SortableTh>
-            <SortableTh v-model="sort" column="type" class="p-2">Type</SortableTh>
-            <SortableTh v-model="sort" column="event_at" desc-first class="p-2">Date</SortableTh>
-            <SortableTh v-model="sort" column="comment" class="p-2">Commentaire</SortableTh>
-            <SortableTh v-model="sort" column="validator" class="p-2">Validateur</SortableTh>
-            <th class="p-2">Actions</th>
-          </tr>
-        </thead>
+        <TableHead :table="table" />
         <tbody>
           <tr v-if="loading && !events.length">
             <td colspan="6" class="p-4 text-center text-gray-500">Chargement...</td>
