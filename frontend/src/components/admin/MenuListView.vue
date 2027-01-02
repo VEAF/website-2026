@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import {
   getAdminMenuItems,
   getAdminMenuTree,
@@ -11,8 +11,10 @@ import {
 import { getAdminUrls } from '@/api/urls'
 import { getAdminPages } from '@/api/pages'
 import type { AdminMenuItem, AdminMenuItemTree, MenuItemCreate, Url, Page } from '@/types/api'
+import ListPagination from '@/components/ui/ListPagination.vue'
 import SortableTh from '@/components/ui/SortableTh.vue'
 import { useConfirm } from '@/composables/useConfirm'
+import { usePaginatedList } from '@/composables/usePaginatedList'
 import { useToast } from '@/composables/useToast'
 
 const { confirm } = useConfirm()
@@ -34,11 +36,6 @@ const restrictionLabels: Record<number, string> = Object.fromEntries(
   restrictionOptions.map((r) => [r.value, r.label]),
 )
 
-// Data
-const items = ref<AdminMenuItem[]>([])
-const total = ref(0)
-const loading = ref(false)
-
 // Reference data for selects
 const parentMenuItems = ref<AdminMenuItem[]>([])
 const menuTree = ref<AdminMenuItemTree[]>([])
@@ -46,19 +43,9 @@ const availableUrls = ref<Url[]>([])
 const availablePages = ref<Page[]>([])
 
 // Search & filters
-const searchInput = ref('')
-const search = ref('')
 const typeFilter = ref<number | null>(null)
 const enabledFilter = ref<boolean | null>(null)
-let searchTimeout: ReturnType<typeof setTimeout> | null = null
-
 const restrictionFilter = ref<number | null>(null)
-const sort = ref('')
-
-// Pagination
-const currentPage = ref(1)
-const pageSize = 50
-const totalPages = ref(1)
 
 // Form
 const showForm = ref(false)
@@ -107,43 +94,20 @@ function onParentChange(event: Event) {
   itemForm.value.position = placeOptions.value.length
 }
 
-function onSearchInput(event: Event) {
-  const value = (event.target as HTMLInputElement).value
-  searchInput.value = value
-  if (searchTimeout) clearTimeout(searchTimeout)
-  searchTimeout = setTimeout(() => {
-    search.value = value
-  }, 300)
-}
-
-let lastRequest = 0
-
-async function loadItems() {
-  const request = ++lastRequest
-  loading.value = true
-  try {
-    const params: Record<string, unknown> = {
-      skip: (currentPage.value - 1) * pageSize,
-      limit: pageSize,
-    }
-    if (search.value) params.search = search.value
-    if (typeFilter.value !== null) params.type = typeFilter.value
-    if (enabledFilter.value !== null) params.enabled = enabledFilter.value
-    if (restrictionFilter.value !== null) params.restriction = restrictionFilter.value
-    if (sort.value) params.sort = sort.value
-
-    const result = await getAdminMenuItems(params as Parameters<typeof getAdminMenuItems>[0])
-    if (request !== lastRequest) return // a later choice was asked meanwhile
-    items.value = result.items
-    total.value = result.total
-    totalPages.value = Math.max(1, Math.ceil(result.total / pageSize))
-  } catch (e) {
-    if (request !== lastRequest) return
-    toast.error(e)
-  } finally {
-    if (request === lastRequest) loading.value = false
-  }
-}
+const {
+  items, total, loading, searchInput, onSearchInput, sort,
+  currentPage, totalPages, goToPage, load: loadItems,
+} = usePaginatedList({
+  fetch: (page) =>
+    getAdminMenuItems({
+      ...page,
+      type: typeFilter.value ?? undefined,
+      enabled: enabledFilter.value ?? undefined,
+      restriction: restrictionFilter.value ?? undefined,
+    }),
+  filters: [typeFilter, enabledFilter, restrictionFilter],
+  sort: '',
+})
 
 async function loadReferenceData() {
   try {
@@ -162,16 +126,6 @@ async function loadReferenceData() {
   } catch (e) {
     toast.error(e)
   }
-}
-
-watch([restrictionFilter, sort, search, typeFilter, enabledFilter], () => {
-  currentPage.value = 1
-  loadItems()
-})
-
-function goToPage(page: number) {
-  currentPage.value = page
-  loadItems()
 }
 
 function openNew() {
@@ -248,9 +202,7 @@ async function handleDelete(item: AdminMenuItem) {
   }
 }
 
-onMounted(async () => {
-  await Promise.all([loadItems(), loadReferenceData()])
-})
+onMounted(loadReferenceData)
 </script>
 
 <template>
@@ -504,18 +456,13 @@ onMounted(async () => {
       </table>
     </div>
 
-    <!-- Pagination -->
-    <div v-if="totalPages > 1" class="flex items-center justify-between mt-4">
-      <span class="text-sm text-gray-600">{{ total }} élément(s) au total</span>
-      <div class="flex items-center space-x-2">
-        <button class="btn-secondary text-sm" :disabled="currentPage <= 1" @click="goToPage(currentPage - 1)">
-          <i class="fa-solid fa-chevron-left mr-1"></i>Précédent
-        </button>
-        <span class="text-sm text-gray-600">Page {{ currentPage }} sur {{ totalPages }}</span>
-        <button class="btn-secondary text-sm" :disabled="currentPage >= totalPages" @click="goToPage(currentPage + 1)">
-          Suivant<i class="fa-solid fa-chevron-right ml-1"></i>
-        </button>
-      </div>
-    </div>
+    <ListPagination
+      :page="currentPage"
+      :pages="totalPages"
+      class="mt-4"
+      @go="goToPage"
+    >
+      {{ total }} élément(s) au total
+    </ListPagination>
   </div>
 </template>

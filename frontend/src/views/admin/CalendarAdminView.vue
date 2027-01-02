@@ -1,54 +1,23 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
 import { getAdminEvents, restoreAdminEvent } from '@/api/calendar'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
+import ListPagination from '@/components/ui/ListPagination.vue'
 import SortableTh from '@/components/ui/SortableTh.vue'
 import type { AdminEvent } from '@/types/calendar'
 import { useToast } from '@/composables/useToast'
 import { useConfirm } from '@/composables/useConfirm'
+import { usePaginatedList } from '@/composables/usePaginatedList'
+import { useStoredRef } from '@/composables/useStoredRef'
 
 const toast = useToast()
 const { confirm } = useConfirm()
 
-// localStorage persistence helpers
-const STORAGE_PREFIX = 'admin.events.'
-
-function loadStorage<T>(key: string, defaultValue: T): T {
-  const raw = localStorage.getItem(STORAGE_PREFIX + key)
-  if (raw === null) return defaultValue
-  try { return JSON.parse(raw) } catch { return defaultValue }
-}
-
-function saveStorage(key: string, value: unknown): void {
-  localStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(value))
-}
-
-// Data
-const events = ref<AdminEvent[]>([])
-const total = ref(0)
-const loading = ref(false)
-
 // Search and filters (restored from localStorage)
-const searchInput = ref(loadStorage<string>('search', ''))
-const search = ref(loadStorage<string>('search', ''))
-const typeFilter = ref(loadStorage<number | null>('typeFilter', null))
-const deletedFilter = ref(loadStorage<boolean | null>('deletedFilter', null))
-const dateFrom = ref(loadStorage<string>('dateFrom', ''))
-const dateTo = ref(loadStorage<string>('dateTo', ''))
-const simFilter = ref(loadStorage<'dcs' | 'bms' | null>('simFilter', null))
-const sort = ref(loadStorage<string>('sort', '-start_date'))
-const currentPage = ref(loadStorage<number>('currentPage', 1))
-const pageSize = ref(loadStorage<number>('pageSize', 50))
-const pageSizeOptions = [10, 20, 50, 100]
-
-let searchTimeout: ReturnType<typeof setTimeout> | null = null
-
-function onSearchInput() {
-  if (searchTimeout) clearTimeout(searchTimeout)
-  searchTimeout = setTimeout(() => {
-    search.value = searchInput.value
-  }, 300)
-}
+const typeFilter = useStoredRef<number | null>('admin.events.typeFilter', null)
+const deletedFilter = useStoredRef<boolean | null>('admin.events.deletedFilter', null)
+const dateFrom = useStoredRef<string>('admin.events.dateFrom', '')
+const dateTo = useStoredRef<string>('admin.events.dateTo', '')
+const simFilter = useStoredRef<'dcs' | 'bms' | null>('admin.events.simFilter', null)
 
 const typeOptions = [
   { value: 1, label: 'Training' },
@@ -59,44 +28,25 @@ const typeOptions = [
   { value: 6, label: 'ATC / GCI' },
 ]
 
-const totalPages = computed(() => Math.ceil(total.value / pageSize.value))
-
-let lastRequest = 0
-
-async function loadEvents() {
-  const request = ++lastRequest
-  loading.value = true
-  try {
-    const params: Record<string, string | number | boolean> = {
-      skip: (currentPage.value - 1) * pageSize.value,
-      limit: pageSize.value,
-    }
-    if (search.value) params.search = search.value
-    if (typeFilter.value !== null) params.type = typeFilter.value
-    if (deletedFilter.value !== null) params.deleted = deletedFilter.value
-    if (dateFrom.value) params.date_from = dateFrom.value
-    if (dateTo.value) params.date_to = dateTo.value
-    if (simFilter.value !== null) params.sim = simFilter.value
-    params.sort = sort.value
-
-    const result = await getAdminEvents(params)
-    if (request !== lastRequest) return // a later choice was asked meanwhile
-    events.value = result.items
-    total.value = result.total
-    // Auto-correct if current page is beyond results
-    const maxPage = Math.max(1, Math.ceil(result.total / pageSize.value))
-    if (currentPage.value > maxPage) {
-      currentPage.value = maxPage
-      await loadEvents()
-      return
-    }
-  } catch (e) {
-    if (request !== lastRequest) return
-    toast.error(e)
-  } finally {
-    if (request === lastRequest) loading.value = false
-  }
-}
+const {
+  items: events, total, loading, searchInput, onSearchInput, sort,
+  currentPage, pageSize, totalPages, goToPage, load: loadEvents,
+} = usePaginatedList({
+  fetch: (page) =>
+    getAdminEvents({
+      ...page,
+      type: typeFilter.value ?? undefined,
+      deleted: deletedFilter.value ?? undefined,
+      date_from: dateFrom.value || undefined,
+      date_to: dateTo.value || undefined,
+      sim: simFilter.value ?? undefined,
+    }),
+  filters: [typeFilter, deletedFilter, dateFrom, dateTo, simFilter],
+  sort: useStoredRef('admin.events.sort', '-start_date'),
+  search: useStoredRef('admin.events.search', ''),
+  currentPage: useStoredRef('admin.events.currentPage', 1),
+  pageSize: useStoredRef('admin.events.pageSize', 50),
+})
 
 async function handleRestore(event: AdminEvent) {
   const ok = await confirm(`Restaurer l'événement « ${event.title} » ?`, {
@@ -123,32 +73,6 @@ function formatDateTime(dateStr: string | null): string {
     minute: '2-digit',
   })
 }
-
-function goToPage(page: number) {
-  if (page < 1 || page > totalPages.value) return
-  currentPage.value = page
-  loadEvents()
-}
-
-watch([simFilter, sort, search, typeFilter, deletedFilter, dateFrom, dateTo, pageSize], () => {
-  currentPage.value = 1
-  loadEvents()
-})
-
-// Persist all filter/pagination state to localStorage
-watch([simFilter, sort, search, typeFilter, deletedFilter, dateFrom, dateTo, currentPage, pageSize], () => {
-  saveStorage('search', search.value)
-  saveStorage('typeFilter', typeFilter.value)
-  saveStorage('deletedFilter', deletedFilter.value)
-  saveStorage('simFilter', simFilter.value)
-  saveStorage('dateFrom', dateFrom.value)
-  saveStorage('dateTo', dateTo.value)
-  saveStorage('sort', sort.value)
-  saveStorage('currentPage', currentPage.value)
-  saveStorage('pageSize', pageSize.value)
-})
-
-onMounted(loadEvents)
 </script>
 
 <template>
@@ -164,7 +88,7 @@ onMounted(loadEvents)
           type="text"
           class="input pl-9 w-full"
           placeholder="Rechercher par titre..."
-          @input="searchInput = ($event.target as HTMLInputElement).value; onSearchInput()"
+          @input="onSearchInput"
         />
       </div>
       <select
@@ -289,43 +213,15 @@ onMounted(loadEvents)
         </tbody>
       </table>
 
-      <!-- Pagination -->
-      <div class="flex items-center justify-between p-3 border-t">
-        <div class="flex items-center gap-3">
-          <span class="text-sm text-gray-600">
-            {{ total }} événement{{ total > 1 ? 's' : '' }}
-          </span>
-          <select
-            aria-label="Nombre de lignes par page"
-            :value="pageSize"
-            class="input text-sm py-1 w-auto"
-            @change="pageSize = Number(($event.target as HTMLSelectElement).value)"
-          >
-            <option v-for="size in pageSizeOptions" :key="size" :value="size">
-              {{ size }} / page
-            </option>
-          </select>
-        </div>
-        <div v-if="totalPages > 1" class="flex items-center space-x-2">
-          <button
-            class="btn-secondary text-sm"
-            :disabled="currentPage <= 1"
-            @click="goToPage(currentPage - 1)"
-          >
-            <i class="fa-solid fa-chevron-left mr-1"></i>Précédent
-          </button>
-          <span class="text-sm text-gray-600">
-            Page {{ currentPage }} sur {{ totalPages }}
-          </span>
-          <button
-            class="btn-secondary text-sm"
-            :disabled="currentPage >= totalPages"
-            @click="goToPage(currentPage + 1)"
-          >
-            Suivant<i class="fa-solid fa-chevron-right ml-1"></i>
-          </button>
-        </div>
-      </div>
+      <ListPagination
+        v-model:page-size="pageSize"
+        :page="currentPage"
+        :pages="totalPages"
+        class="p-3 border-t"
+        @go="goToPage"
+      >
+        {{ total }} événement{{ total > 1 ? 's' : '' }}
+      </ListPagination>
     </div>
   </div>
 </template>
