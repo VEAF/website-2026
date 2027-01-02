@@ -32,8 +32,9 @@ from app.services.dcsbot import CampaignBotError
 from app.auth.permissions import ROLE_MISSION_UPLOAD, can_listen_radio
 from app.services.campaign_view import action_role, join_hint, live_view_for, may_choose_side, restrict_sitac, view_for
 from app.services.discord_role_sync import GUEST_ROLE_ID, MAPPABLE_ROLES
-from app.services.discord_roles import DiscordUnavailableError, get_guild_roles
+from app.services.discord_roles import DiscordUnavailableError, get_guild_roles, waiting_for_discord
 from app.services.discord_status_sync import (
+    PREVIEW_MAX_SECONDS,
     STATUS_ROLE_CADET,
     STATUS_ROLE_MEMBER,
     STATUS_ROLES,
@@ -318,7 +319,8 @@ async def preview_status(
     data: DiscordStatusRoles, user: User = Depends(require_admin), db: AsyncSession = Depends(get_db)
 ):
     """Who would change status with these two roles; changes nothing."""
-    preview = await preview_status_sync(db, await _checked_status_roles(data))
+    with waiting_for_discord(PREVIEW_MAX_SECONDS):
+        preview = await preview_status_sync(db, await _checked_status_roles(data))
     return DiscordStatusPreviewOut(
         changes=[
             DiscordStatusChangeOut(
@@ -330,8 +332,7 @@ async def preview_status(
             for c in preview.changes
         ],
         unlinked=[
-            DiscordStatusUserOut(user_id=u.id, nickname=u.nickname, status=u.status_as_string)
-            for u in preview.unlinked
+            DiscordStatusUserOut(user_id=u.id, nickname=u.nickname, status=u.status_as_string) for u in preview.unlinked
         ],
         unread=preview.unread,
     )

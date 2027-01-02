@@ -5,7 +5,12 @@ Reads one guild member (GET /guilds/{guild}/members/{user}) and the guild roles
 which only gates member lists and member events on the Gateway.
 """
 
+import asyncio
 import logging
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 import httpx
 from cachetools import TTLCache
@@ -19,6 +24,8 @@ logger = logging.getLogger(__name__)
 
 DISCORD_API = "https://discord.com/api/v10"
 _TIMEOUT = 5.0
+# Until when (time.monotonic) a call may wait for Discord's rate limit to pass; 0: never, a 429 is an outage
+_wait_until: ContextVar[float] = ContextVar("discord_wait_until", default=0.0)
 
 # Short caches: a role change on Discord shows on the site within a few minutes
 _member_roles_cache: TTLCache = TTLCache(maxsize=2000, ttl=180)  # discord_id -> frozenset of role ids
@@ -34,16 +41,48 @@ def clear_caches() -> None:
     _guild_roles_cache.clear()
 
 
+@contextmanager
+def waiting_for_discord(seconds: float) -> Iterator[None]:
+    """Inside, a call past Discord's rate limit (HTTP 429) waits its turn, for `seconds` in all.
+
+    For the work that reads many members. Everywhere else a 429 fails at once: a login or a page must not hang, with
+    its database connection, because another reader used up the limit.
+    """
+    token = _wait_until.set(time.monotonic() + seconds)
+    try:
+        yield
+    finally:
+        _wait_until.reset(token)
+
+
 def _normalize(name: str) -> str:
     # Exact match on purpose: Discord role names are not unique, a looser match widens access
     return name.strip()
 
 
-async def _get(client: httpx.AsyncClient, path: str) -> httpx.Response:
+def _retry_after(resp: httpx.Response) -> float:
+    """Seconds Discord asks to wait after a 429; a second when it does not say."""
     try:
-        return await client.get(f"{DISCORD_API}{path}", headers={"Authorization": f"Bot {settings.DISCORD_BOT_TOKEN}"})
-    except httpx.HTTPError as exc:
-        raise DiscordUnavailableError(f"GET {path}: {exc!r}") from exc
+        return max(float(resp.headers.get("Retry-After", 1)), 0.1)
+    except ValueError:
+        return 1.0
+
+
+async def _get(client: httpx.AsyncClient, path: str) -> httpx.Response:
+    """GET on Discord's API. A 429 is asked again only inside waiting_for_discord."""
+    while True:
+        try:
+            resp = await client.get(
+                f"{DISCORD_API}{path}", headers={"Authorization": f"Bot {settings.DISCORD_BOT_TOKEN}"}
+            )
+        except httpx.HTTPError as exc:
+            raise DiscordUnavailableError(f"GET {path}: {exc!r}") from exc
+        if resp.status_code != 429:
+            return resp
+        delay = _retry_after(resp)
+        if time.monotonic() + delay > _wait_until.get():
+            return resp
+        await asyncio.sleep(delay)
 
 
 async def _guild_role_objects(client: httpx.AsyncClient) -> list[dict]:

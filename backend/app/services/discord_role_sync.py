@@ -25,8 +25,13 @@ from app.auth.permissions import (
 )
 from app.models.discord_role_mapping import DiscordRoleMapping
 from app.models.user import User
-from app.services.discord_roles import DiscordUnavailableError, get_member_role_ids
-from app.services.discord_status_sync import STATUS_ROLES, status_roles_of, sync_user_status
+from app.services.discord_roles import (
+    DiscordUnavailableError,
+    forget_guild_roles,
+    get_member_role_ids,
+    waiting_for_discord,
+)
+from app.services.discord_status_sync import STATUS_ROLES, roles_exist, status_roles_of, sync_user_status
 
 logger = logging.getLogger(__name__)
 
@@ -55,20 +60,26 @@ MAPPABLE_ROLES = (
 # « Invité »: a virtual Discord role every user holds, Discord role or not, linked to Discord or not. Stored in
 # `discord_role_mapping.discord_role_id` like a Discord role id (never all digits, so never a real one).
 GUEST_ROLE_ID = "guest"
+# How long the hourly sync waits for Discord's rate limit, over all its accounts: under the 3 minutes an answer stays
+# in discord_roles' cache
+_SYNC_ALL_MAX_WAIT = 150.0
 
 
 def _split(roles: str) -> list[str]:
     return [r.strip() for r in roles.split(",") if r.strip()] if roles else []
 
 
-async def sync_user_roles(db: AsyncSession, user: User, mappings: list[DiscordRoleMapping] | None = None) -> bool:
+async def sync_user_roles(
+    db: AsyncSession, user: User, mappings: list[DiscordRoleMapping] | None = None, *, status_checked: bool = False
+) -> bool:
     """Bring the user's status and Discord-managed website roles in line with their Discord roles.
 
-    Returns True when something changed (the caller commits).
+    Returns True when something changed (the caller commits). `status_checked`: the caller has just seen that the
+    Discord server still has the roles the status follows.
     """
     if mappings is None:
         mappings = list((await db.execute(select(DiscordRoleMapping))).scalars())
-    status_changed = await sync_user_status(db, user, status_roles_of(mappings))
+    status_changed = await sync_user_status(db, user, status_roles_of(mappings), checked=status_checked)
     roles_changed = await _sync_website_roles(user, [m for m in mappings if m.role not in STATUS_ROLES])
     return status_changed or roles_changed
 
@@ -116,19 +127,55 @@ async def _sync_website_roles(user: User, mappings: list[DiscordRoleMapping]) ->
     return True
 
 
+async def _read_members(db: AsyncSession) -> None:
+    """Put the Discord roles of every linked account in the cache, waiting for Discord's rate limit."""
+    query = select(User.discord_id).where(User.disabled.is_(False), User.discord_id.is_not(None))
+    discord_ids = list((await db.execute(query)).scalars())
+    await db.commit()  # no transaction stays open during the waits
+    with waiting_for_discord(_SYNC_ALL_MAX_WAIT):
+        for discord_id in discord_ids:
+            try:
+                await get_member_role_ids(discord_id)
+            except DiscordUnavailableError as exc:
+                logger.warning("Discord member roles not read, left for the next sync: %s", exc)
+
+
+async def _status_roles_still_exist(mappings: list[DiscordRoleMapping]) -> bool:
+    roles = status_roles_of(mappings)
+    if roles is None:
+        return True
+    forget_guild_roles()
+    try:
+        with waiting_for_discord(10):
+            known = await roles_exist(roles)
+        if known:
+            return True
+        logger.warning("Discord status sync skipped: a role it follows is no longer on the Discord server")
+    except DiscordUnavailableError as exc:
+        logger.warning("Discord status sync skipped: %s", exc)
+    return False
+
+
 async def sync_all_users(db: AsyncSession) -> int:
     """Sync every user with a linked Discord id or roles the sync gave, every user when « Invité » is mapped.
 
-    Returns how many changed.
+    Returns how many changed. Discord is read first, which may take minutes; the accounts and the mappings are loaded
+    only then, so that what an admin changed meanwhile counts.
     """
+    if (
+        await db.execute(select(DiscordRoleMapping.id).where(DiscordRoleMapping.discord_role_id != GUEST_ROLE_ID))
+    ).first():
+        await _read_members(db)
     mappings = list((await db.execute(select(DiscordRoleMapping))).scalars())
+    if not await _status_roles_still_exist(mappings):
+        mappings = [m for m in mappings if m.role not in STATUS_ROLES]
     query = select(User).where(User.disabled.is_(False))
     if not any(m.discord_role_id == GUEST_ROLE_ID for m in mappings):
         query = query.where(or_(User.discord_id.is_not(None), User.discord_synced_roles != ""))
     users = list((await db.execute(query)).scalars())
     changed = 0
     for user in users:
-        if await sync_user_roles(db, user, mappings):
+        if await sync_user_roles(db, user, mappings, status_checked=True):
             changed += 1
         # One by one: a row locked by the status sync must not stay so while Discord answers for the others
         await db.commit()

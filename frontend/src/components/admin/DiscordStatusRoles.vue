@@ -26,6 +26,8 @@ const loaded = ref(false)
 const form = ref<DiscordStatusRoles>({ cadet_role_id: '', member_role_id: '' })
 const preview = ref<DiscordStatusPreview | null>(null)
 const busy = ref(false)
+// Accounts still to read, while the preview goes on by itself; null before the first answer
+const remaining = ref<number | null>(null)
 
 const choices = computed(() => (props.guildRoles ?? []).filter((r) => !r.managed))
 const ready = computed(
@@ -60,8 +62,20 @@ async function load() {
 async function runPreview() {
   busy.value = true
   preview.value = null
+  remaining.value = null
+  const pair = { ...form.value }
   try {
-    preview.value = await previewDiscordStatusRoles(form.value)
+    // Discord limits the site's requests: each call goes on from the last one, so ask until every account is read,
+    // and stop when a call reads none
+    let result = await previewDiscordStatusRoles(pair)
+    while (result.unread > 0) {
+      remaining.value = result.unread
+      const next = await previewDiscordStatusRoles(pair)
+      const stuck = next.unread >= result.unread
+      result = next
+      if (stuck) break
+    }
+    preview.value = result
   } catch (e) {
     toast.error(errorText(e, 'Impossible de calculer les changements'))
   } finally {
@@ -159,6 +173,10 @@ onMounted(load)
         <i class="fa-solid fa-stop mr-1"></i>Ne plus suivre Discord
       </button>
     </form>
+
+    <p v-if="busy && remaining !== null" class="mt-3 text-sm text-gray-600" data-test="status-remaining">
+      <i class="fa-solid fa-spinner fa-spin mr-1"></i>Lecture des rôles Discord : encore {{ remaining }} compte(s).
+    </p>
 
     <div v-if="preview" class="mt-4 text-sm" data-test="status-result">
       <p class="font-medium mb-1">Comptes qui changent de statut : {{ preview.changes.length }}</p>
