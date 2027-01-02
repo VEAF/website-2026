@@ -9,10 +9,12 @@ import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
 import ListPagination from '@/components/ui/ListPagination.vue'
 import SortableTh from '@/components/ui/SortableTh.vue'
 import type { AdminUser, AdminUserUpdate } from '@/types/user'
+import { ACCOUNT_ROLES } from '@/constants/roles'
 import { useToast } from '@/composables/useToast'
 import { useConfirm } from '@/composables/useConfirm'
 import { usePaginatedList } from '@/composables/usePaginatedList'
 import { useStoredRef } from '@/composables/useStoredRef'
+import { formatDay } from '@/utils/format'
 
 const toast = useToast()
 const { confirm } = useConfirm()
@@ -43,27 +45,8 @@ const statusOptions = [
   { value: 9, label: 'Invité' },
 ]
 
-const availableRoles = [
-  { value: 'ROLE_USER', label: 'Utilisateur' },
-  { value: 'ROLE_RECRUITER', label: 'Recruteur' },
-  { value: 'ROLE_CAMPAIGN_MAP', label: 'Carte de campagne : visiteur (obsolète, sans effet)' },
-  { value: 'ROLE_CAMPAIGN_ADVANCED', label: 'Carte de campagne : pilote avancé (obsolète, sans effet)' },
-  { value: 'ROLE_CAMPAIGN_CONTROLLER', label: 'Carte de campagne : contrôleur (GCI, contrôle aérien)' },
-  { value: 'ROLE_CAMPAIGN_GAMEMASTER', label: 'Carte de campagne : maître de jeu' },
-  { value: 'ROLE_CAMPAIGN_ADMIN', label: 'Campagne : administrateur (restaure même avec des joueurs)' },
-  { value: 'ROLE_RADIO', label: 'Radio : parler sur tous les serveurs (pour un invité ; membres et cadets le peuvent déjà)' },
-  { value: 'ROLE_RADIO_LISTEN', label: 'Radio : écouter tous les serveurs, sans émettre (pour un invité)' },
-  { value: 'ROLE_REPLAYS_ALL', label: 'Replays : voir tous les vols et télécharger les fichiers entiers (un membre ne voit que les siens)' },
-  { value: 'ROLE_SITAC_RECORDER', label: 'SITAC : enregistrer (garder la mémoire, magnétoscope, programmations, désactiver)' },
-  { value: 'ROLE_SITAC_BUFFER', label: 'SITAC : regarder la mémoire des deux dernières heures' },
-  { value: 'ROLE_SITAC_RECORDINGS_ADMIN', label: 'SITAC : administrer les enregistrements (exporter, importer, supprimer)' },
-  { value: 'ROLE_MISSION_UPLOAD', label: 'Missions : déposer un .miz sur un serveur (une mission peut lancer du code sur la machine)' },
-  { value: 'ROLE_CADETS', label: 'Cadets : donner ou retirer le rôle Discord des cadets (pour le coordinateur)' },
-  { value: 'ROLE_ADMIN', label: 'Administrateur' },
-]
-
 // every account is a ROLE_USER, most without it being written
-const filterableRoles = availableRoles.filter((r) => r.value !== 'ROLE_USER')
+const filterableRoles = ACCOUNT_ROLES.filter((r) => r.value !== 'ROLE_USER')
 
 // Edit form
 const showEditForm = ref(false)
@@ -163,12 +146,6 @@ async function handleDisableUser(u: AdminUser) {
   } finally {
     loading.value = false
   }
-}
-
-function formatDate(dateStr: string | null): string {
-  if (!dateStr) return '-'
-  const d = new Date(dateStr)
-  return d.toLocaleDateString('fr-FR')
 }
 
 function statusClass(status: number): string {
@@ -301,7 +278,7 @@ onMounted(async () => {
             <label class="label">Rôles</label>
             <div class="flex flex-wrap gap-3 mt-1">
               <label
-                v-for="role in availableRoles"
+                v-for="role in ACCOUNT_ROLES"
                 :key="role.value"
                 class="flex items-center space-x-2"
               >
@@ -359,7 +336,7 @@ onMounted(async () => {
       v-if="mergingUser"
       :key="mergingUser.id"
       :keep="mergingUser"
-      :roles="availableRoles"
+      :roles="ACCOUNT_ROLES"
       @done="onMerged"
       @close="mergingUser = null"
     />
@@ -420,7 +397,7 @@ onMounted(async () => {
             </td>
             <td class="p-2">{{ u.sim_dcs ? 'oui' : 'non' }}</td>
             <td class="p-2">{{ u.sim_bms ? 'oui' : 'non' }}</td>
-            <td class="p-2">{{ formatDate(u.created_at) }}</td>
+            <td class="p-2">{{ formatDay(u.created_at) }}</td>
             <td class="p-2 whitespace-nowrap">
               <router-link
                 :to="{ name: 'admin-activities', query: { search: u.nickname } }"

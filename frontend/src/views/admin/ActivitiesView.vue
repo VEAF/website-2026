@@ -14,6 +14,7 @@ import { useToast } from '@/composables/useToast'
 import { useConfirm } from '@/composables/useConfirm'
 import { usePaginatedList } from '@/composables/usePaginatedList'
 import { useStoredRef } from '@/composables/useStoredRef'
+import { formatDayTime } from '@/utils/format'
 
 const toast = useToast()
 const { confirm } = useConfirm()
@@ -53,18 +54,6 @@ function typeClass(type: number): string {
     case 6: return 'bg-red-100 text-red-800'
     default: return 'bg-gray-100 text-gray-800'
   }
-}
-
-function formatDateTime(dateStr: string | null): string {
-  if (!dateStr) return '-'
-  const d = new Date(dateStr)
-  return d.toLocaleDateString('fr-FR', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
 }
 
 function toDatetimeLocal(dateStr: string | null): string {
@@ -216,7 +205,7 @@ async function handleDelete(event: AdminRecruitmentEvent) {
                 {{ event.type_as_string }}
               </span>
             </td>
-            <td class="p-2 whitespace-nowrap">{{ formatDateTime(event.event_at) }}</td>
+            <td class="p-2 whitespace-nowrap">{{ formatDayTime(event.event_at) }}</td>
             <td class="p-2 max-w-xs truncate" :title="event.comment ?? ''">
               {{ event.comment ?? '-' }}
             </td>

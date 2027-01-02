@@ -10,6 +10,7 @@ import ProfileEditModal from '@/components/ui/ProfileEditModal.vue'
 import type { Module } from '@/types/module'
 import type { UserUpdate } from '@/types/user'
 import { TYPES_WITH_LEVEL, MODULE_TYPE_LABELS_PLURAL, MODULE_TYPE_ORDER, MODULE_TYPE_AIRCRAFT } from '@/constants/modules'
+import { formatDay } from '@/utils/format'
 
 const auth = useAuthStore()
 const toast = useToast()
@@ -172,11 +173,6 @@ async function handleProfileSave(data: UserUpdate) {
   }
 }
 
-function formatDate(dateStr: string | null): string {
-  if (!dateStr) return '-'
-  return new Date(dateStr).toLocaleDateString('fr-FR')
-}
-
 type Activity = 'active' | 'hangar' | 'notowned'
 
 function activityOf(moduleId: number): Activity {
@@ -248,7 +244,7 @@ function isLevelDisabled(moduleType: number, level: number): boolean {
             <span class="font-medium text-gray-500">Statut :</span>
             <span class="capitalize ml-1">{{ auth.user.status_as_string }}</span>
           </div>
-          <div><span class="font-medium text-gray-500">Inscrit le :</span> {{ formatDate(auth.user.created_at) }}</div>
+          <div><span class="font-medium text-gray-500">Inscrit le :</span> {{ formatDay(auth.user.created_at) }}</div>
           <div>
             <span class="font-medium text-gray-500">Discord :</span>
             <template v-if="auth.user.discord_linked">

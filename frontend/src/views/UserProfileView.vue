@@ -14,6 +14,7 @@ import DcsSiteStatsCard from '@/components/profile/DcsSiteStatsCard.vue'
 import type { UserProfile } from '@/types/user'
 import type { UserModule } from '@/types/user'
 import { TYPES_WITH_LEVEL, MODULE_TYPE_AIRCRAFT, MODULE_TYPE_ORDER } from '@/constants/modules'
+import { formatDay } from '@/utils/format'
 
 const CADET_MIN_FLIGHTS = 5
 
@@ -146,11 +147,6 @@ function statusIcon(status: number): { icon: string; class: string; title: strin
   return { icon: 'fa-solid fa-user', class: 'text-gray-400', title: 'Invité' }
 }
 
-function formatDate(dateStr: string | null): string {
-  if (!dateStr) return '-'
-  return new Date(dateStr).toLocaleDateString('fr-FR')
-}
-
 onMounted(async () => {
   try {
     const { nickname } = route.params
@@ -196,7 +192,7 @@ onMounted(async () => {
         </div>
         <div>
           <span class="font-medium text-gray-500">Inscrit le :</span>
-          {{ formatDate(user.created_at) }}
+          {{ formatDay(user.created_at) }}
         </div>
         <div v-if="user.discord">
           <span class="font-medium text-gray-500">Discord :</span>

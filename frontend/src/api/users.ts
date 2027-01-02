@@ -66,11 +66,6 @@ export async function getAdminUsers(params?: {
   return data
 }
 
-export async function getAdminUser(userId: number): Promise<AdminUser> {
-  const { data } = await apiClient.get<AdminUser>(`/admin/users/${userId}`)
-  return data
-}
-
 export async function updateAdminUser(userId: number, payload: AdminUserUpdate): Promise<AdminUser> {
   const { data } = await apiClient.put<AdminUser>(`/admin/users/${userId}`, payload)
   return data

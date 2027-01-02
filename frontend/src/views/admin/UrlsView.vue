@@ -8,6 +8,7 @@ import type { Url } from '@/types/api'
 import { useConfirm } from '@/composables/useConfirm'
 import { usePaginatedList } from '@/composables/usePaginatedList'
 import { useToast } from '@/composables/useToast'
+import { formatDayTime } from '@/utils/format'
 
 const { confirm } = useConfirm()
 const toast = useToast()
@@ -82,17 +83,6 @@ async function handleDelete(u: Url) {
   } finally {
     loading.value = false
   }
-}
-
-function formatDate(date: string | null): string {
-  if (!date) return '-'
-  return new Date(date).toLocaleDateString('fr-FR', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
 }
 
 function truncateTarget(target: string, maxLen = 50): string {
@@ -211,7 +201,7 @@ function truncateTarget(target: string, maxLen = 50): string {
                 {{ u.status ? 'Oui' : 'Non' }}
               </span>
             </td>
-            <td class="p-2 text-xs">{{ formatDate(u.updated_at) }}</td>
+            <td class="p-2 text-xs">{{ formatDayTime(u.updated_at) }}</td>
             <td class="p-2 space-x-3">
               <a :href="'/' + u.slug" target="_blank" class="text-veaf-600 hover:text-veaf-800 text-sm" title="Tester la redirection">
                 <i class="fa-solid fa-up-right-from-square"></i>
