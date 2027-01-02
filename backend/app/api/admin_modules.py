@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.api.modules import MODULE_OPTIONS, module_out
 from app.auth.dependencies import require_admin
 from app.config import settings
 from app.database import get_db
@@ -41,33 +42,8 @@ def _delete_file_from_disk(file: File) -> None:
 
 async def _build_module_out(module_id: int, db: AsyncSession) -> ModuleOut:
     """Fetch a module with eager-loaded relationships and build the output schema."""
-    result = await db.execute(
-        select(Module)
-        .where(Module.id == module_id)
-        .options(
-            selectinload(Module.roles),
-            selectinload(Module.systems),
-            selectinload(Module.image),
-            selectinload(Module.image_header),
-        )
-    )
-    m = result.scalar_one()
-    return ModuleOut(
-        id=m.id,
-        type=m.type,
-        type_as_string=m.type_as_string,
-        name=m.name,
-        long_name=m.long_name,
-        code=m.code,
-        landing_page=m.landing_page,
-        landing_page_number=m.landing_page_number,
-        period=m.period,
-        period_as_string=m.period_as_string,
-        image_uuid=m.image.uuid if m.image else None,
-        image_header_uuid=m.image_header.uuid if m.image_header else None,
-        roles=[ModuleRoleOut.model_validate(r) for r in m.roles],
-        systems=[ModuleSystemOut.model_validate(s) for s in m.systems],
-    )
+    result = await db.execute(select(Module).where(Module.id == module_id).options(*MODULE_OPTIONS))
+    return module_out(result.scalar_one())
 
 
 # --- Module endpoints ---

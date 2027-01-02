@@ -153,7 +153,7 @@ def _max_bytes() -> int:
 
 def _too_large() -> HTTPException:
     return HTTPException(
-        status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+        status_code=status.HTTP_413_CONTENT_TOO_LARGE,
         detail={
             "reason": "import_too_large",
             "message": f"Le fichier dépasse {settings.SITAC_RECORDING_IMPORT_MAX_MB} Mo, la taille qu'un import accepte.",

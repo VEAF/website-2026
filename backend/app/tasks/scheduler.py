@@ -12,8 +12,6 @@ def start_scheduler():
     from app.tasks.player_link import link_players_job
     from app.tasks.sitac_recording import purge_sitac_recordings_job
 
-    # from app.tasks.dcsbot_import import import_dcsbot_stats
-
     scheduler.add_job(process_recurring_events, "interval", hours=1, id="calendar_auto")
     # first pass shortly after startup, then every hour
     scheduler.add_job(
@@ -38,6 +36,5 @@ def start_scheduler():
         id="sitac_recording_purge",
         next_run_time=datetime.now(UTC) + timedelta(minutes=5),
     )
-    # scheduler.add_job(import_dcsbot_stats, "interval", minutes=2, id="dcsbot_import")
 
     scheduler.start()

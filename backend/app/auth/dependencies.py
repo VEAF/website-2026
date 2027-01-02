@@ -74,17 +74,6 @@ async def get_user_if_token(
     return await get_current_user(credentials, db)
 
 
-def require_role(role: str):
-    async def checker(user: User = Depends(get_current_user)) -> User:
-        if not user.has_role(role):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN, detail="Vous n'avez pas le droit de faire cette action."
-            )
-        return user
-
-    return checker
-
-
 def require_admin(user: User = Depends(get_current_user)) -> User:
     if not user.is_admin:
         raise HTTPException(
