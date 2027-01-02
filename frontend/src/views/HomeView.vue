@@ -2,7 +2,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { getModules } from '@/api/modules'
 import type { Module } from '@/types/module'
-import { MODULE_TYPE } from '@/config'
+import { MODULE_TYPE_AIRCRAFT, MODULE_TYPE_HELICOPTER, MODULE_TYPE_MAP, MODULE_TYPE_SPECIAL } from '@/constants/modules'
 import HeroBanner from '@/components/home/HeroBanner.vue'
 import ModuleCard from '@/components/home/ModuleCard.vue'
 
@@ -15,25 +15,25 @@ function sortByLandingPage(a: Module, b: Module) {
 
 const aircrafts = computed(() =>
   modules.value
-    .filter(m => m.type === MODULE_TYPE.AIRCRAFT && m.landing_page)
+    .filter(m => m.type === MODULE_TYPE_AIRCRAFT && m.landing_page)
     .sort(sortByLandingPage)
 )
 
 const helicopters = computed(() =>
   modules.value
-    .filter(m => m.type === MODULE_TYPE.HELICOPTER && m.landing_page)
+    .filter(m => m.type === MODULE_TYPE_HELICOPTER && m.landing_page)
     .sort(sortByLandingPage)
 )
 
 const maps = computed(() =>
   modules.value
-    .filter(m => m.type === MODULE_TYPE.MAP && m.landing_page)
+    .filter(m => m.type === MODULE_TYPE_MAP && m.landing_page)
     .sort(sortByLandingPage)
 )
 
 const specials = computed(() =>
   modules.value
-    .filter(m => m.type === MODULE_TYPE.SPECIAL && m.landing_page)
+    .filter(m => m.type === MODULE_TYPE_SPECIAL && m.landing_page)
     .sort(sortByLandingPage)
 )
 
