@@ -498,7 +498,7 @@ async function showConfirm() {
       <div class="card space-y-6">
         <div>
           <p class="text-sm font-medium text-gray-600 mb-3">Page courante (depuis le routeur)</p>
-          <AppBreadcrumb :show-title="false" />
+          <AppBreadcrumb own-title />
         </div>
 
         <div>

@@ -32,7 +32,7 @@ onMounted(async () => {
           <span class="text-sm text-gray-500">{{ e.event_at ? new Date(e.event_at).toLocaleDateString('fr-FR') : '' }}</span>
         </div>
         <p v-if="e.comment" class="text-sm text-gray-600 mt-1">{{ e.comment }}</p>
-        <p v-if="e.validator_nickname" class="text-xs text-gray-400 mt-1">Validé par {{ e.validator_nickname }}</p>
+        <p v-if="e.validator_nickname" class="text-xs text-gray-500 mt-1">Validé par {{ e.validator_nickname }}</p>
       </div>
     </div>
   </div>

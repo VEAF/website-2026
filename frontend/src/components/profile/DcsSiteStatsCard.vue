@@ -118,7 +118,7 @@ const visible = computed(
         <p class="text-sm text-gray-600 mt-1">
           Ratio V/M {{ standing.value?.toFixed(2) }} · {{ standing.sorties }} sorties
         </p>
-        <p class="text-xs text-gray-400 mt-2">
+        <p class="text-xs text-gray-500 mt-2">
           {{ periodLabel(standing.period) }}, parmi les pilotes d'au moins {{ standing.floor }} sorties
           (le classement complet compte tous les pilotes).
           <router-link :to="{ name: 'leaderboard', query: { metric: 'kd_ratio', period: standing.period } }" class="text-veaf-600 hover:underline">
@@ -181,7 +181,7 @@ const visible = computed(
         <span
           v-for="b in carrier.achievements"
           :key="b.id"
-          :class="b.earned ? 'bg-veaf-100 text-veaf-800' : 'bg-gray-100 text-gray-400'"
+          :class="b.earned ? 'bg-veaf-100 text-veaf-800' : 'bg-gray-100 text-gray-500'"
           class="inline-flex items-center px-2 py-0.5 rounded-sm text-xs font-medium"
           :title="b.earned ? 'Obtenu' : `${b.have} / ${b.need}`"
         >
@@ -216,6 +216,6 @@ const visible = computed(
       </div>
     </div>
 
-    <p class="text-xs text-gray-400 mt-3">Tous serveurs VEAF confondus, d'après DCSServerBot.</p>
+    <p class="text-xs text-gray-500 mt-3">Tous serveurs VEAF confondus, d'après DCSServerBot.</p>
   </div>
 </template>

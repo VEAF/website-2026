@@ -62,7 +62,7 @@ function sections(): Section[] {
         <!-- Body with titular + deputy -->
         <div class="p-6 space-y-4">
           <div>
-            <p class="text-xs font-medium text-gray-400 uppercase tracking-wide mb-1">{{ section.titular.label }}</p>
+            <p class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">{{ section.titular.label }}</p>
             <p class="text-lg font-semibold">
               <RouterLink
                 v-if="section.titular.member"
@@ -71,11 +71,11 @@ function sections(): Section[] {
               >
                 {{ section.titular.member.nickname }}
               </RouterLink>
-              <span v-else class="text-gray-400">–</span>
+              <span v-else class="text-gray-500">–</span>
             </p>
           </div>
           <div>
-            <p class="text-xs font-medium text-gray-400 uppercase tracking-wide mb-1">{{ section.deputy.label }}</p>
+            <p class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">{{ section.deputy.label }}</p>
             <p class="text-lg font-semibold">
               <RouterLink
                 v-if="section.deputy.member"
@@ -84,7 +84,7 @@ function sections(): Section[] {
               >
                 {{ section.deputy.member.nickname }}
               </RouterLink>
-              <span v-else class="text-gray-400">–</span>
+              <span v-else class="text-gray-500">–</span>
             </p>
           </div>
         </div>

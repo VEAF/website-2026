@@ -23,7 +23,7 @@ onMounted(async () => {
 
 <template>
   <div>
-    <AppBreadcrumb :show-title="false" />
+    <AppBreadcrumb />
     <!-- Cadet readiness notification -->
     <RouterLink
       v-if="stats?.cadets_ready_to_promote"

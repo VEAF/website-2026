@@ -260,7 +260,7 @@ function onKeydown(e: KeyboardEvent) {
               <!-- Selected module display -->
               <div v-if="selectedModule" class="flex items-center justify-between rounded-md border border-gray-300 px-3 py-2 bg-white">
                 <span class="text-sm">
-                  <span class="text-xs text-gray-400 mr-1">{{ selectedModule.type_as_string }}</span>
+                  <span class="text-xs text-gray-500 mr-1">{{ selectedModule.type_as_string }}</span>
                   {{ selectedModule.name }}
                 </span>
                 <button

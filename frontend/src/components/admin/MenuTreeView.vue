@@ -134,7 +134,7 @@ onMounted(async () => {
       />
     </div>
 
-    <p class="text-xs text-gray-500 mt-4">
+    <p class="card py-3 text-xs text-gray-600 mt-4">
       <i class="fa-solid fa-circle-info mr-1"></i>Glissez-déposez les éléments pour réorganiser le menu. Les éléments de type "Menu" peuvent contenir des sous-éléments.
     </p>
   </div>

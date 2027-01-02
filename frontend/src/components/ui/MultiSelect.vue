@@ -314,7 +314,7 @@ watch(search, () => {
               class="flex items-center px-3 py-1.5 text-sm cursor-pointer"
               :class="{
                 'bg-gray-100': highlightedIndex === flatIndex(sectionIndex, groupIndex, optionIndex) && !isSelected(option.id),
-                'bg-gray-50 text-gray-400': isSelected(option.id),
+                'bg-gray-50 text-gray-500': isSelected(option.id),
                 'text-gray-900': !isSelected(option.id),
               }"
               @click="toggleOption(option.id)"

@@ -59,8 +59,8 @@ const activeChannels = computed<DiscordVoiceChannel[]>(() => {
 
 <template>
   <div>
-    <AppBreadcrumb :show-title="false" />
-    <h1 class="text-2xl font-bold mb-6">
+    <AppBreadcrumb own-title />
+    <h1 class="card text-2xl font-bold mb-6">
       <i class="fa-brands fa-discord mr-2"></i>Utilisateurs connectés en vocal sur Discord
     </h1>
 

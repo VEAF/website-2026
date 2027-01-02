@@ -77,9 +77,8 @@ function choose(value: Tab) {
 
 <template>
   <div>
-    <AppBreadcrumb :show-title="false" />
+    <AppBreadcrumb />
 
-    <h1 class="mb-3 text-2xl font-bold"><i class="fa-solid fa-film mr-2"></i>Replays</h1>
     <nav class="mb-4 flex flex-wrap gap-1 border-b border-gray-200" role="tablist" aria-label="Replays" data-testid="replay-tabs">
       <button
         v-for="t in tabs"

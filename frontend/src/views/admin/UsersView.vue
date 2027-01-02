@@ -270,7 +270,7 @@ onMounted(async () => {
 
 <template>
   <div>
-    <AppBreadcrumb :show-title="false" />
+    <AppBreadcrumb />
 
     <!-- Cadet readiness notification -->
     <div

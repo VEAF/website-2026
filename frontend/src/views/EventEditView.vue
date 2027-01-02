@@ -201,7 +201,7 @@ async function handleSubmit() {
 
 <template>
   <div class="page-container py-6">
-    <AppBreadcrumb :show-title="false" />
+    <AppBreadcrumb />
 
     <form @submit.prevent="handleSubmit" class="card space-y-4">
       <!-- Dates -->

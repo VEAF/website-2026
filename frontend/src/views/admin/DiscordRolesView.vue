@@ -122,16 +122,18 @@ onMounted(() => Promise.all([load(), loadGuildRoles()]))
 
 <template>
   <div>
-    <AppBreadcrumb />
-    <h1 class="text-2xl font-bold mb-2">Rôles Discord</h1>
-    <p class="text-gray-600 mb-4 text-sm">
-      Un membre qui porte un de ces rôles sur le Discord VEAF reçoit le rôle du site correspondant, à sa connexion puis
-      toutes les heures. Un rôle du site listé ici est géré par Discord : il est retiré à celui qui perd le rôle Discord,
-      même s'il a été donné à la main. Il faut que le membre ait lié son compte Discord.
-      « Invité » est un rôle Discord virtuel que tout le monde porte, même sans rôle Discord : ses rôles du site sont
-      donnés à tous, en plus de ceux des vrais rôles Discord. Un utilisateur sans compte Discord lié les reçoit aussi, et
-      les perd quand on les retire ici ; un rôle qui lui a été donné à la main lui reste.
-    </p>
+    <AppBreadcrumb own-title />
+    <div class="card mb-6">
+      <h1 class="text-2xl font-bold mb-2">Rôles Discord</h1>
+      <p class="text-gray-600 text-sm">
+        Un membre qui porte un de ces rôles sur le Discord VEAF reçoit le rôle du site correspondant, à sa connexion puis
+        toutes les heures. Un rôle du site listé ici est géré par Discord : il est retiré à celui qui perd le rôle Discord,
+        même s'il a été donné à la main. Il faut que le membre ait lié son compte Discord.
+        « Invité » est un rôle Discord virtuel que tout le monde porte, même sans rôle Discord : ses rôles du site sont
+        donnés à tous, en plus de ceux des vrais rôles Discord. Un utilisateur sans compte Discord lié les reçoit aussi, et
+        les perd quand on les retire ici ; un rôle qui lui a été donné à la main lui reste.
+      </p>
+    </div>
 
     <div
       v-if="guildUnavailable"
@@ -145,8 +147,8 @@ onMounted(() => Promise.all([load(), loadGuildRoles()]))
 
     <DiscordStatusRoles :guild-roles="guildRoles" />
 
-    <h2 class="text-lg font-semibold mb-2">Rôles du site</h2>
     <form class="card mb-6 grid gap-3 md:grid-cols-4 items-end" @submit.prevent="add">
+      <h2 class="text-lg font-semibold md:col-span-4">Rôles du site</h2>
       <div>
         <template v-if="guildRoles">
           <label class="block text-sm font-medium mb-1" for="discord-role-pick">Rôle Discord</label>

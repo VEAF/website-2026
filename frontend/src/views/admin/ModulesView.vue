@@ -360,10 +360,10 @@ onMounted(loadAll)
 
 <template>
   <div>
-    <AppBreadcrumb :show-title="false" />
+    <AppBreadcrumb />
 
     <!-- Tabs -->
-    <div class="flex space-x-1 mb-6 border-b border-gray-200">
+    <div class="card flex space-x-1 mb-6 py-0">
       <button
         v-for="tab in [
           { key: 'modules' as Tab, label: 'Modules' },
@@ -371,6 +371,8 @@ onMounted(loadAll)
           { key: 'systems' as Tab, label: 'Systèmes' },
         ]"
         :key="tab.key"
+        type="button"
+        :aria-pressed="currentTab === tab.key"
         class="px-4 py-2 text-sm font-medium -mb-px"
         :class="
           currentTab === tab.key
@@ -385,8 +387,8 @@ onMounted(loadAll)
 
     <!-- ==================== MODULES TAB ==================== -->
     <div v-if="currentTab === 'modules'">
-      <div class="flex justify-between items-center mb-4">
-        <h2 class="text-lg font-semibold">Modules</h2>
+      <div class="flex justify-end mb-4">
+        <h2 class="sr-only">Modules</h2>
         <button class="btn-primary" @click="openNewModule"><i class="fa-solid fa-plus mr-1"></i>Ajouter un module</button>
       </div>
 
@@ -654,8 +656,8 @@ onMounted(loadAll)
 
     <!-- ==================== ROLES TAB ==================== -->
     <div v-if="currentTab === 'roles'">
-      <div class="flex justify-between items-center mb-4">
-        <h2 class="text-lg font-semibold">Rôles</h2>
+      <div class="flex justify-end mb-4">
+        <h2 class="sr-only">Rôles</h2>
         <button class="btn-primary" @click="openNewRole"><i class="fa-solid fa-plus mr-1"></i>Ajouter un rôle</button>
       </div>
 
@@ -733,8 +735,8 @@ onMounted(loadAll)
 
     <!-- ==================== SYSTEMS TAB ==================== -->
     <div v-if="currentTab === 'systems'">
-      <div class="flex justify-between items-center mb-4">
-        <h2 class="text-lg font-semibold">Systèmes</h2>
+      <div class="flex justify-end mb-4">
+        <h2 class="sr-only">Systèmes</h2>
         <button class="btn-primary" @click="openNewSystem"><i class="fa-solid fa-plus mr-1"></i>Ajouter un système</button>
       </div>
 

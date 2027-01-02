@@ -323,7 +323,7 @@ async function onPaste(e: ClipboardEvent) {
       :style="{ minHeight: `${rows * 1.5}rem` }"
     >
       <div v-if="modelValue" v-html="preview"></div>
-      <p v-else class="text-gray-400 italic text-sm">Aucun contenu à afficher.</p>
+      <p v-else class="text-gray-500 italic text-sm">Aucun contenu à afficher.</p>
     </div>
 
     <!-- Hidden file input for image toolbar button -->

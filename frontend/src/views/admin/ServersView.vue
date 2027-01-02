@@ -161,7 +161,7 @@ onMounted(loadServers)
 
 <template>
   <div>
-    <AppBreadcrumb :show-title="false" />
+    <AppBreadcrumb />
 
     <!-- Search & Actions -->
     <div class="flex flex-wrap gap-4 mb-4">

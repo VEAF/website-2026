@@ -72,23 +72,22 @@ onMounted(async () => {
 
 <template>
   <div>
-    <AppBreadcrumb :show-title="false" />
+    <AppBreadcrumb />
 
     <!-- Top bar: group selector + tabs -->
-    <div
-      class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6"
-    >
+    <div class="flex flex-wrap items-center justify-between gap-4 mb-6">
       <!-- Group selector -->
-      <div class="flex space-x-2">
+      <div class="flex flex-wrap gap-2" role="group" aria-label="Groupe">
         <button
           v-for="g in groups"
           :key="g.value"
           :class="[group === g.value ? 'btn-primary' : 'btn-secondary']"
           class="text-sm"
+          :aria-pressed="group === g.value"
           @click="changeGroup(g.value)"
         >
           <i :class="g.icon" class="mr-1"></i>
-          <span class="hidden xl:inline">{{ g.label }}</span>
+          <span>{{ g.label }}</span>
           <span
             class="ml-1 inline-flex items-center px-1.5 py-0.5 rounded-full text-xs font-medium bg-white/20"
           >
@@ -98,16 +97,17 @@ onMounted(async () => {
       </div>
 
       <!-- Tab selector -->
-      <div class="flex space-x-1">
+      <div class="flex flex-wrap gap-1" role="group" aria-label="Liste">
         <button
           v-for="t in tabs"
           :key="t.value"
           :class="[tab === t.value ? 'btn-primary' : 'btn-secondary']"
           class="text-sm"
+          :aria-pressed="tab === t.value"
           @click="changeTab(t.value)"
         >
           <i :class="t.icon" class="mr-1"></i>
-          <span class="hidden xl:inline">{{ t.label }}</span>
+          <span>{{ t.label }}</span>
         </button>
       </div>
     </div>
