@@ -12,7 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.jwt import create_access_token
-from app.auth.password import hash_password
+from app.auth.password import hash_password, verify_password
 from app.config import settings
 from app.models.user import User
 from app.utils.cache import discord_oauth_states
@@ -214,7 +214,7 @@ async def test_discord_callback_invalid_state(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_discord_callback_creates_new_user(client: AsyncClient, db_session: AsyncSession):
+async def test_discord_callback_asks_before_creating_an_account(client: AsyncClient, db_session: AsyncSession):
     # GIVEN
     state = "test-state-new-user"
     discord_oauth_states[state] = {"intent": "login"}
@@ -243,8 +243,11 @@ async def test_discord_callback_creates_new_user(client: AsyncClient, db_session
     # THEN
     assert response.status_code == 200
     data = response.json()
-    assert "access_token" in data
-    assert data["token_type"] == "bearer"
+    assert data["signup_token"]
+    assert data["access_token"] is None
+    assert data["created"] is False
+    assert "refresh_token" not in response.cookies
+    assert (await db_session.execute(select(User))).first() is None
 
     # Verify state was consumed
     assert state not in discord_oauth_states
@@ -533,20 +536,107 @@ async def _post_callback(client: AsyncClient, state: str, headers: dict | None =
         )
 
 
+async def _start_signup(client: AsyncClient) -> str:
+    """A Discord login no account matches: the token the frontend answers with."""
+    discord_oauth_states["test-state-signup"] = {"intent": "login"}
+    response = await _post_callback(client, "test-state-signup")
+    assert response.status_code == 200
+    return response.json()["signup_token"]
+
+
 @pytest.mark.asyncio
-async def test_discord_callback_flags_new_account(client: AsyncClient, db_session: AsyncSession, discord_configured):
+async def test_discord_signup_creates_the_account(client: AsyncClient, db_session: AsyncSession, discord_configured):
     # GIVEN
-    state = "test-state-created-flag"
-    discord_oauth_states[state] = {"intent": "login"}
+    token = await _start_signup(client)
 
     # WHEN
-    response = await _post_callback(client, state)
+    response = await client.post("/api/auth/discord/signup", json={"signup_token": token})
 
     # THEN
     assert response.status_code == 200
     data = response.json()
-    assert data["intent"] == "login"
     assert data["created"] is True
+    assert data["access_token"]
+    assert "refresh_token" in response.cookies
+    user = (await db_session.execute(select(User))).scalar_one()
+    assert user.discord_id == "123456789012345678"
+    assert user.email == "discord@veaf.org"
+    assert user.password is None
+
+    # the token serves once
+    again = await client.post("/api/auth/discord/signup", json={"signup_token": token})
+    assert again.status_code == 410
+
+
+@pytest.mark.asyncio
+async def test_discord_signup_links_an_existing_account(
+    client: AsyncClient, db_session: AsyncSession, discord_configured
+):
+    # GIVEN a member whose site email is not the Discord one
+    user = UserFactory.build(email="old@veaf.org", password=hash_password("secret123"), status=User.STATUS_MEMBER)
+    db_session.add(user)
+    await db_session.commit()
+    token = await _start_signup(client)
+
+    # WHEN a mistyped password, then the right one
+    body = {"signup_token": token, "email": "old@veaf.org"}
+    wrong = await client.post("/api/auth/discord/signup/link", json={**body, "password": "wrong"})
+    right = await client.post("/api/auth/discord/signup/link", json={**body, "password": "secret123"})
+
+    # THEN the first one leaves the token usable and links nothing
+    assert wrong.status_code == 400
+    assert right.status_code == 200
+    data = right.json()
+    assert data["access_token"]
+    assert data["created"] is False
+    linked = (await db_session.execute(select(User))).scalar_one()
+    await db_session.refresh(linked)
+    assert linked.discord_id == "123456789012345678"
+    assert linked.email == "old@veaf.org"
+    assert verify_password("secret123", linked.password)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("account", "expected"),
+    [
+        ({"disabled": True}, 400),
+        ({"password": None}, 400),
+        ({"discord_id": "999999999999999999"}, 409),
+    ],
+)
+async def test_discord_signup_link_refused(
+    client: AsyncClient, db_session: AsyncSession, discord_configured, account, expected
+):
+    # GIVEN
+    user = UserFactory.build(**{"email": "old@veaf.org", "password": hash_password("secret123"), **account})
+    db_session.add(user)
+    await db_session.commit()
+    token = await _start_signup(client)
+
+    # WHEN
+    response = await client.post(
+        "/api/auth/discord/signup/link",
+        json={"signup_token": token, "email": "old@veaf.org", "password": "secret123"},
+    )
+
+    # THEN
+    assert response.status_code == expected
+    await db_session.refresh(user)
+    assert user.discord_id == account.get("discord_id")
+
+
+@pytest.mark.asyncio
+async def test_discord_signup_unknown_token(client: AsyncClient):
+    # WHEN
+    create = await client.post("/api/auth/discord/signup", json={"signup_token": "nope"})
+    link = await client.post(
+        "/api/auth/discord/signup/link", json={"signup_token": "nope", "email": "a@veaf.org", "password": "x"}
+    )
+
+    # THEN
+    assert create.status_code == 410
+    assert link.status_code == 410
 
 
 @pytest.mark.asyncio

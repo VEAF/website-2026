@@ -121,3 +121,19 @@ class AdminUserUpdate(BaseModel):
 class AdminUserListOut(BaseModel):
     items: list[AdminUserOut]
     total: int
+
+
+class UserMergeOut(BaseModel):
+    """What merging two accounts does, before or after it is done (services.accounts)."""
+
+    keep: AdminUserOut
+    close: AdminUserOut
+    status_after: str
+    discord_moves: bool
+    player_moves: bool
+    roles_added: list[str]
+    roles_from_discord: list[str]
+    modules_raised: int
+    # table -> rows that move to the kept account, and rows that stay because it has its own
+    moved: dict[str, int]
+    left: dict[str, int]

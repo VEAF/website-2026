@@ -110,14 +110,15 @@ The required scopes (`identify` and `email`) are requested automatically by the 
 
 - **Login with Discord** (login page): the account is found by its linked Discord id, then by email.
   If a Discord user has the same email as an existing account, the accounts are automatically linked.
-  If no matching account exists, a new account is created using the Discord username, and the site tells the user to log in with their password and link Discord from their profile if they already had an account.
+  If no account matches, nothing is created yet: the site asks « Avez-vous déjà un compte sur ce site ? ». « Oui » links the existing account, proven by its email and password (`POST /api/auth/discord/signup/link`); « Non » creates one named after the Discord username (`POST /api/auth/discord/signup`). The answer is awaited 15 minutes, in the backend's memory.
   When the account is found by email, its local password is removed and its open sessions end: the member logs in with Discord, or sets a new password with « Mot de passe oublié ». Linking from the profile keeps the password.
 - Users created via Discord have no local password; they must log in through Discord.
 - **Link my Discord** (profile page, logged-in user without a linked Discord): attaches the Discord account to the current account, whatever its email.
-  Use it when the Discord email differs from the site email: the login flow would otherwise create a second, empty account.
-  The link is refused if this Discord is already on another account; an admin then merges the accounts by hand.
+  Use it when the Discord email differs from the site email.
+  The link is refused if this Discord is already on another account; an admin then merges the accounts.
   A Discord account is never moved from one account to another automatically.
 - The OAuth `state` is random and single-use; the intent (login or link) and the user who started a link stay in the server cache, and a link is only completed by that same logged-in user.
+- **Merge two accounts** (Administration > Utilisateurs, « Regrouper » on the line of the account to keep; `backend/app/services/accounts.py`): the page shows what changes before anything does. The kept account takes the other's Discord link, DCS player if it has none, hand-given roles and content; for a module both have, the best level. The other account is disabled, not deleted. Refused when both are linked to a Discord or to different players. The site cannot undo it: back the database up first.
 - A linked Discord id also lets the hourly player-link task find the user's DCS player (UCID) through DCSServerBot.
 
 ---

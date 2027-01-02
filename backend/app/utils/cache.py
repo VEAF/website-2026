@@ -18,6 +18,9 @@ radio_airbases_cache = TTLCache(maxsize=20, ttl=15)  # 15 s, one entry per serve
 # the mission, and a JTAC or a beacon now and then; failures are never cached
 radio_mission_presets_cache = TTLCache(maxsize=20, ttl=15)  # 15 s, one entry per server
 discord_oauth_states = TTLCache(maxsize=1000, ttl=300)  # 5 min
+# Discord logins with no site account yet: signup token -> who Discord says they are, until they say whether they
+# already have an account
+discord_signups = TTLCache(maxsize=1000, ttl=900)  # 15 min
 discord_voice_cache: dict = {}  # Real-time updates from Gateway bot, no TTL needed
 
 # How long `cached` serves a None, which is how the bot's reads say they failed: long enough for the visitors not to

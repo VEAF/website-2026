@@ -19,6 +19,8 @@ from app.schemas.auth import (
     DiscordAuthUrlResponse,
     DiscordCallbackRequest,
     DiscordCallbackResponse,
+    DiscordSignupLinkRequest,
+    DiscordSignupRequest,
     LoginRequest,
     RegisterRequest,
     ResetPasswordConfirm,
@@ -27,7 +29,7 @@ from app.schemas.auth import (
 )
 from app.services.discord_role_sync import sync_user_roles
 from app.services.email import send_password_reset_email, send_welcome_email
-from app.utils.cache import discord_oauth_states
+from app.utils.cache import discord_oauth_states, discord_signups
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -320,7 +322,6 @@ async def discord_callback(
         )
 
     # Find or create user
-    created = False
     password_removed = False
     # 1. Try by discord_id
     result = await db.execute(select(User).where(User.discord_id == discord_id))
@@ -344,28 +345,15 @@ async def discord_callback(
             user.discord = discord_username
             user.updated_at = datetime.now(UTC)
         else:
-            # 3. Create new user
-            nickname = discord_username
-            for _ in range(5):
-                existing = await db.execute(select(User).where(User.nickname == nickname))
-                if existing.scalar_one_or_none() is None:
-                    break
-                nickname = f"{discord_username}_{secrets.randbelow(10000):04d}"
-
-            user = User(
-                email=discord_email,
-                password=None,
-                nickname=nickname,
-                discord_id=discord_id,
-                discord=discord_username,
-                roles="ROLE_USER",
-                status=User.STATUS_UNKNOWN,
-                sim_dcs=True,
-                created_at=datetime.now(UTC),
-                updated_at=datetime.now(UTC),
-            )
-            db.add(user)
-            created = True
+            # 3. No account: ask before making one, as a member whose site email is not the Discord one would get a
+            # second account, apart from their history
+            token = secrets.token_urlsafe(32)
+            discord_signups[token] = {
+                "discord_id": discord_id,
+                "discord": discord_username,
+                "email": discord_email,
+            }
+            return DiscordCallbackResponse(intent="login", signup_token=token, discord=discord_username)
     else:
         # Update discord username if changed
         if user.discord != discord_username:
@@ -375,27 +363,96 @@ async def discord_callback(
     await sync_user_roles(db, user)
     await db.commit()
     await db.refresh(user)
+    return _discord_session(response, user, password_removed=password_removed)
 
-    # Issue JWT tokens
-    access_token = create_access_token(user.id, user.get_roles_list(), user.token_version)
-    refresh_token = create_refresh_token(user.id, user.token_version)
 
+def _discord_session(
+    response: Response, user: User, *, created: bool = False, password_removed: bool = False
+) -> DiscordCallbackResponse:
+    """Log the user in: the tokens of a Discord login."""
     response.set_cookie(
         key="refresh_token",
-        value=refresh_token,
+        value=create_refresh_token(user.id, user.token_version),
         httponly=True,
         secure=True,
         samesite="strict",
         max_age=7 * 24 * 60 * 60,
     )
-
     return DiscordCallbackResponse(
         intent="login",
-        access_token=access_token,
+        access_token=create_access_token(user.id, user.get_roles_list(), user.token_version),
         created=created,
         password_removed=password_removed,
         discord=user.discord,
     )
+
+
+def _pending_signup(token: str) -> dict:
+    signup = discord_signups.get(token)
+    if signup is None:
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE, detail="Cette connexion a expiré : reconnectez-vous avec Discord."
+        )
+    return signup
+
+
+@router.post("/discord/signup", response_model=DiscordCallbackResponse)
+async def discord_signup(data: DiscordSignupRequest, response: Response, db: AsyncSession = Depends(get_db)):
+    """Create the account of a Discord login, once the person said they have none."""
+    signup = _pending_signup(data.signup_token)
+
+    nickname = signup["discord"]
+    for _ in range(5):
+        existing = await db.execute(select(User).where(User.nickname == nickname))
+        if existing.scalar_one_or_none() is None:
+            break
+        nickname = f"{signup['discord']}_{secrets.randbelow(10000):04d}"
+
+    user = User(
+        email=signup["email"],
+        password=None,
+        nickname=nickname,
+        discord_id=signup["discord_id"],
+        discord=signup["discord"],
+        roles="ROLE_USER",
+        status=User.STATUS_UNKNOWN,
+        sim_dcs=True,
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
+    )
+    db.add(user)
+    try:
+        await db.commit()
+    except IntegrityError:
+        # Made meanwhile, by a double click or in another tab
+        await db.rollback()
+        discord_signups.pop(data.signup_token, None)
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Ce compte existe déjà : reconnectez-vous avec Discord."
+        ) from None
+    discord_signups.pop(data.signup_token, None)
+    if await sync_user_roles(db, user):
+        await db.commit()
+    await db.refresh(user)
+    return _discord_session(response, user, created=True)
+
+
+@router.post("/discord/signup/link", response_model=DiscordCallbackResponse)
+async def discord_signup_link(data: DiscordSignupLinkRequest, response: Response, db: AsyncSession = Depends(get_db)):
+    """Link a Discord login to the account the person already has; its password proves it is theirs."""
+    signup = _pending_signup(data.signup_token)
+
+    user = (await db.execute(select(User).where(User.email == data.email))).scalar_one_or_none()
+    if user is None or user.disabled or user.password is None or not verify_password(data.password, user.password):
+        # 400, not 401: the frontend takes a 401 for an expired session and leaves the page
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="E-mail ou mot de passe incorrect.")
+
+    await _link_discord(db, user, signup["discord_id"], signup["discord"])
+    discord_signups.pop(data.signup_token, None)
+    if await sync_user_roles(db, user):
+        await db.commit()
+    await db.refresh(user)
+    return _discord_session(response, user)
 
 
 async def _link_discord(

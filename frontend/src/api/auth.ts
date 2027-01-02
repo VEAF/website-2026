@@ -37,3 +37,23 @@ export async function discordCallback(code: string, state: string): Promise<Disc
   const { data } = await apiClient.post<DiscordCallbackResponse>('/auth/discord/callback', { code, state })
   return data
 }
+
+/** Create the account of a Discord login that matched none. */
+export async function discordSignup(signupToken: string): Promise<DiscordCallbackResponse> {
+  const { data } = await apiClient.post<DiscordCallbackResponse>('/auth/discord/signup', { signup_token: signupToken })
+  return data
+}
+
+/** Link a Discord login that matched no account to the one the person already has. */
+export async function discordSignupLink(
+  signupToken: string,
+  email: string,
+  password: string,
+): Promise<DiscordCallbackResponse> {
+  const { data } = await apiClient.post<DiscordCallbackResponse>('/auth/discord/signup/link', {
+    signup_token: signupToken,
+    email,
+    password,
+  })
+  return data
+}

@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { getAdminUsers, updateAdminUser, disableAdminUser } from '@/api/users'
 import { getAdminStats } from '@/api/admin'
 import { getDiscordStatusRoles } from '@/api/campaign'
+import MergeAccounts from '@/components/admin/MergeAccounts.vue'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
 import type { AdminUser, AdminUserUpdate } from '@/types/user'
 import { useToast } from '@/composables/useToast'
@@ -128,7 +129,20 @@ async function loadUsers() {
   }
 }
 
+// Two accounts of the same person: this one is kept, the other is picked in the block
+const mergingUser = ref<AdminUser | null>(null)
+function openMerge(u: AdminUser) {
+  showEditForm.value = false
+  mergingUser.value = u
+  window.scrollTo({ top: 0 })
+}
+function onMerged() {
+  mergingUser.value = null
+  loadUsers()
+}
+
 function openEditUser(u: AdminUser) {
+  mergingUser.value = null
   editingUserId.value = u.id
   editForm.value = {
     email: u.email,
@@ -368,6 +382,15 @@ onMounted(async () => {
       </form>
     </div>
 
+    <MergeAccounts
+      v-if="mergingUser"
+      :key="mergingUser.id"
+      :keep="mergingUser"
+      :roles="availableRoles"
+      @done="onMerged"
+      @close="mergingUser = null"
+    />
+
     <!-- Users table -->
     <div class="card overflow-x-auto">
       <table class="w-full text-sm">
@@ -434,6 +457,14 @@ onMounted(async () => {
                 @click="openEditUser(u)"
               >
                 <i class="fa-solid fa-edit"></i>
+              </button>
+              <button
+                v-if="!u.disabled"
+                class="text-veaf-600 hover:text-veaf-800 text-sm ml-2"
+                title="Regrouper : garder ce compte et fermer un doublon"
+                @click="openMerge(u)"
+              >
+                <i class="fa-solid fa-code-merge"></i>
               </button>
               <button
                 v-if="!u.disabled"
