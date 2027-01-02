@@ -3,7 +3,7 @@
 import httpx
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.jwt import create_access_token
@@ -247,27 +247,34 @@ async def test_reading_many_accounts_waits_for_the_rate_limit(
     discord_roles.clear_caches()
 
 
-async def test_a_role_given_while_discord_answers_is_kept(db_session: AsyncSession, discord, monkeypatch):
-    # GIVEN an admin who gives a role by hand between the reading of the accounts and Discord's answer
-    user = UserFactory.build(discord_id="42")
-    await _save(db_session, user, DiscordRoleMapping(discord_role_id=OTHER, role="ROLE_RADIO"))
+async def test_what_an_admin_changes_during_the_hourly_sync_counts(db_session: AsyncSession, discord, monkeypatch):
+    # GIVEN an admin who, while Discord is read, disables one account, gives a role to another and stops the follow-up
+    gone = UserFactory.build(discord_id="1")
+    given = UserFactory.build(discord_id="2")
+    await _save(db_session, gone, given, DiscordRoleMapping(discord_role_id=OTHER, role="ROLE_RADIO"))
+    await _follow(db_session)
+    acted = []
 
     async def slow_member_roles(discord_id: str):
-        await db_session.execute(
-            update(User)
-            .where(User.id == user.id)
-            .values(roles="ROLE_USER,ROLE_ADMIN")
-            .execution_options(synchronize_session=False)
-        )
+        if not acted:
+            acted.append(True)
+            gone.disabled, gone.discord_id, gone.roles = True, None, ""
+            given.roles = "ROLE_USER,ROLE_ADMIN"
+            await db_session.execute(
+                delete(DiscordRoleMapping).where(DiscordRoleMapping.role.in_(discord_status_sync.STATUS_ROLES))
+            )
+            await db_session.commit()
         return frozenset({OTHER})
 
     monkeypatch.setattr(discord_role_sync, "get_member_role_ids", slow_member_roles)
 
     # WHEN
-    await discord_role_sync.sync_user_roles(db_session, user)
+    await discord_role_sync.sync_all_users(db_session)
 
     # THEN
-    assert user.roles == "ROLE_USER,ROLE_ADMIN,ROLE_RADIO"
+    assert gone.roles == ""
+    assert given.roles == "ROLE_USER,ROLE_ADMIN,ROLE_RADIO"
+    assert given.status == User.STATUS_MEMBER
 
 
 async def test_the_pair_is_set_replaced_and_cleared(client: AsyncClient, db_session: AsyncSession, discord):

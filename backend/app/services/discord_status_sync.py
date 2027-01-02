@@ -100,9 +100,10 @@ def target_status(current: int, held: Iterable[str], roles: StatusRoles) -> int:
     return current if current in User.STATUSES_GUEST else User.STATUS_GUEST
 
 
-async def sync_user_status(db: AsyncSession, user: User, roles: StatusRoles | None) -> bool:
+async def sync_user_status(db: AsyncSession, user: User, roles: StatusRoles | None, *, checked: bool = False) -> bool:
     """Bring the user's status in line with their Discord roles; True when it changed (the caller commits).
 
+    `checked`: the caller has just seen that the Discord server still has both roles.
     The row is locked before it is written, so the caller must not go on to other slow work before committing.
     """
     if roles is None or not user.discord_id or user.disabled:
@@ -112,10 +113,11 @@ async def sync_user_status(db: AsyncSession, user: User, roles: StatusRoles | No
         if target_status(user.status, held, roles) == user.status:
             return False
         # Read after the member's roles and past the cache: a role just deleted looks like one the member lost
-        forget_guild_roles()
-        if not await roles_exist(roles):
-            logger.warning("Discord status sync skipped: a role it follows is no longer on the Discord server")
-            return False
+        if not checked:
+            forget_guild_roles()
+            if not await roles_exist(roles):
+                logger.warning("Discord status sync skipped: a role it follows is no longer on the Discord server")
+                return False
     except DiscordUnavailableError as exc:
         logger.warning("Discord status sync skipped for user %s: %s", user.id, exc)
         return False
