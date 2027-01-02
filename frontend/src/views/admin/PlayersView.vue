@@ -58,6 +58,7 @@ function onSearchInput(event: Event) {
 let lastRequest = 0
 
 async function loadPlayers() {
+  const request = ++lastRequest
   loading.value = true
   try {
     const params: Record<string, unknown> = {
@@ -68,16 +69,16 @@ async function loadPlayers() {
     if (linkedFilter.value !== null) params.linked = linkedFilter.value
     params.sort = sort.value
 
-    const request = ++lastRequest
     const result = await getAdminPlayers(params as Parameters<typeof getAdminPlayers>[0])
     if (request !== lastRequest) return // a later choice was asked meanwhile
     players.value = result.items
     total.value = result.total
     totalPages.value = Math.max(1, Math.ceil(result.total / pageSize))
   } catch (e) {
+    if (request !== lastRequest) return
     toast.error(e)
   } finally {
-    loading.value = false
+    if (request === lastRequest) loading.value = false
   }
 }
 

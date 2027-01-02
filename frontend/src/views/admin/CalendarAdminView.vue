@@ -64,6 +64,7 @@ const totalPages = computed(() => Math.ceil(total.value / pageSize.value))
 let lastRequest = 0
 
 async function loadEvents() {
+  const request = ++lastRequest
   loading.value = true
   try {
     const params: Record<string, string | number | boolean> = {
@@ -78,7 +79,6 @@ async function loadEvents() {
     if (simFilter.value !== null) params.sim = simFilter.value
     params.sort = sort.value
 
-    const request = ++lastRequest
     const result = await getAdminEvents(params)
     if (request !== lastRequest) return // a later choice was asked meanwhile
     events.value = result.items
@@ -91,9 +91,10 @@ async function loadEvents() {
       return
     }
   } catch (e) {
+    if (request !== lastRequest) return
     toast.error(e)
   } finally {
-    loading.value = false
+    if (request === lastRequest) loading.value = false
   }
 }
 

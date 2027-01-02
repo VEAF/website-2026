@@ -114,6 +114,7 @@ const editForm = ref<AdminUserUpdate>({
 let lastRequest = 0
 
 async function loadUsers() {
+  const request = ++lastRequest
   loading.value = true
   try {
     const params: Record<string, string | number | boolean> = {
@@ -128,7 +129,6 @@ async function loadUsers() {
     if (disabledFilter.value !== null) params.disabled = disabledFilter.value
     params.sort = sort.value
 
-    const request = ++lastRequest
     const result = await getAdminUsers(params)
     if (request !== lastRequest) return // a later choice was asked meanwhile
     users.value = result.items
@@ -141,9 +141,10 @@ async function loadUsers() {
       return
     }
   } catch (e) {
+    if (request !== lastRequest) return
     toast.error(e)
   } finally {
-    loading.value = false
+    if (request === lastRequest) loading.value = false
   }
 }
 

@@ -106,6 +106,7 @@ function toDatetimeLocal(dateStr: string | null): string {
 let lastRequest = 0
 
 async function loadEvents() {
+  const request = ++lastRequest
   loading.value = true
   try {
     const params: Record<string, string | number> = {
@@ -116,7 +117,6 @@ async function loadEvents() {
     if (typeFilter.value !== null) params.type = typeFilter.value
     params.sort = sort.value
 
-    const request = ++lastRequest
     const result = await getAdminRecruitmentEvents(params)
     if (request !== lastRequest) return // a later choice was asked meanwhile
     events.value = result.items
@@ -129,9 +129,10 @@ async function loadEvents() {
       return
     }
   } catch (e) {
+    if (request !== lastRequest) return
     toast.error(e)
   } finally {
-    loading.value = false
+    if (request === lastRequest) loading.value = false
   }
 }
 

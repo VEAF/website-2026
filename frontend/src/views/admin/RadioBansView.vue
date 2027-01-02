@@ -38,9 +38,9 @@ function pastLabel(b: RadioBan): string {
 let lastRequest = 0
 
 async function load() {
+  const request = ++lastRequest
   loading.value = true
   try {
-    const request = ++lastRequest
     const result = await getRadioBans({
       active: show.value === 'active',
       search: search.value || undefined,
@@ -53,9 +53,10 @@ async function load() {
     total.value = result.total
     totalPages.value = Math.max(1, Math.ceil(result.total / pageSize))
   } catch (e) {
+    if (request !== lastRequest) return
     toast.error(e)
   } finally {
-    loading.value = false
+    if (request === lastRequest) loading.value = false
   }
 }
 

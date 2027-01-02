@@ -39,9 +39,9 @@ function outcome(m: RadioMessageLog): string {
 let lastRequest = 0
 
 async function load() {
+  const request = ++lastRequest
   loading.value = true
   try {
-    const request = ++lastRequest
     const result = await getRadioMessages({
       search: search.value || undefined,
       accepted: acceptedFilter.value ?? undefined,
@@ -54,9 +54,10 @@ async function load() {
     total.value = result.total
     totalPages.value = Math.max(1, Math.ceil(result.total / pageSize))
   } catch (e) {
+    if (request !== lastRequest) return
     toast.error(e)
   } finally {
-    loading.value = false
+    if (request === lastRequest) loading.value = false
   }
 }
 

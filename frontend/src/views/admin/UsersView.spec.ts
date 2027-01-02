@@ -5,11 +5,12 @@ import { flushPromises, mount } from '@vue/test-utils'
 import UsersView from '@/views/admin/UsersView.vue'
 import type { AdminUser } from '@/types/user'
 
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 vi.mock('@/api/users', () => ({ getAdminUsers: vi.fn(), updateAdminUser: vi.fn(), disableAdminUser: vi.fn() }))
 vi.mock('@/api/admin', () => ({ getAdminStats: vi.fn(async () => ({ cadets_ready_to_promote: 0 })) }))
 vi.mock('@/api/campaign', () => ({ getDiscordStatusRoles: vi.fn(async () => null) }))
 vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }) }))
-vi.mock('@/composables/useToast', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }))
+vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
 import { getAdminUsers } from '@/api/users'
 
 const user = (id: number, nickname: string) => ({ id, nickname, email: 'a@b.c', status: 2, roles: [] }) as unknown as AdminUser
@@ -63,5 +64,18 @@ describe('UsersView', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('Bravo')
     expect(wrapper.text()).not.toContain('Charlie')
+  })
+
+  it('an earlier sort that fails after the latest one answered says nothing', async () => {
+    const wrapper = await mountView()
+    let failFirst: (e: Error) => void = () => {}
+    vi.mocked(getAdminUsers).mockReturnValueOnce(new Promise((_, reject) => (failFirst = reject)))
+    await wrapper.find('[data-sort="email"]').trigger('click')
+    await wrapper.find('[data-sort="email"]').trigger('click')
+    await flushPromises()
+    failFirst(new Error('timeout'))
+    await flushPromises()
+    expect(toast.error).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('Alpha')
   })
 })

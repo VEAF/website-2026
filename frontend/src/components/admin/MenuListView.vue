@@ -119,6 +119,7 @@ function onSearchInput(event: Event) {
 let lastRequest = 0
 
 async function loadItems() {
+  const request = ++lastRequest
   loading.value = true
   try {
     const params: Record<string, unknown> = {
@@ -131,16 +132,16 @@ async function loadItems() {
     if (restrictionFilter.value !== null) params.restriction = restrictionFilter.value
     if (sort.value) params.sort = sort.value
 
-    const request = ++lastRequest
     const result = await getAdminMenuItems(params as Parameters<typeof getAdminMenuItems>[0])
     if (request !== lastRequest) return // a later choice was asked meanwhile
     items.value = result.items
     total.value = result.total
     totalPages.value = Math.max(1, Math.ceil(result.total / pageSize))
   } catch (e) {
+    if (request !== lastRequest) return
     toast.error(e)
   } finally {
-    loading.value = false
+    if (request === lastRequest) loading.value = false
   }
 }
 

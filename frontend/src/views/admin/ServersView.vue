@@ -70,6 +70,7 @@ function onSearchInput(event: Event) {
 let lastRequest = 0
 
 async function loadServers() {
+  const request = ++lastRequest
   loading.value = true
   try {
     const params: Record<string, unknown> = {
@@ -79,16 +80,16 @@ async function loadServers() {
     if (search.value) params.search = search.value
     params.sort = sort.value
 
-    const request = ++lastRequest
     const result = await getAdminServers(params as Parameters<typeof getAdminServers>[0])
     if (request !== lastRequest) return // a later choice was asked meanwhile
     servers.value = result.items
     total.value = result.total
     totalPages.value = Math.max(1, Math.ceil(result.total / pageSize))
   } catch (e) {
+    if (request !== lastRequest) return
     toast.error(e)
   } finally {
-    loading.value = false
+    if (request === lastRequest) loading.value = false
   }
 }
 

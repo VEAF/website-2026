@@ -103,9 +103,9 @@ const sort = ref('-started_at')
 let lastRequest = 0
 
 async function load() {
+  const request = ++lastRequest
   loading.value = true
   try {
-    const request = ++lastRequest
     const answer = await getReplayList({
       server: server.value || undefined,
       sort: sort.value,
@@ -116,10 +116,11 @@ async function load() {
     data.value = answer
     error.value = null
   } catch (e) {
+    if (request !== lastRequest) return
     const status = axios.isAxiosError(e) ? e.response?.status : null
     error.value = status === 403 ? 'Réservé aux membres.' : 'Impossible de charger les enregistrements.'
   } finally {
-    loading.value = false
+    if (request === lastRequest) loading.value = false
   }
 }
 

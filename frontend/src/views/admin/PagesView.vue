@@ -112,6 +112,7 @@ const totalPages = ref(1)
 let lastRequest = 0
 
 async function loadPages() {
+  const request = ++lastRequest
   loading.value = true
   try {
     const params: Record<string, unknown> = {
@@ -123,16 +124,16 @@ async function loadPages() {
     if (restrictionFilter.value !== null) params.restriction = restrictionFilter.value
     params.sort = sort.value
 
-    const request = ++lastRequest
     const result = await getAdminPages(params as Parameters<typeof getAdminPages>[0])
     if (request !== lastRequest) return // a later choice was asked meanwhile
     pages.value = result.items
     total.value = result.total
     totalPages.value = Math.max(1, Math.ceil(result.total / pageSize))
   } catch (e) {
+    if (request !== lastRequest) return
     toast.error(e)
   } finally {
-    loading.value = false
+    if (request === lastRequest) loading.value = false
   }
 }
 

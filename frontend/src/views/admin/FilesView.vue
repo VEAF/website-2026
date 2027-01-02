@@ -122,6 +122,7 @@ function updatePreviewPos(event: MouseEvent) {
 let lastRequest = 0
 
 async function loadFiles() {
+  const request = ++lastRequest
   loading.value = true
   try {
     const params: Record<string, string | number> = {
@@ -132,16 +133,16 @@ async function loadFiles() {
     if (search.value) params.search = search.value
     if (typeFilter.value !== null) params.type = typeFilter.value
 
-    const request = ++lastRequest
     const result = await getAdminFiles(params)
     if (request !== lastRequest) return // a later choice was asked meanwhile
     files.value = result.items
     total.value = result.total
     totalSize.value = result.total_size
   } catch (e) {
+    if (request !== lastRequest) return
     toast.error(e)
   } finally {
-    loading.value = false
+    if (request === lastRequest) loading.value = false
   }
 }
 
