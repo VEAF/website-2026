@@ -1,5 +1,6 @@
 ## next release
 
+- FIXED administration - a list left on a page that no longer exists (its last row was deleted) shows the last page, where it was empty.
 - IMPROVED pages - the titles and explanations that lay on the background photo are on a white card (radio, Mission Maker, campaigns, Discord, profile, administration), the footer is easier to read, and the light grey texts are darker. Each page has one title for a screen reader, where some had none or two.
 - IMPROVED servers - the status and the figures are in French (« En marche », « Arrêté », « Victoires », « Pertes »…), and a phone shows each server's mission, map and time under its name, where they were out of the screen.
 - IMPROVED roster - the groups and the lists keep their names on a phone and a small screen, where only icons were left.
