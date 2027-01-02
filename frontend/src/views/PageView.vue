@@ -31,7 +31,7 @@ function startCountdown(seconds: number, target: string) {
     countdown.value--
     if (countdown.value <= 0) {
       clearCountdown()
-      window.location.href = target
+      window.location.replace(target)
     }
   }, 1000)
 }
@@ -61,8 +61,9 @@ async function fetchContent() {
   try {
     const url = await getUrlBySlug(slug)
     if (url.delay === 0) {
-      // Instant redirect — keep loading state while browser navigates
-      window.location.href = url.target
+      // Instant redirect — keep loading state while browser navigates. It takes this page's place in the history:
+      // « back » would come here again, and be sent away again
+      window.location.replace(url.target)
       return
     }
     // Delayed redirect: show banner with countdown
