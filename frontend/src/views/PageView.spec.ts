@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
@@ -80,5 +80,67 @@ describe('PageView width', () => {
 
     // THEN
     expect(wrapper.get('[data-testid="page-card"]').classes()).toContain('max-w-4xl')
+  })
+})
+
+describe('PageView redirection', () => {
+  const target = 'https://example.org/guide'
+
+  // The page of an address that redirects; `answer` gives the redirection, when the test wants it.
+  async function mountRedirection() {
+    vi.resetModules()
+    const { getPage } = await import('@/api/pages')
+    vi.mocked(getPage).mockRejectedValue(new Error('404'))
+    const { getUrlBySlug } = await import('@/api/urls')
+    let answer!: (delay: number) => void
+    vi.mocked(getUrlBySlug).mockReturnValue(new Promise((resolve) => {
+      answer = (delay) => resolve({ id: 1, slug: 'rejoindre', target, delay } as never)
+    }))
+    const { default: PageView } = await import('@/views/PageView.vue')
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/:slug(.*)', name: 'page', component: PageView }],
+    })
+    await router.push('/rejoindre')
+    const wrapper = mount(PageView, { global: { plugins: [router] } })
+    await flushPromises()
+    return { wrapper, answer }
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('takes the place of the page in the history', async () => {
+    // GIVEN
+    const replace = vi.spyOn(window.location, 'replace').mockImplementation(() => {})
+    const { answer } = await mountRedirection()
+
+    // WHEN
+    answer(0)
+    await flushPromises()
+
+    // THEN
+    expect(replace).toHaveBeenCalledExactlyOnceWith(target)
+  })
+
+  it.each([0, 3])('does not send away a visitor who left before the answer (delay %i)', async (delay) => {
+    // GIVEN
+    const replace = vi.spyOn(window.location, 'replace').mockImplementation(() => {})
+    const { wrapper, answer } = await mountRedirection()
+
+    // WHEN
+    wrapper.unmount()
+    answer(delay)
+    await flushPromises()
+    vi.advanceTimersByTime(10_000)
+
+    // THEN
+    expect(replace).not.toHaveBeenCalled()
   })
 })
