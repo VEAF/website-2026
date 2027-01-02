@@ -67,6 +67,7 @@ describe('VeafFlightsView', () => {
     // WHEN
     await wrapper.find('[data-test="new-name"]').setValue(' Arrow ')
     await pick(wrapper, '#new-types', 'f16')
+    await wrapper.find('#new-types').trigger('keydown', { key: 'Enter' }) // a second Enter adds nothing
     await pick(wrapper, '#new-types', 'apache') // finds nothing, and Enter adds nothing
     await addTyped(wrapper, '#new-types', 'A-4E-C')
     await wrapper.find('[data-test="add-form"]').trigger('submit')

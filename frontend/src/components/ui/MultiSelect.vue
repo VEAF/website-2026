@@ -240,9 +240,10 @@ watch(search, () => {
   if (search.value && !isOpen.value) {
     openDropdown()
   }
-  // a typed text alone is never taken by Enter: « apache » is a search that found nothing, not a type
+  // Enter takes the first option found, never the first of the whole list (just after a pick), nor the typed text
+  // alone: « apache » is a search that found nothing, not a type
   const first = flatFilteredOptions.value[0]
-  highlightedIndex.value = props.options.some((o) => o.id === first?.id) ? 0 : -1
+  highlightedIndex.value = search.value.trim() && props.options.some((o) => o.id === first?.id) ? 0 : -1
 })
 </script>
 
