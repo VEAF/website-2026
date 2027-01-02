@@ -7,7 +7,9 @@ import {
   reorderVeafFlights,
   updateVeafFlight,
 } from '@/api/campaignControl'
+import AircraftTypeSelect from '@/components/admin/AircraftTypeSelect.vue'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
+import { aircraftName } from '@/constants/aircraftTypes'
 import { useConfirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
 import type { VeafFlight } from '@/types/campaignControl'
@@ -18,18 +20,10 @@ const { confirm } = useConfirm()
 const flights = ref<VeafFlight[]>([])
 const loading = ref(false)
 
-// The add form, and the row being edited (its id, name and types as typed)
+// The add form, and the row being edited (its id, name and types)
 const newName = ref('')
-const newTypes = ref('')
-const editing = ref<{ id: number; name: string; types: string } | null>(null)
-
-/** « F-16C_50, FA-18C_hornet » → ['F-16C_50', 'FA-18C_hornet'] */
-function parseTypes(text: string): string[] {
-  return text
-    .split(',')
-    .map((t) => t.trim())
-    .filter((t) => t)
-}
+const newTypes = ref<string[]>([])
+const editing = ref<{ id: number; name: string; types: string[] } | null>(null)
 
 async function load() {
   loading.value = true
@@ -46,9 +40,9 @@ async function add() {
   const name = newName.value.trim()
   if (!name) return
   try {
-    await createVeafFlight({ name, aircraft_types: parseTypes(newTypes.value) })
+    await createVeafFlight({ name, aircraft_types: newTypes.value })
     newName.value = ''
-    newTypes.value = ''
+    newTypes.value = []
     await load()
   } catch (e) {
     toast.error(e)
@@ -56,14 +50,14 @@ async function add() {
 }
 
 function startEdit(f: VeafFlight) {
-  editing.value = { id: f.id, name: f.name, types: f.aircraft_types.join(', ') }
+  editing.value = { id: f.id, name: f.name, types: [...f.aircraft_types] }
 }
 
 async function saveEdit() {
   const row = editing.value
   if (!row || !row.name.trim()) return
   try {
-    await updateVeafFlight(row.id, { name: row.name.trim(), aircraft_types: parseTypes(row.types) })
+    await updateVeafFlight(row.id, { name: row.name.trim(), aircraft_types: row.types })
     editing.value = null
     await load()
   } catch (e) {
@@ -107,7 +101,7 @@ onMounted(load)
       <p class="text-gray-600 text-sm">
         Les indicatifs de vol standard de la VEAF (Archer…), ceux des missions. La fiche de contact de la carte de campagne
         les propose pour l'indicatif d'un pilote, dans cet ordre ; les vols qui citent le type de l'appareil viennent en
-        premier. Les types sont les noms DCS (« F-16C_50 », « FA-18C_hornet », « A-10C_2 »…), séparés par des virgules.
+        premier. Un appareil absent de la liste (un mod) s'ajoute en tapant son nom DCS.
       </p>
     </div>
 
@@ -116,16 +110,17 @@ onMounted(load)
         Nom
         <input v-model="newName" class="input" maxlength="64" placeholder="Archer" data-test="new-name" />
       </label>
-      <label class="flex flex-col text-sm flex-1 min-w-[16rem]">
-        Types d'appareil (facultatif)
-        <input v-model="newTypes" class="input" placeholder="F-16C_50, FA-18C_hornet" data-test="new-types" />
-      </label>
+      <div class="text-sm flex-1 min-w-[16rem]">
+        <label for="new-types">Types d'appareil (facultatif)</label>
+        <AircraftTypeSelect v-model="newTypes" input-id="new-types" />
+      </div>
       <button type="submit" class="btn-primary" :disabled="!newName.trim()" data-test="add">
         <i class="fa-solid fa-plus mr-1"></i>Ajouter
       </button>
     </form>
 
-    <div class="card overflow-x-auto">
+    <!-- while a row is edited, its list of aircraft must be able to leave the card -->
+    <div class="card" :class="{ 'overflow-x-auto': !editing }">
       <table class="w-full text-sm">
         <thead>
           <tr class="border-b text-left">
@@ -156,18 +151,26 @@ onMounted(load)
               </button>
             </td>
             <template v-if="editing?.id === f.id">
-              <td class="p-2"><input v-model="editing.name" aria-label="Nom" class="input" maxlength="64" data-test="edit-name" /></td>
-              <td class="p-2"><input v-model="editing.types" aria-label="Types d'appareil" class="input w-full" data-test="edit-types" /></td>
-              <td class="p-2 text-right whitespace-nowrap">
-                <button type="button" class="btn-primary text-sm mr-1" data-test="save" @click="saveEdit">
-                  Enregistrer
-                </button>
-                <button type="button" class="btn-secondary text-sm" @click="editing = null">Annuler</button>
+              <td class="p-2" colspan="3">
+                <div class="flex flex-wrap items-end gap-2">
+                  <label class="flex flex-col">
+                    Nom
+                    <input v-model="editing.name" class="input" maxlength="64" data-test="edit-name" />
+                  </label>
+                  <div class="flex-1 min-w-[12rem]">
+                    <label for="edit-types">Types d'appareil</label>
+                    <AircraftTypeSelect v-model="editing.types" input-id="edit-types" />
+                  </div>
+                  <button type="button" class="btn-primary text-sm" data-test="save" @click="saveEdit">Enregistrer</button>
+                  <button type="button" class="btn-secondary text-sm" @click="editing = null">Annuler</button>
+                </div>
               </td>
             </template>
             <template v-else>
               <td class="p-2 font-medium">{{ f.name }}</td>
-              <td class="p-2 text-gray-600">{{ f.aircraft_types.join(', ') || '—' }}</td>
+              <td class="p-2 text-gray-600" :title="f.aircraft_types.join(', ') || undefined">
+                {{ f.aircraft_types.map(aircraftName).join(', ') || '—' }}
+              </td>
               <td class="p-2 text-right whitespace-nowrap">
                 <button type="button" class="px-2" title="Modifier" data-test="edit" @click="startEdit(f)">
                   <i class="fa-solid fa-pen"></i>
