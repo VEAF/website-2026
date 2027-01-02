@@ -205,3 +205,38 @@ async def test_get_me_with_modules_returns_module_period(client: AsyncClient, db
     heli_mod = next(m for m in modules if m["module_id"] == helicopter.id)
     assert heli_mod["module_period"] is None
     assert heli_mod["module_period_as_string"] == ""
+
+
+@pytest.mark.asyncio
+async def test_a_closed_account_has_no_public_page(client: AsyncClient, db_session: AsyncSession):
+    # GIVEN
+    closed = await _create_user(db_session, disabled=True)
+    _, member = await _create_user_with_auth(db_session)
+    _, admin = await _create_user_with_auth(db_session, roles="ROLE_USER,ROLE_ADMIN")
+    pages = [
+        f"/api/users/{closed.id}",
+        f"/api/users/by-nickname/{closed.nickname}",
+        f"/api/users/{closed.id}/dcs-stats",
+        f"/api/users/{closed.id}/dcs-site-stats",
+    ]
+
+    # WHEN
+    answers = {
+        who: [(await client.get(page, headers=headers)).status_code for page in pages]
+        for who, headers in (("visitor", {}), ("member", member), ("admin", admin))
+    }
+
+    # THEN
+    assert answers == {"visitor": [404] * 4, "member": [404] * 4, "admin": [200] * 4}
+
+
+@pytest.mark.asyncio
+async def test_a_contact_name_longer_than_its_column_is_refused(client: AsyncClient, db_session: AsyncSession):
+    # GIVEN
+    _, headers = await _create_user_with_auth(db_session)
+
+    # WHEN
+    response = await client.put("/api/users/me", headers=headers, json={"discord": "x" * 65})
+
+    # THEN
+    assert response.status_code == 422

@@ -194,6 +194,12 @@ async def update_my_module_active(
     )
 
 
+def _require_visible(user: User, viewer: User | None) -> None:
+    """A closed account has no public page any more, as it has no place in the roster; an admin still opens it."""
+    if user.disabled and not (viewer is not None and viewer.is_admin):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Utilisateur introuvable.")
+
+
 def _build_user_profile_out(user: User, viewer: User | None = None) -> UserProfileOut:
     out = UserProfileOut(
         id=user.id,
@@ -218,6 +224,7 @@ async def get_user_by_nickname(
     user: User = Depends(resolve_user_by_nickname),
     viewer: User | None = Depends(get_user_if_token),
 ):
+    _require_visible(user, viewer)
     return _build_user_profile_out(user, viewer)
 
 
@@ -226,15 +233,19 @@ async def get_user(
     user: User = Depends(resolve_user),
     viewer: User | None = Depends(get_user_if_token),
 ):
+    _require_visible(user, viewer)
     return _build_user_profile_out(user, viewer)
 
 
 @router.get("/{user_id}/dcs-stats", response_model=UserDcsStatsOut)
-async def get_user_dcs_stats(user_id: int, db: AsyncSession = Depends(get_db)):
+async def get_user_dcs_stats(
+    user_id: int, viewer: User | None = Depends(get_user_if_token), db: AsyncSession = Depends(get_db)
+):
     result = await db.execute(select(User).where(User.id == user_id).options(selectinload(User.player)))
     user = result.scalar_one_or_none()
     if user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Utilisateur introuvable.")
+    _require_visible(user, viewer)
     if user.player is None:
         return UserDcsStatsOut(has_player=False)
 
@@ -275,6 +286,7 @@ async def get_user_dcs_site_stats(
     user = result.scalar_one_or_none()
     if user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Utilisateur introuvable.")
+    _require_visible(user, viewer)
     if user.player is None:
         return UserSiteStatsOut(has_player=False)
 

@@ -22,7 +22,9 @@ async def get_matrix(
     db: AsyncSession = Depends(get_db),
 ):
     # Get users
-    user_query = select(User).options(selectinload(User.modules).selectinload(UserModule.module))
+    user_query = (
+        select(User).where(User.disabled.is_(False)).options(selectinload(User.modules).selectinload(UserModule.module))
+    )
     if group == "members":
         user_query = user_query.where(User.status.in_(User.STATUSES_MEMBER))
     elif group == "cadets":
@@ -65,6 +67,12 @@ async def get_matrix(
     }
 
 
+def _csv_text(value: str | None) -> str:
+    """A name as a spreadsheet must read it: one that starts like a formula is kept as text by a leading quote."""
+    value = value or ""
+    return f"'{value}" if value.startswith(("=", "+", "-", "@", "\t", "\r")) else value
+
+
 @router.post("/export")
 async def export_csv(
     group: str = "all",
@@ -77,12 +85,12 @@ async def export_csv(
     writer = csv.writer(output, delimiter=";")
 
     # Header
-    header = ["Pilote"] + [m["code"] for m in data["modules"]]
+    header = ["Pilote"] + [_csv_text(m["code"]) for m in data["modules"]]
     writer.writerow(header)
 
     # Rows
     for row in data["matrix"]:
-        line = [row["nickname"]]
+        line = [_csv_text(row["nickname"])]
         for m in data["modules"]:
             info = row["modules"].get(m["code"], {})
             level = info.get("level")

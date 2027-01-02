@@ -178,3 +178,19 @@ async def test_og_html_escapes_content(client: AsyncClient, db_session: AsyncSes
     body = response.text
     assert "<script>" not in body
     assert "&lt;script&gt;" in body
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("closed_to", [{"restriction": Page.LEVEL_MEMBER}, {"discord_roles": ["123456789012345678"]}])
+async def test_og_restricted_page_returns_defaults(client: AsyncClient, db_session: AsyncSession, closed_to: dict):
+    """A link preview is public: it does not name a page some visitors may not open."""
+    # GIVEN
+    db_session.add(PageFactory.build(title="Members only", path="members-only", enabled=True, **closed_to))
+    await db_session.commit()
+
+    # WHEN
+    response = await client.get("/api/og", params={"path": "/members-only"})
+
+    # THEN
+    assert response.status_code == 200
+    assert "Members only" not in response.text

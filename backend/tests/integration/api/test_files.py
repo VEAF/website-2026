@@ -14,6 +14,7 @@ from app.api import files as files_api
 from app.auth.jwt import create_access_token
 from app.config import settings
 from app.models.content import File
+from app.models.user import User
 from tests.factories import UserFactory
 
 
@@ -318,3 +319,79 @@ async def test_download_not_found(client: AsyncClient):
 
     # THEN
     assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "expected"), [(User.STATUS_MEMBER, 201), (User.STATUS_CADET, 403), (User.STATUS_UNKNOWN, 403)]
+)
+async def test_only_those_who_write_events_send_files(
+    client: AsyncClient, db_session: AsyncSession, status: int, expected: int
+):
+    # GIVEN
+    user = UserFactory.build(status=status)
+    db_session.add(user)
+    await db_session.commit()
+    headers = {"Authorization": f"Bearer {create_access_token(user.id, user.get_roles_list())}"}
+
+    # WHEN
+    response = await client.post(
+        "/api/files", headers=headers, files={"file": ("photo.webp", _make_image_bytes("WEBP"), "image/webp")}
+    )
+
+    # THEN
+    assert response.status_code == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("content", "content_type"),
+    [
+        (b"<html><script>alert(1)</script></html>", "application/pdf"),
+        (b"<html><script>alert(1)</script></html>", "image/webp"),
+        (_make_image_bytes("PNG"), "image/webp"),
+        (_make_image_bytes("TIFF"), "image/png"),
+    ],
+)
+async def test_a_file_that_is_not_what_it_says_is_refused(
+    client: AsyncClient, db_session: AsyncSession, content: bytes, content_type: str
+):
+    # GIVEN
+    _, headers = await _create_user(db_session)
+
+    # WHEN
+    response = await client.post("/api/files", headers=headers, files={"file": ("file", content, content_type)})
+
+    # THEN nothing is kept
+    assert response.status_code == 400
+    assert (await db_session.execute(select(File))).scalars().all() == []
+
+
+@pytest.mark.asyncio
+async def test_a_pdf_is_kept_with_its_own_extension(client: AsyncClient, db_session: AsyncSession):
+    # GIVEN
+    _, headers = await _create_user(db_session)
+
+    # WHEN
+    response = await client.post(
+        "/api/files", headers=headers, files={"file": ("page.html", b"%PDF-1.4 content", "application/pdf")}
+    )
+
+    # THEN
+    assert response.status_code == 201
+    assert response.json()["extension"] == "pdf"
+
+
+@pytest.mark.asyncio
+async def test_a_webp_named_jpg_is_accepted(client: AsyncClient, db_session: AsyncSession):
+    # GIVEN
+    _, headers = await _create_user(db_session)
+
+    # WHEN
+    response = await client.post(
+        "/api/files", headers=headers, files={"file": ("photo.jpg", _make_image_bytes("WEBP"), "image/jpeg")}
+    )
+
+    # THEN
+    assert response.status_code == 201
+    assert response.json()["mime_type"] == "image/webp"

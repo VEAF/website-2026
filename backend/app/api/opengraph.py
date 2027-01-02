@@ -108,11 +108,11 @@ async def opengraph(path: str = Query("/"), db: AsyncSession = Depends(get_db)):
             .options(selectinload(Page.blocks))
         )
         page = result.scalar_one_or_none()
-        if page:
+        # Link previews are public: only name and quote a page anyone may read
+        if page and page.restriction == Page.LEVEL_ALL and not page.discord_roles:
             title = f"{page.title} - {SITE_NAME}"
             desc = DEFAULT_DESCRIPTION
-            # Link previews are public: only quote the content of a page anyone may read
-            if page.blocks and page.restriction == Page.LEVEL_ALL and not page.discord_roles:
+            if page.blocks:
                 first_block = next((b for b in page.blocks if b.enabled), None)
                 if first_block and first_block.content:
                     desc = _strip_markdown(first_block.content)
