@@ -9,6 +9,7 @@ from app.models.dcs import Server
 from app.models.user import User
 from app.services.sitac_recorder import get_recorder
 from app.schemas.dcs import AdminServerListOut, ServerCreate, ServerOut, ServerUpdate
+from app.utils.sorting import by_text, order_by
 
 router = APIRouter(prefix="/admin/servers", tags=["admin-servers"])
 
@@ -20,9 +21,16 @@ async def _reload_recorder() -> None:
         await recorder.reload()
 
 
+SORTS = {
+    "name": by_text(Server.name),
+    "code": by_text(Server.code),
+}
+
+
 @router.get("", response_model=AdminServerListOut)
 async def list_servers(
     search: str | None = Query(None),
+    sort: str | None = Query(None),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
     user: User = Depends(require_admin),
@@ -37,7 +45,7 @@ async def list_servers(
     count_query = select(func.count()).select_from(query.subquery())
     total = (await db.execute(count_query)).scalar_one()
 
-    query = query.order_by(Server.name.asc()).offset(skip).limit(limit)
+    query = query.order_by(*order_by(sort, SORTS, "name", Server.id)).offset(skip).limit(limit)
     result = await db.execute(query)
     servers = result.scalars().all()
 

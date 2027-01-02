@@ -2,6 +2,7 @@
 import { ref, watch, onMounted } from 'vue'
 import { getAdminServers, createAdminServer, updateAdminServer, deleteAdminServer } from '@/api/servers'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
+import SortableTh from '@/components/ui/SortableTh.vue'
 import type { Server, ServerCreate } from '@/types/api'
 import { useConfirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
@@ -18,6 +19,8 @@ const loading = ref(false)
 const searchInput = ref('')
 const search = ref('')
 let searchTimeout: ReturnType<typeof setTimeout> | null = null
+
+const sort = ref('name')
 
 // Pagination
 const currentPage = ref(1)
@@ -64,6 +67,8 @@ function onSearchInput(event: Event) {
   }, 300)
 }
 
+let lastRequest = 0
+
 async function loadServers() {
   loading.value = true
   try {
@@ -72,8 +77,11 @@ async function loadServers() {
       limit: pageSize,
     }
     if (search.value) params.search = search.value
+    params.sort = sort.value
 
+    const request = ++lastRequest
     const result = await getAdminServers(params as Parameters<typeof getAdminServers>[0])
+    if (request !== lastRequest) return // a later choice was asked meanwhile
     servers.value = result.items
     total.value = result.total
     totalPages.value = Math.max(1, Math.ceil(result.total / pageSize))
@@ -84,7 +92,7 @@ async function loadServers() {
   }
 }
 
-watch(search, () => {
+watch([sort, search], () => {
   currentPage.value = 1
   loadServers()
 })
@@ -230,8 +238,8 @@ onMounted(loadServers)
       <table class="w-full text-sm">
         <thead>
           <tr class="border-b text-left">
-            <th class="p-2">Nom</th>
-            <th class="p-2">Code</th>
+            <SortableTh v-model="sort" column="name" class="p-2">Nom</SortableTh>
+            <SortableTh v-model="sort" column="code" class="p-2">Code</SortableTh>
             <th class="p-2">Actions</th>
           </tr>
         </thead>

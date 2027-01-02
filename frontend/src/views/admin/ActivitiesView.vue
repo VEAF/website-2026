@@ -8,6 +8,7 @@ import {
 } from '@/api/recruitment'
 import type { AdminRecruitmentEvent } from '@/api/recruitment'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
+import SortableTh from '@/components/ui/SortableTh.vue'
 import { useToast } from '@/composables/useToast'
 import { useConfirm } from '@/composables/useConfirm'
 
@@ -38,6 +39,7 @@ const initialSearch = typeof route.query.search === 'string' ? route.query.searc
 const searchInput = ref(initialSearch)
 const search = ref(initialSearch)
 const typeFilter = ref<number | null>(null)
+const sort = ref(loadStorage<string>('sort', '-event_at'))
 const currentPage = ref(initialSearch ? 1 : loadStorage<number>('currentPage', 1))
 const pageSize = ref(loadStorage<number>('pageSize', 50))
 const pageSizeOptions = [10, 20, 50, 100]
@@ -101,6 +103,8 @@ function toDatetimeLocal(dateStr: string | null): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
+let lastRequest = 0
+
 async function loadEvents() {
   loading.value = true
   try {
@@ -110,8 +114,11 @@ async function loadEvents() {
     }
     if (search.value) params.search = search.value
     if (typeFilter.value !== null) params.type = typeFilter.value
+    params.sort = sort.value
 
+    const request = ++lastRequest
     const result = await getAdminRecruitmentEvents(params)
+    if (request !== lastRequest) return // a later choice was asked meanwhile
     events.value = result.items
     total.value = result.total
     // Auto-correct if current page is beyond results
@@ -175,15 +182,16 @@ function goToPage(page: number) {
   loadEvents()
 }
 
-watch([search, typeFilter, pageSize], () => {
+watch([sort, search, typeFilter, pageSize], () => {
   currentPage.value = 1
   loadEvents()
 })
 
 // Persist filter/pagination state to localStorage
-watch([search, typeFilter, currentPage, pageSize], () => {
+watch([sort, search, typeFilter, currentPage, pageSize], () => {
   saveStorage('search', search.value)
   saveStorage('typeFilter', typeFilter.value)
+  saveStorage('sort', sort.value)
   saveStorage('currentPage', currentPage.value)
   saveStorage('pageSize', pageSize.value)
 })
@@ -249,11 +257,11 @@ onMounted(loadEvents)
       <table class="w-full text-sm">
         <thead>
           <tr class="border-b text-left">
-            <th class="p-2">Utilisateur</th>
-            <th class="p-2">Type</th>
-            <th class="p-2">Date</th>
-            <th class="p-2">Commentaire</th>
-            <th class="p-2">Validateur</th>
+            <SortableTh v-model="sort" column="user" class="p-2">Utilisateur</SortableTh>
+            <SortableTh v-model="sort" column="type" class="p-2">Type</SortableTh>
+            <SortableTh v-model="sort" column="event_at" desc-first class="p-2">Date</SortableTh>
+            <SortableTh v-model="sort" column="comment" class="p-2">Commentaire</SortableTh>
+            <SortableTh v-model="sort" column="validator" class="p-2">Validateur</SortableTh>
             <th class="p-2">Actions</th>
           </tr>
         </thead>

@@ -3,6 +3,7 @@ import { ref, computed, onMounted, watch } from 'vue'
 import { getAdminFiles, deleteAdminFile } from '@/api/files'
 import type { AdminFile } from '@/api/files'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
+import SortableTh from '@/components/ui/SortableTh.vue'
 import { useToast } from '@/composables/useToast'
 import { useConfirm } from '@/composables/useConfirm'
 
@@ -77,28 +78,6 @@ function fileUrl(uuid: string): string {
   return `/api/files/${uuid}`
 }
 
-// Sort helpers
-function toggleSort(column: string) {
-  if (sort.value === column) {
-    sort.value = '-' + column
-  } else if (sort.value === '-' + column) {
-    sort.value = column
-  } else {
-    sort.value = '-' + column
-  }
-}
-
-function sortIcon(column: string): string {
-  if (sort.value === column) return 'fa-solid fa-sort-up'
-  if (sort.value === '-' + column) return 'fa-solid fa-sort-down'
-  return 'fa-solid fa-sort'
-}
-
-function sortClass(column: string): string {
-  if (sort.value === column || sort.value === '-' + column) return 'text-veaf-600'
-  return 'text-gray-400'
-}
-
 // Image preview hover
 const hoveredFile = ref<AdminFile | null>(null)
 const previewPos = ref({ x: 0, y: 0 })
@@ -140,6 +119,7 @@ function updatePreviewPos(event: MouseEvent) {
   previewPos.value = { x: clampedX, y: clampedY }
 }
 
+let lastRequest = 0
 
 async function loadFiles() {
   loading.value = true
@@ -152,7 +132,9 @@ async function loadFiles() {
     if (search.value) params.search = search.value
     if (typeFilter.value !== null) params.type = typeFilter.value
 
+    const request = ++lastRequest
     const result = await getAdminFiles(params)
+    if (request !== lastRequest) return // a later choice was asked meanwhile
     files.value = result.items
     total.value = result.total
     totalSize.value = result.total_size
@@ -233,18 +215,12 @@ onMounted(loadFiles)
         <thead>
           <tr class="border-b text-left">
             <th class="p-2">Aperçu</th>
-            <th class="p-2">Nom original</th>
+            <SortableTh v-model="sort" column="original_name" class="p-2">Nom original</SortableTh>
             <th class="p-2">UUID</th>
-            <th class="p-2">Type</th>
-            <th class="p-2 cursor-pointer select-none" @click="toggleSort('size')">
-              Taille
-              <i :class="[sortIcon('size'), sortClass('size')]" class="ml-1 text-xs"></i>
-            </th>
-            <th class="p-2">Propriétaire</th>
-            <th class="p-2 cursor-pointer select-none" @click="toggleSort('created_at')">
-              Créé le
-              <i :class="[sortIcon('created_at'), sortClass('created_at')]" class="ml-1 text-xs"></i>
-            </th>
+            <SortableTh v-model="sort" column="type" class="p-2">Type</SortableTh>
+            <SortableTh v-model="sort" column="size" desc-first class="p-2">Taille</SortableTh>
+            <SortableTh v-model="sort" column="owner" class="p-2">Propriétaire</SortableTh>
+            <SortableTh v-model="sort" column="created_at" desc-first class="p-2">Créé le</SortableTh>
             <th class="p-2">Actions</th>
           </tr>
         </thead>

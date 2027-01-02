@@ -38,6 +38,7 @@ export interface ReplayBuffer {
 export interface ReplayList {
   items: ReplayItem[]
   total: number
+  servers: string[] // the choices of the filter
   buffers: ReplayBuffer[]
   see_all: boolean
   has_player: boolean

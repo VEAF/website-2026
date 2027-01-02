@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import axios from 'axios'
 import { deleteRecording, getRecordingExportLink, getReplayList, importRecording, setRecordingKeep } from '@/api/sitacReplay'
+import SortableTh from '@/components/ui/SortableTh.vue'
 import type { ReplayItem, ReplayList } from '@/types/sitacReplay'
 import { useConfirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
@@ -97,11 +98,22 @@ const data = ref<ReplayList | null>(null)
 const loading = ref(true)
 const error = ref<string | null>(null)
 const page = ref(1)
+const server = ref('')
+const sort = ref('-started_at')
+let lastRequest = 0
 
 async function load() {
   loading.value = true
   try {
-    data.value = await getReplayList({ skip: (page.value - 1) * PAGE_SIZE, limit: PAGE_SIZE })
+    const request = ++lastRequest
+    const answer = await getReplayList({
+      server: server.value || undefined,
+      sort: sort.value,
+      skip: (page.value - 1) * PAGE_SIZE,
+      limit: PAGE_SIZE,
+    })
+    if (request !== lastRequest) return // a later choice was asked meanwhile
+    data.value = answer
     error.value = null
   } catch (e) {
     const status = axios.isAxiosError(e) ? e.response?.status : null
@@ -110,6 +122,8 @@ async function load() {
     loading.value = false
   }
 }
+
+watch([server, sort], () => go(1))
 
 function go(to: number) {
   page.value = to
@@ -205,22 +219,34 @@ onMounted(load)
             se fait tout seul dans l'heure. Si ça ne marche pas, demande à un administrateur.
           </p>
         </div>
-        <div v-else-if="data.items.length === 0" class="py-8 text-center text-gray-500" data-testid="recordings-empty">
+        <div v-else-if="data.items.length === 0 && !server" class="py-8 text-center text-gray-500" data-testid="recordings-empty">
           Aucun enregistrement{{ data.see_all ? '' : ' où tu as volé' }}.
         </div>
         <template v-else>
-          <p class="mb-3 text-sm text-gray-600">{{ data.total }} enregistrement{{ data.total > 1 ? 's' : '' }}</p>
+          <div class="mb-3 flex flex-wrap items-center gap-3 text-sm text-gray-600">
+            <span>{{ data.total }} enregistrement{{ data.total > 1 ? 's' : '' }}</span>
+            <select
+              v-if="data.servers.length > 1 || server"
+              v-model="server"
+              class="input w-auto"
+              aria-label="Serveur"
+              data-testid="filter-server"
+            >
+              <option value="">Tous les serveurs</option>
+              <option v-for="name in data.servers" :key="name" :value="name">{{ name }}</option>
+            </select>
+          </div>
           <div class="overflow-x-auto">
             <table class="w-full text-sm">
               <thead>
                 <tr class="border-b border-gray-200 text-left">
-                  <th class="py-2 pr-3">Date</th>
-                  <th class="py-2 pr-3">Serveur</th>
-                  <th class="py-2 pr-3">Mission</th>
-                  <th class="py-2 pr-3 text-right">Durée</th>
-                  <th class="py-2 pr-3">Origine</th>
+                  <SortableTh v-model="sort" column="started_at" desc-first class="py-2 pr-3">Date</SortableTh>
+                  <SortableTh v-model="sort" column="server" class="py-2 pr-3">Serveur</SortableTh>
+                  <SortableTh v-model="sort" column="mission" class="py-2 pr-3">Mission</SortableTh>
+                  <SortableTh v-model="sort" column="duration" desc-first class="py-2 pr-3 text-right">Durée</SortableTh>
+                  <SortableTh v-model="sort" column="origin" class="py-2 pr-3">Origine</SortableTh>
                   <th class="py-2 pr-3">Radio</th>
-                  <th class="py-2 text-right">Taille</th>
+                  <SortableTh v-model="sort" column="size" desc-first class="py-2 text-right">Taille</SortableTh>
                   <th v-if="data.can_manage" class="py-2 pl-3 text-right">Actions</th>
                 </tr>
               </thead>

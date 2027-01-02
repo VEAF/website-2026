@@ -1,7 +1,8 @@
 from datetime import UTC, datetime
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,6 +19,7 @@ from app.services.accounts import (
 )
 from app.services.discord_role_sync import sync_user_roles
 from app.services.discord_roles import DiscordUnavailableError
+from app.utils.sorting import by_text, order_by
 
 router = APIRouter(prefix="/admin/users", tags=["admin-users"])
 
@@ -46,10 +48,28 @@ def _build_admin_user_out(user: User) -> AdminUserOut:
     )
 
 
+SORTS = {
+    "id": User.id,
+    "nickname": by_text(User.nickname),
+    "email": by_text(User.email),
+    # a guest's number (9) is the highest, their place is below the cadets
+    "status": case((User.status == User.STATUS_GUEST, 0), (User.status == User.STATUS_UNKNOWN, -1), else_=User.status),
+    "discord": by_text(User.discord),
+    "sim_dcs": User.sim_dcs,
+    "sim_bms": User.sim_bms,
+    "created_at": User.created_at,
+}
+
+
 @router.get("", response_model=AdminUserListOut)
 async def list_users(
     search: str | None = Query(None),
     status_filter: int | None = Query(None, alias="status"),
+    role: str | None = Query(None),
+    sim: Literal["dcs", "bms"] | None = Query(None),
+    discord_linked: bool | None = Query(None),
+    disabled: bool | None = Query(None),
+    sort: str | None = Query(None),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
     user: User = Depends(require_admin),
@@ -64,12 +84,25 @@ async def list_users(
     if status_filter is not None:
         query = query.where(User.status == status_filter)
 
+    if role:
+        # the roles are one comma-separated text: the commas around keep ROLE_RADIO apart from ROLE_RADIO_LISTEN
+        query = query.where(("," + func.replace(User.roles, " ", "") + ",").contains(f",{role},", autoescape=True))
+
+    if sim is not None:
+        query = query.where(User.sim_dcs if sim == "dcs" else User.sim_bms)
+
+    if discord_linked is not None:
+        query = query.where(User.discord_id.is_not(None) if discord_linked else User.discord_id.is_(None))
+
+    if disabled is not None:
+        query = query.where(User.disabled == disabled)
+
     # Count total
     count_query = select(func.count()).select_from(query.subquery())
     total = (await db.execute(count_query)).scalar_one()
 
     # Fetch page
-    query = query.order_by(User.nickname.asc()).offset(skip).limit(limit)
+    query = query.order_by(*order_by(sort, SORTS, "nickname", User.id)).offset(skip).limit(limit)
     result = await db.execute(query)
     users = result.scalars().all()
 

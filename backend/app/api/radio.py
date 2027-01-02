@@ -13,7 +13,7 @@ from collections import defaultdict, deque
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user, require_admin
@@ -43,6 +43,7 @@ from app.schemas.radio import (
     RadioVoiceOut,
 )
 from app.services import dcsbot, radio_presets, radio_rules, srs_gateway
+from app.utils.sorting import by_text, order_by
 
 logger = logging.getLogger(__name__)
 
@@ -335,17 +336,43 @@ async def open_live_radio(
     )
 
 
+MESSAGE_SORTS = {
+    "created_at": RadioMessage.created_at,
+    "author": by_text(RadioMessage.author_nickname),
+    "server": by_text(RadioMessage.server_name),
+    "coalition": RadioMessage.coalition,
+    "result": RadioMessage.status_code,
+}
+
+
 @admin_router.get("", response_model=RadioMessageListOut)
 async def list_radio_messages(
+    search: str | None = Query(None),
+    accepted: bool | None = Query(None),
+    sort: str | None = Query(None),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
     user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
     query = select(RadioMessage)
+    if search:
+        pattern = f"%{search}%"
+        query = query.where(
+            or_(
+                RadioMessage.author_nickname.ilike(pattern),
+                RadioMessage.server_name.ilike(pattern),
+                RadioMessage.frequencies.ilike(pattern),
+                RadioMessage.text.ilike(pattern),
+            )
+        )
+    if accepted is not None:
+        # no code at all: the gateway did not answer, the message did not go out
+        sent = func.coalesce(RadioMessage.status_code, 0) == 202
+        query = query.where(sent if accepted else ~sent)
     total = (await db.execute(select(func.count()).select_from(query.subquery()))).scalar_one()
     rows = await db.execute(
-        query.order_by(RadioMessage.created_at.desc(), RadioMessage.id.desc()).offset(skip).limit(limit)
+        query.order_by(*order_by(sort, MESSAGE_SORTS, "-created_at", RadioMessage.id.desc())).offset(skip).limit(limit)
     )
     messages = list(rows.scalars())
     author_ids = {m.user_id for m in messages if m.user_id is not None}
@@ -379,9 +406,19 @@ def _ban_out(ban: RadioBan, nickname: str, now: datetime) -> RadioBanOut:
     )
 
 
+BAN_SORTS = {
+    "user": by_text(User.nickname),
+    "created_at": RadioBan.created_at,
+    "created_by": by_text(RadioBan.created_by_nickname),
+    "ends_at": RadioBan.ends_at,
+}
+
+
 @ban_router.get("", response_model=RadioBanListOut)
 async def list_radio_bans(
     active: bool | None = Query(None, description="true: active bans only; false: past bans (expired or lifted) only"),
+    search: str | None = Query(None),
+    sort: str | None = Query(None),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
     user: User = Depends(require_admin),
@@ -393,8 +430,13 @@ async def list_radio_bans(
         query = query.where(radio_rules.active_ban_clause(now))
     elif active is False:
         query = query.where(~radio_rules.active_ban_clause(now))
+    if search:
+        pattern = f"%{search}%"
+        query = query.where(or_(User.nickname.ilike(pattern), RadioBan.reason.ilike(pattern)))
     total = (await db.execute(select(func.count()).select_from(query.subquery()))).scalar_one()
-    rows = await db.execute(query.order_by(RadioBan.created_at.desc(), RadioBan.id.desc()).offset(skip).limit(limit))
+    rows = await db.execute(
+        query.order_by(*order_by(sort, BAN_SORTS, "-created_at", RadioBan.id.desc())).offset(skip).limit(limit)
+    )
     return RadioBanListOut(items=[_ban_out(ban, nickname, now) for ban, nickname in rows.all()], total=total)
 
 

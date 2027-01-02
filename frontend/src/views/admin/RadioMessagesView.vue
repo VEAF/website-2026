@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { createRadioBan, getRadioMessages } from '@/api/radio'
 import RadioBanModal from '@/components/radio/RadioBanModal.vue'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
+import SortableTh from '@/components/ui/SortableTh.vue'
+import { useDebounce } from '@/composables/useDebounce'
 import { useToast } from '@/composables/useToast'
 import type { RadioMessageLog } from '@/types/radio'
 
@@ -13,6 +15,13 @@ const COALITIONS: Record<number, string> = { 0: 'Tous', 1: 'Rouge', 2: 'Bleu' }
 const messages = ref<RadioMessageLog[]>([])
 const total = ref(0)
 const loading = ref(false)
+const searchInput = ref('')
+const search = ref('')
+const applySearch = useDebounce(() => {
+  search.value = searchInput.value
+})
+const acceptedFilter = ref<boolean | null>(null)
+const sort = ref('-created_at')
 const currentPage = ref(1)
 const pageSize = 50
 const totalPages = ref(1)
@@ -27,10 +36,20 @@ function outcome(m: RadioMessageLog): string {
   return `Refusé (${m.status_code})`
 }
 
+let lastRequest = 0
+
 async function load() {
   loading.value = true
   try {
-    const result = await getRadioMessages({ skip: (currentPage.value - 1) * pageSize, limit: pageSize })
+    const request = ++lastRequest
+    const result = await getRadioMessages({
+      search: search.value || undefined,
+      accepted: acceptedFilter.value ?? undefined,
+      sort: sort.value,
+      skip: (currentPage.value - 1) * pageSize,
+      limit: pageSize,
+    })
+    if (request !== lastRequest) return // a later choice was asked meanwhile
     messages.value = result.items
     total.value = result.total
     totalPages.value = Math.max(1, Math.ceil(result.total / pageSize))
@@ -73,6 +92,11 @@ function goToPage(page: number) {
   load()
 }
 
+watch([search, acceptedFilter, sort], () => {
+  currentPage.value = 1
+  load()
+})
+
 onMounted(load)
 </script>
 
@@ -90,17 +114,36 @@ onMounted(load)
       dans <RouterLink :to="{ name: 'admin-radio-bans' }" class="text-veaf-600 hover:underline">Bannis radio</RouterLink>.
     </p>
 
+    <div class="flex flex-wrap gap-4 mb-4">
+      <div class="relative flex-1 min-w-[200px]">
+        <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"></i>
+        <input
+          v-model="searchInput"
+          type="text"
+          placeholder="Rechercher par auteur, serveur, fréquence ou texte..."
+          class="input pl-9 w-full"
+          data-test="search"
+          @input="applySearch"
+        />
+      </div>
+      <select v-model="acceptedFilter" class="input w-full sm:w-52" aria-label="Tous les résultats" data-test="filter-accepted">
+        <option :value="null">Tous les résultats</option>
+        <option :value="true">Acceptés</option>
+        <option :value="false">Refusés ou perdus</option>
+      </select>
+    </div>
+
     <div class="card overflow-x-auto">
       <table class="w-full text-sm">
         <thead>
           <tr class="border-b text-left">
-            <th class="p-2">Date</th>
-            <th class="p-2">Auteur</th>
-            <th class="p-2">Serveur</th>
+            <SortableTh v-model="sort" column="created_at" desc-first class="p-2">Date</SortableTh>
+            <SortableTh v-model="sort" column="author" class="p-2">Auteur</SortableTh>
+            <SortableTh v-model="sort" column="server" class="p-2">Serveur</SortableTh>
             <th class="p-2">Fréquences</th>
-            <th class="p-2">Coalition</th>
+            <SortableTh v-model="sort" column="coalition" class="p-2">Coalition</SortableTh>
             <th class="p-2">Texte</th>
-            <th class="p-2">Résultat</th>
+            <SortableTh v-model="sort" column="result" class="p-2">Résultat</SortableTh>
           </tr>
         </thead>
         <tbody>

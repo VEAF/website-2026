@@ -11,6 +11,7 @@ import {
 import { getAdminUrls } from '@/api/urls'
 import { getAdminPages } from '@/api/pages'
 import type { AdminMenuItem, AdminMenuItemTree, MenuItemCreate, Url, Page } from '@/types/api'
+import SortableTh from '@/components/ui/SortableTh.vue'
 import { useConfirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
 
@@ -50,6 +51,9 @@ const search = ref('')
 const typeFilter = ref<number | null>(null)
 const enabledFilter = ref<boolean | null>(null)
 let searchTimeout: ReturnType<typeof setTimeout> | null = null
+
+const restrictionFilter = ref<number | null>(null)
+const sort = ref('')
 
 // Pagination
 const currentPage = ref(1)
@@ -112,6 +116,8 @@ function onSearchInput(event: Event) {
   }, 300)
 }
 
+let lastRequest = 0
+
 async function loadItems() {
   loading.value = true
   try {
@@ -122,8 +128,12 @@ async function loadItems() {
     if (search.value) params.search = search.value
     if (typeFilter.value !== null) params.type = typeFilter.value
     if (enabledFilter.value !== null) params.enabled = enabledFilter.value
+    if (restrictionFilter.value !== null) params.restriction = restrictionFilter.value
+    if (sort.value) params.sort = sort.value
 
+    const request = ++lastRequest
     const result = await getAdminMenuItems(params as Parameters<typeof getAdminMenuItems>[0])
+    if (request !== lastRequest) return // a later choice was asked meanwhile
     items.value = result.items
     total.value = result.total
     totalPages.value = Math.max(1, Math.ceil(result.total / pageSize))
@@ -153,7 +163,7 @@ async function loadReferenceData() {
   }
 }
 
-watch([search, typeFilter, enabledFilter], () => {
+watch([restrictionFilter, sort, search, typeFilter, enabledFilter], () => {
   currentPage.value = 1
   loadItems()
 })
@@ -284,6 +294,10 @@ onMounted(async () => {
         <option value="">Tous les statuts</option>
         <option value="true">Activé</option>
         <option value="false">Désactivé</option>
+      </select>
+      <select v-model="restrictionFilter" class="input w-48" aria-label="Restriction" data-test="filter-restriction">
+        <option :value="null">Toutes les restrictions</option>
+        <option v-for="opt in restrictionOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
       </select>
       <button class="btn-primary" @click="openNew">
         <i class="fa-solid fa-plus mr-1"></i>Ajouter un élément
@@ -435,12 +449,12 @@ onMounted(async () => {
       <table class="w-full text-sm">
         <thead>
           <tr class="border-b text-left">
-            <th class="p-2">Position</th>
+            <SortableTh v-model="sort" column="position" class="p-2">Position</SortableTh>
             <th class="p-2">Parent</th>
-            <th class="p-2">Libellé</th>
-            <th class="p-2">Type</th>
-            <th class="p-2">Activé</th>
-            <th class="p-2">Restriction</th>
+            <SortableTh v-model="sort" column="label" class="p-2">Libellé</SortableTh>
+            <SortableTh v-model="sort" column="type" class="p-2">Type</SortableTh>
+            <SortableTh v-model="sort" column="enabled" desc-first class="p-2">Activé</SortableTh>
+            <SortableTh v-model="sort" column="restriction" class="p-2">Restriction</SortableTh>
             <th class="p-2">Actions</th>
           </tr>
         </thead>

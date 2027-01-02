@@ -18,7 +18,7 @@ function base(source: ReplaySource): string {
   return source.kind === 'recording' ? `/sitac-replay/recordings/${source.id}` : `/sitac-replay/buffers/${source.id}`
 }
 
-export async function getReplayList(params: { skip?: number; limit?: number; server?: string } = {}): Promise<ReplayList> {
+export async function getReplayList(params: { skip?: number; limit?: number; server?: string; sort?: string } = {}): Promise<ReplayList> {
   const { data } = await apiClient.get<ReplayList>('/sitac-replay', { params })
   return data
 }

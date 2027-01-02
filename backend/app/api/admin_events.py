@@ -8,6 +8,7 @@ from sqlalchemy.orm import selectinload
 from app.auth.dependencies import require_admin
 from app.database import get_db
 from app.models.calendar import CalendarEvent, Choice, Flight, Slot, Vote
+from app.models.module import Module
 from app.models.user import User
 from app.schemas.calendar import (
     AdminEventListOut,
@@ -18,6 +19,7 @@ from app.schemas.calendar import (
     SlotOut,
     VoteOut,
 )
+from app.utils.sorting import by_nickname, by_text, order_by
 
 router = APIRouter(prefix="/admin/events", tags=["admin-events"])
 
@@ -45,6 +47,19 @@ def _build_admin_event_out(event: CalendarEvent) -> AdminEventOut:
     )
 
 
+SORTS = {
+    "start_date": CalendarEvent.start_date,
+    "end_date": CalendarEvent.end_date,
+    "title": by_text(CalendarEvent.title),
+    "type": CalendarEvent.type,
+    "sim_dcs": CalendarEvent.sim_dcs,
+    "sim_bms": CalendarEvent.sim_bms,
+    "map": by_text(select(Module.name).where(Module.id == CalendarEvent.map_id).scalar_subquery()),
+    "owner": by_nickname(CalendarEvent.owner_id),
+    "deleted": CalendarEvent.deleted,
+}
+
+
 @router.get("", response_model=AdminEventListOut)
 async def list_events(
     search: str | None = Query(None),
@@ -53,6 +68,7 @@ async def list_events(
     sim: str | None = Query(None),
     date_from: str | None = Query(None),
     date_to: str | None = Query(None),
+    sort: str | None = Query(None),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
     user: User = Depends(require_admin),
@@ -100,7 +116,7 @@ async def list_events(
     # Fetch page
     query = (
         query.options(selectinload(CalendarEvent.owner), selectinload(CalendarEvent.map))
-        .order_by(CalendarEvent.start_date.desc())
+        .order_by(*order_by(sort, SORTS, "-start_date", CalendarEvent.id))
         .offset(skip)
         .limit(limit)
     )

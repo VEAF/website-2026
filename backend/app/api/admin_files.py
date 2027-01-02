@@ -13,6 +13,7 @@ from app.models.content import File
 from app.models.module import Module
 from app.models.user import User
 from app.schemas.content import AdminFileListOut, AdminFileOut
+from app.utils.sorting import by_nickname, by_text, order_by
 
 router = APIRouter(prefix="/admin/files", tags=["admin-files"])
 
@@ -42,11 +43,12 @@ def _build_admin_file_out(file: File) -> AdminFileOut:
     )
 
 
-ALLOWED_SORTS = {
-    "created_at": File.created_at.asc(),
-    "-created_at": File.created_at.desc(),
-    "size": File.size.asc(),
-    "-size": File.size.desc(),
+SORTS = {
+    "original_name": by_text(File.original_name),
+    "type": File.type,
+    "size": File.size,
+    "owner": by_nickname(File.owner_id),
+    "created_at": File.created_at,
 }
 
 
@@ -54,7 +56,7 @@ ALLOWED_SORTS = {
 async def list_files(
     search: str | None = Query(None),
     type_filter: int | None = Query(None, alias="type"),
-    sort: str = Query("-created_at"),
+    sort: str | None = Query(None),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
     user: User = Depends(require_admin),
@@ -80,11 +82,13 @@ async def list_files(
     row = (await db.execute(count_query)).one()
     total, total_size = row[0], row[1]
 
-    # Ordering
-    order_clause = ALLOWED_SORTS.get(sort, File.created_at.desc())
-
     # Fetch page
-    query = query.options(selectinload(File.owner)).order_by(order_clause).offset(skip).limit(limit)
+    query = (
+        query.options(selectinload(File.owner))
+        .order_by(*order_by(sort, SORTS, "-created_at", File.id))
+        .offset(skip)
+        .limit(limit)
+    )
     result = await db.execute(query)
     files = result.scalars().all()
 

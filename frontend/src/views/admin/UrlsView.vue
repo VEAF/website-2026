@@ -2,6 +2,7 @@
 import { ref, watch, onMounted } from 'vue'
 import { getAdminUrls, createAdminUrl, updateAdminUrl, deleteAdminUrl } from '@/api/urls'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
+import SortableTh from '@/components/ui/SortableTh.vue'
 import type { Url } from '@/types/api'
 import { useConfirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
@@ -19,6 +20,8 @@ const searchInput = ref('')
 const search = ref('')
 const statusFilter = ref<boolean | null>(null)
 let searchTimeout: ReturnType<typeof setTimeout> | null = null
+
+const sort = ref('slug')
 
 // Pagination
 const currentPage = ref(1)
@@ -44,6 +47,8 @@ function onSearchInput(event: Event) {
   }, 300)
 }
 
+let lastRequest = 0
+
 async function loadUrls() {
   loading.value = true
   try {
@@ -53,8 +58,11 @@ async function loadUrls() {
     }
     if (search.value) params.search = search.value
     if (statusFilter.value !== null) params.status = statusFilter.value
+    params.sort = sort.value
 
+    const request = ++lastRequest
     const result = await getAdminUrls(params as Parameters<typeof getAdminUrls>[0])
+    if (request !== lastRequest) return // a later choice was asked meanwhile
     urls.value = result.items
     total.value = result.total
     totalPages.value = Math.max(1, Math.ceil(result.total / pageSize))
@@ -65,7 +73,7 @@ async function loadUrls() {
   }
 }
 
-watch([search, statusFilter], () => {
+watch([sort, search, statusFilter], () => {
   currentPage.value = 1
   loadUrls()
 })
@@ -222,11 +230,11 @@ onMounted(loadUrls)
       <table class="w-full text-sm">
         <thead>
           <tr class="border-b text-left">
-            <th class="p-2">Slug</th>
-            <th class="p-2">Cible</th>
-            <th class="p-2">Délai</th>
-            <th class="p-2">Activé</th>
-            <th class="p-2">Modifié le</th>
+            <SortableTh v-model="sort" column="slug" class="p-2">Slug</SortableTh>
+            <SortableTh v-model="sort" column="target" class="p-2">Cible</SortableTh>
+            <SortableTh v-model="sort" column="delay" desc-first class="p-2">Délai</SortableTh>
+            <SortableTh v-model="sort" column="status" desc-first class="p-2">Activé</SortableTh>
+            <SortableTh v-model="sort" column="updated_at" desc-first class="p-2">Modifié le</SortableTh>
             <th class="p-2">Actions</th>
           </tr>
         </thead>

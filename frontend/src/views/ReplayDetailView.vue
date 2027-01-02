@@ -7,6 +7,8 @@ import { formatFileSize, formatOffset, formatReplayPeriod } from '@/utils/replay
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
+import SortableTh from '@/components/ui/SortableTh.vue'
+import { useTableSort } from '@/composables/useTableSort'
 
 const props = defineProps<{ id: string }>()
 const toast = useToast()
@@ -39,6 +41,14 @@ async function load() {
 }
 
 watch(() => props.id, load, { immediate: true })
+
+const { sort, sorted: aircraft } = useTableSort(() => data.value?.aircraft ?? [], {
+  pilot: (a) => a.pilot,
+  model: (a) => aircraftLabel(a.name || a.type),
+  group: (a) => a.group_name,
+  created: (a) => a.created_offset,
+  deleted: (a) => a.deleted_offset,
+})
 
 const myFlights = computed(() => data.value?.aircraft.filter((a) => a.mine) ?? [])
 
@@ -194,17 +204,17 @@ async function download(flight?: number) {
           <table class="w-full text-sm">
             <thead>
               <tr class="text-left border-b border-gray-200">
-                <th class="py-2 pr-3">Pilote</th>
-                <th class="py-2 pr-3">Avion</th>
-                <th class="py-2 pr-3">Groupe</th>
-                <th class="py-2 pr-3 text-right">Apparu à</th>
-                <th class="py-2 pr-3 text-right">Disparu à</th>
+                <SortableTh v-model="sort" column="pilot" class="py-2 pr-3">Pilote</SortableTh>
+                <SortableTh v-model="sort" column="model" class="py-2 pr-3">Avion</SortableTh>
+                <SortableTh v-model="sort" column="group" class="py-2 pr-3">Groupe</SortableTh>
+                <SortableTh v-model="sort" column="created" class="py-2 pr-3 text-right">Apparu à</SortableTh>
+                <SortableTh v-model="sort" column="deleted" class="py-2 pr-3 text-right">Disparu à</SortableTh>
                 <th class="py-2"></th>
               </tr>
             </thead>
             <tbody>
               <tr
-                v-for="a in data.aircraft"
+                v-for="a in aircraft"
                 :key="a.object_id"
                 class="border-b border-gray-100"
                 :class="a.mine ? 'bg-veaf-50 font-semibold' : ''"

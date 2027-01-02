@@ -58,6 +58,7 @@ export interface AdminRecruitmentEventUpdate {
 export async function getAdminRecruitmentEvents(params?: {
   search?: string
   type?: number
+  sort?: string
   skip?: number
   limit?: number
 }): Promise<AdminRecruitmentEventListResponse> {

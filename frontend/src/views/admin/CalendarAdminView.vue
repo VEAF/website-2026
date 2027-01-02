@@ -2,6 +2,7 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { getAdminEvents, restoreAdminEvent } from '@/api/calendar'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
+import SortableTh from '@/components/ui/SortableTh.vue'
 import type { AdminEvent } from '@/types/calendar'
 import { useToast } from '@/composables/useToast'
 import { useConfirm } from '@/composables/useConfirm'
@@ -34,6 +35,8 @@ const typeFilter = ref(loadStorage<number | null>('typeFilter', null))
 const deletedFilter = ref(loadStorage<boolean | null>('deletedFilter', null))
 const dateFrom = ref(loadStorage<string>('dateFrom', ''))
 const dateTo = ref(loadStorage<string>('dateTo', ''))
+const simFilter = ref(loadStorage<'dcs' | 'bms' | null>('simFilter', null))
+const sort = ref(loadStorage<string>('sort', '-start_date'))
 const currentPage = ref(loadStorage<number>('currentPage', 1))
 const pageSize = ref(loadStorage<number>('pageSize', 50))
 const pageSizeOptions = [10, 20, 50, 100]
@@ -58,6 +61,8 @@ const typeOptions = [
 
 const totalPages = computed(() => Math.ceil(total.value / pageSize.value))
 
+let lastRequest = 0
+
 async function loadEvents() {
   loading.value = true
   try {
@@ -70,8 +75,12 @@ async function loadEvents() {
     if (deletedFilter.value !== null) params.deleted = deletedFilter.value
     if (dateFrom.value) params.date_from = dateFrom.value
     if (dateTo.value) params.date_to = dateTo.value
+    if (simFilter.value !== null) params.sim = simFilter.value
+    params.sort = sort.value
 
+    const request = ++lastRequest
     const result = await getAdminEvents(params)
+    if (request !== lastRequest) return // a later choice was asked meanwhile
     events.value = result.items
     total.value = result.total
     // Auto-correct if current page is beyond results
@@ -120,18 +129,20 @@ function goToPage(page: number) {
   loadEvents()
 }
 
-watch([search, typeFilter, deletedFilter, dateFrom, dateTo, pageSize], () => {
+watch([simFilter, sort, search, typeFilter, deletedFilter, dateFrom, dateTo, pageSize], () => {
   currentPage.value = 1
   loadEvents()
 })
 
 // Persist all filter/pagination state to localStorage
-watch([search, typeFilter, deletedFilter, dateFrom, dateTo, currentPage, pageSize], () => {
+watch([simFilter, sort, search, typeFilter, deletedFilter, dateFrom, dateTo, currentPage, pageSize], () => {
   saveStorage('search', search.value)
   saveStorage('typeFilter', typeFilter.value)
   saveStorage('deletedFilter', deletedFilter.value)
+  saveStorage('simFilter', simFilter.value)
   saveStorage('dateFrom', dateFrom.value)
   saveStorage('dateTo', dateTo.value)
+  saveStorage('sort', sort.value)
   saveStorage('currentPage', currentPage.value)
   saveStorage('pageSize', pageSize.value)
 })
@@ -174,6 +185,11 @@ onMounted(loadEvents)
         <option value="false">Actifs seulement</option>
         <option value="true">Supprimés seulement</option>
       </select>
+      <select v-model="simFilter" class="input w-full sm:w-48" aria-label="Simulateur" data-test="filter-sim">
+        <option :value="null">Tous les simulateurs</option>
+        <option value="dcs">DCS</option>
+        <option value="bms">BMS</option>
+      </select>
     </div>
     <div class="flex flex-col sm:flex-row gap-3 mb-4">
       <div class="flex items-center gap-2">
@@ -199,15 +215,15 @@ onMounted(loadEvents)
       <table class="w-full text-sm">
         <thead>
           <tr class="border-b text-left">
-            <th class="p-2">Début</th>
-            <th class="p-2">Fin</th>
-            <th class="p-2">Titre</th>
-            <th class="p-2">Type</th>
-            <th class="p-2">DCS</th>
-            <th class="p-2">BMS</th>
-            <th class="p-2">Carte</th>
-            <th class="p-2">Créateur</th>
-            <th class="p-2">Supprimé</th>
+            <SortableTh v-model="sort" column="start_date" desc-first class="p-2">Début</SortableTh>
+            <SortableTh v-model="sort" column="end_date" desc-first class="p-2">Fin</SortableTh>
+            <SortableTh v-model="sort" column="title" class="p-2">Titre</SortableTh>
+            <SortableTh v-model="sort" column="type" class="p-2">Type</SortableTh>
+            <SortableTh v-model="sort" column="sim_dcs" desc-first class="p-2">DCS</SortableTh>
+            <SortableTh v-model="sort" column="sim_bms" desc-first class="p-2">BMS</SortableTh>
+            <SortableTh v-model="sort" column="map" class="p-2">Carte</SortableTh>
+            <SortableTh v-model="sort" column="owner" class="p-2">Créateur</SortableTh>
+            <SortableTh v-model="sort" column="deleted" desc-first class="p-2">Supprimé</SortableTh>
             <th class="p-2">Actions</th>
           </tr>
         </thead>

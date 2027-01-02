@@ -3,6 +3,7 @@ import { ref, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { getAdminPages, createAdminPage, updateAdminPage, deleteAdminPage } from '@/api/pages'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
+import SortableTh from '@/components/ui/SortableTh.vue'
 import { parseRoleList } from '@/utils/format'
 import type { Page } from '@/types/api'
 import { useConfirm } from '@/composables/useConfirm'
@@ -23,6 +24,8 @@ const search = ref('')
 const enabledFilter = ref<boolean | null>(null)
 const restrictionFilter = ref<number | null>(null)
 let searchTimeout: ReturnType<typeof setTimeout> | null = null
+
+const sort = ref('title')
 
 // Pagination
 const currentPage = ref(1)
@@ -106,6 +109,8 @@ function onSearchInput(event: Event) {
 
 const totalPages = ref(1)
 
+let lastRequest = 0
+
 async function loadPages() {
   loading.value = true
   try {
@@ -116,8 +121,11 @@ async function loadPages() {
     if (search.value) params.search = search.value
     if (enabledFilter.value !== null) params.enabled = enabledFilter.value
     if (restrictionFilter.value !== null) params.restriction = restrictionFilter.value
+    params.sort = sort.value
 
+    const request = ++lastRequest
     const result = await getAdminPages(params as Parameters<typeof getAdminPages>[0])
+    if (request !== lastRequest) return // a later choice was asked meanwhile
     pages.value = result.items
     total.value = result.total
     totalPages.value = Math.max(1, Math.ceil(result.total / pageSize))
@@ -128,7 +136,7 @@ async function loadPages() {
   }
 }
 
-watch([search, enabledFilter, restrictionFilter], () => {
+watch([sort, search, enabledFilter, restrictionFilter], () => {
   currentPage.value = 1
   loadPages()
 })
@@ -318,12 +326,12 @@ onMounted(loadPages)
       <table class="w-full text-sm">
         <thead>
           <tr class="border-b text-left">
-            <th class="p-2">Titre</th>
-            <th class="p-2">Route</th>
-            <th class="p-2">Chemin</th>
-            <th class="p-2">Activé</th>
-            <th class="p-2">Restriction</th>
-            <th class="p-2">Modifié le</th>
+            <SortableTh v-model="sort" column="title" class="p-2">Titre</SortableTh>
+            <SortableTh v-model="sort" column="route" class="p-2">Route</SortableTh>
+            <SortableTh v-model="sort" column="path" class="p-2">Chemin</SortableTh>
+            <SortableTh v-model="sort" column="enabled" desc-first class="p-2">Activé</SortableTh>
+            <SortableTh v-model="sort" column="restriction" class="p-2">Restriction</SortableTh>
+            <SortableTh v-model="sort" column="updated_at" desc-first class="p-2">Modifié le</SortableTh>
             <th class="p-2">Actions</th>
           </tr>
         </thead>

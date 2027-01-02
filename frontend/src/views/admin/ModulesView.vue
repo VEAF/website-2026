@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ref, watch, onMounted } from 'vue'
+import { computed, ref, watch, onMounted } from 'vue'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
+import SortableTh from '@/components/ui/SortableTh.vue'
 import {
   getModules,
   getRoles,
@@ -20,7 +21,9 @@ import {
 } from '@/api/modules'
 import type { Module, ModuleRole, ModuleSystem } from '@/types/module'
 import { useConfirm } from '@/composables/useConfirm'
+import { useTableSort } from '@/composables/useTableSort'
 import { useToast } from '@/composables/useToast'
+import { matchesSearch } from '@/utils/tableSort'
 import { MODULE_TYPE_NONE, MODULE_TYPE_MAP, MODULE_TYPE_AIRCRAFT, MODULE_TYPE_HELICOPTER, MODULE_TYPE_SPECIAL, MODULE_TYPE_LABELS } from '@/constants/modules'
 
 const { confirm } = useConfirm()
@@ -35,6 +38,37 @@ const modules = ref<Module[]>([])
 const roles = ref<ModuleRole[]>([])
 const systems = ref<ModuleSystem[]>([])
 const loading = ref(false)
+
+// --- Sorts and filters (every row is in the page) ---
+const moduleSearch = ref('')
+const moduleTypeFilter = ref<number | null>(null)
+const modulePeriodFilter = ref<number | null>(null)
+const shownModules = computed(() =>
+  modules.value.filter(
+    (m) =>
+      matchesSearch(moduleSearch.value, m.code, m.name, m.long_name) &&
+      (moduleTypeFilter.value === null || m.type === moduleTypeFilter.value) &&
+      (modulePeriodFilter.value === null || (m.period ?? 0) === modulePeriodFilter.value),
+  ),
+)
+const { sort: moduleSort, sorted: sortedModules } = useTableSort(
+  () => shownModules.value,
+  {
+    type: (m) => m.type_as_string,
+    code: (m) => m.code,
+    name: (m) => m.name,
+    long_name: (m) => m.long_name,
+    period: (m) => m.period || null,
+  },
+  'name',
+)
+const positioned = {
+  code: (r: ModuleRole | ModuleSystem) => r.code,
+  name: (r: ModuleRole | ModuleSystem) => r.name,
+  position: (r: ModuleRole | ModuleSystem) => r.position,
+}
+const { sort: roleSort, sorted: sortedRoles } = useTableSort(() => roles.value, positioned, 'position')
+const { sort: systemSort, sorted: sortedSystems } = useTableSort(() => systems.value, positioned, 'position')
 
 // --- Module form ---
 const showModuleForm = ref(false)
@@ -547,27 +581,41 @@ onMounted(loadAll)
       </div>
 
       <!-- Module list -->
+      <div class="flex flex-wrap gap-4 mb-4">
+        <div class="relative flex-1 min-w-[200px]">
+          <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm"></i>
+          <input v-model="moduleSearch" type="search" class="input pl-9 w-full" placeholder="Rechercher par code ou nom..." data-test="search" />
+        </div>
+        <select v-model="moduleTypeFilter" class="input w-full sm:w-48" aria-label="Type" data-test="filter-type">
+          <option :value="null">Tous les types</option>
+          <option v-for="t in moduleTypes" :key="t.value" :value="t.value">{{ t.label }}</option>
+        </select>
+        <select v-model="modulePeriodFilter" class="input w-full sm:w-48" aria-label="Période" data-test="filter-period">
+          <option :value="null">Toutes les périodes</option>
+          <option v-for="p in modulePeriods" :key="p.value" :value="p.value">{{ p.label }}</option>
+        </select>
+      </div>
       <div class="card overflow-x-auto">
         <table class="w-full text-sm">
           <thead>
             <tr class="border-b text-left">
-              <th class="p-2">Type</th>
+              <SortableTh v-model="moduleSort" column="type" class="p-2">Type</SortableTh>
               <th class="p-2">Image</th>
-              <th class="p-2">Code</th>
-              <th class="p-2">Nom</th>
-              <th class="p-2">Nom complet</th>
-              <th class="p-2">Période</th>
+              <SortableTh v-model="moduleSort" column="code" class="p-2">Code</SortableTh>
+              <SortableTh v-model="moduleSort" column="name" class="p-2">Nom</SortableTh>
+              <SortableTh v-model="moduleSort" column="long_name" class="p-2">Nom complet</SortableTh>
+              <SortableTh v-model="moduleSort" column="period" class="p-2">Période</SortableTh>
               <th class="p-2">Rôles</th>
               <th class="p-2">Systèmes</th>
               <th class="p-2">Actions</th>
             </tr>
           </thead>
           <tbody>
-            <tr v-if="!modules.length">
+            <tr v-if="!sortedModules.length">
               <td colspan="9" class="p-4 text-center text-gray-500">Aucun module</td>
             </tr>
             <tr
-              v-for="m in modules"
+              v-for="m in sortedModules"
               :key="m.id"
               class="border-b hover:bg-gray-50"
             >
@@ -645,9 +693,9 @@ onMounted(loadAll)
         <table class="w-full text-sm">
           <thead>
             <tr class="border-b text-left">
-              <th class="p-2">Code</th>
-              <th class="p-2">Nom</th>
-              <th class="p-2">Position</th>
+              <SortableTh v-model="roleSort" column="code" class="p-2">Code</SortableTh>
+              <SortableTh v-model="roleSort" column="name" class="p-2">Nom</SortableTh>
+              <SortableTh v-model="roleSort" column="position" class="p-2">Position</SortableTh>
               <th class="p-2">Actions</th>
             </tr>
           </thead>
@@ -655,7 +703,7 @@ onMounted(loadAll)
             <tr v-if="!roles.length">
               <td colspan="4" class="p-4 text-center text-gray-500">Aucun rôle</td>
             </tr>
-            <tr v-for="r in roles" :key="r.id" class="border-b hover:bg-gray-50">
+            <tr v-for="r in sortedRoles" :key="r.id" class="border-b hover:bg-gray-50">
               <td class="p-2 font-mono">{{ r.code }}</td>
               <td class="p-2">{{ r.name }}</td>
               <td class="p-2">{{ r.position }}</td>
@@ -724,9 +772,9 @@ onMounted(loadAll)
         <table class="w-full text-sm">
           <thead>
             <tr class="border-b text-left">
-              <th class="p-2">Code</th>
-              <th class="p-2">Nom</th>
-              <th class="p-2">Position</th>
+              <SortableTh v-model="systemSort" column="code" class="p-2">Code</SortableTh>
+              <SortableTh v-model="systemSort" column="name" class="p-2">Nom</SortableTh>
+              <SortableTh v-model="systemSort" column="position" class="p-2">Position</SortableTh>
               <th class="p-2">Actions</th>
             </tr>
           </thead>
@@ -734,7 +782,7 @@ onMounted(loadAll)
             <tr v-if="!systems.length">
               <td colspan="4" class="p-4 text-center text-gray-500">Aucun système</td>
             </tr>
-            <tr v-for="s in systems" :key="s.id" class="border-b hover:bg-gray-50">
+            <tr v-for="s in sortedSystems" :key="s.id" class="border-b hover:bg-gray-50">
               <td class="p-2 font-mono">{{ s.code }}</td>
               <td class="p-2">{{ s.name }}</td>
               <td class="p-2">{{ s.position }}</td>
