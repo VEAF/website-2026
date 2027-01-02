@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user
+from app.auth.permissions import can_upload_file
 from app.config import settings
 from app.database import get_db
 from app.models.content import File
@@ -32,15 +33,27 @@ class ImageTooLargeError(Exception):
     pass
 
 
-def _to_webp(raw: bytes) -> bytes:
-    """Decode an image and re-encode it as WebP. CPU-bound: run it in a worker thread."""
-    img = Image.open(io.BytesIO(raw))
+def _open_image(raw: bytes, formats: tuple[str, ...]) -> Image.Image:
+    """The image, read as one of these formats only: Pillow would try the dozens it knows, whatever the type says."""
+    img = Image.open(io.BytesIO(raw), formats=formats)
     if img.width * img.height > MAX_IMAGE_PIXELS:
         raise ImageTooLargeError
+    return img
+
+
+def _to_webp(raw: bytes) -> bytes:
+    """Decode an image and re-encode it as WebP. CPU-bound: run it in a worker thread."""
+    # a WebP saved from the web under a .jpg name is common
+    img = _open_image(raw, ("JPEG", "PNG", "WEBP"))
     img = ImageOps.exif_transpose(img)
     buf = io.BytesIO()
     img.save(buf, format="WEBP", quality=85, method=4)
     return buf.getvalue()
+
+
+def _is_pdf(raw: bytes) -> bool:
+    """The header of a PDF, which readers accept within the first 1024 bytes."""
+    return b"%PDF-" in raw[:1024]
 
 
 def _write_file(dir_path: str, file_path: str, content: bytes) -> None:
@@ -58,6 +71,9 @@ def _replace_extension(filename: str | None, new_ext: str) -> str | None:
 
 @router.post("", response_model=FileOut, status_code=status.HTTP_201_CREATED)
 async def upload_file(file: UploadFile, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    if not can_upload_file(user):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="L'envoi de fichiers est réservé aux membres")
+
     content_type = file.content_type or "application/octet-stream"
 
     if content_type not in ALLOWED_UPLOAD_TYPES:
@@ -68,10 +84,21 @@ async def upload_file(file: UploadFile, user: User = Depends(get_current_user), 
     if len(content) > MAX_UPLOAD_SIZE:
         raise HTTPException(status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail="Fichier trop volumineux (max 20 Mo)")
 
-    # Convert JPEG/PNG to WebP; keep PDF and native WebP as-is
-    if content_type in CONVERTIBLE_IMAGE_TYPES:
+    # Convert JPEG/PNG to WebP; keep PDF and native WebP as they are, once their content is what their type says
+    if content_type == "application/pdf":
+        if not _is_pdf(content):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="PDF illisible ou corrompu")
+        extension = "pdf"
+        stored_mime = content_type
+        original_name = file.filename
+    else:
         try:
-            content = await run_in_threadpool(_to_webp, content)
+            if content_type in CONVERTIBLE_IMAGE_TYPES:
+                content = await run_in_threadpool(_to_webp, content)
+                original_name = _replace_extension(file.filename, "webp")
+            else:
+                await run_in_threadpool(_open_image, content, ("WEBP",))
+                original_name = file.filename
         except (ImageTooLargeError, Image.DecompressionBombError):
             raise HTTPException(
                 status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail="Image trop grande (max 50 mégapixels)"
@@ -80,15 +107,6 @@ async def upload_file(file: UploadFile, user: User = Depends(get_current_user), 
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Image illisible ou corrompue")
         extension = "webp"
         stored_mime = "image/webp"
-        original_name = _replace_extension(file.filename, "webp")
-    elif content_type == "image/webp":
-        extension = "webp"
-        stored_mime = "image/webp"
-        original_name = file.filename
-    else:
-        extension = os.path.splitext(file.filename or "")[1].lstrip(".") or "bin"
-        stored_mime = content_type
-        original_name = file.filename
 
     file_uuid = str(uuid4())
     dir_path = os.path.join(settings.UPLOAD_DIR, file_uuid[0], file_uuid[1])

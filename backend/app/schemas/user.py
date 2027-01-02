@@ -55,8 +55,8 @@ class UserMe(UserPublic):
 
 
 class UserUpdate(BaseModel):
-    discord: str | None = None
-    forum: str | None = None
+    discord: str | None = Field(default=None, max_length=64)
+    forum: str | None = Field(default=None, max_length=64)
     sim_dcs: bool | None = None
     sim_bms: bool | None = None
 

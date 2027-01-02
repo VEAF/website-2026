@@ -9,6 +9,11 @@ def can_add_event(user: User) -> bool:
     return user.is_member or user.is_admin
 
 
+def can_upload_file(user: User) -> bool:
+    """Those who write an event or a page: the two forms that send files."""
+    return can_add_event(user)
+
+
 def can_edit_event(user: User, event: CalendarEvent) -> bool:
     """Owner or admin can edit."""
     return event.owner_id == user.id or user.is_admin
