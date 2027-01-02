@@ -91,6 +91,22 @@ describe('VeafFlightsView', () => {
     expect(updateVeafFlight).toHaveBeenCalledWith(2, { name: 'Cobra', aircraft_types: [] })
   })
 
+  it('does not save over an aircraft typed and not added', async () => {
+    // GIVEN
+    const wrapper = await mountView()
+    await wrapper.find('[data-test="new-name"]').setValue('Arrow')
+    await wrapper.find('#new-types').setValue('A-4E-C')
+
+    // WHEN
+    document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    await wrapper.find('[data-test="add-form"]').trigger('submit')
+    await flushPromises()
+
+    // THEN
+    expect(createVeafFlight).not.toHaveBeenCalled()
+    expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining('A-4E-C'))
+  })
+
   it('keeps a type that is not in the list when the flight is edited', async () => {
     // GIVEN
     vi.mocked(getAdminVeafFlights).mockResolvedValue([{ ...ARCHER, aircraft_types: ['F-16C_50', 'Hercules'] }])

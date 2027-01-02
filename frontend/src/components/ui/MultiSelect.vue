@@ -33,7 +33,8 @@ const emit = defineEmits<{
 
 const listboxId = `multiselect-${useId()}`
 
-const search = ref('')
+// the text being searched; where a typed text can be added, it stays when the list closes, for the form to see it
+const search = defineModel<string>('search', { default: '' })
 const isOpen = ref(false)
 const highlightedIndex = ref(-1)
 const containerRef = ref<HTMLElement | null>(null)
@@ -153,7 +154,7 @@ function openDropdown() {
 
 function closeDropdown() {
   isOpen.value = false
-  search.value = ''
+  if (!props.customOption) search.value = ''
   highlightedIndex.value = -1
 }
 
@@ -202,6 +203,7 @@ function handleKeydown(event: KeyboardEvent) {
 
     case 'Escape':
       closeDropdown()
+      search.value = ''
       break
 
     case 'Backspace':

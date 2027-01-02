@@ -23,7 +23,16 @@ const loading = ref(false)
 // The add form, and the row being edited (its id, name and types)
 const newName = ref('')
 const newTypes = ref<string[]>([])
+const newSearch = ref('')
+const editSearch = ref('')
 const editing = ref<{ id: number; name: string; types: string[] } | null>(null)
+
+/** Says so when an aircraft was typed and not added: saving would drop it without a word. */
+function notAdded(search: string): boolean {
+  const text = search.trim()
+  if (text) toast.warning(`« ${text} » n'est pas ajouté : choisissez une ligne de la liste, ou effacez ce texte.`)
+  return !!text
+}
 
 async function load() {
   loading.value = true
@@ -38,7 +47,7 @@ async function load() {
 
 async function add() {
   const name = newName.value.trim()
-  if (!name) return
+  if (!name || notAdded(newSearch.value)) return
   try {
     await createVeafFlight({ name, aircraft_types: newTypes.value })
     newName.value = ''
@@ -50,12 +59,13 @@ async function add() {
 }
 
 function startEdit(f: VeafFlight) {
+  editSearch.value = ''
   editing.value = { id: f.id, name: f.name, types: [...f.aircraft_types] }
 }
 
 async function saveEdit() {
   const row = editing.value
-  if (!row || !row.name.trim()) return
+  if (!row || !row.name.trim() || notAdded(editSearch.value)) return
   try {
     await updateVeafFlight(row.id, { name: row.name.trim(), aircraft_types: row.types })
     editing.value = null
@@ -112,7 +122,7 @@ onMounted(load)
       </label>
       <div class="text-sm flex-1 min-w-[16rem]">
         <label for="new-types">Types d'appareil (facultatif)</label>
-        <AircraftTypeSelect v-model="newTypes" input-id="new-types" />
+        <AircraftTypeSelect v-model="newTypes" v-model:search="newSearch" input-id="new-types" />
       </div>
       <button type="submit" class="btn-primary" :disabled="!newName.trim()" data-test="add">
         <i class="fa-solid fa-plus mr-1"></i>Ajouter
@@ -159,7 +169,7 @@ onMounted(load)
                   </label>
                   <div class="flex-1 min-w-[12rem]">
                     <label for="edit-types">Types d'appareil</label>
-                    <AircraftTypeSelect v-model="editing.types" input-id="edit-types" />
+                    <AircraftTypeSelect v-model="editing.types" v-model:search="editSearch" input-id="edit-types" />
                   </div>
                   <button type="button" class="btn-primary text-sm" data-test="save" @click="saveEdit">Enregistrer</button>
                   <button type="button" class="btn-secondary text-sm" @click="editing = null">Annuler</button>

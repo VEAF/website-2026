@@ -7,6 +7,8 @@ import { AIRCRAFT_TYPES } from '@/constants/aircraftTypes'
 
 defineProps<{ inputId: string }>()
 const types = defineModel<string[]>({ required: true })
+// a text typed and not added yet: the form refuses to save over it
+const search = defineModel<string>('search', { required: true })
 
 const KNOWN: MultiSelectOption<string>[] = AIRCRAFT_TYPES.map((a) => ({
   id: a.type,
@@ -35,6 +37,7 @@ function typed(text: string): MultiSelectOption<string> | null {
 <template>
   <MultiSelect
     v-model="types"
+    v-model:search="search"
     :input-id="inputId"
     :options="options"
     :custom-option="typed"
