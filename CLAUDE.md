@@ -252,7 +252,7 @@ npm run lint                         # ESLint (the CI runs it, with vue-tsc -b a
 
 **Ruff**: line-length=120, target Python 3.12.
 
-**Admin paginated list pattern**: All admin list endpoints use `skip` (offset, default 0) + `limit` (default 50, max 100) query params. Total count via `select(func.count()).select_from(query.subquery())`. Response shape: `{ items: list[T], total: int }`. Frontend: `currentPage` ref + `pageSize = 50`, debounced search (300ms), `watch([search, ...filters])` resets page to 1 and reloads. Reference: `admin_users.py` / `UsersView.vue`.
+**Admin paginated list pattern**: All admin list endpoints use `skip` (offset, default 0) + `limit` (default 50, max 100) query params. Total count via `select(func.count()).select_from(query.subquery())`. Response shape: `{ items: list[T], total: int }`. Frontend: `usePaginatedList` (pages of 50, debounced search, a new sort, search or filter goes back to page 1, a late answer is ignored), `useStoredRef` for what the browser remembers, and `components/ui/ListPagination.vue` for the page buttons; `paginatedLists.spec.ts` tests every list: add a new one to its table. Reference: `admin_users.py` / `UsersView.vue`.
 
 **Sorting a table**: the header is `components/ui/SortableTh.vue`, and a sort is one text, `nickname` or `-nickname`. A paginated list sends it as `sort` and the backend orders the whole list (`order_by` of `app/utils/sorting.py`, with the endpoint's `SORTS`); a list whose rows are all in the page sorts there (`useTableSort`).
 

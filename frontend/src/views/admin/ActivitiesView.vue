@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref } from 'vue'
 import { useRoute } from 'vue-router'
 import {
   getAdminRecruitmentEvents,
@@ -8,50 +8,23 @@ import {
 } from '@/api/recruitment'
 import type { AdminRecruitmentEvent } from '@/api/recruitment'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
+import ListPagination from '@/components/ui/ListPagination.vue'
 import SortableTh from '@/components/ui/SortableTh.vue'
 import { useToast } from '@/composables/useToast'
 import { useConfirm } from '@/composables/useConfirm'
+import { usePaginatedList } from '@/composables/usePaginatedList'
+import { useStoredRef } from '@/composables/useStoredRef'
 
 const toast = useToast()
 const { confirm } = useConfirm()
 const route = useRoute()
 
-// localStorage persistence helpers
-const STORAGE_PREFIX = 'admin.activities.'
-
-function loadStorage<T>(key: string, defaultValue: T): T {
-  const raw = localStorage.getItem(STORAGE_PREFIX + key)
-  if (raw === null) return defaultValue
-  try { return JSON.parse(raw) } catch { return defaultValue }
-}
-
-function saveStorage(key: string, value: unknown): void {
-  localStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(value))
-}
-
-// Data
-const events = ref<AdminRecruitmentEvent[]>([])
-const total = ref(0)
-const loading = ref(false)
-
 // Search and filters
 const initialSearch = typeof route.query.search === 'string' ? route.query.search : ''
-const searchInput = ref(initialSearch)
-const search = ref(initialSearch)
 const typeFilter = ref<number | null>(null)
-const sort = ref(loadStorage<string>('sort', '-event_at'))
-const currentPage = ref(initialSearch ? 1 : loadStorage<number>('currentPage', 1))
-const pageSize = ref(loadStorage<number>('pageSize', 50))
-const pageSizeOptions = [10, 20, 50, 100]
-
-let searchTimeout: ReturnType<typeof setTimeout> | null = null
-
-function onSearchInput() {
-  if (searchTimeout) clearTimeout(searchTimeout)
-  searchTimeout = setTimeout(() => {
-    search.value = searchInput.value
-  }, 300)
-}
+// a search opens on its first page, not on the page of the last visit
+const rememberedPage = useStoredRef('admin.activities.currentPage', 1)
+if (initialSearch) rememberedPage.value = 1
 
 const typeOptions = [
   { value: 1, label: 'Candidature' },
@@ -61,8 +34,6 @@ const typeOptions = [
   { value: 5, label: 'Invité' },
   { value: 6, label: 'Compte désactivé' },
 ]
-
-const totalPages = computed(() => Math.ceil(total.value / pageSize.value))
 
 // Edit form
 const showEditForm = ref(false)
@@ -103,38 +74,17 @@ function toDatetimeLocal(dateStr: string | null): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-let lastRequest = 0
-
-async function loadEvents() {
-  const request = ++lastRequest
-  loading.value = true
-  try {
-    const params: Record<string, string | number> = {
-      skip: (currentPage.value - 1) * pageSize.value,
-      limit: pageSize.value,
-    }
-    if (search.value) params.search = search.value
-    if (typeFilter.value !== null) params.type = typeFilter.value
-    params.sort = sort.value
-
-    const result = await getAdminRecruitmentEvents(params)
-    if (request !== lastRequest) return // a later choice was asked meanwhile
-    events.value = result.items
-    total.value = result.total
-    // Auto-correct if current page is beyond results
-    const maxPage = Math.max(1, Math.ceil(result.total / pageSize.value))
-    if (currentPage.value > maxPage) {
-      currentPage.value = maxPage
-      await loadEvents()
-      return
-    }
-  } catch (e) {
-    if (request !== lastRequest) return
-    toast.error(e)
-  } finally {
-    if (request === lastRequest) loading.value = false
-  }
-}
+const {
+  items: events, total, loading, searchInput, onSearchInput, sort,
+  currentPage, pageSize, totalPages, goToPage, load: loadEvents,
+} = usePaginatedList({
+  fetch: (page) => getAdminRecruitmentEvents({ ...page, type: typeFilter.value ?? undefined }),
+  filters: [typeFilter],
+  sort: useStoredRef('admin.activities.sort', '-event_at'),
+  search: ref(initialSearch),
+  currentPage: rememberedPage,
+  pageSize: useStoredRef('admin.activities.pageSize', 50),
+})
 
 function openEdit(event: AdminRecruitmentEvent) {
   editingEventId.value = event.id
@@ -176,28 +126,6 @@ async function handleDelete(event: AdminRecruitmentEvent) {
     toast.error(e)
   }
 }
-
-function goToPage(page: number) {
-  if (page < 1 || page > totalPages.value) return
-  currentPage.value = page
-  loadEvents()
-}
-
-watch([sort, search, typeFilter, pageSize], () => {
-  currentPage.value = 1
-  loadEvents()
-})
-
-// Persist filter/pagination state to localStorage
-watch([sort, search, typeFilter, currentPage, pageSize], () => {
-  saveStorage('search', search.value)
-  saveStorage('typeFilter', typeFilter.value)
-  saveStorage('sort', sort.value)
-  saveStorage('currentPage', currentPage.value)
-  saveStorage('pageSize', pageSize.value)
-})
-
-onMounted(loadEvents)
 </script>
 
 <template>
@@ -213,7 +141,7 @@ onMounted(loadEvents)
           type="text"
           class="input pl-9 w-full"
           placeholder="Rechercher par pseudo..."
-          @input="searchInput = ($event.target as HTMLInputElement).value; onSearchInput()"
+          @input="onSearchInput"
         />
       </div>
       <select
@@ -313,43 +241,15 @@ onMounted(loadEvents)
         </tbody>
       </table>
 
-      <!-- Pagination -->
-      <div class="flex items-center justify-between p-3 border-t">
-        <div class="flex items-center gap-3">
-          <span class="text-sm text-gray-600">
-            {{ total }} activité{{ total > 1 ? 's' : '' }}
-          </span>
-          <select
-            aria-label="Nombre de lignes par page"
-            :value="pageSize"
-            class="input text-sm py-1 w-auto"
-            @change="pageSize = Number(($event.target as HTMLSelectElement).value)"
-          >
-            <option v-for="size in pageSizeOptions" :key="size" :value="size">
-              {{ size }} / page
-            </option>
-          </select>
-        </div>
-        <div v-if="totalPages > 1" class="flex items-center space-x-2">
-          <button
-            class="btn-secondary text-sm"
-            :disabled="currentPage <= 1"
-            @click="goToPage(currentPage - 1)"
-          >
-            <i class="fa-solid fa-chevron-left mr-1"></i>Précédent
-          </button>
-          <span class="text-sm text-gray-600">
-            Page {{ currentPage }} sur {{ totalPages }}
-          </span>
-          <button
-            class="btn-secondary text-sm"
-            :disabled="currentPage >= totalPages"
-            @click="goToPage(currentPage + 1)"
-          >
-            Suivant<i class="fa-solid fa-chevron-right ml-1"></i>
-          </button>
-        </div>
-      </div>
+      <ListPagination
+        v-model:page-size="pageSize"
+        :page="currentPage"
+        :pages="totalPages"
+        class="p-3 border-t"
+        @go="goToPage"
+      >
+        {{ total }} activité{{ total > 1 ? 's' : '' }}
+      </ListPagination>
     </div>
   </div>
 </template>

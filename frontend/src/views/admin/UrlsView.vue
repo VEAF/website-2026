@@ -1,32 +1,19 @@
 <script setup lang="ts">
-import { ref, watch, onMounted } from 'vue'
+import { ref } from 'vue'
 import { getAdminUrls, createAdminUrl, updateAdminUrl, deleteAdminUrl } from '@/api/urls'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
+import ListPagination from '@/components/ui/ListPagination.vue'
 import SortableTh from '@/components/ui/SortableTh.vue'
 import type { Url } from '@/types/api'
 import { useConfirm } from '@/composables/useConfirm'
+import { usePaginatedList } from '@/composables/usePaginatedList'
 import { useToast } from '@/composables/useToast'
 
 const { confirm } = useConfirm()
 const toast = useToast()
 
-// Data
-const urls = ref<Url[]>([])
-const total = ref(0)
-const loading = ref(false)
-
 // Search & filters
-const searchInput = ref('')
-const search = ref('')
 const statusFilter = ref<boolean | null>(null)
-let searchTimeout: ReturnType<typeof setTimeout> | null = null
-
-const sort = ref('slug')
-
-// Pagination
-const currentPage = ref(1)
-const pageSize = 50
-const totalPages = ref(1)
 
 // Form
 const showForm = ref(false)
@@ -38,51 +25,14 @@ const urlForm = ref({
   status: true,
 })
 
-function onSearchInput(event: Event) {
-  const value = (event.target as HTMLInputElement).value
-  searchInput.value = value
-  if (searchTimeout) clearTimeout(searchTimeout)
-  searchTimeout = setTimeout(() => {
-    search.value = value
-  }, 300)
-}
-
-let lastRequest = 0
-
-async function loadUrls() {
-  const request = ++lastRequest
-  loading.value = true
-  try {
-    const params: Record<string, unknown> = {
-      skip: (currentPage.value - 1) * pageSize,
-      limit: pageSize,
-    }
-    if (search.value) params.search = search.value
-    if (statusFilter.value !== null) params.status = statusFilter.value
-    params.sort = sort.value
-
-    const result = await getAdminUrls(params as Parameters<typeof getAdminUrls>[0])
-    if (request !== lastRequest) return // a later choice was asked meanwhile
-    urls.value = result.items
-    total.value = result.total
-    totalPages.value = Math.max(1, Math.ceil(result.total / pageSize))
-  } catch (e) {
-    if (request !== lastRequest) return
-    toast.error(e)
-  } finally {
-    if (request === lastRequest) loading.value = false
-  }
-}
-
-watch([sort, search, statusFilter], () => {
-  currentPage.value = 1
-  loadUrls()
+const {
+  items: urls, total, loading, searchInput, onSearchInput, sort,
+  currentPage, totalPages, goToPage, load: loadUrls,
+} = usePaginatedList({
+  fetch: (page) => getAdminUrls({ ...page, status: statusFilter.value ?? undefined }),
+  filters: [statusFilter],
+  sort: 'slug',
 })
-
-function goToPage(page: number) {
-  currentPage.value = page
-  loadUrls()
-}
 
 function openNew() {
   editingUrlId.value = null
@@ -148,8 +98,6 @@ function formatDate(date: string | null): string {
 function truncateTarget(target: string, maxLen = 50): string {
   return target.length > maxLen ? target.substring(0, maxLen) + '...' : target
 }
-
-onMounted(loadUrls)
 </script>
 
 <template>
@@ -279,27 +227,14 @@ onMounted(loadUrls)
         </tbody>
       </table>
 
-      <!-- Pagination -->
-      <div v-if="totalPages > 1" class="flex items-center justify-between p-3 border-t">
-        <span class="text-sm text-gray-600">{{ total }} URL(s) au total</span>
-        <div class="flex items-center space-x-2">
-          <button
-            class="btn-secondary text-sm"
-            :disabled="currentPage <= 1"
-            @click="goToPage(currentPage - 1)"
-          >
-            <i class="fa-solid fa-chevron-left mr-1"></i>Précédent
-          </button>
-          <span class="text-sm text-gray-600">Page {{ currentPage }} sur {{ totalPages }}</span>
-          <button
-            class="btn-secondary text-sm"
-            :disabled="currentPage >= totalPages"
-            @click="goToPage(currentPage + 1)"
-          >
-            Suivant<i class="fa-solid fa-chevron-right ml-1"></i>
-          </button>
-        </div>
-      </div>
+      <ListPagination
+        :page="currentPage"
+        :pages="totalPages"
+        class="p-3 border-t"
+        @go="goToPage"
+      >
+        {{ total }} URL(s) au total
+      </ListPagination>
     </div>
   </div>
 </template>

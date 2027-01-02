@@ -1,42 +1,27 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { getAdminUsers, updateAdminUser, disableAdminUser } from '@/api/users'
 import { getAdminStats } from '@/api/admin'
 import { getDiscordStatusRoles } from '@/api/campaign'
 import MergeAccounts from '@/components/admin/MergeAccounts.vue'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
+import ListPagination from '@/components/ui/ListPagination.vue'
 import SortableTh from '@/components/ui/SortableTh.vue'
 import type { AdminUser, AdminUserUpdate } from '@/types/user'
 import { useToast } from '@/composables/useToast'
 import { useConfirm } from '@/composables/useConfirm'
+import { usePaginatedList } from '@/composables/usePaginatedList'
+import { useStoredRef } from '@/composables/useStoredRef'
 
 const toast = useToast()
 const { confirm } = useConfirm()
 const route = useRoute()
 
-// localStorage persistence helpers
-const STORAGE_PREFIX = 'admin.users.'
-
-function loadStorage<T>(key: string, defaultValue: T): T {
-  const raw = localStorage.getItem(STORAGE_PREFIX + key)
-  if (raw === null) return defaultValue
-  try { return JSON.parse(raw) } catch { return defaultValue }
-}
-
-function saveStorage(key: string, value: unknown): void {
-  localStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(value))
-}
-
 // Data
-const users = ref<AdminUser[]>([])
-const total = ref(0)
-const loading = ref(false)
 const cadetsReadyCount = ref(0)
 
 // Search and filters
-const searchInput = ref('')
-const search = ref('')
 const statusFilter = ref<number | null>(
   route.query.status !== undefined ? Number(route.query.status) : null,
 )
@@ -44,19 +29,6 @@ const roleFilter = ref<string | null>(null)
 const simFilter = ref<'dcs' | 'bms' | null>(null)
 const linkedFilter = ref<boolean | null>(null)
 const disabledFilter = ref<boolean | null>(null)
-const sort = ref(loadStorage<string>('sort', 'nickname'))
-const currentPage = ref(loadStorage<number>('currentPage', 1))
-const pageSize = ref(loadStorage<number>('pageSize', 50))
-const pageSizeOptions = [10, 20, 50, 100]
-
-let searchTimeout: ReturnType<typeof setTimeout> | null = null
-
-function onSearchInput() {
-  if (searchTimeout) clearTimeout(searchTimeout)
-  searchTimeout = setTimeout(() => {
-    search.value = searchInput.value
-  }, 300)
-}
 
 const statusOptions = [
   { value: 0, label: 'Inconnu' },
@@ -93,8 +65,6 @@ const availableRoles = [
 // every account is a ROLE_USER, most without it being written
 const filterableRoles = availableRoles.filter((r) => r.value !== 'ROLE_USER')
 
-const totalPages = computed(() => Math.ceil(total.value / pageSize.value))
-
 // Edit form
 const showEditForm = ref(false)
 const editingUserId = ref<number | null>(null)
@@ -111,42 +81,24 @@ const editForm = ref<AdminUserUpdate>({
   admin_comment: null,
 })
 
-let lastRequest = 0
-
-async function loadUsers() {
-  const request = ++lastRequest
-  loading.value = true
-  try {
-    const params: Record<string, string | number | boolean> = {
-      skip: (currentPage.value - 1) * pageSize.value,
-      limit: pageSize.value,
-    }
-    if (search.value) params.search = search.value
-    if (statusFilter.value !== null) params.status = statusFilter.value
-    if (roleFilter.value !== null) params.role = roleFilter.value
-    if (simFilter.value !== null) params.sim = simFilter.value
-    if (linkedFilter.value !== null) params.discord_linked = linkedFilter.value
-    if (disabledFilter.value !== null) params.disabled = disabledFilter.value
-    params.sort = sort.value
-
-    const result = await getAdminUsers(params)
-    if (request !== lastRequest) return // a later choice was asked meanwhile
-    users.value = result.items
-    total.value = result.total
-    // Auto-correct if current page is beyond results
-    const maxPage = Math.max(1, Math.ceil(result.total / pageSize.value))
-    if (currentPage.value > maxPage) {
-      currentPage.value = maxPage
-      await loadUsers()
-      return
-    }
-  } catch (e) {
-    if (request !== lastRequest) return
-    toast.error(e)
-  } finally {
-    if (request === lastRequest) loading.value = false
-  }
-}
+const {
+  items: users, total, loading, searchInput, onSearchInput, sort,
+  currentPage, pageSize, totalPages, goToPage, load: loadUsers,
+} = usePaginatedList({
+  fetch: (page) =>
+    getAdminUsers({
+      ...page,
+      status: statusFilter.value ?? undefined,
+      role: roleFilter.value ?? undefined,
+      sim: simFilter.value ?? undefined,
+      discord_linked: linkedFilter.value ?? undefined,
+      disabled: disabledFilter.value ?? undefined,
+    }),
+  filters: [statusFilter, roleFilter, simFilter, linkedFilter, disabledFilter],
+  sort: useStoredRef('admin.users.sort', 'nickname'),
+  currentPage: useStoredRef('admin.users.currentPage', 1),
+  pageSize: useStoredRef('admin.users.pageSize', 50),
+})
 
 // Two accounts of the same person: this one is kept, the other is picked in the block
 const mergingUser = ref<AdminUser | null>(null)
@@ -226,26 +178,6 @@ function statusClass(status: number): string {
   return 'bg-gray-100 text-gray-800'
 }
 
-function goToPage(page: number) {
-  if (page < 1 || page > totalPages.value) return
-  currentPage.value = page
-  loadUsers()
-}
-
-watch([roleFilter, simFilter, linkedFilter, disabledFilter, sort, search, statusFilter, pageSize], () => {
-  currentPage.value = 1
-  loadUsers()
-})
-
-// Persist filter/pagination state to localStorage
-watch([roleFilter, simFilter, linkedFilter, disabledFilter, sort, search, statusFilter, currentPage, pageSize], () => {
-  saveStorage('search', search.value)
-  saveStorage('statusFilter', statusFilter.value)
-  saveStorage('sort', sort.value)
-  saveStorage('currentPage', currentPage.value)
-  saveStorage('pageSize', pageSize.value)
-})
-
 // The status follows Discord (page Rôles Discord): one given here to a linked account lasts until the next sync
 const statusFollowsDiscord = ref(false)
 async function loadStatusSource() {
@@ -257,7 +189,6 @@ async function loadStatusSource() {
 }
 
 onMounted(async () => {
-  loadUsers()
   loadStatusSource()
   try {
     const stats = await getAdminStats()
@@ -301,7 +232,7 @@ onMounted(async () => {
           type="text"
           class="input pl-9 w-full"
           placeholder="Rechercher par pseudo ou email..."
-          @input="searchInput = ($event.target as HTMLInputElement).value; onSearchInput()"
+          @input="onSearchInput"
         />
       </div>
       <select
@@ -533,43 +464,15 @@ onMounted(async () => {
         </tbody>
       </table>
 
-      <!-- Pagination -->
-      <div class="flex items-center justify-between p-3 border-t">
-        <div class="flex items-center gap-3">
-          <span class="text-sm text-gray-600">
-            {{ total }} utilisateur{{ total > 1 ? 's' : '' }}
-          </span>
-          <select
-            aria-label="Nombre de lignes par page"
-            :value="pageSize"
-            class="input text-sm py-1 w-auto"
-            @change="pageSize = Number(($event.target as HTMLSelectElement).value)"
-          >
-            <option v-for="size in pageSizeOptions" :key="size" :value="size">
-              {{ size }} / page
-            </option>
-          </select>
-        </div>
-        <div v-if="totalPages > 1" class="flex items-center space-x-2">
-          <button
-            class="btn-secondary text-sm"
-            :disabled="currentPage <= 1"
-            @click="goToPage(currentPage - 1)"
-          >
-            <i class="fa-solid fa-chevron-left mr-1"></i>Précédent
-          </button>
-          <span class="text-sm text-gray-600">
-            Page {{ currentPage }} sur {{ totalPages }}
-          </span>
-          <button
-            class="btn-secondary text-sm"
-            :disabled="currentPage >= totalPages"
-            @click="goToPage(currentPage + 1)"
-          >
-            Suivant<i class="fa-solid fa-chevron-right ml-1"></i>
-          </button>
-        </div>
-      </div>
+      <ListPagination
+        v-model:page-size="pageSize"
+        :page="currentPage"
+        :pages="totalPages"
+        class="p-3 border-t"
+        @go="goToPage"
+      >
+        {{ total }} utilisateur{{ total > 1 ? 's' : '' }}
+      </ListPagination>
     </div>
   </div>
 </template>

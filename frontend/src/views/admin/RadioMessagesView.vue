@@ -1,30 +1,19 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { ref } from 'vue'
 import { createRadioBan, getRadioMessages } from '@/api/radio'
 import RadioBanModal from '@/components/radio/RadioBanModal.vue'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
+import ListPagination from '@/components/ui/ListPagination.vue'
 import SortableTh from '@/components/ui/SortableTh.vue'
-import { useDebounce } from '@/composables/useDebounce'
 import { useToast } from '@/composables/useToast'
+import { usePaginatedList } from '@/composables/usePaginatedList'
 import type { RadioMessageLog } from '@/types/radio'
 
 const toast = useToast()
 
 const COALITIONS: Record<number, string> = { 0: 'Tous', 1: 'Rouge', 2: 'Bleu' }
 
-const messages = ref<RadioMessageLog[]>([])
-const total = ref(0)
-const loading = ref(false)
-const searchInput = ref('')
-const search = ref('')
-const applySearch = useDebounce(() => {
-  search.value = searchInput.value
-})
 const acceptedFilter = ref<boolean | null>(null)
-const sort = ref('-created_at')
-const currentPage = ref(1)
-const pageSize = 50
-const totalPages = ref(1)
 
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleString('fr-FR')
@@ -36,30 +25,14 @@ function outcome(m: RadioMessageLog): string {
   return `Refusé (${m.status_code})`
 }
 
-let lastRequest = 0
-
-async function load() {
-  const request = ++lastRequest
-  loading.value = true
-  try {
-    const result = await getRadioMessages({
-      search: search.value || undefined,
-      accepted: acceptedFilter.value ?? undefined,
-      sort: sort.value,
-      skip: (currentPage.value - 1) * pageSize,
-      limit: pageSize,
-    })
-    if (request !== lastRequest) return // a later choice was asked meanwhile
-    messages.value = result.items
-    total.value = result.total
-    totalPages.value = Math.max(1, Math.ceil(result.total / pageSize))
-  } catch (e) {
-    if (request !== lastRequest) return
-    toast.error(e)
-  } finally {
-    if (request === lastRequest) loading.value = false
-  }
-}
+const {
+  items: messages, total, loading, searchInput, onSearchInput, sort,
+  currentPage, totalPages, goToPage, load,
+} = usePaginatedList({
+  fetch: (page) => getRadioMessages({ ...page, accepted: acceptedFilter.value ?? undefined }),
+  filters: [acceptedFilter],
+  sort: '-created_at',
+})
 
 // Author of the message being banned, null when the form is closed
 const banTarget = ref<{ user_id: number; nickname: string } | null>(null)
@@ -87,18 +60,6 @@ async function ban(reason: string, endsAt: string | null) {
     banning.value = false
   }
 }
-
-function goToPage(page: number) {
-  currentPage.value = page
-  load()
-}
-
-watch([search, acceptedFilter, sort], () => {
-  currentPage.value = 1
-  load()
-})
-
-onMounted(load)
 </script>
 
 <template>
@@ -121,12 +82,12 @@ onMounted(load)
       <div class="relative flex-1 min-w-[200px]">
         <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"></i>
         <input
-          v-model="searchInput"
+          :value="searchInput"
           type="text"
           placeholder="Rechercher par auteur, serveur, fréquence ou texte..."
           class="input pl-9 w-full"
           data-test="search"
-          @input="applySearch"
+          @input="onSearchInput"
         />
       </div>
       <select v-model="acceptedFilter" class="input w-full sm:w-52" aria-label="Tous les résultats" data-test="filter-accepted">
@@ -189,18 +150,14 @@ onMounted(load)
         </tbody>
       </table>
 
-      <div v-if="totalPages > 1" class="flex items-center justify-between p-3 border-t">
-        <span class="text-sm text-gray-600">{{ total }} message(s) au total</span>
-        <div class="flex items-center space-x-2">
-          <button class="btn-secondary text-sm" :disabled="currentPage <= 1" @click="goToPage(currentPage - 1)">
-            <i class="fa-solid fa-chevron-left mr-1"></i>Précédent
-          </button>
-          <span class="text-sm text-gray-600">Page {{ currentPage }} sur {{ totalPages }}</span>
-          <button class="btn-secondary text-sm" :disabled="currentPage >= totalPages" @click="goToPage(currentPage + 1)">
-            Suivant<i class="fa-solid fa-chevron-right ml-1"></i>
-          </button>
-        </div>
-      </div>
+      <ListPagination
+        :page="currentPage"
+        :pages="totalPages"
+        class="p-3 border-t"
+        @go="goToPage"
+      >
+        {{ total }} message(s) au total
+      </ListPagination>
     </div>
 
     <RadioBanModal

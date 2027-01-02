@@ -1,31 +1,16 @@
 <script setup lang="ts">
-import { ref, watch, onMounted } from 'vue'
+import { ref } from 'vue'
 import { getAdminServers, createAdminServer, updateAdminServer, deleteAdminServer } from '@/api/servers'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
+import ListPagination from '@/components/ui/ListPagination.vue'
 import SortableTh from '@/components/ui/SortableTh.vue'
 import type { Server, ServerCreate } from '@/types/api'
 import { useConfirm } from '@/composables/useConfirm'
+import { usePaginatedList } from '@/composables/usePaginatedList'
 import { useToast } from '@/composables/useToast'
 
 const { confirm } = useConfirm()
 const toast = useToast()
-
-// Data
-const servers = ref<Server[]>([])
-const total = ref(0)
-const loading = ref(false)
-
-// Search
-const searchInput = ref('')
-const search = ref('')
-let searchTimeout: ReturnType<typeof setTimeout> | null = null
-
-const sort = ref('name')
-
-// Pagination
-const currentPage = ref(1)
-const pageSize = 50
-const totalPages = ref(1)
 
 // Form
 const showForm = ref(false)
@@ -58,50 +43,13 @@ function onCodeInput() {
   codeManuallyEdited.value = true
 }
 
-function onSearchInput(event: Event) {
-  const value = (event.target as HTMLInputElement).value
-  searchInput.value = value
-  if (searchTimeout) clearTimeout(searchTimeout)
-  searchTimeout = setTimeout(() => {
-    search.value = value
-  }, 300)
-}
-
-let lastRequest = 0
-
-async function loadServers() {
-  const request = ++lastRequest
-  loading.value = true
-  try {
-    const params: Record<string, unknown> = {
-      skip: (currentPage.value - 1) * pageSize,
-      limit: pageSize,
-    }
-    if (search.value) params.search = search.value
-    params.sort = sort.value
-
-    const result = await getAdminServers(params as Parameters<typeof getAdminServers>[0])
-    if (request !== lastRequest) return // a later choice was asked meanwhile
-    servers.value = result.items
-    total.value = result.total
-    totalPages.value = Math.max(1, Math.ceil(result.total / pageSize))
-  } catch (e) {
-    if (request !== lastRequest) return
-    toast.error(e)
-  } finally {
-    if (request === lastRequest) loading.value = false
-  }
-}
-
-watch([sort, search], () => {
-  currentPage.value = 1
-  loadServers()
+const {
+  items: servers, total, loading, searchInput, onSearchInput, sort,
+  currentPage, totalPages, goToPage, load: loadServers,
+} = usePaginatedList({
+  fetch: getAdminServers,
+  sort: 'name',
 })
-
-function goToPage(page: number) {
-  currentPage.value = page
-  loadServers()
-}
 
 function openNew() {
   editingServerId.value = null
@@ -155,8 +103,6 @@ async function handleDelete(s: Server) {
     loading.value = false
   }
 }
-
-onMounted(loadServers)
 </script>
 
 <template>
@@ -263,27 +209,14 @@ onMounted(loadServers)
         </tbody>
       </table>
 
-      <!-- Pagination -->
-      <div v-if="totalPages > 1" class="flex items-center justify-between p-3 border-t">
-        <span class="text-sm text-gray-600">{{ total }} serveur(s) au total</span>
-        <div class="flex items-center space-x-2">
-          <button
-            class="btn-secondary text-sm"
-            :disabled="currentPage <= 1"
-            @click="goToPage(currentPage - 1)"
-          >
-            <i class="fa-solid fa-chevron-left mr-1"></i>Précédent
-          </button>
-          <span class="text-sm text-gray-600">Page {{ currentPage }} sur {{ totalPages }}</span>
-          <button
-            class="btn-secondary text-sm"
-            :disabled="currentPage >= totalPages"
-            @click="goToPage(currentPage + 1)"
-          >
-            Suivant<i class="fa-solid fa-chevron-right ml-1"></i>
-          </button>
-        </div>
-      </div>
+      <ListPagination
+        :page="currentPage"
+        :pages="totalPages"
+        class="p-3 border-t"
+        @go="goToPage"
+      >
+        {{ total }} serveur(s) au total
+      </ListPagination>
     </div>
   </div>
 </template>
