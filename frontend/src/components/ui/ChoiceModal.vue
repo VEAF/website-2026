@@ -310,6 +310,7 @@ function onKeydown(e: KeyboardEvent) {
                     v-if="dropdownOpen"
                     id="choice-modules"
                     role="listbox"
+                    @mousedown.prevent
                     class="absolute z-50 mt-1 w-full bg-white border border-gray-300 rounded-md shadow-lg max-h-48 overflow-auto"
                   >
                     <template v-for="(group, groupIndex) in filteredGroups" :key="group.name">

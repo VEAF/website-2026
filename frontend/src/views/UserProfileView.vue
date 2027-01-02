@@ -320,7 +320,7 @@ onMounted(async () => {
               Aucun événement
             </div>
 
-            <div v-else class="overflow-y-auto space-y-2 text-sm">
+            <div v-else tabindex="0" role="region" aria-labelledby="history-title" class="overflow-y-auto space-y-2 text-sm">
               <div v-for="e in historyEvents" :key="e.id" class="border-b border-gray-100 pb-2">
                 <span class="text-gray-500">{{ e.event_at ? new Date(e.event_at).toLocaleDateString('fr-FR') : '' }}</span>
                 - <span class="font-medium capitalize">{{ e.type_as_string }}</span>
