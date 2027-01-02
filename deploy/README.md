@@ -99,7 +99,7 @@ To display active users in Discord voice channels on the website:
 
 1. In the [Discord Developer Portal](https://discord.com/developers/applications), select your application
 2. Under **Bot**: generate a token and enable **Server Members Intent** and **Presence Intent**
-3. Invite the bot to your server (scope: `bot`, no special permissions needed)
+3. Invite the bot to your server (scope: `bot`; **Manage Roles** only for the page « Rôle cadet », see *Cadet role* in the main README)
 4. Set the variables in `backend.env`:
 
 ```env

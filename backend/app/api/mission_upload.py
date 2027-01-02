@@ -26,12 +26,10 @@ from app.auth.permissions import ROLE_MISSION_UPLOAD, can_upload_missions
 from app.config import settings
 from app.database import get_db
 from app.models.dcs import MissionUpload, Server
-from app.models.discord_role_mapping import DiscordRoleMapping
 from app.models.user import User
 from app.services import dcsbot as dcsbot_service
-from app.services import discord_roles
 from app.services.dcsbot import MissionBotError
-from app.services.discord_role_sync import sync_user_roles
+from app.services.discord_role_sync import reread_discord_right
 from app.services.discord_roles import DiscordUnavailableError
 
 logger = logging.getLogger(__name__)
@@ -87,14 +85,8 @@ def _require_uploader(user: User = Depends(get_current_user)) -> User:
 
 async def _check_discord_again(db: AsyncSession, user: User) -> None:
     """Read the user's Discord roles now, past the cache. Refused when the right is Discord's and Discord is silent."""
-    if user.is_admin or not user.discord_id:
-        return
-    mapped = await db.execute(select(DiscordRoleMapping.id).where(DiscordRoleMapping.role == ROLE_MISSION_UPLOAD))
-    if mapped.first() is None and ROLE_MISSION_UPLOAD not in user.discord_synced_roles.split(","):
-        return  # given by hand: Discord has no say
-    discord_roles.forget_member(user.discord_id)
     try:
-        await discord_roles.get_member_role_ids(user.discord_id)
+        await reread_discord_right(db, user, ROLE_MISSION_UPLOAD)
     except DiscordUnavailableError as exc:
         logger.warning("Mission upload refused to user %s, Discord cannot be asked: %s", user.id, exc)
         raise _refused(
@@ -102,9 +94,6 @@ async def _check_discord_again(db: AsyncSession, user: User) -> None:
             "discord_unavailable",
             "Discord ne répond pas : impossible de vérifier ton rôle. Réessaie dans quelques minutes.",
         ) from exc
-    if await sync_user_roles(db, user):
-        await db.commit()
-        await db.refresh(user)
     _require_uploader(user)
 
 

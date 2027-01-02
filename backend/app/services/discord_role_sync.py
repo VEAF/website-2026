@@ -15,6 +15,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.permissions import (
+    ROLE_CADETS,
     ROLE_MISSION_UPLOAD,
     ROLE_RADIO,
     ROLE_RADIO_LISTEN,
@@ -28,6 +29,7 @@ from app.models.user import User
 from app.services.discord_roles import (
     DiscordUnavailableError,
     forget_guild_roles,
+    forget_member,
     get_member_role_ids,
     waiting_for_discord,
 )
@@ -56,6 +58,7 @@ MAPPABLE_ROLES = (
     ROLE_SITAC_BUFFER,
     ROLE_SITAC_RECORDINGS_ADMIN,
     ROLE_MISSION_UPLOAD,
+    ROLE_CADETS,
 )
 # « Invité »: a virtual Discord role every user holds, Discord role or not, linked to Discord or not. Stored in
 # `discord_role_mapping.discord_role_id` like a Discord role id (never all digits, so never a real one).
@@ -70,18 +73,44 @@ def _split(roles: str) -> list[str]:
 
 
 async def sync_user_roles(
-    db: AsyncSession, user: User, mappings: list[DiscordRoleMapping] | None = None, *, status_checked: bool = False
+    db: AsyncSession,
+    user: User,
+    mappings: list[DiscordRoleMapping] | None = None,
+    *,
+    status_checked: bool = False,
+    validator: User | None = None,
 ) -> bool:
     """Bring the user's status and Discord-managed website roles in line with their Discord roles.
 
     Returns True when something changed (the caller commits). `status_checked`: the caller has just seen that the
-    Discord server still has the roles the status follows.
+    Discord server still has the roles the status follows. `validator`: who changed the Discord role from the site,
+    for the recruitment history.
     """
     if mappings is None:
         mappings = list((await db.execute(select(DiscordRoleMapping))).scalars())
-    status_changed = await sync_user_status(db, user, status_roles_of(mappings), checked=status_checked)
+    status_changed = await sync_user_status(
+        db, user, status_roles_of(mappings), checked=status_checked, validator=validator
+    )
     roles_changed = await _sync_website_roles(user, [m for m in mappings if m.role not in STATUS_ROLES])
     return status_changed or roles_changed
+
+
+async def reread_discord_right(db: AsyncSession, user: User, role: str) -> None:
+    """Bring the user's roles in line with Discord now, past the cache, before a use of `role`, a strong right.
+
+    Does nothing when Discord has no say: an admin, no linked Discord, a role given by hand. The caller then checks
+    the right again. Raises DiscordUnavailableError when the right is Discord's and Discord is silent.
+    """
+    if user.is_admin or not user.discord_id:
+        return
+    mapped = await db.execute(select(DiscordRoleMapping.id).where(DiscordRoleMapping.role == role))
+    if mapped.first() is None and role not in _split(user.discord_synced_roles):
+        return
+    forget_member(user.discord_id)
+    await get_member_role_ids(user.discord_id)
+    if await sync_user_roles(db, user):
+        await db.commit()
+        await db.refresh(user)
 
 
 async def _sync_website_roles(user: User, mappings: list[DiscordRoleMapping]) -> bool:

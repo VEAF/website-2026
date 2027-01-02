@@ -134,7 +134,7 @@ Display active users in Discord voice channels on the website.
    - Enable **Privileged Gateway Intents**: **Server Members Intent** and **Presence Intent**
 3. Under **OAuth2 > URL Generator**:
    - Select the **bot** scope
-   - No special permissions are needed (the bot only reads voice states)
+   - No special permissions are needed to read the voice states; the page « Rôle cadet » needs **Manage Roles** (see *Cadet role*)
    - Open the generated URL to invite the bot to your Discord server
 4. Copy the **Guild ID** (server ID) of your Discord server: right-click the server name in Discord > **Copy Server ID** (requires Developer Mode enabled in Discord settings)
 5. Set the environment variables in `backend/.env`:
@@ -314,6 +314,18 @@ The campaign map has the same radio in its toolbar (see *Radio tool of the campa
 - Bot routes used: `GET /serverapi/instance/missions` and `POST /serverapi/mission/upload`.
 - Size: `MISSION_UPLOAD_MAX_MB` (100), the same as the bot's limit and as the route's `client_max_body_size` in `nginx/default.conf` and `deploy/nginx.conf`.
 - Trace: each upload is written down before the bot gets the file, and marked confirmed once the bot says it is there.
+
+---
+
+## Cadet role
+
+`/roster/cadets` gives or takes back the cadets' Discord role, through the site's Discord bot (`backend/app/api/cadets.py`).
+
+- Who: `ROLE_CADETS`, mapped to the coordinator's Discord role in Administration > Rôles Discord, and `ROLE_ADMIN`. The coordinator's Discord roles are read again before each change, past the cache.
+- Which role: only the cadets' one picked in Administration > Rôles Discord, block « Statut du site ». No request can name another role. Until it is picked, the page says so.
+- To whom: anyone on the VEAF Discord, with or without a site account, except bots and people who are already members.
+- Trace: Discord's audit log (« veaf.org : donné par … ») and, when the person has a linked account, its recruitment history.
+- Setup on Discord: the bot's role needs **Manage Roles** and a place just above the cadets' role. Keep every role it must never give above it.
 
 ## Environment variables
 

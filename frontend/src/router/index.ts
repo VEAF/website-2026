@@ -84,6 +84,16 @@ const router = createRouter({
       },
     },
     {
+      path: '/roster/cadets',
+      name: 'cadet-role',
+      component: () => import('@/views/CadetRoleView.vue'),
+      meta: {
+        requiresAuth: true,
+        requiresCadets: true,
+        breadcrumb: [{ label: 'Roster', to: 'roster', icon: 'fa-solid fa-users' }, { label: 'Rôle cadet' }],
+      },
+    },
+    {
       path: '/servers',
       name: 'servers',
       component: () => import('@/views/ServersView.vue'),
@@ -496,6 +506,10 @@ router.beforeEach(async (to) => {
   }
 
   if (to.meta.requiresMissionUpload && !auth.canUploadMissions) {
+    return { name: 'error-403' }
+  }
+
+  if (to.meta.requiresCadets && !auth.canManageCadets) {
     return { name: 'error-403' }
   }
 
