@@ -34,7 +34,7 @@ const choiceModalChoice = ref<Choice | null>(null)
 onMounted(async () => {
   try {
     event.value = await getEvent(id)
-    setPageTitle(event.value.title)
+    if (Number(route.params.id) === id) setPageTitle(event.value.title)
   } finally {
     loading.value = false
   }

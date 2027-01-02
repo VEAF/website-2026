@@ -1,6 +1,11 @@
 import axios from 'axios'
 import { loginPath } from '@/utils/loginPath'
 
+// The first refused call decides where to go: a later one has no token left, and would hide that a session ended
+let leaving = false
+// the browser's « back » may show this very page again, as it was left
+window.addEventListener('pageshow', () => (leaving = false))
+
 const apiClient = axios.create({
   baseURL: '/api',
   headers: {
@@ -38,7 +43,10 @@ apiClient.interceptors.response.use(
       } catch {
         localStorage.removeItem('access_token')
         // already there: reloading the page would only empty its form
-        if (window.location.pathname !== '/login') window.location.href = loginPath(window.location, !!originalRequest.headers.Authorization)
+        if (!leaving && window.location.pathname !== '/login') {
+          leaving = true
+          window.location.href = loginPath(window.location, !!originalRequest.headers.Authorization)
+        }
         return Promise.reject(error)
       }
     }

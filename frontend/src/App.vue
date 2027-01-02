@@ -27,13 +27,12 @@ watch(
 )
 
 // A new page takes the focus: else the keyboard and a screen reader stay on the link that led to it, in the menu.
-// Two routes of one view (the campaign map and its full-window size) are one page, and keep it.
+// The campaign map and its full-window size are two routes of one page (`samePage`), and keep it.
 const mainRef = ref<HTMLElement | null>(null)
 const router = useRouter()
 const stopFocus = router.afterEach((to, from, failure) => {
   if (failure || to.path === from.path || !from.matched.length) return
-  const view = (route: typeof to) => route.matched[0]?.components?.default
-  if (view(to) !== view(from)) mainRef.value?.focus({ preventScroll: true })
+  if (!to.meta.samePage || to.meta.samePage !== from.meta.samePage) mainRef.value?.focus({ preventScroll: true })
 })
 
 onMounted(async () => {

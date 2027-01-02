@@ -150,8 +150,9 @@ function formatDate(dateStr: string | null): string {
 
 onMounted(async () => {
   try {
-    user.value = await getUser(route.params.nickname as string)
-    setPageTitle(`Profil de ${user.value.nickname}`)
+    const { nickname } = route.params
+    user.value = await getUser(nickname as string)
+    if (route.params.nickname === nickname) setPageTitle(`Profil de ${user.value.nickname}`)
   } finally {
     loading.value = false
   }

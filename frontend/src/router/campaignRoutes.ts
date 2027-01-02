@@ -15,7 +15,7 @@ export const campaignRoutes: RouteRecordRaw[] = [
     name: 'campaign',
     component: () => import('@/views/CampaignMapView.vue'),
     props: true,
-    meta: { title: 'Carte de situation' },
+    meta: { title: 'Carte de situation', samePage: 'campaign-map' },
   },
   {
     // the save history of a campaign (game master or campaign admin; the backend refuses anyone else)
@@ -39,7 +39,7 @@ export const campaignRoutes: RouteRecordRaw[] = [
     name: 'campaign-fullscreen',
     component: () => import('@/views/CampaignMapView.vue'),
     props: (route) => ({ campaignKey: route.params.campaignKey, wide: true }),
-    meta: { title: 'Carte de situation', wide: true },
+    meta: { title: 'Carte de situation', samePage: 'campaign-map', wide: true },
   },
   {
     // the SITAC's recordings are a tab of the Replays page (VMCT FEAT-REPLAYS-ONE-PAGE 02): the old address stays for

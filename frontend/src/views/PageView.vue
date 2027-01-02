@@ -44,11 +44,13 @@ async function fetchContent() {
   clearCountdown()
 
   const slug = route.params.slug as string
+  // a late answer must not rename the tab of the page gone to meanwhile
+  const nameTab = (title: string) => route.params.slug === slug && setPageTitle(title)
 
   // Step 1: Try loading as a CMS page
   try {
     page.value = await getPage(slug)
-    setPageTitle(page.value.title)
+    nameTab(page.value.title)
     loading.value = false
     return
   } catch {
@@ -69,7 +71,7 @@ async function fetchContent() {
   } catch {
     // Neither page nor URL found
     error.value = 'Page non trouvée'
-    setPageTitle(error.value)
+    nameTab(error.value)
   }
 
   loading.value = false

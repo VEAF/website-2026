@@ -5,10 +5,13 @@ import { routeTitle, setPageTitle } from '@/utils/pageTitle'
 import { closeLiveRadioOutside } from '@/utils/liveRadioSession'
 
 /** The place left on a page, once its data is there again: until then the page is too short to scroll to it. */
-async function whenTallEnough(place: { left: number; top: number }) {
+async function whenTallEnough(path: string, place: { left: number; top: number }) {
   const until = Date.now() + 1500
+  const start = window.scrollY
   while (document.documentElement.scrollHeight < place.top + window.innerHeight && Date.now() < until) {
     await new Promise((resolve) => setTimeout(resolve, 50))
+    // gone to another page, or scrolling by hand: the old place no longer matters
+    if (router.currentRoute.value.path !== path || window.scrollY > start) return false
   }
   return place
 }
@@ -17,7 +20,7 @@ const router = createRouter({
   history: createWebHistory(),
   // A new page opens at its top, and « back » where it was left; a tab or a filter in the address moves nothing
   scrollBehavior(to, from, saved) {
-    if (saved) return whenTallEnough(saved)
+    if (saved) return whenTallEnough(to.path, saved)
     if (to.path === from.path) return false
     return { top: 0 }
   },
