@@ -24,17 +24,17 @@ import json
 import logging
 import math
 import time
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from fastapi.responses import FileResponse, StreamingResponse
-from jose import JWTError, jwt
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
 
 from app.auth.dependencies import get_current_user
+from app.auth.jwt import create_link_token, decode_token, is_token_current
 from app.auth.permissions import (
     can_admin_sitac_recordings,
     can_open_replays,
@@ -42,7 +42,6 @@ from app.auth.permissions import (
     can_see_all_replays,
     can_watch_sitac_buffer,
 )
-from app.config import settings
 from app.database import get_db
 from app.models.dcs import Player, Server
 from app.models.sitac_recording import SitacRecording
@@ -379,13 +378,7 @@ async def recording_window(
 
 
 def _radio_token(user: User, recording_id: int) -> str:
-    payload = {
-        "sub": str(user.id),
-        "type": RADIO_TOKEN_TYPE,
-        "rid": recording_id,
-        "exp": datetime.now(UTC) + timedelta(seconds=RADIO_LINK_SECONDS),
-    }
-    return jwt.encode(payload, settings.JWT_SECRET.get_secret_value(), algorithm=settings.JWT_ALGORITHM)
+    return create_link_token(user.id, user.token_version, RADIO_TOKEN_TYPE, RADIO_LINK_SECONDS, rid=recording_id)
 
 
 @router.get("/recordings/{recording_id}/radio", response_model=RecordingRadioOut)
@@ -462,14 +455,11 @@ async def recording_radio_file(
 ):
     """A track of the recording's radio, through the link the player was given; the rights are checked again. The
     browser asks the parts it plays (HTTP ranges)."""
-    try:
-        payload = jwt.decode(token, settings.JWT_SECRET.get_secret_value(), algorithms=[settings.JWT_ALGORITHM])
-    except JWTError as exc:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Lien expiré ou invalide") from exc
+    payload = decode_token(token) or {}
     if payload.get("type") != RADIO_TOKEN_TYPE or payload.get("rid") != recording_id:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Lien expiré ou invalide")
     user = await db.get(User, int(payload["sub"]))
-    if user is None or user.disabled:
+    if user is None or user.disabled or not is_token_current(payload, user.token_version):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Lien expiré ou invalide")
     row = await _readable(db, user, recording_id)
     path = _radio_file(_folder(row), file)

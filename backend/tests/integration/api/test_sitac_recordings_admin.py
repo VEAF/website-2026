@@ -481,15 +481,20 @@ async def test_an_export_link_is_for_one_recording_and_its_admin(client: AsyncCl
     ]
     token = url.split("token=")[1]
 
-    # WHEN it is used for another recording, forged, then followed once the role is gone
+    # WHEN it is used for another recording, forged, then followed once the session is revoked, then once the role is gone
     other = await client.get(f"/api/sitac-replay/recordings/{second.id}/export?token={token}")
     forged = await client.get(f"/api/sitac-replay/recordings/{first.id}/export?token=garbage")
+    admin.revoke_sessions()
+    await db_session.commit()
+    revoked = await client.get(url)
+    admin.token_version -= 1
     admin.roles = "ROLE_USER"
     await db_session.commit()
     gone = await client.get(url)
 
     # THEN none downloads anything
     assert other.status_code == 401 and forged.status_code == 401 and gone.status_code == 403
+    assert revoked.status_code == 401
 
 
 async def test_stale_imports_are_cleaned(harness):

@@ -244,6 +244,12 @@ async def test_a_recording_plays_its_own_radio_through_a_signed_link(client: Asy
     assert (await client.get(url.replace("token=", "token=x"))).status_code == 401
     assert (await client.get(url.replace("blue-00", "../manifest"))).status_code == 404
 
+    # nor does it outlive Zip's session (a new password)
+    zip_.revoke_sessions()
+    await db_session.commit()
+    assert (await client.get(url)).status_code == 401
+    zip_.token_version -= 1
+
     # and once Zip no longer flies in it (his player unlinked), the link opens nothing
     zip_.player_id = None
     await db_session.commit()

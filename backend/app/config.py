@@ -1,5 +1,8 @@
-from pydantic import SecretStr
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings
+
+# The values of the example files: public, so a token signed with one proves nothing
+PLACEHOLDER_JWT_SECRETS = {"", "change-me-in-production", "CHANGE_ME_TO_A_RANDOM_SECRET"}
 
 
 class Settings(BaseSettings):
@@ -87,6 +90,13 @@ class Settings(BaseSettings):
 
     # Ignore unknown keys so an existing .env keeping a removed variable still starts.
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8", "extra": "ignore"}
+
+    @model_validator(mode="after")
+    def refuse_placeholder_jwt_secret(self):
+        """A site served over https does not start with the secret of an example file."""
+        if self.APP_URL.startswith("https://") and self.JWT_SECRET.get_secret_value() in PLACEHOLDER_JWT_SECRETS:
+            raise ValueError("JWT_SECRET is still the example value: set a long random one")
+        return self
 
 
 settings = Settings()

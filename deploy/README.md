@@ -69,7 +69,7 @@ All backend configuration is in `backend.env`. See `backend.env.dist` for the fu
 | Variable | Required | Description |
 |---|---|---|
 | `DATABASE_URL` | Yes | PostgreSQL connection string (asyncpg) |
-| `JWT_SECRET` | Yes | Secret key for JWT tokens — use a long random string |
+| `JWT_SECRET` | Yes | Secret key for JWT tokens — use a long random string. With an `https` `APP_URL`, the backend does not start with the value of the example file |
 | `APP_URL` | Yes | Public URL of the application |
 | `MAIL_SERVER` | No | SMTP server for outgoing emails |
 | `API_DCSSERVERBOT_URL` | No | DCSServerBot REST API URL (DCS servers page) |
@@ -306,6 +306,8 @@ The index and the progress are kept in `./tiles-prefill` (`--state-dir`): run th
 ### Rate limiting
 
 `nginx.conf` limits `POST /api/auth/register`, `POST /api/auth/reset-password` and `POST /api/auth/discord/signup/link` per client IP (a burst of 6, then 1 per minute; beyond that, `429`).
+
+`POST /api/auth/login`, `POST /api/auth/reset-password/confirm` and `GET /api/auth/discord/authorize` share a looser limit: a burst of 11, then 10 per minute.
 The client IP is read from `X-Forwarded-For`, trusted only when the request comes from a private address (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), which is the case of a reverse proxy on the `webproxy` Docker network.
 If your reverse proxy reaches nginx from a public address, add it with `set_real_ip_from` in `nginx.conf`, otherwise all clients share the same limit.
 

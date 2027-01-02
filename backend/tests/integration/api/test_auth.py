@@ -1,12 +1,13 @@
 """Integration tests for auth endpoints."""
 
+import threading
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 from urllib.parse import parse_qs, urlparse
 
+import jwt
 import pytest
 from httpx import AsyncClient
-from jose import jwt
 from pydantic import SecretStr
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -481,12 +482,14 @@ async def test_password_reset_ends_open_sessions(client: AsyncClient, db_session
     old_refresh = (await _login(client, "reset@veaf.org", "old")).cookies["refresh_token"]
 
     # WHEN
-    response = await client.post("/api/auth/reset-password/confirm", json={"token": "reset-token", "password": "new"})
+    response = await client.post(
+        "/api/auth/reset-password/confirm", json={"token": "reset-token", "password": "new-password"}
+    )
 
     # THEN
     assert response.status_code == 200
     assert (await _refresh(client, old_refresh)).status_code == 401
-    assert (await _login(client, "reset@veaf.org", "new")).status_code == 200
+    assert (await _login(client, "reset@veaf.org", "new-password")).status_code == 200
 
 
 @pytest.mark.asyncio
@@ -908,3 +911,105 @@ async def test_discord_link_refused_for_another_logged_in_user(
     await db_session.refresh(victim)
     assert starter.discord_id is None
     assert victim.discord_id is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"password": "short"},
+        {"password": "x" * 257},
+        {"nickname": ""},
+        {"nickname": "   "},
+        {"nickname": "x" * 51},
+        {"nickname": "two\nlines"},
+        {"email": "a" * 60 + "@" + "b" * 60 + "." + "c" * 60 + ".org"},
+    ],
+)
+async def test_register_refuses_what_the_account_cannot_hold(client: AsyncClient, change: dict):
+    # WHEN
+    response = await client.post(
+        "/api/auth/register",
+        json={"email": "new@veaf.org", "password": "Password123!", "nickname": "NewPilot", **change},
+    )
+
+    # THEN
+    assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_register_with_the_email_of_one_account_and_the_nickname_of_another(
+    client: AsyncClient, db_session: AsyncSession
+):
+    # GIVEN
+    db_session.add_all([UserFactory.build(email="one@veaf.org"), UserFactory.build(nickname="Two")])
+    await db_session.commit()
+
+    # WHEN
+    response = await client.post(
+        "/api/auth/register", json={"email": "one@veaf.org", "password": "Password123!", "nickname": "Two"}
+    )
+
+    # THEN
+    assert response.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_reset_password_refuses_a_short_password(client: AsyncClient, db_session: AsyncSession):
+    # GIVEN
+    user = UserFactory.build(
+        password_request_token="reset-token", password_request_expired_at=datetime.now(UTC) + timedelta(hours=1)
+    )
+    db_session.add(user)
+    await db_session.commit()
+
+    # WHEN
+    response = await client.post(
+        "/api/auth/reset-password/confirm", json={"token": "reset-token", "password": "seven77"}
+    )
+
+    # THEN the token may still be used with a longer one
+    assert response.status_code == 422
+    await db_session.refresh(user)
+    assert user.password_request_token == "reset-token"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("account", [None, {"password": None}])
+async def test_login_checks_a_password_even_without_one_to_match(
+    client: AsyncClient, db_session: AsyncSession, account: dict | None
+):
+    """The delay of the answer does not say whether the email has an account."""
+    # GIVEN
+    if account is not None:
+        db_session.add(UserFactory.build(email="who@veaf.org", **account))
+        await db_session.commit()
+
+    # WHEN
+    with patch("app.auth.password.verify_password", wraps=verify_password) as check:
+        response = await _login(client, "who@veaf.org", "no account")
+
+    # THEN the password of the stand-in hash itself opens nothing
+    assert response.status_code == 401
+    assert check.call_count == 1
+
+
+@pytest.mark.asyncio
+async def test_login_checks_the_password_out_of_the_event_loop(client: AsyncClient, db_session: AsyncSession):
+    """bcrypt is slow on purpose: it must not hold the other requests."""
+    # GIVEN
+    db_session.add(UserFactory.build(email="loop@veaf.org"))
+    await db_session.commit()
+    threads = []
+
+    def check(plain: str, hashed: str) -> bool:
+        threads.append(threading.current_thread())
+        return verify_password(plain, hashed)
+
+    # WHEN
+    with patch("app.auth.password.verify_password", side_effect=check):
+        response = await _login(client, "loop@veaf.org", "password123")
+
+    # THEN
+    assert response.status_code == 200
+    assert threads and threads[0] is not threading.main_thread()
