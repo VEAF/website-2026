@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, watch, nextTick } from 'vue'
+import { ref, watch } from 'vue'
+import { useModalFocus } from '@/composables/useModalFocus'
 
 const props = defineProps<{
   visible: boolean
@@ -12,13 +13,12 @@ const emit = defineEmits<{
 }>()
 
 const comment = ref('')
-const commentRef = ref<HTMLTextAreaElement | null>(null)
+const panelRef = ref<HTMLElement | null>(null)
+useModalFocus(panelRef)
 
-watch(() => props.visible, async (isVisible) => {
+watch(() => props.visible, (isVisible) => {
   if (isVisible) {
     comment.value = ''
-    await nextTick()
-    commentRef.value?.focus()
   }
 })
 
@@ -54,11 +54,13 @@ function onKeydown(e: KeyboardEvent) {
         />
 
         <div
+          ref="panelRef"
           role="dialog"
           aria-modal="true"
+          aria-labelledby="activity-title"
           class="relative bg-white rounded-lg shadow-lg border border-gray-200 p-6 max-w-md w-full mx-4"
         >
-          <h3 class="text-lg font-semibold text-gray-900 mb-4">Ajouter un vol</h3>
+          <h3 id="activity-title" class="text-lg font-semibold text-gray-900 mb-4">Ajouter un vol</h3>
 
           <p class="text-sm text-gray-600 mb-3">
             J'ai effectué un vol avec le
@@ -72,7 +74,7 @@ function onKeydown(e: KeyboardEvent) {
           </p>
 
           <textarea
-            ref="commentRef"
+            aria-label="Commentaire"
             v-model="comment"
             class="input w-full h-24 resize-none"
             placeholder="Commentaire (optionnel)"

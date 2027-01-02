@@ -207,12 +207,12 @@ async function handleSubmit() {
       <!-- Dates -->
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
-          <label class="label">Début <span class="text-xs text-gray-400 font-normal">(heure locale)</span></label>
-          <input v-model="form.start_date" type="datetime-local" class="input" required />
+          <label for="form-start-date" class="label">Début <span class="text-xs text-gray-500 font-normal">(heure locale)</span></label>
+          <input id="form-start-date" v-model="form.start_date" type="datetime-local" class="input" required />
         </div>
         <div>
-          <label class="label">Fin <span class="text-xs text-gray-400 font-normal">(heure locale)</span></label>
-          <input v-model="form.end_date" type="datetime-local" class="input" required />
+          <label for="form-end-date" class="label">Fin <span class="text-xs text-gray-500 font-normal">(heure locale)</span></label>
+          <input id="form-end-date" v-model="form.end_date" type="datetime-local" class="input" required />
         </div>
       </div>
 
@@ -226,8 +226,8 @@ async function handleSubmit() {
 
       <!-- Type -->
       <div>
-        <label class="label">Type</label>
-        <select v-model.number="form.type" class="input">
+        <label for="form-type" class="label">Type</label>
+        <select id="form-type" v-model.number="form.type" class="input">
           <option v-for="t in eventTypes" :key="t.value" :value="t.value">{{ t.label }}</option>
         </select>
       </div>
@@ -250,19 +250,19 @@ async function handleSubmit() {
 
       <!-- Title -->
       <div>
-        <label class="label">Titre</label>
-        <input v-model="form.title" type="text" class="input" required />
+        <label for="form-title" class="label">Titre</label>
+        <input id="form-title" v-model="form.title" type="text" class="input" required />
       </div>
 
       <!-- Description -->
       <div>
-        <label class="label">Description</label>
-        <MarkdownEditor :model-value="form.description ?? ''" @update:model-value="form.description = $event" />
+        <label class="label" for="event-description">Description</label>
+        <MarkdownEditor input-id="event-description" :model-value="form.description ?? ''" @update:model-value="form.description = $event" />
       </div>
 
       <!-- Restrictions -->
-      <div>
-        <label class="label">Réservé aux</label>
+      <div role="group" aria-labelledby="event-restrictions">
+        <p id="event-restrictions" class="label">Réservé aux</p>
         <p class="text-xs text-gray-500 mb-1">Ne rien cocher si ouvert à tout le monde</p>
         <div class="flex flex-wrap gap-x-6 gap-y-2">
           <label class="flex items-center space-x-2">
@@ -278,8 +278,8 @@ async function handleSubmit() {
 
       <!-- Map -->
       <div>
-        <label class="label">Carte</label>
-        <select v-model="form.map_id" class="input">
+        <label for="form-map-id" class="label">Carte</label>
+        <select id="form-map-id" v-model="form.map_id" class="input">
           <option :value="undefined">-</option>
           <option v-for="m in maps" :key="m.id" :value="m.id">{{ m.long_name || m.name }}</option>
         </select>
@@ -287,8 +287,9 @@ async function handleSubmit() {
 
       <!-- Modules -->
       <div v-if="aircraftModules.length">
-        <label class="label">Modules</label>
+        <label class="label" for="event-modules">Modules</label>
         <MultiSelect
+          input-id="event-modules"
           :model-value="form.module_ids ?? []"
           @update:model-value="form.module_ids = $event"
           :options="moduleOptions"
@@ -299,7 +300,7 @@ async function handleSubmit() {
 
       <!-- Image -->
       <div>
-        <label class="label">Image</label>
+        <label class="label" for="event-image">Image</label>
         <div v-if="currentImageUuid" class="mb-2">
           <img :src="`/api/files/${currentImageUuid}`" alt="Image de l'événement"
                class="max-w-full max-h-40 rounded-sm border border-gray-300" />
@@ -307,15 +308,15 @@ async function handleSubmit() {
             <i class="fa-solid fa-trash mr-1"></i>Supprimer l'image
           </button>
         </div>
-        <input type="file" accept="image/jpeg,image/png,image/webp" class="input"
+        <input id="event-image" type="file" accept="image/jpeg,image/png,image/webp" class="input"
                :disabled="imageUploading" @change="handleImageUpload" />
         <p class="text-xs text-gray-500 mt-1">JPG, PNG ou WebP, max 20 Mo</p>
       </div>
 
       <!-- Server -->
       <div>
-        <label class="label">Serveur</label>
-        <select v-model="form.server_id" class="input">
+        <label for="form-server-id" class="label">Serveur</label>
+        <select id="form-server-id" v-model="form.server_id" class="input">
           <option :value="undefined">-</option>
           <option v-for="s in servers" :key="s.id" :value="s.id">{{ s.name }}</option>
         </select>
@@ -323,13 +324,13 @@ async function handleSubmit() {
 
       <!-- Debrief (edit only) -->
       <div v-if="isEdit">
-        <label class="label">Debrief</label>
-        <MarkdownEditor :model-value="form.debrief ?? ''" @update:model-value="form.debrief = $event" />
+        <label class="label" for="event-debrief">Debrief</label>
+        <MarkdownEditor input-id="event-debrief" :model-value="form.debrief ?? ''" @update:model-value="form.debrief = $event" />
       </div>
 
       <!-- Repeat -->
-      <div>
-        <label class="label">Répétition</label>
+      <div role="group" aria-labelledby="event-repeat">
+        <p id="event-repeat" class="label">Répétition</p>
         <div class="space-y-2 mt-1">
           <label v-for="opt in repeatOptions" :key="opt.value" class="flex items-center space-x-2">
             <input type="radio" :value="opt.value" v-model.number="form.repeat_event" />

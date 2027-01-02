@@ -188,7 +188,7 @@ async function unset(name: keyof ByHand) {
 
       <label class="block text-gray-500">{{ t('card.callsign') }}</label>
       <div class="flex gap-1">
-        <select v-model="flight" class="input py-0.5 text-xs" autocomplete="off" data-1p-ignore data-testid="card-flight">
+        <select v-model="flight" :aria-label="t('card.callsign')" class="input py-0.5 text-xs" autocomplete="off" data-1p-ignore data-testid="card-flight">
           <option :value="FREE">{{ t('card.freeText') }}</option>
           <option v-for="f in flights" :key="f.id" :value="f.name">{{ f.name }}</option>
         </select>
@@ -205,6 +205,7 @@ async function unset(name: keyof ByHand) {
         <input
           v-else
           v-model="freeCallsign"
+          :aria-label="t('card.callsign')"
           class="input w-full py-0.5 text-xs"
           maxlength="64"
           autocomplete="off"
@@ -298,6 +299,7 @@ async function unset(name: keyof ByHand) {
         <label class="mt-1 block text-gray-500">{{ t('card.notes') }}</label>
         <textarea
           v-model="notes"
+          :aria-label="t('card.notes')"
           class="input w-full py-0.5 text-xs"
           rows="2"
           maxlength="4000"

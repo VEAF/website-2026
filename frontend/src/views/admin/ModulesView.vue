@@ -398,16 +398,16 @@ onMounted(loadAll)
         <form class="space-y-4" @submit.prevent="handleModuleSubmit">
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label class="label">Type</label>
-              <select v-model.number="moduleForm.type" class="input">
+              <label for="module-form-type" class="label">Type</label>
+              <select id="module-form-type" v-model.number="moduleForm.type" class="input">
                 <option v-for="t in moduleTypes" :key="t.value" :value="t.value">
                   {{ t.label }}
                 </option>
               </select>
             </div>
             <div>
-              <label class="label">Période</label>
-              <select v-model="moduleForm.period" class="input">
+              <label for="module-form-period" class="label">Période</label>
+              <select id="module-form-period" v-model="moduleForm.period" class="input">
                 <option :value="null">(aucune)</option>
                 <option v-for="p in modulePeriods" :key="p.value" :value="p.value">
                   {{ p.label }}
@@ -418,8 +418,8 @@ onMounted(loadAll)
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label class="label">Nom court (max 8 car.)</label>
-              <input
+              <label for="module-form-name" class="label">Nom court (max 8 car.)</label>
+              <input id="module-form-name"
                 v-model="moduleForm.name"
                 type="text"
                 class="input"
@@ -428,8 +428,8 @@ onMounted(loadAll)
               />
             </div>
             <div>
-              <label class="label">Code (max 16 car.)</label>
-              <input
+              <label for="module-form-code" class="label">Code (max 16 car.)</label>
+              <input id="module-form-code"
                 v-model="moduleForm.code"
                 type="text"
                 class="input"
@@ -441,8 +441,8 @@ onMounted(loadAll)
           </div>
 
           <div>
-            <label class="label">Nom complet</label>
-            <input
+            <label for="module-form-long-name" class="label">Nom complet</label>
+            <input id="module-form-long-name"
               v-model="moduleForm.long_name"
               type="text"
               class="input"
@@ -457,8 +457,8 @@ onMounted(loadAll)
               <span class="text-sm">Landing page</span>
             </label>
             <div v-if="moduleForm.landing_page">
-              <label class="label">Numéro</label>
-              <input
+              <label for="module-form-landing-page-number" class="label">Numéro</label>
+              <input id="module-form-landing-page-number"
                 v-model.number="moduleForm.landing_page_number"
                 type="number"
                 class="input w-24"
@@ -530,6 +530,7 @@ onMounted(loadAll)
                   </button>
                 </div>
                 <input
+                  aria-label="Choisir une image"
                   type="file"
                   accept="image/jpeg,image/png,image/webp"
                   class="input"
@@ -558,6 +559,7 @@ onMounted(loadAll)
                   </button>
                 </div>
                 <input
+                  aria-label="Choisir une image d'en-tête"
                   type="file"
                   accept="image/jpeg,image/png,image/webp"
                   class="input"
@@ -665,16 +667,16 @@ onMounted(loadAll)
         <form class="space-y-4" @submit.prevent="handleRoleSubmit">
           <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
-              <label class="label">Code</label>
-              <input v-model="roleForm.code" type="text" class="input" required />
+              <label for="role-form-code" class="label">Code</label>
+              <input id="role-form-code" v-model="roleForm.code" type="text" class="input" required />
             </div>
             <div>
-              <label class="label">Nom</label>
-              <input v-model="roleForm.name" type="text" class="input" required />
+              <label for="role-form-name" class="label">Nom</label>
+              <input id="role-form-name" v-model="roleForm.name" type="text" class="input" required />
             </div>
             <div>
-              <label class="label">Position</label>
-              <input v-model.number="roleForm.position" type="number" class="input" required />
+              <label for="role-form-position" class="label">Position</label>
+              <input id="role-form-position" v-model.number="roleForm.position" type="number" class="input" required />
             </div>
           </div>
           <div class="flex justify-end space-x-3">
@@ -744,16 +746,16 @@ onMounted(loadAll)
         <form class="space-y-4" @submit.prevent="handleSystemSubmit">
           <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
-              <label class="label">Code</label>
-              <input v-model="systemForm.code" type="text" class="input" required />
+              <label for="system-form-code" class="label">Code</label>
+              <input id="system-form-code" v-model="systemForm.code" type="text" class="input" required />
             </div>
             <div>
-              <label class="label">Nom</label>
-              <input v-model="systemForm.name" type="text" class="input" required />
+              <label for="system-form-name" class="label">Nom</label>
+              <input id="system-form-name" v-model="systemForm.name" type="text" class="input" required />
             </div>
             <div>
-              <label class="label">Position</label>
-              <input v-model.number="systemForm.position" type="number" class="input" required />
+              <label for="system-form-position" class="label">Position</label>
+              <input id="system-form-position" v-model.number="systemForm.position" type="number" class="input" required />
             </div>
           </div>
           <div class="flex justify-end space-x-3">

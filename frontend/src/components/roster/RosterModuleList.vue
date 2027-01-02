@@ -94,53 +94,55 @@ watch([() => props.moduleType, () => props.group], fetchModules, { immediate: tr
         >
           {{ periodGroup.label }}
         </div>
-        <div
+        <button
           v-for="mod in periodGroup.modules"
           :key="mod.id"
-          class="flex items-center gap-3 py-2 px-3 border-b border-gray-100 hover:bg-gray-50 cursor-pointer text-sm"
+          type="button"
+          class="w-full text-left flex items-center gap-3 py-2 px-3 border-b border-gray-100 hover:bg-gray-50 text-sm"
           @click="emit('select-module', mod.id)"
         >
           <span class="w-48 shrink-0 truncate">{{ mod.long_name }}</span>
-          <div class="progress flex-1">
-            <div
+          <span class="progress flex-1">
+            <span
               class="progress-bar"
               :style="{ width: percentage(mod) + '%' }"
             >
               <span v-if="percentage(mod) >= 10">{{ percentage(mod) }}%</span>
-            </div>
-          </div>
+            </span>
+          </span>
           <span
             class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-700 shrink-0"
           >
             {{ mod.user_count }}
           </span>
-        </div>
+        </button>
       </template>
     </template>
 
     <!-- Other types: flat list -->
     <template v-else>
-      <div
+      <button
         v-for="mod in sortedModules"
         :key="mod.id"
-        class="flex items-center gap-3 py-2 px-3 border-b border-gray-100 hover:bg-gray-50 cursor-pointer text-sm"
+        type="button"
+        class="w-full text-left flex items-center gap-3 py-2 px-3 border-b border-gray-100 hover:bg-gray-50 text-sm"
         @click="emit('select-module', mod.id)"
       >
         <span class="w-48 shrink-0 truncate">{{ mod.long_name }}</span>
-        <div class="progress flex-1">
-          <div
+        <span class="progress flex-1">
+          <span
             class="progress-bar"
             :style="{ width: percentage(mod) + '%' }"
           >
             <span v-if="percentage(mod) >= 10">{{ percentage(mod) }}%</span>
-          </div>
-        </div>
+          </span>
+        </span>
         <span
           class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-700 shrink-0"
         >
           {{ mod.user_count }}
         </span>
-      </div>
+      </button>
     </template>
   </div>
 </template>

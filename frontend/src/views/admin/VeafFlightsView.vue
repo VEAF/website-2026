@@ -154,8 +154,8 @@ onMounted(load)
               </button>
             </td>
             <template v-if="editing?.id === f.id">
-              <td class="p-2"><input v-model="editing.name" class="input" maxlength="64" data-test="edit-name" /></td>
-              <td class="p-2"><input v-model="editing.types" class="input w-full" data-test="edit-types" /></td>
+              <td class="p-2"><input v-model="editing.name" aria-label="Nom" class="input" maxlength="64" data-test="edit-name" /></td>
+              <td class="p-2"><input v-model="editing.types" aria-label="Types d'appareil" class="input w-full" data-test="edit-types" /></td>
               <td class="p-2 text-right whitespace-nowrap">
                 <button type="button" class="btn-primary text-sm mr-1" data-test="save" @click="saveEdit">
                   Enregistrer

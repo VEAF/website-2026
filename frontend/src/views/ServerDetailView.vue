@@ -187,12 +187,15 @@ function visNm(m: number): string {
                   <i class="fa-solid fa-key mr-1"></i> Mot de passe
                 </th>
                 <td>
-                  <i
-                    :class="showPassword ? 'fa-solid fa-eye' : 'fa-solid fa-eye-slash'"
-                    class="cursor-pointer mr-2 text-gray-500 hover:text-gray-700"
-                    title="Cliquer pour révéler"
+                  <button
+                    type="button"
+                    class="mr-2 text-gray-500 hover:text-gray-700"
+                    :aria-label="showPassword ? 'Cacher le mot de passe' : 'Montrer le mot de passe'"
+                    :title="showPassword ? 'Cacher le mot de passe' : 'Montrer le mot de passe'"
                     @click="showPassword = !showPassword"
-                  ></i>
+                  >
+                    <i :class="showPassword ? 'fa-solid fa-eye' : 'fa-solid fa-eye-slash'"></i>
+                  </button>
                   <span>{{ showPassword ? pageData.server.password : '******' }}</span>
                 </td>
               </tr>

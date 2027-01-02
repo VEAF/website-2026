@@ -188,18 +188,18 @@ onMounted(loadServers)
       <form class="space-y-4" @submit.prevent="handleSubmit">
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label class="label">Nom</label>
-            <input v-model="serverForm.name" @input="onNameInput" type="text" class="input" maxlength="64" required />
+            <label for="server-form-name" class="label">Nom</label>
+            <input id="server-form-name" v-model="serverForm.name" @input="onNameInput" type="text" class="input" maxlength="64" required />
             <p class="text-xs text-gray-500 mt-1">Nom d'affichage du serveur</p>
           </div>
           <div>
-            <label class="label">Code</label>
-            <input v-model="serverForm.code" @input="onCodeInput" type="text" class="input" maxlength="64" required />
+            <label for="server-form-code" class="label">Code</label>
+            <input id="server-form-code" v-model="serverForm.code" @input="onCodeInput" type="text" class="input" maxlength="64" required />
             <p class="text-xs text-gray-500 mt-1">Identifiant technique (auto-généré depuis le nom)</p>
           </div>
           <div>
-            <label class="label">Nom côté DCSServerBot</label>
-            <input v-model="serverForm.dcsbot_name" type="text" class="input" maxlength="255" />
+            <label for="server-form-dcsbot-name" class="label">Nom côté DCSServerBot</label>
+            <input id="server-form-dcsbot-name" v-model="serverForm.dcsbot_name" type="text" class="input" maxlength="255" />
             <p class="text-xs text-gray-500 mt-1">Nom exact affiché par le bot (page Serveurs DCS), pour relier ce serveur au serveur en ligne</p>
           </div>
           <div>

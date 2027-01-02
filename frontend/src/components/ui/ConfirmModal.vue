@@ -1,17 +1,12 @@
 <script setup lang="ts">
-import { watch, nextTick, ref } from 'vue'
+import { ref } from 'vue'
+import { useModalFocus } from '@/composables/useModalFocus'
 import { useConfirm } from '@/composables/useConfirm'
 
 const { visible, message, button, handleResponse } = useConfirm()
 
-const confirmButtonRef = ref<HTMLButtonElement | null>(null)
-
-watch(visible, async (isVisible) => {
-  if (isVisible) {
-    await nextTick()
-    confirmButtonRef.value?.focus()
-  }
-})
+const panelRef = ref<HTMLElement | null>(null)
+useModalFocus(panelRef)
 
 function onKeydown(e: KeyboardEvent) {
   if (e.key === 'Escape') {
@@ -43,6 +38,7 @@ function onKeydown(e: KeyboardEvent) {
 
         <!-- Modal panel -->
         <div
+          ref="panelRef"
           role="alertdialog"
           aria-modal="true"
           aria-labelledby="confirm-title"
@@ -75,7 +71,7 @@ function onKeydown(e: KeyboardEvent) {
               <i class="fa-solid fa-xmark mr-1"></i>Annuler
             </button>
             <button
-              ref="confirmButtonRef"
+              data-autofocus
               :class="button.tone === 'primary' ? 'btn-primary' : 'btn-danger'"
               @click="handleResponse(true)"
             >

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import { useModalFocus } from '@/composables/useModalFocus'
 import { getModules } from '@/api/modules'
 import { useCalendarStore } from '@/stores/calendar'
 import type { Module } from '@/types/module'
@@ -20,6 +21,10 @@ const emit = defineEmits<{
   save: [data: { module_id: number; task: number; comment: string }]
   delete: [choiceId: number]
 }>()
+
+const panelRef = ref<HTMLElement | null>(null)
+useModalFocus(panelRef)
+const clearRef = ref<HTMLButtonElement | null>(null)
 
 const modules = ref<Module[]>([])
 const selectedModuleId = ref<number | null>(null)
@@ -81,6 +86,8 @@ function selectModule(m: Module) {
   selectedModuleId.value = m.id
   moduleSearch.value = ''
   dropdownOpen.value = false
+  // the search field goes away with the focus in it: without this, Escape no longer closes the window
+  nextTick(() => clearRef.value?.focus())
 }
 
 function clearModule() {
@@ -150,6 +157,12 @@ function onClickOutside(event: MouseEvent) {
   if (containerRef.value && !containerRef.value.contains(event.target as Node)) {
     closeDropdown()
   }
+}
+
+// Tab to the next field closes the list, which would cover it
+function onFocusOut(event: FocusEvent) {
+  const next = event.relatedTarget as Node | null
+  if (next && !containerRef.value?.contains(next)) closeDropdown()
 }
 
 onMounted(async () => {
@@ -229,22 +242,35 @@ function onKeydown(e: KeyboardEvent) {
         <div class="absolute inset-0 bg-black/50" @click="emit('close')" />
 
         <!-- Modal panel -->
-        <div class="relative bg-white rounded-lg shadow-lg border border-gray-200 p-6 max-w-md w-full mx-4">
-          <h3 class="text-lg font-semibold mb-4">
+        <div
+          ref="panelRef"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="choice-title"
+          class="relative bg-white rounded-lg shadow-lg border border-gray-200 p-6 max-w-md w-full mx-4"
+        >
+          <h3 id="choice-title" class="text-lg font-semibold mb-4">
             {{ isEdit ? 'Modifier' : 'Définir' }} le choix n°{{ priority }}
           </h3>
 
           <!-- Module (autocomplete) -->
           <div class="mb-4">
-            <label class="block text-sm font-medium text-gray-700 mb-1">Module</label>
-            <div ref="containerRef" class="relative">
+            <label class="block text-sm font-medium text-gray-700 mb-1" for="choice-module">Module</label>
+            <div ref="containerRef" class="relative" @focusout="onFocusOut">
               <!-- Selected module display -->
               <div v-if="selectedModule" class="flex items-center justify-between rounded-md border border-gray-300 px-3 py-2 bg-white">
                 <span class="text-sm">
                   <span class="text-xs text-gray-400 mr-1">{{ selectedModule.type_as_string }}</span>
                   {{ selectedModule.name }}
                 </span>
-                <button type="button" class="text-gray-400 hover:text-gray-600" @click="clearModule">
+                <button
+                  ref="clearRef"
+                  type="button"
+                  class="text-gray-500 hover:text-gray-700"
+                  aria-label="Choisir un autre module"
+                  title="Choisir un autre module"
+                  @click="clearModule"
+                >
                   <i class="fa-solid fa-xmark"></i>
                 </button>
               </div>
@@ -254,12 +280,19 @@ function onKeydown(e: KeyboardEvent) {
                 <div class="flex items-center rounded-md border border-gray-300 px-3 py-2 bg-white focus-within:border-veaf-500 focus-within:ring-1 focus-within:ring-veaf-500">
                   <i class="fa-solid fa-magnifying-glass text-gray-400 text-xs mr-2"></i>
                   <input
+                    id="choice-module"
                     ref="inputRef"
                     v-model="moduleSearch"
                     type="text"
                     class="flex-1 outline-hidden text-sm bg-transparent"
                     placeholder="Rechercher un module..."
                     @focus="openDropdown"
+                    role="combobox"
+                    autocomplete="off"
+                    aria-autocomplete="list"
+                    aria-controls="choice-modules"
+                    :aria-expanded="dropdownOpen"
+                    :aria-activedescendant="highlightedIndex >= 0 ? `choice-module-${highlightedIndex}` : undefined"
                     @keydown="handleModuleKeydown"
                   />
                 </div>
@@ -275,6 +308,7 @@ function onKeydown(e: KeyboardEvent) {
                 >
                   <div
                     v-if="dropdownOpen"
+                    id="choice-modules"
                     role="listbox"
                     class="absolute z-50 mt-1 w-full bg-white border border-gray-300 rounded-md shadow-lg max-h-48 overflow-auto"
                   >
@@ -285,8 +319,9 @@ function onKeydown(e: KeyboardEvent) {
                       <div
                         v-for="(m, moduleIndex) in group.modules"
                         :key="m.id"
+                        :id="`choice-module-${flatIndex(groupIndex, moduleIndex)}`"
                         role="option"
-                        :aria-selected="false"
+                        :aria-selected="highlightedIndex === flatIndex(groupIndex, moduleIndex)"
                         class="flex items-center px-3 py-1.5 text-sm cursor-pointer"
                         :class="{
                           'bg-veaf-50 text-veaf-800': highlightedIndex === flatIndex(groupIndex, moduleIndex),
@@ -318,8 +353,8 @@ function onKeydown(e: KeyboardEvent) {
 
           <!-- Task (exclusive buttons) -->
           <div class="mb-4">
-            <label class="block text-sm font-medium text-gray-700 mb-2">Tâche</label>
-            <div class="flex flex-wrap gap-2">
+            <p id="choice-task" class="text-sm font-medium text-gray-700 mb-2">Tâche</p>
+            <div class="flex flex-wrap gap-2" role="group" aria-labelledby="choice-task">
               <button
                 v-for="t in calendarStore.tasks"
                 :key="t.value"
@@ -328,6 +363,7 @@ function onKeydown(e: KeyboardEvent) {
                 :class="selectedTask === t.value
                   ? 'bg-veaf-500 text-white border-veaf-500'
                   : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-100'"
+                :aria-pressed="selectedTask === t.value"
                 @click="selectedTask = t.value"
               >
                 <i :class="t.icon" class="mr-1"></i>{{ t.label }}
@@ -337,8 +373,8 @@ function onKeydown(e: KeyboardEvent) {
 
           <!-- Comment -->
           <div class="mb-6">
-            <label class="block text-sm font-medium text-gray-700 mb-1">Commentaire</label>
-            <input v-model="comment" type="text" class="input" maxlength="255" placeholder="Optionnel" />
+            <label class="block text-sm font-medium text-gray-700 mb-1" for="choice-comment">Commentaire</label>
+            <input id="choice-comment" v-model="comment" type="text" class="input" maxlength="255" placeholder="Optionnel" />
           </div>
 
           <!-- Actions -->

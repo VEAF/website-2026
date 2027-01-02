@@ -199,6 +199,7 @@ onMounted(loadFiles)
         />
       </div>
       <select
+        aria-label="Type"
         :value="typeFilter ?? ''"
         class="input w-full sm:w-48"
         @change="typeFilter = ($event.target as HTMLSelectElement).value === '' ? null : Number(($event.target as HTMLSelectElement).value)"
@@ -299,6 +300,7 @@ onMounted(loadFiles)
             <span v-if="totalSize > 0" class="text-gray-400">&mdash; {{ formatFileSize(totalSize) }}</span>
           </span>
           <select
+            aria-label="Nombre de lignes par page"
             :value="pageSize"
             class="input text-sm py-1 w-auto"
             @change="pageSize = Number(($event.target as HTMLSelectElement).value)"

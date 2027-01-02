@@ -187,8 +187,8 @@ onMounted(() => Promise.all([load(), loadGuildRoles()]))
           />
         </template>
         <template v-else>
-          <label class="block text-sm font-medium mb-1">Rôle Discord</label>
-          <select class="input" disabled><option>Chargement…</option></select>
+          <label for="to-guest" class="block text-sm font-medium mb-1">Rôle Discord</label>
+          <select id="to-guest" class="input" disabled><option>Chargement…</option></select>
         </template>
         <label class="mt-1 inline-flex items-center gap-1 text-sm">
           <input v-model="toGuest" type="checkbox" data-test="guest-toggle" />
@@ -196,12 +196,12 @@ onMounted(() => Promise.all([load(), loadGuildRoles()]))
         </label>
       </div>
       <div>
-        <label class="block text-sm font-medium mb-1">Nom (pour s'y retrouver)</label>
-        <input v-model="form.label" class="input" maxlength="100" placeholder="Pilote" />
+        <label for="form-label" class="block text-sm font-medium mb-1">Nom (pour s'y retrouver)</label>
+        <input id="form-label" v-model="form.label" class="input" maxlength="100" placeholder="Pilote" />
       </div>
       <div>
-        <label class="block text-sm font-medium mb-1">Rôle du site</label>
-        <select v-model="form.role" class="input" data-test="site-role-select">
+        <label for="form-role" class="block text-sm font-medium mb-1">Rôle du site</label>
+        <select id="form-role" v-model="form.role" class="input" data-test="site-role-select">
           <option v-for="r in roleOptions" :key="r.value" :value="r.value">{{ r.label }}</option>
         </select>
       </div>

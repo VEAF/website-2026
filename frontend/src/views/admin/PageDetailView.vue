@@ -245,25 +245,25 @@ onMounted(loadPage)
         <h2 class="text-lg font-semibold mb-4">Modifier les propriétés</h2>
         <form class="space-y-4" @submit.prevent="handlePageSubmit">
           <div>
-            <label class="label">Titre</label>
-            <input v-model="pageForm.title" type="text" class="input" maxlength="255" required />
+            <label for="page-form-title" class="label">Titre</label>
+            <input id="page-form-title" v-model="pageForm.title" type="text" class="input" maxlength="255" required />
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label class="label">Route</label>
-              <input v-model="pageForm.route" type="text" class="input" maxlength="255" required />
+              <label for="page-form-route" class="label">Route</label>
+              <input id="page-form-route" v-model="pageForm.route" type="text" class="input" maxlength="255" required />
             </div>
             <div>
-              <label class="label">Chemin (URL)</label>
-              <input v-model="pageForm.path" type="text" class="input" maxlength="255" required />
+              <label for="page-form-path" class="label">Chemin (URL)</label>
+              <input id="page-form-path" v-model="pageForm.path" type="text" class="input" maxlength="255" required />
             </div>
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label class="label">Restriction d'accès</label>
-              <select v-model.number="pageForm.restriction" class="input">
+              <label for="page-form-restriction" class="label">Restriction d'accès</label>
+              <select id="page-form-restriction" v-model.number="pageForm.restriction" class="input">
                 <option v-for="opt in restrictionOptions" :key="opt.value" :value="opt.value">
                   {{ opt.label }}
                 </option>
@@ -278,8 +278,8 @@ onMounted(loadPage)
           </div>
 
           <div>
-            <label class="label">Rôles Discord</label>
-            <input v-model="discordRolesInput" type="text" class="input" placeholder="ex : Admin serveurs, Bureau" />
+            <label for="discord-roles-input" class="label">Rôles Discord</label>
+            <input id="discord-roles-input" v-model="discordRolesInput" type="text" class="input" placeholder="ex : Admin serveurs, Bureau" />
             <p class="text-xs text-gray-500 mt-1">
               Noms exacts des rôles du Discord VEAF, séparés par des virgules. Vide : pas d'exigence. Sinon, il faut en plus
               l'un de ces rôles (un admin du site voit tout).
@@ -318,8 +318,8 @@ onMounted(loadPage)
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label class="label">Position (numéro)</label>
-              <input v-model.number="blockForm.number" type="number" class="input w-32" min="1" required />
+              <label for="block-form-number" class="label">Position (numéro)</label>
+              <input id="block-form-number" v-model.number="blockForm.number" type="number" class="input w-32" min="1" required />
             </div>
             <div class="flex items-end">
               <label class="flex items-center space-x-2 pb-2">

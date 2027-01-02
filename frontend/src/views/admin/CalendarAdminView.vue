@@ -168,6 +168,7 @@ onMounted(loadEvents)
         />
       </div>
       <select
+        aria-label="Type"
         :value="typeFilter ?? ''"
         class="input w-full sm:w-48"
         @change="typeFilter = ($event.target as HTMLSelectElement).value === '' ? null : Number(($event.target as HTMLSelectElement).value)"
@@ -178,6 +179,7 @@ onMounted(loadEvents)
         </option>
       </select>
       <select
+        aria-label="Actifs ou supprimés"
         :value="deletedFilter === null ? '' : deletedFilter ? 'true' : 'false'"
         class="input w-full sm:w-48"
         @change="deletedFilter = ($event.target as HTMLSelectElement).value === '' ? null : ($event.target as HTMLSelectElement).value === 'true'"
@@ -194,16 +196,18 @@ onMounted(loadEvents)
     </div>
     <div class="flex flex-col sm:flex-row gap-3 mb-4">
       <div class="flex items-center gap-2">
-        <label class="text-sm text-gray-600 whitespace-nowrap">Du</label>
+        <label class="text-sm text-gray-600 whitespace-nowrap" for="date-from">Du</label>
         <input
+          id="date-from"
           v-model="dateFrom"
           type="date"
           class="input"
         />
       </div>
       <div class="flex items-center gap-2">
-        <label class="text-sm text-gray-600 whitespace-nowrap">Au</label>
+        <label class="text-sm text-gray-600 whitespace-nowrap" for="date-to">Au</label>
         <input
+          id="date-to"
           v-model="dateTo"
           type="date"
           class="input"
@@ -292,6 +296,7 @@ onMounted(loadEvents)
             {{ total }} événement{{ total > 1 ? 's' : '' }}
           </span>
           <select
+            aria-label="Nombre de lignes par page"
             :value="pageSize"
             class="input text-sm py-1 w-auto"
             @change="pageSize = Number(($event.target as HTMLSelectElement).value)"

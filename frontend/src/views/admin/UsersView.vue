@@ -305,6 +305,7 @@ onMounted(async () => {
         />
       </div>
       <select
+        aria-label="Statut"
         :value="statusFilter ?? ''"
         class="input w-full sm:w-48"
         @change="statusFilter = ($event.target as HTMLSelectElement).value === '' ? null : Number(($event.target as HTMLSelectElement).value)"
@@ -343,19 +344,19 @@ onMounted(async () => {
       <form class="space-y-4" @submit.prevent="handleEditSubmit">
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label class="label">Email</label>
-            <input v-model="editForm.email" type="email" class="input" required />
+            <label for="edit-form-email" class="label">Email</label>
+            <input id="edit-form-email" v-model="editForm.email" type="email" class="input" required />
           </div>
           <div>
-            <label class="label">Pseudo</label>
-            <input v-model="editForm.nickname" type="text" class="input" required />
+            <label for="edit-form-nickname" class="label">Pseudo</label>
+            <input id="edit-form-nickname" v-model="editForm.nickname" type="text" class="input" required />
           </div>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label class="label">Statut</label>
-            <select v-model.number="editForm.status" class="input">
+            <label for="edit-form-status" class="label">Statut</label>
+            <select id="edit-form-status" v-model.number="editForm.status" class="input">
               <option v-for="opt in statusOptions" :key="opt.value" :value="opt.value">
                 {{ opt.label }}
               </option>
@@ -387,8 +388,8 @@ onMounted(async () => {
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label class="label">Discord</label>
-            <input v-model="editForm.discord" type="text" class="input" />
+            <label for="edit-form-discord" class="label">Discord</label>
+            <input id="edit-form-discord" v-model="editForm.discord" type="text" class="input" />
           </div>
         </div>
 
@@ -408,8 +409,8 @@ onMounted(async () => {
         </div>
 
         <div>
-          <label class="label">Commentaire admin</label>
-          <textarea v-model="editForm.admin_comment" class="input w-full" rows="3"></textarea>
+          <label for="edit-form-admin-comment" class="label">Commentaire admin</label>
+          <textarea id="edit-form-admin-comment" v-model="editForm.admin_comment" class="input w-full" rows="3"></textarea>
         </div>
 
         <div class="flex justify-end space-x-3">
@@ -539,6 +540,7 @@ onMounted(async () => {
             {{ total }} utilisateur{{ total > 1 ? 's' : '' }}
           </span>
           <select
+            aria-label="Nombre de lignes par page"
             :value="pageSize"
             class="input text-sm py-1 w-auto"
             @change="pageSize = Number(($event.target as HTMLSelectElement).value)"
