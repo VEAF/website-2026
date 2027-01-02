@@ -79,6 +79,7 @@ const availableRoles = [
   { value: 'ROLE_SITAC_BUFFER', label: 'SITAC : regarder la mémoire des deux dernières heures' },
   { value: 'ROLE_SITAC_RECORDINGS_ADMIN', label: 'SITAC : administrer les enregistrements (exporter, importer, supprimer)' },
   { value: 'ROLE_MISSION_UPLOAD', label: 'Missions : déposer un .miz sur un serveur (une mission peut lancer du code sur la machine)' },
+  { value: 'ROLE_CADETS', label: 'Cadets : donner ou retirer le rôle Discord des cadets (pour le coordinateur)' },
   { value: 'ROLE_ADMIN', label: 'Administrateur' },
 ]
 

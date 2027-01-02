@@ -11,6 +11,7 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from urllib.parse import quote, urlencode
 
 import httpx
 from cachetools import TTLCache
@@ -34,6 +35,10 @@ _guild_roles_cache: TTLCache = TTLCache(maxsize=1, ttl=300)  # "roles" -> the gu
 
 class DiscordUnavailableError(Exception):
     """Discord could not be asked (not configured, network error, error status)."""
+
+
+class DiscordRefusedError(Exception):
+    """Discord answered no to a write: the bot may not change this role, or the role or the member is gone."""
 
 
 def clear_caches() -> None:
@@ -163,6 +168,65 @@ async def get_member_role_ids(discord_id: str) -> frozenset[str]:
         raise DiscordUnavailableError("DISCORD_BOT_TOKEN or DISCORD_GUILD_ID is not set")
     async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
         return await _member_role_ids(client, discord_id)
+
+
+def _check_configured() -> None:
+    if not settings.DISCORD_BOT_TOKEN or not settings.DISCORD_GUILD_ID:
+        raise DiscordUnavailableError("DISCORD_BOT_TOKEN or DISCORD_GUILD_ID is not set")
+
+
+async def search_members(query: str, limit: int) -> list[dict]:
+    """Raw members of the VEAF Discord server whose username or server nickname starts with `query`.
+
+    Raises DiscordUnavailableError when Discord cannot answer.
+    """
+    _check_configured()
+    async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
+        params = urlencode({"query": query, "limit": limit})
+        resp = await _get(client, f"/guilds/{settings.DISCORD_GUILD_ID}/members/search?{params}")
+    if resp.status_code != 200:
+        raise DiscordUnavailableError(f"GET guild members search: HTTP {resp.status_code}")
+    return resp.json()
+
+
+async def get_member(discord_id: str) -> dict | None:
+    """The raw member, read now past the cache; None when not on the VEAF Discord server.
+
+    Raises DiscordUnavailableError when Discord cannot answer.
+    """
+    _check_configured()
+    async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
+        resp = await _get(client, f"/guilds/{settings.DISCORD_GUILD_ID}/members/{discord_id}")
+    if resp.status_code == 404:
+        return None
+    if resp.status_code != 200:
+        raise DiscordUnavailableError(f"GET guild member: HTTP {resp.status_code}")
+    return resp.json()
+
+
+async def set_member_role(discord_id: str, role_id: str, *, given: bool, reason: str) -> None:
+    """Give a role to a member, or take it back. `reason` goes in Discord's audit log.
+
+    The bot needs « Gérer les rôles », and a role of its own above this one. Raises DiscordRefusedError when Discord
+    says no, DiscordUnavailableError when it cannot answer.
+    """
+    _check_configured()
+    path = f"/guilds/{settings.DISCORD_GUILD_ID}/members/{discord_id}/roles/{role_id}"
+    headers = {
+        "Authorization": f"Bot {settings.DISCORD_BOT_TOKEN}",
+        "X-Audit-Log-Reason": quote(reason[:120]),  # 512 characters at most once encoded
+    }
+    try:
+        async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
+            resp = await client.request("PUT" if given else "DELETE", f"{DISCORD_API}{path}", headers=headers)
+    except httpx.HTTPError as exc:
+        raise DiscordUnavailableError(f"change of a member's role: {exc!r}") from exc
+    finally:
+        forget_member(discord_id)  # even without an answer, the change may be done
+    if resp.status_code in (403, 404):
+        raise DiscordRefusedError(f"change of a member's role: HTTP {resp.status_code} {resp.text[:200]}")
+    if resp.status_code != 204:
+        raise DiscordUnavailableError(f"change of a member's role: HTTP {resp.status_code}")
 
 
 async def get_member_role_names(discord_id: str) -> set[str]:

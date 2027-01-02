@@ -35,6 +35,10 @@ export const useAuthStore = defineStore('auth', () => {
   // The mission upload page (ROLE_MISSION_UPLOAD, from the Discord role « DCS Mission », or admin). The backend decides.
   const canUploadMissions = computed(() => hasRole('ROLE_MISSION_UPLOAD'))
 
+  // The page that gives the Discord role « Cadet VEAF » (ROLE_CADETS, from the Discord role of the cadets' coordinator,
+  // or admin). The backend decides.
+  const canManageCadets = computed(() => hasRole('ROLE_CADETS'))
+
   async function login(email: string, password: string) {
     const data = await authApi.login(email, password)
     token.value = data.access_token
@@ -78,5 +82,5 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  return { token, user, isAuthenticated, isAdmin, canSendRadio, canListenRadio, isMember, canSeeAllReplays, canOpenReplays, canReadSitacRecordings, canOpenSitacRecordings, canOpenReplaysPage, canUploadMissions, login, register, completeDiscord, logout, fetchUser }
+  return { token, user, isAuthenticated, isAdmin, canSendRadio, canListenRadio, isMember, canSeeAllReplays, canOpenReplays, canReadSitacRecordings, canOpenSitacRecordings, canOpenReplaysPage, canUploadMissions, canManageCadets, login, register, completeDiscord, logout, fetchUser }
 })

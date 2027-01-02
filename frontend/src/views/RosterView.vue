@@ -112,6 +112,12 @@ onMounted(async () => {
       </div>
     </div>
 
+    <div v-if="authStore.canManageCadets" class="mb-6">
+      <RouterLink :to="{ name: 'cadet-role' }" class="btn-secondary text-sm" data-test="cadet-role-link">
+        <i class="fa-solid fa-user-graduate mr-1"></i>Donner ou retirer le rôle cadet
+      </RouterLink>
+    </div>
+
     <!-- Alert: cadets needing presentation -->
     <div
       v-if="authStore.isMember && stats.cadets_need_presentation > 0"

@@ -100,10 +100,18 @@ def target_status(current: int, held: Iterable[str], roles: StatusRoles) -> int:
     return current if current in User.STATUSES_GUEST else User.STATUS_GUEST
 
 
-async def sync_user_status(db: AsyncSession, user: User, roles: StatusRoles | None, *, checked: bool = False) -> bool:
+async def sync_user_status(
+    db: AsyncSession,
+    user: User,
+    roles: StatusRoles | None,
+    *,
+    checked: bool = False,
+    validator: User | None = None,
+) -> bool:
     """Bring the user's status in line with their Discord roles; True when it changed (the caller commits).
 
-    `checked`: the caller has just seen that the Discord server still has both roles.
+    `checked`: the caller has just seen that the Discord server still has both roles. `validator`: who changed the
+    Discord role from the site, if it was changed there.
     The row is locked before it is written, so the caller must not go on to other slow work before committing.
     """
     if roles is None or not user.discord_id or user.disabled:
@@ -138,7 +146,13 @@ async def sync_user_status(db: AsyncSession, user: User, roles: StatusRoles | No
     user.updated_at = now
     change = f"{old_label} → {user.status_as_string}"
     db.add(
-        RecruitmentEvent(user=user, type=_EVENT_TYPES[new], event_at=now, comment=f"selon le rôle Discord : {change}")
+        RecruitmentEvent(
+            user=user,
+            type=_EVENT_TYPES[new],
+            event_at=now,
+            validator_id=validator.id if validator else None,
+            comment=f"selon le rôle Discord : {change}",
+        )
     )
     logger.info("Discord status sync: user %s %s", user.id, change)
     return True

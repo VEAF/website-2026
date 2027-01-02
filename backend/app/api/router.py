@@ -15,6 +15,7 @@ from app.api import (
     admin_veaf_flights,
     auth,
     calendar,
+    cadets,
     campaign,
     campaign_control,
     campaign_history,
@@ -70,6 +71,7 @@ api_router.include_router(urls.router)
 api_router.include_router(recruitment.router)
 api_router.include_router(discord_voice.router)
 api_router.include_router(dcsbot.router)
+api_router.include_router(cadets.router)
 api_router.include_router(campaign.router)
 api_router.include_router(campaign.admin_router)
 api_router.include_router(campaign_control.router)

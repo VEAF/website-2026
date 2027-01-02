@@ -113,6 +113,15 @@ def can_upload_missions(user: User | None) -> bool:
     return user is not None and (user.is_admin or user.has_role(ROLE_MISSION_UPLOAD))
 
 
+# Give or take back the Discord role « Cadet VEAF », and no other (api/cadets.py): for the Discord role « Coordinateur
+# Cadets »; ROLE_ADMIN includes it. Never for « Invité » (api/campaign.py).
+ROLE_CADETS = "ROLE_CADETS"
+
+
+def can_manage_cadets(user: User | None) -> bool:
+    return user is not None and (user.is_admin or user.has_role(ROLE_CADETS))
+
+
 def can_record_sitac(user: User | None) -> bool:
     return user is not None and (user.is_admin or user.has_role(ROLE_SITAC_RECORDER))
 
