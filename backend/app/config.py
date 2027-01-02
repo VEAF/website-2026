@@ -89,7 +89,13 @@ class Settings(BaseSettings):
     RUN_MIGRATIONS: bool = False
 
     # Ignore unknown keys so an existing .env keeping a removed variable still starts.
-    model_config = {"env_file": ".env", "env_file_encoding": "utf-8", "extra": "ignore"}
+    # A refused setting is named in the startup error, never quoted with the others: they hold keys.
+    model_config = {
+        "env_file": ".env",
+        "env_file_encoding": "utf-8",
+        "extra": "ignore",
+        "hide_input_in_errors": True,
+    }
 
     @model_validator(mode="after")
     def refuse_placeholder_jwt_secret(self):

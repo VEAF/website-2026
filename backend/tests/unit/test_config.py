@@ -10,8 +10,15 @@ from app.config import PLACEHOLDER_JWT_SECRETS, Settings
 def test_a_public_site_refuses_an_example_jwt_secret(secret: str):
     # GIVEN a site served over https, its JWT secret left as an example file gives it
     # WHEN / THEN
-    with pytest.raises(ValidationError, match="JWT_SECRET"):
-        Settings(_env_file=None, APP_URL="https://veaf.org", JWT_SECRET=SecretStr(secret))
+    with pytest.raises(ValidationError, match="JWT_SECRET") as refused:
+        Settings(
+            _env_file=None,
+            APP_URL="https://veaf.org",
+            JWT_SECRET=SecretStr(secret),
+            DISCORD_BOT_TOKEN="a-real-token",
+        )
+    # the startup log quotes no other setting
+    assert "a-real-token" not in str(refused.value)
 
 
 def test_a_development_site_starts_with_the_example_secret():
