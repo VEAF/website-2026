@@ -73,6 +73,8 @@ async def test_preview_changes_nothing(client: AsyncClient, db_session: AsyncSes
     data = response.json()
     assert data["keep"]["nickname"] == "Old"
     assert data["close"]["nickname"] == "New"
+    assert data["keep"]["discord_linked"] is False
+    assert data["close"]["discord_linked"] is True
     assert data["status_after"] == User.STATUSES[User.STATUS_TREASURER]
     assert data["discord_moves"] is True
     assert data["player_moves"] is False

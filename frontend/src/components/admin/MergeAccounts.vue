@@ -39,6 +39,13 @@ const lines = (rows: Record<string, number>) =>
 const roleNames = (roles: string[]) =>
   roles.map((role) => props.roles.find((r) => r.value === role)?.label ?? role).join(' ; ')
 
+/** What tells two accounts of the same name apart. */
+function describe(u: AdminUser): string {
+  const since = u.created_at ? `, inscrit le ${new Date(u.created_at).toLocaleDateString('fr-FR')}` : ''
+  const discord = u.discord_linked ? `Discord lié (${u.discord ?? '?'})` : 'aucun Discord lié'
+  return `n° ${u.id}${since}, ${u.status_as_string}, ${u.email}, ${discord}`
+}
+
 const moved = computed(() => lines(plan.value?.moved ?? {}))
 const left = computed(() => lines(plan.value?.left ?? {}))
 
@@ -84,7 +91,8 @@ async function merge() {
 
 <template>
   <div class="card mb-6" data-test="merge">
-    <h3 class="text-lg font-semibold mb-2">Regrouper un doublon avec « {{ keep.nickname }} » (n° {{ keep.id }})</h3>
+    <h3 class="text-lg font-semibold mb-2">Regrouper un doublon avec « {{ keep.nickname }} »</h3>
+    <p class="text-sm mb-2"><strong>{{ keep.nickname }}</strong> : {{ describe(keep) }}</p>
     <p class="text-sm text-gray-600 mb-4">
       Ce compte est gardé : choisissez celui qui a l'historique. L'autre lui donne son Discord et son contenu, puis il est
       désactivé, pas supprimé.
@@ -108,8 +116,7 @@ async function merge() {
       <ul v-else-if="found" class="divide-y text-sm">
         <li v-for="u in found" :key="u.id" class="flex items-center justify-between gap-3 py-2">
           <span>
-            <strong>{{ u.nickname }}</strong> (n° {{ u.id }}) : {{ u.status_as_string }}, {{ u.email }},
-            {{ u.discord ? `Discord ${u.discord}` : 'sans Discord' }}
+            <strong>{{ u.nickname }}</strong> : {{ describe(u) }}
           </span>
           <button type="button" class="btn-secondary text-sm" data-test="merge-pick" :disabled="busy" @click="preview(u)">
             Voir ce qui change
@@ -121,8 +128,8 @@ async function merge() {
     <div v-else class="text-sm space-y-4" data-test="merge-plan">
       <div>
         <h4 class="font-semibold mb-1">
-          <i class="fa-solid fa-circle-check text-green-600 mr-1"></i>Gardé : {{ plan.keep.nickname }} (n°
-          {{ plan.keep.id }}, {{ plan.keep.email }})
+          <i class="fa-solid fa-circle-check text-green-600 mr-1"></i>Gardé : {{ plan.keep.nickname }}
+          ({{ describe(plan.keep) }})
         </h4>
         <ul class="list-disc pl-6 space-y-1">
           <li>Statut : {{ plan.keep.status_as_string }} → {{ plan.status_after }}. L'e-mail et le mot de passe restent.</li>
@@ -148,8 +155,8 @@ async function merge() {
       </div>
       <div>
         <h4 class="font-semibold mb-1">
-          <i class="fa-solid fa-ban text-red-600 mr-1"></i>Désactivé : {{ plan.close.nickname }} (n° {{ plan.close.id }},
-          {{ plan.close.email }})
+          <i class="fa-solid fa-ban text-red-600 mr-1"></i>Désactivé : {{ plan.close.nickname }}
+          ({{ describe(plan.close) }})
         </h4>
         <ul class="list-disc pl-6 space-y-1">
           <li>Perd ses rôles, son Discord, son e-mail et son mot de passe. Ses sessions ouvertes se ferment.</li>
