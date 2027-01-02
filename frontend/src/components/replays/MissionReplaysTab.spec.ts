@@ -35,7 +35,7 @@ function sitac(id: number, start: string, end: string, extra: Partial<ReplayItem
 }
 
 function sitacList(items: ReplayItem[], extra: Partial<ReplayList> = {}): ReplayList {
-  return { items, total: items.length, buffers: [], see_all: false, has_player: true, can_watch_buffer: false, can_manage: false, ...extra }
+  return { items, total: items.length, servers: [], buffers: [], see_all: false, has_player: true, can_watch_buffer: false, can_manage: false, ...extra }
 }
 
 function mountTab(canReadTacview = true) {

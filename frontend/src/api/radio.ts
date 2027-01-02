@@ -25,13 +25,21 @@ export async function sendRadioMessage(message: RadioMessageIn): Promise<RadioSe
   return data
 }
 
-export async function getRadioMessages(params: { skip: number; limit: number }): Promise<{ items: RadioMessageLog[]; total: number }> {
+export async function getRadioMessages(params: {
+  search?: string
+  accepted?: boolean
+  sort?: string
+  skip: number
+  limit: number
+}): Promise<{ items: RadioMessageLog[]; total: number }> {
   const { data } = await apiClient.get<{ items: RadioMessageLog[]; total: number }>('/admin/radio-messages', { params })
   return data
 }
 
 export async function getRadioBans(params: {
   active?: boolean
+  search?: string
+  sort?: string
   skip: number
   limit: number
 }): Promise<{ items: RadioBan[]; total: number }> {

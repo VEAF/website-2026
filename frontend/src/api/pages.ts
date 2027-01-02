@@ -25,6 +25,7 @@ export async function getAdminPages(params?: {
   search?: string
   enabled?: boolean
   restriction?: number
+  sort?: string
   skip?: number
   limit?: number
 }): Promise<AdminPageListResponse> {

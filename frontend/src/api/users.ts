@@ -54,6 +54,11 @@ export async function getUser(nickname: string): Promise<UserProfile> {
 export async function getAdminUsers(params?: {
   search?: string
   status?: number
+  role?: string
+  sim?: 'dcs' | 'bms'
+  discord_linked?: boolean
+  disabled?: boolean
+  sort?: string
   skip?: number
   limit?: number
 }): Promise<AdminUserListResponse> {

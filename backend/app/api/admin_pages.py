@@ -19,6 +19,7 @@ from app.schemas.content import (
     PageCreate,
     PageUpdate,
 )
+from app.utils.sorting import by_text, order_by
 
 router = APIRouter(prefix="/admin/pages", tags=["admin-pages"])
 
@@ -65,11 +66,22 @@ def _normalize_block_numbers(page: Page) -> None:
 # --- Page endpoints ---
 
 
+SORTS = {
+    "title": by_text(Page.title),
+    "route": by_text(Page.route),
+    "path": by_text(Page.path),
+    "enabled": Page.enabled,
+    "restriction": Page.restriction,
+    "updated_at": Page.updated_at,
+}
+
+
 @router.get("", response_model=AdminPageListOut)
 async def list_pages(
     search: str | None = Query(None),
     enabled: bool | None = Query(None),
     restriction: int | None = Query(None),
+    sort: str | None = Query(None),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
     _auth: User | None = Depends(require_admin_or_pages_key),
@@ -92,7 +104,7 @@ async def list_pages(
     total = (await db.execute(count_query)).scalar_one()
 
     # Fetch page (no blocks for list view)
-    query = query.order_by(Page.title.asc()).offset(skip).limit(limit)
+    query = query.order_by(*order_by(sort, SORTS, "title", Page.id)).offset(skip).limit(limit)
     result = await db.execute(query)
     pages = result.scalars().all()
 

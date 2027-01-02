@@ -10,14 +10,25 @@ from app.database import get_db
 from app.models.content import Url
 from app.models.user import User
 from app.schemas.content import AdminUrlListOut, UrlCreate, UrlOut, UrlUpdate
+from app.utils.sorting import by_text, order_by
 
 router = APIRouter(prefix="/admin/urls", tags=["admin-urls"])
+
+
+SORTS = {
+    "slug": by_text(Url.slug),
+    "target": by_text(Url.target),
+    "delay": Url.delay,
+    "status": Url.status,
+    "updated_at": Url.updated_at,
+}
 
 
 @router.get("", response_model=AdminUrlListOut)
 async def list_urls(
     search: str | None = Query(None),
     status_filter: bool | None = Query(None, alias="status"),
+    sort: str | None = Query(None),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
     user: User = Depends(require_admin),
@@ -35,7 +46,7 @@ async def list_urls(
     count_query = select(func.count()).select_from(query.subquery())
     total = (await db.execute(count_query)).scalar_one()
 
-    query = query.order_by(Url.slug.asc()).offset(skip).limit(limit)
+    query = query.order_by(*order_by(sort, SORTS, "slug", Url.id)).offset(skip).limit(limit)
     result = await db.execute(query)
     urls = result.scalars().all()
 

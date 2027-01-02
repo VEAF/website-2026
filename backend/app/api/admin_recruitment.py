@@ -10,6 +10,7 @@ from app.database import get_db
 from app.models.recruitment import RecruitmentEvent
 from app.models.user import User
 from app.schemas.recruitment import AdminRecruitmentEventListOut, AdminRecruitmentEventOut, AdminRecruitmentEventUpdate
+from app.utils.sorting import by_nickname, by_text, order_by
 
 router = APIRouter(prefix="/admin/recruitment", tags=["admin-recruitment"])
 
@@ -32,10 +33,20 @@ def _build_admin_event_out(event: RecruitmentEvent) -> AdminRecruitmentEventOut:
     )
 
 
+SORTS = {
+    "user": by_nickname(RecruitmentEvent.user_id),
+    "type": RecruitmentEvent.type,
+    "event_at": RecruitmentEvent.event_at,
+    "comment": by_text(RecruitmentEvent.comment),
+    "validator": by_nickname(RecruitmentEvent.validator_id),
+}
+
+
 @router.get("", response_model=AdminRecruitmentEventListOut)
 async def list_recruitment_events(
     search: str | None = Query(None),
     type_filter: int | None = Query(None, alias="type"),
+    sort: str | None = Query(None),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
     user: User = Depends(require_admin),
@@ -57,7 +68,7 @@ async def list_recruitment_events(
     # Fetch page
     query = (
         query.options(selectinload(RecruitmentEvent.user), selectinload(RecruitmentEvent.validator))
-        .order_by(RecruitmentEvent.event_at.desc())
+        .order_by(*order_by(sort, SORTS, "-event_at", RecruitmentEvent.id))
         .offset(skip)
         .limit(limit)
     )

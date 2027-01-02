@@ -5,6 +5,8 @@ import { serverMapLink } from '@/utils/campaign'
 import { formatMissionName, shortMissionName } from '@/utils/format'
 import type { DcsBotServerDetailPage } from '@/types/api'
 import AppBreadcrumb from '@/components/ui/AppBreadcrumb.vue'
+import SortableTh from '@/components/ui/SortableTh.vue'
+import { useTableSort } from '@/composables/useTableSort'
 import ServerSiteStats from '@/components/stats/ServerSiteStats.vue'
 
 const POLL_INTERVAL = 60_000
@@ -15,6 +17,12 @@ const pageData = ref<DcsBotServerDetailPage | null>(null)
 const loading = ref(true)
 const error = ref(false)
 const showPassword = ref(false)
+const { sort: playerSort, sorted: players } = useTableSort(() => pageData.value?.server.players ?? [], {
+  nick: (p) => p.nick,
+  callsign: (p) => p.callsign,
+  side: (p) => p.side,
+  unit_type: (p) => p.unit_type,
+})
 let pollTimer: ReturnType<typeof setInterval> | null = null
 
 async function fetchData() {
@@ -398,15 +406,15 @@ function visNm(m: number): string {
           <table class="w-full text-sm">
             <thead>
               <tr class="border-b bg-gray-50">
-                <th class="text-left py-2 px-3"><i class="fa-solid fa-user mr-1"></i>Pseudo</th>
-                <th class="text-left py-2 px-3"><i class="fa-solid fa-id-badge mr-1"></i>Callsign</th>
-                <th class="text-left py-2 px-3"><i class="fa-solid fa-flag mr-1"></i>Camp</th>
-                <th class="text-left py-2 px-3"><i class="fa-solid fa-plane mr-1"></i>Appareil</th>
+                <SortableTh v-model="playerSort" column="nick" class="text-left py-2 px-3"><i class="fa-solid fa-user mr-1"></i>Pseudo</SortableTh>
+                <SortableTh v-model="playerSort" column="callsign" class="text-left py-2 px-3"><i class="fa-solid fa-id-badge mr-1"></i>Callsign</SortableTh>
+                <SortableTh v-model="playerSort" column="side" class="text-left py-2 px-3"><i class="fa-solid fa-flag mr-1"></i>Camp</SortableTh>
+                <SortableTh v-model="playerSort" column="unit_type" class="text-left py-2 px-3"><i class="fa-solid fa-plane mr-1"></i>Appareil</SortableTh>
               </tr>
             </thead>
             <tbody>
               <tr
-                v-for="(player, index) in pageData.server.players"
+                v-for="(player, index) in players"
                 :key="index"
                 class="border-b hover:bg-gray-50"
               >

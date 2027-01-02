@@ -45,6 +45,8 @@ class BufferItemOut(BaseModel):
 class ReplayListOut(BaseModel):
     items: list[RecordingItemOut] = Field(default_factory=list)
     total: int = 0
+    # the servers of the recordings the visitor may read, whatever the filter: the choices of the filter
+    servers: list[str] = Field(default_factory=list)
     buffers: list[BufferItemOut] = Field(default_factory=list)
     # what the page explains: the reading rule of the visitor
     see_all: bool = False

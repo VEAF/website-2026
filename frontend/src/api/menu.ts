@@ -14,6 +14,8 @@ export async function getAdminMenuItems(params?: {
   search?: string
   type?: number
   enabled?: boolean
+  restriction?: number
+  sort?: string
   skip?: number
   limit?: number
 }): Promise<AdminMenuItemListResponse> {

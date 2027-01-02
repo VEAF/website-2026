@@ -7,6 +7,12 @@ export function useRosterHelpers() {
     return { icon: 'fa-solid fa-user', class: 'text-gray-400', title: 'Invit\u00e9' }
   }
 
+  /** The place of a status in a sorted list: guests, cadets, then members (a guest's number, 9, is the highest). */
+  function statusRank(status: number): number {
+    if (status >= 2 && status <= 8) return 2
+    return status === 1 ? 1 : 0
+  }
+
   function levelBadge(level: number): string {
     if (level === 3) return 'I'
     if (level === 2) return 'M'
@@ -21,5 +27,5 @@ export function useRosterHelpers() {
     return 'bg-gray-100 text-gray-500'
   }
 
-  return { statusIcon, levelBadge, levelClass }
+  return { statusIcon, statusRank, levelBadge, levelClass }
 }

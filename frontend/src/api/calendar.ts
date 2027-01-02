@@ -75,6 +75,7 @@ export async function getAdminEvents(params?: {
   sim?: string
   date_from?: string
   date_to?: string
+  sort?: string
   skip?: number
   limit?: number
 }): Promise<AdminEventListResponse> {

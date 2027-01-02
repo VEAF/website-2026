@@ -8,6 +8,7 @@ from app.database import get_db
 from app.models.dcs import Player
 from app.models.user import User
 from app.schemas.dcs import AdminPlayerListOut, PlayerCreate, PlayerOut, PlayerUpdate
+from app.utils.sorting import by_text, order_by
 
 router = APIRouter(prefix="/admin/players", tags=["admin-players"])
 
@@ -53,9 +54,20 @@ async def _apply_user_link(db: AsyncSession, player: Player, user_id: int | None
     return target
 
 
+SORTS = {
+    "nickname": by_text(Player.nickname),
+    "ucid": Player.ucid,
+    "user": by_text(User.nickname),
+    "join_at": Player.join_at,
+    "last_join_at": Player.last_join_at,
+}
+
+
 @router.get("", response_model=AdminPlayerListOut)
 async def list_players(
     search: str | None = Query(None),
+    linked: bool | None = Query(None),
+    sort: str | None = Query(None),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
     user: User = Depends(require_admin),
@@ -74,6 +86,9 @@ async def list_players(
             )
         )
 
+    if linked is not None:
+        filters.append(User.id.is_not(None) if linked else User.id.is_(None))
+
     count_query = select(func.count(Player.id)).outerjoin(User, User.player_id == Player.id).where(*filters)
     total = (await db.execute(count_query)).scalar_one()
 
@@ -81,7 +96,7 @@ async def list_players(
         select(Player, User)
         .outerjoin(User, User.player_id == Player.id)
         .where(*filters)
-        .order_by(Player.nickname.asc())
+        .order_by(*order_by(sort, SORTS, "nickname", Player.id))
         .offset(skip)
         .limit(limit)
     )
