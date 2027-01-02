@@ -5,12 +5,13 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.jwt import create_access_token
 from app.models.calendar import CalendarEvent
 from app.models.content import File, MenuItem, Page, Url
-from app.models.dcs import Server
+from app.models.dcs import Player, Server
 from app.models.radio import RadioBan, RadioMessage
 from app.models.recruitment import RecruitmentEvent
 from app.models.user import User
@@ -81,6 +82,7 @@ async def test_users_filters(client: AsyncClient, db_session: AsyncSession):
         UserFactory.build(nickname="a", roles="ROLE_USER,ROLE_RADIO", sim_dcs=True, sim_bms=False, discord_id="1"),
         UserFactory.build(nickname="b", roles="ROLE_RADIO_LISTEN, ROLE_CADETS", sim_dcs=False, sim_bms=True),
         UserFactory.build(nickname="c", roles="", sim_dcs=False, sim_bms=False, disabled=True),
+        UserFactory.build(nickname="d", roles="ROLE_USER", sim_dcs=False, sim_bms=False, discord_id="2", disabled=True),
     )
 
     async def names(**filters):
@@ -89,9 +91,14 @@ async def test_users_filters(client: AsyncClient, db_session: AsyncSession):
 
     # WHEN / THEN a role is a whole name of the list
     assert await names(roles={"in": ["ROLE_RADIO"]}) == ["a"]
-    assert await names(roles={"in": ["ROLE_CADETS", None]}) == ["b", "c"]
-    assert await names(roles={"out": ["ROLE_RADIO"]}) == ["b", "c"]
+    assert await names(roles={"in": ["ROLE_CADETS", None]}) == ["b", "c", "d"]
+    assert await names(roles={"out": ["ROLE_RADIO"]}) == ["b", "c", "d"]
     assert await names(roles={"out": [None]}) == ["a", "b"]
+    # one of its roles is still ticked: the account stays
+    assert await names(roles={"out": ["ROLE_CADETS"]}) == ["a", "b", "c", "d"]
+    assert await names(roles={"out": ["ROLE_CADETS", "ROLE_RADIO_LISTEN"]}) == ["a", "c", "d"]
+    # every account has ROLE_USER, written down or not: nothing else is an empty cell
+    assert await names(roles={"in": [None]}) == ["c", "d"]
     assert await names(sim_dcs={"in": [True]}) == ["a"]
     assert await names(discord_linked={"in": [False]}) == ["b", "c"]
     assert await names(disabled={"out": [True]}) == ["a", "b"]
@@ -118,13 +125,16 @@ async def test_values_of_a_column(client: AsyncClient, db_session: AsyncSession)
     assert await _values(client, headers, "users", "status", filters=_where(**mine)) == {1: 2, 9: 1}
     assert await _values(client, headers, "users", "discord", filters=_where(**mine)) == {"Zed": 1, None: 2}
     roles = await _values(client, headers, "users", "roles", filters=_where(**mine))
-    assert roles == {"ROLE_CADETS": 1, "ROLE_RADIO": 2, "ROLE_USER": 1, None: 1}
+    assert roles == {"ROLE_CADETS": 1, "ROLE_RADIO": 2, None: 1}
     # the other filters count, the column's own does not
     both = _where(**mine, status={"in": [1]}, disabled={"in": [True]})
     assert await _values(client, headers, "users", "status", filters=both) == {1: 1}
     # the search narrows the values
     assert await _values(client, headers, "users", "nickname", find="MIK") == {"mike": 1}
-    assert await _values(client, headers, "users", "roles", find="cadet") == {"ROLE_CADETS": 1}
+    assert await _values(client, headers, "users", "roles", filters=_where(**mine), find="cadet") == {
+        "ROLE_CADETS": 1,
+        None: 1,
+    }
     # a date has too many values: only the empty cells
     assert await _values(client, headers, "users", "created_at") == {}
 
@@ -134,6 +144,9 @@ async def test_a_long_list_of_values_says_there_are_more(client: AsyncClient, db
     # GIVEN
     _, headers = await _admin(db_session)
     await _add(db_session, *(Url(slug=f"s{i:03}", target="t") for i in range(201)))
+    await _add(db_session, *(PlayerFactory.build(nickname=f"p{i:03}") for i in range(202)))
+    players = (await db_session.execute(select(Player).order_by(Player.id))).scalars().all()
+    await _add(db_session, *(UserFactory.build(nickname=f"u{p.id}", player_id=p.id) for p in players[1:]))
 
     # WHEN
     response = await client.get("/api/admin/urls/values", headers=headers, params={"column": "slug"})
@@ -141,6 +154,12 @@ async def test_a_long_list_of_values_says_there_are_more(client: AsyncClient, db
     # THEN
     assert len(response.json()["values"]) == 200
     assert response.json()["more"] is True
+    # the empty cells are never cut off, nor left out by the search: nothing else finds them
+    linked = await client.get("/api/admin/players/values", headers=headers, params={"column": "user"})
+    assert len(linked.json()["values"]) == 201
+    assert linked.json()["more"] is True
+    assert linked.json()["values"][-1] == {"value": None, "count": 1}
+    assert (await _values(client, headers, "players", "user", find="nobody")) == {None: 1}
 
 
 @pytest.mark.asyncio

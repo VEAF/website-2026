@@ -121,11 +121,16 @@ def _plain(text: str) -> str:
 
 def _listed(found: Counter, find: str) -> ColumnValuesOut:
     """The names of a `list` column, in order, the empty cells last."""
-    names = [n for n in found if not find or (n is not None and _plain(find) in _plain(n))]
-    names.sort(key=lambda n: (n is None, _plain(n or "")))
-    return ColumnValuesOut(
-        values=[ColumnValueOut(value=n, count=found[n]) for n in names[:VALUES_MAX]], more=len(names) > VALUES_MAX
-    )
+    names = sorted((n for n in found if n is not None and _plain(find) in _plain(n)), key=_plain)
+    return _cut([(n, found[n]) for n in names], found.get(None, 0))
+
+
+def _cut(filled: list[tuple[Any, int]], empty: int) -> ColumnValuesOut:
+    """The first values, then the empty cells: always there, as no search finds them."""
+    values = [ColumnValueOut(value=value, count=count) for value, count in filled[:VALUES_MAX]]
+    if empty:
+        values.append(ColumnValueOut(value=None, count=empty))
+    return ColumnValuesOut(values=values, more=len(filled) > VALUES_MAX)
 
 
 @dataclass(frozen=True)
@@ -160,6 +165,16 @@ class Column:
             return self.value.in_([literal(int(v), BigInteger) for v in values if v == int(v)])
         return self.cell.in_(values)
 
+    def _none_but(self, values: list) -> ColumnElement:
+        """Every name of the cell is one of these: a row stays as long as one of its names is still ticked."""
+        if self.kind != "list":
+            return self._one_of(values)
+        # each name between two commas of its own, then the names taken out: only commas are left
+        left = "," + func.replace(func.replace(self.value, " ", ""), ",", ",,") + ","
+        for value in values:
+            left = func.replace(left, f",{value},", "")
+        return func.replace(left, ",", "") == ""
+
     def clauses(self, wanted: ColumnFilter) -> Iterable[ColumnElement]:
         empty = self.cell.is_(None)
         if wanted.in_ is not None:
@@ -169,7 +184,7 @@ class Column:
         if wanted.out:
             values = [_checked(self.kind, v) for v in wanted.out if v is not None]
             if values:
-                yield or_(empty, ~self._one_of(values))
+                yield or_(empty, ~self._none_but(values))
             if None in wanted.out:
                 yield ~empty
         if wanted.has:
@@ -242,10 +257,8 @@ class Table:
                     found[name or None] += count
             return _listed(found, asked.find)
         if column.kind == "text" and asked.find:
-            counted = counted.where(cells.c.value.icontains(asked.find.replace("\x00", ""), autoescape=True))
+            holds = cells.c.value.icontains(asked.find.replace("\x00", ""), autoescape=True)
+            counted = counted.where(or_(cells.c.value.is_(None), holds))
         order = func.lower(cells.c.value) if column.kind == "text" else cells.c.value
-        rows = (await db.execute(counted.order_by(order.asc().nulls_last()).limit(VALUES_MAX + 1))).all()
-        return ColumnValuesOut(
-            values=[ColumnValueOut(value=value, count=count) for value, count in rows[:VALUES_MAX]],
-            more=len(rows) > VALUES_MAX,
-        )
+        rows = (await db.execute(counted.order_by(order.asc().nulls_first()).limit(VALUES_MAX + 2))).all()
+        return _cut([(v, n) for v, n in rows if v is not None], next((n for v, n in rows if v is None), 0))

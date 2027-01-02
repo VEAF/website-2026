@@ -1,12 +1,13 @@
 <script setup lang="ts">
 // The sort and the filter of one column, opened by its funnel (`TableHead`). As in a spreadsheet, every value is ticked
 // at first: untick some, or untick all and tick the ones to keep. A date or a number takes a range.
-import { computed, onBeforeUnmount, onMounted, onUnmounted, ref, useId } from 'vue'
+import { computed, onBeforeUnmount, onMounted, onUnmounted, ref, useId, watch } from 'vue'
 import { useDebounce } from '@/composables/useDebounce'
 import { useModalFocus } from '@/composables/useModalFocus'
 import {
   dayEdge,
   dayOf,
+  isMeasure,
   matchesSearch,
   valueLabel,
   type Cell,
@@ -39,15 +40,25 @@ const to = ref(shownBound(before.to))
 const allTicked = ref(!before.in)
 const others = ref(new Set<Cell>(before.in ?? before.out ?? []))
 const ticked = (value: Cell) => allTicked.value !== others.value.has(value)
+/** Whether a tick was changed since the menu opened. */
+let touched = false
 function toggle(value: Cell) {
+  touched = true
   const next = new Set(others.value)
   if (!next.delete(value)) next.add(value)
   others.value = next
 }
 function toggleAll() {
+  touched = true
   allTicked.value = !(allTicked.value && !others.value.size)
   others.value = new Set()
 }
+// a search starts again from every value ticked, instead of the list the column already kept
+watch(typed, (text) => {
+  if (touched || !before.in) return
+  allTicked.value = !!text.trim()
+  others.value = new Set(allTicked.value ? [] : before.in)
+})
 
 // --- the values of the column
 // what is typed for a coded value is the name the table gives it, which the backend does not know: it is found here
@@ -69,7 +80,12 @@ const reload = useDebounce(() => {
   if (!coded.value) load()
 })
 const listed = computed(() =>
-  (answer.value?.values ?? []).filter(({ value }) => !coded.value || matchesSearch(typed.value, label(value))),
+  (answer.value?.values ?? []).filter(({ value }) => {
+    if (isMeasure(def.value)) return value === null
+    // the backend sends the empty cells whatever is searched: it does not know what the table calls them
+    if (value === null) return !typed.value.trim() || (!answer.value!.more && matchesSearch(typed.value, label(null)))
+    return matchesSearch(typed.value, label(value))
+  }),
 )
 
 // --- OK
@@ -77,7 +93,8 @@ function chosen(): ColumnFilter | null {
   const filter: ColumnFilter = {}
   const values = [...others.value]
   if (!ranged.value && typed.value.trim() && allTicked.value) {
-    if (coded.value) {
+    // « contains » never keeps an empty cell: with one in the list, the list itself is kept
+    if (coded.value || listed.value.some(({ value }) => value === null)) {
       filter.in = listed.value.map(({ value }) => value).filter(ticked)
       return filter
     }
@@ -232,7 +249,7 @@ onUnmounted(() => {
               <span class="text-xs text-gray-500">{{ count }}</span>
             </label>
           </div>
-          <p v-if="answer.more" class="text-xs text-gray-600">{{ texts.more }}</p>
+          <p v-if="answer.more && !isMeasure(def)" class="text-xs text-gray-600">{{ texts.more }}</p>
         </template>
         <p v-else-if="!ranged" class="text-xs text-gray-600">{{ texts.noValue }}</p>
 

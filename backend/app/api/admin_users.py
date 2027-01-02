@@ -47,6 +47,10 @@ def _build_admin_user_out(user: User) -> AdminUserOut:
     )
 
 
+# every account has ROLE_USER, written down or not: the page does not show it, so an account with nothing else is an
+# empty cell
+_roles = func.replace("," + func.replace(User.roles, " ", "") + ",", ",ROLE_USER,", ",")
+
 TABLE = Table(
     {
         "id": Column(User.id, "number"),
@@ -60,7 +64,7 @@ TABLE = Table(
                 (User.status == User.STATUS_GUEST, 0), (User.status == User.STATUS_UNKNOWN, -1), else_=User.status
             ),
         ),
-        "roles": Column(User.roles, "list"),
+        "roles": Column(func.trim(_roles, ","), "list"),
         "discord": Column(User.discord),
         "discord_linked": Column(User.discord_id.is_not(None), "flag"),
         "sim_dcs": Column(User.sim_dcs, "flag"),

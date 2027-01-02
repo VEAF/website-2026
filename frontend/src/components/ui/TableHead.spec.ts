@@ -8,13 +8,14 @@ import TableHead from './TableHead.vue'
 
 interface Row {
   name: string
+  team?: string
   status: number
   size: number
   at: string
 }
 const row = (name: string, status: number, size: number, at: string): Row => ({ name, status, size, at })
 const ROWS = [
-  row('Alpha', 1, 60, '2026-12-01T12:00:00Z'),
+  { ...row('Alpha', 1, 60, '2026-12-01T12:00:00Z'), team: '735th' },
   row('Bravo', 2, 120, '2026-12-05T12:00:00Z'),
   row('Charlie', 2, 180, '2026-12-09T12:00:00Z'),
 ]
@@ -29,6 +30,7 @@ function open(pageSize?: number) {
         () => ROWS,
         {
           name: { label: 'Nom' },
+          team: { label: 'Escadre', empty: 'Sans escadre' },
           status: { label: 'Statut', format: (v) => (v === 1 ? 'Cadet' : 'Membre') },
           size: { label: 'Durée', kind: 'number', unit: { label: 'min', factor: 60 } },
           at: { label: 'Date', kind: 'date' },
@@ -72,8 +74,8 @@ describe('TableHead', () => {
   it('offers a sort and a filter on every column but the buttons', () => {
     open()
     const columns = (attribute: string) => wrapper.findAll(`[${attribute}]`).map((b) => b.attributes(attribute))
-    expect(columns('data-sort')).toEqual(['name', 'status', 'size', 'at'])
-    expect(columns('data-filter')).toEqual(['name', 'status', 'size', 'at'])
+    expect(columns('data-sort')).toEqual(['name', 'team', 'status', 'size', 'at'])
+    expect(columns('data-filter')).toEqual(['name', 'team', 'status', 'size', 'at'])
   })
 
   it('sorts on a click of the name, the largest first for a number, and says so to a screen reader', async () => {
@@ -124,6 +126,31 @@ describe('TableHead', () => {
     await wrapper.find('[data-test="clear-filters"]').trigger('click')
     await openMenu('status')
     await type('[data-test="search"]', 'memb')
+    await ok()
+    expect(names()).toEqual(['Bravo', 'Charlie'])
+  })
+
+  it('takes a search typed over the values already kept, and forgets it once erased', async () => {
+    open()
+    await openMenu('name')
+    await click('[data-test="all"]')
+    await click('[data-value="Alpha"]')
+    await ok()
+    await openMenu('name')
+    await type('[data-test="search"]', 'bra')
+    await type('[data-test="search"]', '')
+    await ok()
+    expect(names()).toEqual(['Alpha'])
+    await openMenu('name')
+    await type('[data-test="search"]', 'bra')
+    await ok()
+    expect(names()).toEqual(['Bravo'])
+  })
+
+  it('finds the empty cells by the name the table gives them', async () => {
+    open()
+    await openMenu('team')
+    await type('[data-test="search"]', 'sans')
     await ok()
     expect(names()).toEqual(['Bravo', 'Charlie'])
   })

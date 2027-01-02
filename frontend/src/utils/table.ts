@@ -165,7 +165,15 @@ export function valueLabel(value: Cell, def: ColumnDef<never>, locale: TableLoca
   return String(value)
 }
 
-/** The values of a column in these rows, in order, nothing last. A date has too many: only its empty cells count. */
+/**
+ * Whether a column takes a range and no list of values: a date, or a number the table rounds (a size, a duration).
+ * Several of its values would read the same in the list, and a live one is gone at the next reading.
+ */
+export function isMeasure(def: ColumnDef<never>): boolean {
+  return def.kind === 'date' || (def.kind === 'number' && !!def.format)
+}
+
+/** The values of a column in these rows, in order, nothing last. Of a measure, only the empty cells are counted. */
 export function columnValues<Row>(
   rows: readonly Row[],
   column: string,
@@ -174,9 +182,10 @@ export function columnValues<Row>(
   locale: TableLocale = 'fr',
 ): ColumnValues {
   const counts = new Map<Cell, number>()
+  const measure = isMeasure(def as ColumnDef<never>)
   for (const row of rows) {
     for (const cell of new Set(cellsOf(row, column, def))) {
-      if (def.kind === 'date' && cell !== null) continue
+      if (measure && cell !== null) continue
       counts.set(cell, (counts.get(cell) ?? 0) + 1)
     }
   }
@@ -184,11 +193,14 @@ export function columnValues<Row>(
   const values = [...counts]
     .map(([value, count]) => ({ value, count }))
     .filter(({ value }) => matchesSearch(search, label(value)))
+  // never cut off by the limit: nothing else finds the empty cells
+  const empty = values.filter(({ value }) => value === null)
+  const filled = values
+    .filter(({ value }) => value !== null)
     .sort((a, b) => {
-      if (a.value === null || b.value === null) return Number(a.value === null) - Number(b.value === null)
-      return typeof a.value === 'number' && (def.kind === 'number' || !def.format) ? a.value - Number(b.value) : compare(label(a.value), label(b.value))
+      return typeof a.value === 'number' && !def.format ? a.value - Number(b.value) : compare(label(a.value), label(b.value))
     })
-  return { values: values.slice(0, VALUES_MAX), more: values.length > VALUES_MAX }
+  return { values: [...filled.slice(0, VALUES_MAX), ...empty], more: filled.length > VALUES_MAX }
 }
 
 /** The last instant of a day typed in the filter, or its first one, on the visitor's clock; '' for nothing typed. */

@@ -67,7 +67,7 @@ const hours = {
 } as const
 const SM = 'text-right hidden sm:table-cell'
 const LG = 'text-right hidden lg:table-cell'
-const { table, shown, page, pages } = useTable(
+const { table, shown, filters, page, pages } = useTable(
   () => data.value?.rows ?? [],
   () => {
     const shownMetric = data.value?.metric ?? metric.value
@@ -90,6 +90,11 @@ const { table, shown, page, pages } = useTable(
   },
   { sort: 'rank', pageSize: PAGE_SIZE },
 )
+// the same column holds hours, then kills: a range on the one means nothing on the other
+watch(metric, () => {
+  const { value: _value, ...rest } = filters.value
+  filters.value = rest
+})
 </script>
 
 <template>

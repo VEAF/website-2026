@@ -105,9 +105,16 @@ describe('columnValues', () => {
     expect(columnValues(ROWS, 'tags', COLUMNS.tags!).values.map((v) => v.value)).toEqual(['a', 'b', 'c', null])
   })
 
-  it('orders numbers as numbers, whatever the table makes of them', () => {
+  it('gives of a rounded number only the empty cells: several would read the same', () => {
     const size = { ...COLUMNS.size!, format: (v: unknown) => `${v} min` }
-    expect(columnValues(ROWS, 'size', size).values.map((v) => v.value)).toEqual([9, 10, 100, null])
+    expect(columnValues(ROWS, 'size', size).values).toEqual([{ value: null, count: 1 }])
+  })
+
+  it('never cuts off the empty cells', () => {
+    const many: Row[] = Array.from({ length: VALUES_MAX + 1 }, (_, id) => ({ id, name: `n${id}`, size: null }))
+    const found = columnValues<Row>([...many, { id: -1, name: null, size: null }], 'name', COLUMNS.name!)
+    expect(found.more).toBe(true)
+    expect(found.values.at(-1)).toEqual({ value: null, count: 1 })
   })
 
   it('finds a value by the name the table gives it', () => {
