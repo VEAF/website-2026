@@ -194,15 +194,15 @@ DISCORD_ALREADY_LINKED_DETAIL = (
 )
 
 
-# The state of a login, held by the browser that started it: a callback link sent to someone else is refused. Otherwise
-# they could be led to link the sender's Discord to their own account.
-DISCORD_STATE_COOKIE = "discord_state"
+# A random id of the browser that starts a login, kept with its state: a callback link sent to someone else is refused.
+# Otherwise they could be led to link the sender's Discord to their own account. One id for all the tabs.
+DISCORD_BROWSER_COOKIE = "discord_browser"
 # Wrong passwords before the Discord login must be started again
 SIGNUP_LINK_MAX_FAILURES = 5
 
 
-def _discord_authorization_url(state_payload: dict, scope: str) -> tuple[str, str]:
-    """Store an opaque state server-side and build the Discord authorize URL; returns both, the state first.
+def _discord_authorization_url(state_payload: dict, scope: str) -> str:
+    """Store an opaque state server-side and build the Discord authorize URL.
 
     The browser only ever sees the random state: the intent and the user id it carries stay in the
     server cache, so they cannot be altered on the way back.
@@ -219,18 +219,21 @@ def _discord_authorization_url(state_payload: dict, scope: str) -> tuple[str, st
             "state": state,
         }
     )
-    return state, f"{DISCORD_AUTHORIZE_URL}?{params}"
+    return f"{DISCORD_AUTHORIZE_URL}?{params}"
 
 
 @router.get("/discord/authorize", response_model=DiscordAuthUrlResponse)
-async def discord_authorize(response: Response):
+async def discord_authorize(
+    response: Response, browser: str | None = Cookie(default=None, alias=DISCORD_BROWSER_COOKIE)
+):
     if not settings.DISCORD_CLIENT_ID:
         raise HTTPException(status_code=status.HTTP_501_NOT_IMPLEMENTED, detail="Discord SSO is not configured")
 
-    state, url = _discord_authorization_url({"intent": "login"}, "identify email")
+    browser = browser or secrets.token_urlsafe(32)
+    url = _discord_authorization_url({"intent": "login", "browser": browser}, "identify email")
     response.set_cookie(
-        key=DISCORD_STATE_COOKIE,
-        value=state,
+        key=DISCORD_BROWSER_COOKIE,
+        value=browser,
         httponly=True,
         secure=True,
         samesite="lax",
@@ -248,7 +251,7 @@ async def discord_link_authorize(user: User = Depends(get_current_user)):
     if user.discord_id is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=DISCORD_ALREADY_LINKED_DETAIL)
 
-    _, url = _discord_authorization_url({"intent": "link", "user_id": user.id}, "identify")
+    url = _discord_authorization_url({"intent": "link", "user_id": user.id}, "identify")
     return DiscordAuthUrlResponse(authorization_url=url)
 
 
@@ -258,7 +261,7 @@ async def discord_callback(
     response: Response,
     db: AsyncSession = Depends(get_db),
     current_user: User | None = Depends(get_optional_user),
-    browser_state: str | None = Cookie(default=None, alias=DISCORD_STATE_COOKIE),
+    browser: str | None = Cookie(default=None, alias=DISCORD_BROWSER_COOKIE),
 ):
     # Validate state (CSRF protection) — check first to reject forged requests early.
     state_payload = discord_oauth_states.get(data.state)
@@ -277,7 +280,7 @@ async def discord_callback(
                 detail="Connectez-vous au site avec votre compte avant de lier votre Discord.",
             )
 
-    elif browser_state is None or not secrets.compare_digest(browser_state.encode(), data.state.encode()):
+    elif browser is None or browser != state_payload.get("browser"):
         # Not consumed: the browser that started this login may still finish it
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

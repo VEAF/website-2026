@@ -188,6 +188,27 @@ async def test_merge_never_lowers_the_status(client: AsyncClient, db_session: As
 
 
 @pytest.mark.asyncio
+async def test_a_role_given_by_hand_to_the_closed_account_stays_given_by_hand(
+    client: AsyncClient, db_session: AsyncSession
+):
+    # GIVEN a role the kept account only has from the Discord sync
+    _, headers = await _admin(db_session)
+    keep, close = await _add(
+        db_session,
+        UserFactory.build(roles="ROLE_USER,ROLE_RADIO", discord_synced_roles="ROLE_RADIO"),
+        UserFactory.build(roles="ROLE_USER,ROLE_RADIO"),
+    )
+
+    # WHEN
+    response = await client.post(f"/api/admin/users/{keep.id}/merge/{close.id}", headers=headers)
+
+    # THEN no mapping gives it any more, and the sync leaves it
+    assert response.json()["roles"] == ["ROLE_USER", "ROLE_RADIO"]
+    await db_session.refresh(keep)
+    assert keep.discord_synced_roles == ""
+
+
+@pytest.mark.asyncio
 async def test_preview_says_what_discord_takes_back(client: AsyncClient, db_session: AsyncSession, monkeypatch):
     # GIVEN roles and a status that follow Discord, where this person only holds the one of ROLE_RADIO
     async def held(discord_id):

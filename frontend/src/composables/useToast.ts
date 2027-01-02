@@ -11,11 +11,11 @@ export function useToast() {
     let message = 'Une erreur est survenue'
     if (typeof err === 'string') {
       message = err
-    } else if (err instanceof Error) {
-      message = err.message
-    } else if (err && typeof err === 'object' && 'response' in err) {
-      const axiosErr = err as { response?: { data?: { detail?: string } } }
-      message = axiosErr.response?.data?.detail || message
+    } else {
+      // The server's own words first: an axios error is an Error too, whose message only gives the HTTP code
+      const detail = (err as { response?: { data?: { detail?: unknown } } } | null)?.response?.data?.detail
+      if (typeof detail === 'string' && detail) message = detail
+      else if (err instanceof Error) message = err.message
     }
     toast(message, { type: TYPE.ERROR })
   }

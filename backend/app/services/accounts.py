@@ -41,6 +41,7 @@ class MergePlan:
 
     status: int  # the kept account's status afterwards, before Discord's roles are read again (preview_discord)
     need_presentation: bool
+    synced_roles: str  # the kept account's roles the Discord sync may take back
     discord_moves: bool
     player_moves: bool
     roles_added: list[str]  # given by hand to the closed account
@@ -118,7 +119,7 @@ async def preview_discord(db: AsyncSession, keep: User, close: User, plan: Merge
         return None
     roles = _split(keep.roles) + plan.roles_added
     status, after = await preview_sync(
-        db, discord_id=discord_id, status=plan.status, roles=roles, synced_roles=keep.discord_synced_roles
+        db, discord_id=discord_id, status=plan.status, roles=roles, synced_roles=plan.synced_roles
     )
     return DiscordEffect(
         status=status,
@@ -145,10 +146,12 @@ async def plan_merge(db: AsyncSession, keep: User, close: User) -> MergePlan:
         )
 
     synced = set(_split(close.discord_synced_roles))
+    by_hand = [r for r in _split(close.roles) if r not in synced]
     missing = [r for r in _split(close.roles) if r not in _split(keep.roles) and r != ROLE_USER]
     plan = MergePlan(
         status=_merged_status(keep, close),
         need_presentation=_merged_need_presentation(keep, close),
+        synced_roles=",".join(r for r in _split(keep.discord_synced_roles) if r not in by_hand),
         discord_moves=close.discord_id is not None,
         player_moves=close.player_id is not None and keep.player_id is None,
         roles_added=[r for r in missing if r not in synced],
@@ -185,6 +188,7 @@ async def merge_accounts(db: AsyncSession, keep: User, close: User, by: User) ->
 
     keep.status = plan.status
     keep.need_presentation = plan.need_presentation
+    keep.discord_synced_roles = plan.synced_roles
     keep.cadet_flights += close.cadet_flights
     keep.sim_dcs = keep.sim_dcs or close.sim_dcs
     keep.sim_bms = keep.sim_bms or close.sim_bms

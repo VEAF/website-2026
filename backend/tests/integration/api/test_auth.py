@@ -217,8 +217,8 @@ async def test_discord_callback_invalid_state(client: AsyncClient):
 async def test_discord_callback_asks_before_creating_an_account(client: AsyncClient, db_session: AsyncSession):
     # GIVEN
     state = "test-state-new-user"
-    discord_oauth_states[state] = {"intent": "login"}
-    client.cookies.set("discord_state", state)
+    discord_oauth_states[state] = {"intent": "login", "browser": "my-browser"}
+    client.cookies.set("discord_browser", "my-browser")
 
     original_id = settings.DISCORD_CLIENT_ID
     original_secret = settings.DISCORD_CLIENT_SECRET
@@ -265,8 +265,8 @@ async def test_discord_callback_links_existing_user_by_email(client: AsyncClient
     await db_session.flush()
 
     state = "test-state-link"
-    discord_oauth_states[state] = {"intent": "login"}
-    client.cookies.set("discord_state", state)
+    discord_oauth_states[state] = {"intent": "login", "browser": "my-browser"}
+    client.cookies.set("discord_browser", "my-browser")
 
     original_id = settings.DISCORD_CLIENT_ID
     original_secret = settings.DISCORD_CLIENT_SECRET
@@ -307,8 +307,8 @@ async def test_discord_callback_logs_in_existing_linked_user(client: AsyncClient
     await db_session.flush()
 
     state = "test-state-existing"
-    discord_oauth_states[state] = {"intent": "login"}
-    client.cookies.set("discord_state", state)
+    discord_oauth_states[state] = {"intent": "login", "browser": "my-browser"}
+    client.cookies.set("discord_browser", "my-browser")
 
     original_id = settings.DISCORD_CLIENT_ID
     original_secret = settings.DISCORD_CLIENT_SECRET
@@ -343,8 +343,8 @@ async def test_discord_callback_logs_in_existing_linked_user(client: AsyncClient
 async def test_discord_callback_rejects_unverified_email(client: AsyncClient):
     # GIVEN
     state = "test-state-unverified"
-    discord_oauth_states[state] = {"intent": "login"}
-    client.cookies.set("discord_state", state)
+    discord_oauth_states[state] = {"intent": "login", "browser": "my-browser"}
+    client.cookies.set("discord_browser", "my-browser")
 
     original_id = settings.DISCORD_CLIENT_ID
     original_secret = settings.DISCORD_CLIENT_SECRET
@@ -425,8 +425,8 @@ async def test_discord_login_by_email_drops_earlier_credentials(
 
     # WHEN the owner of the email logs in with Discord
     state = "test-state-drop"
-    discord_oauth_states[state] = {"intent": "login"}
-    client.cookies.set("discord_state", state)
+    discord_oauth_states[state] = {"intent": "login", "browser": "my-browser"}
+    client.cookies.set("discord_browser", "my-browser")
     response = await _post_callback(client, state)
 
     # THEN the Discord session works, and nothing set before it does
@@ -460,8 +460,8 @@ async def test_discord_login_on_linked_account_keeps_password_and_sessions(
 
     # WHEN
     state = "test-state-keep"
-    discord_oauth_states[state] = {"intent": "login"}
-    client.cookies.set("discord_state", state)
+    discord_oauth_states[state] = {"intent": "login", "browser": "my-browser"}
+    client.cookies.set("discord_browser", "my-browser")
     response = await _post_callback(client, state)
 
     # THEN
@@ -544,20 +544,20 @@ async def _post_callback(client: AsyncClient, state: str, headers: dict | None =
 
 async def _start_signup(client: AsyncClient) -> str:
     """A Discord login no account matches: the token the frontend answers with."""
-    discord_oauth_states["test-state-signup"] = {"intent": "login"}
-    client.cookies.set("discord_state", "test-state-signup")
+    discord_oauth_states["test-state-signup"] = {"intent": "login", "browser": "my-browser"}
+    client.cookies.set("discord_browser", "my-browser")
     response = await _post_callback(client, "test-state-signup")
     assert response.status_code == 200
     return response.json()["signup_token"]
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("cookie", [None, "another-state"])
+@pytest.mark.parametrize("cookie", [None, "another-browser"])
 async def test_discord_login_finishes_only_where_it_started(client: AsyncClient, discord_configured, cookie):
     # GIVEN a login started in another browser, its callback link sent here
-    discord_oauth_states["their-state"] = {"intent": "login"}
+    discord_oauth_states["their-state"] = {"intent": "login", "browser": "my-browser"}
     if cookie:
-        client.cookies.set("discord_state", cookie)
+        client.cookies.set("discord_browser", cookie)
 
     # WHEN
     response = await _post_callback(client, "their-state")
@@ -568,15 +568,18 @@ async def test_discord_login_finishes_only_where_it_started(client: AsyncClient,
 
 
 @pytest.mark.asyncio
-async def test_discord_authorize_gives_the_browser_the_state(client: AsyncClient, discord_configured):
-    # WHEN
-    response = await client.get("/api/auth/discord/authorize")
+async def test_discord_authorize_identifies_the_browser_once(client: AsyncClient, discord_configured):
+    # WHEN a login is started in two tabs
+    first = await client.get("/api/auth/discord/authorize")
+    browser = first.headers["set-cookie"].split("discord_browser=")[1].split(";")[0]
+    client.cookies.set("discord_browser", browser)
+    second = await client.get("/api/auth/discord/authorize")
 
-    # THEN
-    state = parse_qs(urlparse(response.json()["authorization_url"]).query)["state"][0]
-    cookie = response.headers["set-cookie"]
-    assert f"discord_state={state}" in cookie
-    assert "HttpOnly" in cookie
+    # THEN both belong to this browser
+    assert "HttpOnly" in first.headers["set-cookie"]
+    for response in (first, second):
+        state = parse_qs(urlparse(response.json()["authorization_url"]).query)["state"][0]
+        assert discord_oauth_states[state]["browser"] == browser
 
 
 @pytest.mark.asyncio
@@ -705,8 +708,8 @@ async def test_discord_callback_existing_account_not_flagged_new(
     db_session.add(user)
     await db_session.flush()
     state = "test-state-not-created"
-    discord_oauth_states[state] = {"intent": "login"}
-    client.cookies.set("discord_state", state)
+    discord_oauth_states[state] = {"intent": "login", "browser": "my-browser"}
+    client.cookies.set("discord_browser", "my-browser")
 
     # WHEN
     response = await _post_callback(client, state)
