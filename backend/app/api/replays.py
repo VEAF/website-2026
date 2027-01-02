@@ -19,18 +19,17 @@ side: the rights are those of the file it goes with.
 
 import logging
 import math
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
-from jose import JWTError, jwt
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
 
 from app.auth.dependencies import get_current_user
+from app.auth.jwt import create_link_token, decode_token, is_token_current
 from app.auth.permissions import can_open_replays, can_see_all_replays
-from app.config import settings
 from app.database import get_db
 from app.models.dcs import Player
 from app.models.user import User
@@ -259,14 +258,9 @@ async def replay_radio_of(
 
 
 def _download_token(user: User, recording_id: int, flight: int | None) -> str:
-    payload = {
-        "sub": str(user.id),
-        "type": DOWNLOAD_TOKEN_TYPE,
-        "rid": recording_id,
-        "flight": flight,
-        "exp": datetime.now(UTC) + timedelta(seconds=DOWNLOAD_LINK_SECONDS),
-    }
-    return jwt.encode(payload, settings.JWT_SECRET.get_secret_value(), algorithm=settings.JWT_ALGORITHM)
+    return create_link_token(
+        user.id, user.token_version, DOWNLOAD_TOKEN_TYPE, DOWNLOAD_LINK_SECONDS, rid=recording_id, flight=flight
+    )
 
 
 @router.post("/{recording_id}/download-link", response_model=ReplayDownloadLinkOut)
@@ -285,13 +279,12 @@ async def download_link(
 @router.get("/{recording_id}/download")
 async def download_replay(recording_id: int, token: str, db: AsyncSession = Depends(get_db)):
     """The recording's file, or one flight of it, streamed from the bot; needs a link from /download-link."""
-    try:
-        payload = jwt.decode(token, settings.JWT_SECRET.get_secret_value(), algorithms=[settings.JWT_ALGORITHM])
-    except JWTError as exc:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Lien expiré ou invalide") from exc
+    payload = decode_token(token) or {}
     if payload.get("type") != DOWNLOAD_TOKEN_TYPE or payload.get("rid") != recording_id:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Lien expiré ou invalide")
     user = await db.get(User, int(payload["sub"]))
+    if user is not None and not is_token_current(payload, user.token_version):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Lien expiré ou invalide")
     if user is None or user.disabled or not can_open_replays(user):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Réservé aux membres")
     flight = payload.get("flight") if isinstance(payload.get("flight"), int) else None

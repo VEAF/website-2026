@@ -1,6 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
-from jose import JWTError, jwt
+import jwt
 
 from app.config import settings
 
@@ -28,6 +28,18 @@ def create_refresh_token(user_id: int, token_version: int = 0) -> str:
     return jwt.encode(payload, settings.JWT_SECRET.get_secret_value(), algorithm=settings.JWT_ALGORITHM)
 
 
+def create_link_token(user_id: int, token_version: int, link_type: str, seconds: int, **claims) -> str:
+    """Sign a link a browser opens without the Authorization header (a file, an audio track), for one user."""
+    payload = {
+        **claims,
+        "sub": str(user_id),
+        "ver": token_version,
+        "type": link_type,
+        "exp": datetime.now(UTC) + timedelta(seconds=seconds),
+    }
+    return jwt.encode(payload, settings.JWT_SECRET.get_secret_value(), algorithm=settings.JWT_ALGORITHM)
+
+
 def is_token_current(payload: dict, token_version: int) -> bool:
     """False once the user's sessions were revoked (User.revoke_sessions) after this token was issued.
 
@@ -40,5 +52,5 @@ def decode_token(token: str) -> dict | None:
     try:
         payload = jwt.decode(token, settings.JWT_SECRET.get_secret_value(), algorithms=[settings.JWT_ALGORITHM])
         return payload
-    except JWTError:
+    except jwt.PyJWTError:
         return None

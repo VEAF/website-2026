@@ -65,7 +65,7 @@ async function handleDiscordRegister() {
 
         <div>
           <label class="label" for="nickname">Pseudo</label>
-          <input id="nickname" v-model="nickname" type="text" class="input" required minlength="3" />
+          <input id="nickname" v-model="nickname" type="text" class="input" required minlength="3" maxlength="50" />
         </div>
 
         <div>

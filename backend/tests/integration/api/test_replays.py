@@ -549,7 +549,7 @@ async def test_download_without_a_valid_link_is_refused(client: AsyncClient, db_
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("change", "expected"),
-    [({"status": User.STATUS_GUEST, "roles": "ROLE_USER"}, 403), ({"roles": "ROLE_USER"}, 403)],
+    [({"status": User.STATUS_GUEST, "roles": "ROLE_USER"}, 403), ({"roles": "ROLE_USER"}, 403), ({"token_version": 1}, 401)],
 )
 async def test_the_rights_are_checked_again_when_the_link_is_followed(
     client: AsyncClient, db_session: AsyncSession, bot: FakeBot, change: dict, expected: int

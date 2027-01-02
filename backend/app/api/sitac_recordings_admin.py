@@ -14,18 +14,18 @@ import os
 import re
 import shutil
 import unicodedata
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
-from jose import JWTError, jwt
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.sitac_replay import NOT_FOUND, forget_scan
 from app.auth.dependencies import get_current_user
+from app.auth.jwt import create_link_token, decode_token, is_token_current
 from app.auth.permissions import can_admin_sitac_recordings
 from app.config import settings
 from app.database import get_db
@@ -99,13 +99,7 @@ async def export_link(recording_id: int, user: User = Depends(get_current_user),
     _require_admin_role(user)
     row = await _row(db, recording_id)
     _exportable(row)
-    payload = {
-        "sub": str(user.id),
-        "type": EXPORT_TOKEN_TYPE,
-        "rid": row.id,
-        "exp": datetime.now(UTC) + timedelta(seconds=EXPORT_LINK_SECONDS),
-    }
-    token = jwt.encode(payload, settings.JWT_SECRET.get_secret_value(), algorithm=settings.JWT_ALGORITHM)
+    token = create_link_token(user.id, user.token_version, EXPORT_TOKEN_TYPE, EXPORT_LINK_SECONDS, rid=row.id)
     return ExportLinkOut(url=f"/api/sitac-replay/recordings/{row.id}/export?token={token}")
 
 
@@ -127,14 +121,11 @@ def export_filename(row: SitacRecording) -> str:
 @router.get("/{recording_id}/export")
 async def export(recording_id: int, token: str = Query(..., max_length=2048), db: AsyncSession = Depends(get_db)):
     """The recording's folder as one zip, written as it is sent; the rights are checked again."""
-    try:
-        payload = jwt.decode(token, settings.JWT_SECRET.get_secret_value(), algorithms=[settings.JWT_ALGORITHM])
-    except JWTError as exc:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Lien expiré ou invalide") from exc
+    payload = decode_token(token) or {}
     if payload.get("type") != EXPORT_TOKEN_TYPE or payload.get("rid") != recording_id:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Lien expiré ou invalide")
     user = await db.get(User, int(payload["sub"]))
-    if user is None or user.disabled:
+    if user is None or user.disabled or not is_token_current(payload, user.token_version):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Lien expiré ou invalide")
     _require_admin_role(user)
     row = await _row(db, recording_id)
