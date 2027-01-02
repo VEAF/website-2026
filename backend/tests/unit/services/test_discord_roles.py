@@ -176,21 +176,34 @@ async def test_a_rate_limited_call_waits_what_discord_says_and_asks_again(rate_l
     limited = httpx.Response(429, headers={"Retry-After": "0.5"})
 
     # WHEN
-    resp = await discord_roles._get(client(limited, limited, httpx.Response(200)), "/x")
+    with discord_roles.waiting_for_discord(40):
+        resp = await discord_roles._get(client(limited, limited, httpx.Response(200)), "/x")
 
     # THEN
     assert resp.status_code == 200
     assert waits == [0.5, 0.5]
 
 
-async def test_a_too_long_rate_limit_is_given_up(rate_limited):
-    # GIVEN 8 s asked twice: the second would pass the 15 s allowed
+async def test_a_rate_limit_longer_than_the_time_left_is_given_up(rate_limited):
+    # GIVEN
     client, waits = rate_limited
-    limited = httpx.Response(429, headers={"Retry-After": "8"})
 
     # WHEN
-    resp = await discord_roles._get(client(limited, limited, httpx.Response(200)), "/x")
+    with discord_roles.waiting_for_discord(40):
+        resp = await discord_roles._get(client(httpx.Response(429, headers={"Retry-After": "60"})), "/x")
 
     # THEN
     assert resp.status_code == 429
-    assert waits == [8]
+    assert waits == []
+
+
+async def test_a_login_or_a_page_never_waits_for_the_rate_limit(rate_limited):
+    # GIVEN a caller outside waiting_for_discord
+    client, waits = rate_limited
+
+    # WHEN
+    resp = await discord_roles._get(client(httpx.Response(429, headers={"Retry-After": "0.1"})), "/x")
+
+    # THEN
+    assert resp.status_code == 429
+    assert waits == []

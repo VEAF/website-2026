@@ -25,7 +25,7 @@ from app.auth.permissions import (
 )
 from app.models.discord_role_mapping import DiscordRoleMapping
 from app.models.user import User
-from app.services.discord_roles import DiscordUnavailableError, get_member_role_ids
+from app.services.discord_roles import DiscordUnavailableError, get_member_role_ids, waiting_for_discord
 from app.services.discord_status_sync import STATUS_ROLES, status_roles_of, sync_user_status
 
 logger = logging.getLogger(__name__)
@@ -55,6 +55,8 @@ MAPPABLE_ROLES = (
 # « Invité »: a virtual Discord role every user holds, Discord role or not, linked to Discord or not. Stored in
 # `discord_role_mapping.discord_role_id` like a Discord role id (never all digits, so never a real one).
 GUEST_ROLE_ID = "guest"
+# How long the hourly sync may wait for Discord's rate limit, over all its accounts
+_SYNC_ALL_MAX_WAIT = 600.0
 
 
 def _split(roles: str) -> list[str]:
@@ -69,11 +71,11 @@ async def sync_user_roles(db: AsyncSession, user: User, mappings: list[DiscordRo
     if mappings is None:
         mappings = list((await db.execute(select(DiscordRoleMapping))).scalars())
     status_changed = await sync_user_status(db, user, status_roles_of(mappings))
-    roles_changed = await _sync_website_roles(user, [m for m in mappings if m.role not in STATUS_ROLES])
+    roles_changed = await _sync_website_roles(db, user, [m for m in mappings if m.role not in STATUS_ROLES])
     return status_changed or roles_changed
 
 
-async def _sync_website_roles(user: User, mappings: list[DiscordRoleMapping]) -> bool:
+async def _sync_website_roles(db: AsyncSession, user: User, mappings: list[DiscordRoleMapping]) -> bool:
     """The website roles' part of sync_user_roles; True when they changed.
 
     Every user also holds « Invité » (GUEST_ROLE_ID).
@@ -97,6 +99,11 @@ async def _sync_website_roles(user: User, mappings: list[DiscordRoleMapping]) ->
         except DiscordUnavailableError as exc:
             logger.warning("Discord role sync skipped for user %s: %s", user.id, exc)
             return False
+        # An admin may have changed the roles while Discord was answering. No lock: the caller commits only on a change,
+        # and a mission upload would keep the row locked for as long as the file takes
+        await db.flush()
+        await db.refresh(user, attribute_names=["roles", "discord_synced_roles"])
+        synced = set(_split(user.discord_synced_roles))
         granted = guest | {m.role for m in mappings if m.discord_role_id in held}
         removable = {m.role for m in mappings} | synced
     current = _split(user.roles)
@@ -127,9 +134,10 @@ async def sync_all_users(db: AsyncSession) -> int:
         query = query.where(or_(User.discord_id.is_not(None), User.discord_synced_roles != ""))
     users = list((await db.execute(query)).scalars())
     changed = 0
-    for user in users:
-        if await sync_user_roles(db, user, mappings):
-            changed += 1
-        # One by one: a row locked by the status sync must not stay so while Discord answers for the others
-        await db.commit()
+    with waiting_for_discord(_SYNC_ALL_MAX_WAIT):
+        for user in users:
+            if await sync_user_roles(db, user, mappings):
+                changed += 1
+            # One by one: a row the sync locked must not stay so while Discord answers for the others
+            await db.commit()
     return changed

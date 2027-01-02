@@ -209,19 +209,65 @@ async def test_preview_tells_who_would_change_and_changes_nothing(
     assert (await client.get(URL, headers=_auth(admin))).json() is None
 
 
-async def test_preview_answers_with_what_it_has_when_time_is_up(db_session: AsyncSession, discord, monkeypatch):
-    # GIVEN no time at all
-    await _save(db_session, UserFactory.build(discord_id="1"), UserFactory.build(discord_id="2"))
-    monkeypatch.setattr(discord_status_sync, "_PREVIEW_MAX_SECONDS", 0)
+@pytest.mark.parametrize("batch", ["preview", "hourly sync"])
+async def test_reading_many_accounts_waits_for_the_rate_limit(
+    client: AsyncClient, db_session: AsyncSession, monkeypatch, batch
+):
+    # GIVEN Discord refuses every other request, as past its limit
+    admin = AdminFactory.build(status=User.STATUS_PRESIDENT)
+    users = [UserFactory.build(discord_id=str(i), status=User.STATUS_CADET) for i in range(12)]
+    await _save(db_session, admin, *users)
+    await _follow(db_session)
+    monkeypatch.setattr(settings, "DISCORD_BOT_TOKEN", "token")
+    monkeypatch.setattr(settings, "DISCORD_GUILD_ID", "999")
+    discord_roles.clear_caches()
+    calls = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        if len(calls) % 2:
+            return httpx.Response(429, headers={"Retry-After": "0"})
+        if request.url.path.endswith("/roles"):
+            return httpx.Response(200, json=[{"id": CADET, "name": "Cadet"}, {"id": MEMBER, "name": "Membre"}])
+        return httpx.Response(200, json={"roles": [MEMBER]})
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        discord_roles.httpx, "AsyncClient", lambda **_: real_client(transport=httpx.MockTransport(answer))
+    )
+    monkeypatch.setattr(discord_roles, "_retry_after", lambda resp: 0.001)
+
+    # WHEN / THEN: nobody is left out
+    if batch == "preview":
+        body = (await client.post(f"{URL}/preview", json=BODY, headers=_auth(admin))).json()
+        assert body["unread"] == 0
+        assert len(body["changes"]) == 12
+    else:
+        assert await discord_role_sync.sync_all_users(db_session) == 12
+    discord_roles.clear_caches()
+
+
+async def test_a_role_given_while_discord_answers_is_kept(db_session: AsyncSession, discord, monkeypatch):
+    # GIVEN an admin who gives a role by hand between the reading of the accounts and Discord's answer
+    user = UserFactory.build(discord_id="42")
+    await _save(db_session, user, DiscordRoleMapping(discord_role_id=OTHER, role="ROLE_RADIO"))
+
+    async def slow_member_roles(discord_id: str):
+        await db_session.execute(
+            update(User)
+            .where(User.id == user.id)
+            .values(roles="ROLE_USER,ROLE_ADMIN")
+            .execution_options(synchronize_session=False)
+        )
+        return frozenset({OTHER})
+
+    monkeypatch.setattr(discord_role_sync, "get_member_role_ids", slow_member_roles)
 
     # WHEN
-    preview = await discord_status_sync.preview_status_sync(
-        db_session, discord_status_sync.StatusRoles(cadet=CADET, member=MEMBER)
-    )
+    await discord_role_sync.sync_user_roles(db_session, user)
 
-    # THEN: nobody is taken for a guest
-    assert preview.unread == 2
-    assert preview.changes == []
+    # THEN
+    assert user.roles == "ROLE_USER,ROLE_ADMIN,ROLE_RADIO"
 
 
 async def test_the_pair_is_set_replaced_and_cleared(client: AsyncClient, db_session: AsyncSession, discord):

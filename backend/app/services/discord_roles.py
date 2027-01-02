@@ -7,6 +7,10 @@ which only gates member lists and member events on the Gateway.
 
 import asyncio
 import logging
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 import httpx
 from cachetools import TTLCache
@@ -20,8 +24,8 @@ logger = logging.getLogger(__name__)
 
 DISCORD_API = "https://discord.com/api/v10"
 _TIMEOUT = 5.0
-# Longest time one call waits for Discord's rate limit to pass (HTTP 429), over its tries
-_RATE_LIMIT_MAX_WAIT = 15.0
+# Until when (time.monotonic) a call may wait for Discord's rate limit to pass; 0: never, a 429 is an outage
+_wait_until: ContextVar[float] = ContextVar("discord_wait_until", default=0.0)
 
 # Short caches: a role change on Discord shows on the site within a few minutes
 _member_roles_cache: TTLCache = TTLCache(maxsize=2000, ttl=180)  # discord_id -> frozenset of role ids
@@ -35,6 +39,20 @@ class DiscordUnavailableError(Exception):
 def clear_caches() -> None:
     _member_roles_cache.clear()
     _guild_roles_cache.clear()
+
+
+@contextmanager
+def waiting_for_discord(seconds: float) -> Iterator[None]:
+    """Inside, a call past Discord's rate limit (HTTP 429) waits its turn, for `seconds` in all.
+
+    For the work that reads many members. Everywhere else a 429 fails at once: a login or a page must not hang, with
+    its database connection, because another reader used up the limit.
+    """
+    token = _wait_until.set(time.monotonic() + seconds)
+    try:
+        yield
+    finally:
+        _wait_until.reset(token)
 
 
 def _normalize(name: str) -> str:
@@ -51,8 +69,7 @@ def _retry_after(resp: httpx.Response) -> float:
 
 
 async def _get(client: httpx.AsyncClient, path: str) -> httpx.Response:
-    """GET on Discord's API. A 429 is asked again after the time Discord gives, within _RATE_LIMIT_MAX_WAIT."""
-    waited = 0.0
+    """GET on Discord's API. A 429 is asked again only inside waiting_for_discord."""
     while True:
         try:
             resp = await client.get(
@@ -63,10 +80,9 @@ async def _get(client: httpx.AsyncClient, path: str) -> httpx.Response:
         if resp.status_code != 429:
             return resp
         delay = _retry_after(resp)
-        if waited + delay > _RATE_LIMIT_MAX_WAIT:
+        if time.monotonic() + delay > _wait_until.get():
             return resp
         await asyncio.sleep(delay)
-        waited += delay
 
 
 async def _guild_role_objects(client: httpx.AsyncClient) -> list[dict]:

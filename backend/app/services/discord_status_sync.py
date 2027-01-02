@@ -10,7 +10,6 @@ pseudo website roles, so nothing happens until both are chosen. What the status 
 
 import asyncio
 import logging
-import time
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -37,9 +36,10 @@ STATUS_ROLES = (STATUS_ROLE_CADET, STATUS_ROLE_MEMBER)
 
 # The preview asks Discord about every linked account in one request: a few at a time
 _PREVIEW_CONCURRENCY = 5
-# After this long the preview asks for no more accounts and answers with what it has, before the proxies' 60 s.
-# Asked again, it goes on from there: the answers stay 3 minutes in discord_roles' cache.
-_PREVIEW_MAX_SECONDS = 30.0
+# How long a preview waits for Discord's rate limit (waiting_for_discord), its check of the roles included: it then
+# answers with what it has, before the proxies' 60 s. Asked again, it goes on from there: the answers stay 3 minutes in
+# discord_roles' cache.
+PREVIEW_MAX_SECONDS = 40.0
 
 _EVENT_TYPES = {
     User.STATUS_CADET: RecruitmentEvent.TYPE_TO_APPLY,
@@ -147,12 +147,9 @@ async def preview_status_sync(db: AsyncSession, roles: StatusRoles) -> StatusPre
     query = select(User).where(User.disabled.is_(False)).order_by(User.nickname)
     users = list((await db.execute(query)).scalars())
     limit = asyncio.Semaphore(_PREVIEW_CONCURRENCY)
-    deadline = time.monotonic() + _PREVIEW_MAX_SECONDS
 
     async def held_by(discord_id: str) -> frozenset[str] | None:
         async with limit:
-            if time.monotonic() >= deadline:
-                return None
             try:
                 return await get_member_role_ids(discord_id)
             except DiscordUnavailableError as exc:
